@@ -1,0 +1,69 @@
+{
+  "source_run": "tetris-arena-20261123-1205-training-first-5r",
+  "source_ref": "codex/wip-before-develop-20261123",
+  "source_commit": "2793f8ed14c8a6a857371f98715dc294de8ba748",
+  "directions": {
+    "expectimax": "Build a chance-node lookahead based on possible future pieces.",
+    "monte-carlo": "Use bounded rollouts with common future piece and garbage samples.",
+    "tactics": "Use a tactical state machine with distinct placement modes.",
+    "adaptive": "Adapt tactics to observable opponents and incoming garbage using per-match state.",
+    "distillation": "Explore a compact policy that approximates a search teacher.",
+    "self-play": "Explore policy learning from local arena outcomes and match history."
+  },
+  "files": {
+    "context/tools/tetris_arena/learning.py": "43fceede1072112b5c35ef5bb720ff1d2c78b1579136985b9d69caf60b3f04c5",
+    "context/tools/tetris_arena/arena.mjs": "a51c91378c238f3cf8f19deecde70c3a2cb0423a3504fc903a684a4dd8e763fd",
+    "context/tools/tetris_arena/league.py": "04ea876f20e37c706be4d98064219852fdcabe45a283e0d74c3ca71cd5c11a67",
+    "context/tools/tetris_battle/policy-host.mjs": "b2fe2f28cf9a82190fe2f1a1880572cd5c26ee8394fd3c1548aa7f84e7f905e6",
+    "context/reference/native.py": "c4d002f47e24ed4738a623706e439e5fe9022ed89a228df8d45f52a7da954ab0",
+    "context/reference/task_policy.py": "9584ba749586cd1d3c9a727c74f3cde8e6338dc18ba66ea1359b61f52cb0a792",
+    "context/reference/README.md": "bd5cf8947dfc12f5eef0dc57358487c969852860c34ea0e7eca0962d943071aa",
+    "context/game/engine.js": "94e8d240ea599fc601d19e07ef5d63c39183b6e93065a8be1ce79a3bdcf3700f"
+  },
+  "runtime_patches": {
+    "context/tools/tetris_arena/learning.py": {
+      "sha256": "e6ee817fa9a4d716b3bf52627a183ff57b7687e0d54c08701a02d40150555ae1",
+      "note": "Reject misaligned feature rows and decisions during distillation and self-play."
+    }
+  },
+  "policies": {
+    "expectimax": {
+      "initial_sha256": "ed4adee01a28c723d4e9c0563f48444d6724a896bd325b5d42164e018f14c0bc",
+      "final_sha256": "d52047f887304107baa3144a0198c9050f1483c096995ed7cf6e5d9cc6f4dc9f"
+    },
+    "monte-carlo": {
+      "initial_sha256": "ed4adee01a28c723d4e9c0563f48444d6724a896bd325b5d42164e018f14c0bc",
+      "final_sha256": "1f7a621c2cbed67cf4802a2acc3d98d5036f5b3c9ebc7fe74c1364f0dc6e8d2a"
+    },
+    "tactics": {
+      "initial_sha256": "ed4adee01a28c723d4e9c0563f48444d6724a896bd325b5d42164e018f14c0bc",
+      "final_sha256": "d6dfbc44524fc15c852f6f089016c891b026bc2362739fe3442b828fc13f6c2e"
+    },
+    "adaptive": {
+      "initial_sha256": "ed4adee01a28c723d4e9c0563f48444d6724a896bd325b5d42164e018f14c0bc",
+      "final_sha256": "f68a6629e6535b5bd3fedfc53cc33111d729aa82507438fe3b253e7823fc988e"
+    },
+    "distillation": {
+      "initial_sha256": "ed4adee01a28c723d4e9c0563f48444d6724a896bd325b5d42164e018f14c0bc",
+      "final_sha256": "8ddae3c47e512e1634597a76a7006d732aa93ee484b18d4d824971ddff928319"
+    },
+    "self-play": {
+      "initial_sha256": "ed4adee01a28c723d4e9c0563f48444d6724a896bd325b5d42164e018f14c0bc",
+      "final_sha256": "cb369a360b0143ddf95bae7549702ab03501dc326d352a5a1d18fed0cb23fec5"
+    }
+  },
+  "original_rules": {
+    "maxTicks": 18000,
+    "decisionMs": 100,
+    "bedrockMs": 10000
+  },
+  "original_round_seeds": [
+    1837082399,
+    2669368795,
+    4260157715,
+    387101469,
+    4188898741
+  ],
+  "source_engine": "logs/tetris-arena-20261123-1205-training-first-5r/engine.js",
+  "instruction_source_note": "Template source recovered from the preserved Git backup; per-turn TASK.md not present in host archive. Six lane identities and parent policy hashes verified against the retained experiment report."
+}

@@ -1,0 +1,20 @@
+id: ace
+evolution:
+  strategy: ace
+  edit_budget: 4
+  max_evidence_chars: 30000
+training: null
+orchestrator:
+  config:
+    mode: offline
+    num_epochs: 1
+    batch_size: 1
+    max_steps: null
+    edit_budget: 4
+    eval_steps: 100
+    max_reflection_rounds: 3
+    curator_frequency: 1
+    playbook_token_budget: 8000
+    success_threshold: 1.0
+    max_evidence_chars: 24000
+    seed: 42

@@ -1,0 +1,143 @@
+schema_version: 3
+name: jiuwenswarm-searchqa-opro
+benchmark:
+  name: searchqa
+  source: skillopt2000
+  scoring: skillopt_hard_f1
+  seed: 42
+  counts:
+    train: 32
+    val: 16
+    test: 32
+agent:
+  backend: jiuwenswarm
+  resources: resources
+  target:
+    max_tokens: 16384
+    max_retry_tokens: null
+    failure_policy: score
+    max_turns: 10
+    timeout: 300
+    api_key_env: OPENAI_API_KEY
+    base_url_env: OPENAI_BASE_URL
+    model_env: MODEL_NAME
+    model_api: auto
+    reasoning_effort: high
+    container_image: corsi-jiuwenswarm:latest
+    model_only_network: true
+    trusted_model_gateway: true
+    upstream_stream: true
+    max_calls: 11
+    prompt_profile: qa_skill_v1
+  worker:
+    execution: process
+    max_tokens: 32768
+    max_turns: 1
+    timeout: 600
+    api_key_env: OPENAI_API_KEY
+    base_url_env: OPENAI_BASE_URL
+    model_env: WORKER_MODEL_NAME
+    max_retry_tokens: null
+    reasoning_effort: high
+    model_api: auto
+    upstream_stream: true
+  environment: /opt/corsi-backends/jiuwenswarm
+  components:
+    prompt:
+    - prompts/**
+    skill:
+    - skills/**
+    config:
+    - agent.yaml
+system_prompt: 'You are a careful assistant solving the user''s task. Use the supplied
+  question,
+
+  context, skills, and any tools provided for this run. Check your work and follow
+
+  the requested output format. Return a clear, concise final answer.'
+loop:
+  max_attempts: 4
+  run_seed: 42
+  candidate_train: true
+  stage_timeout: 7200
+  max_retries: 0
+  total_timeout: 86400
+  budget:
+    token_limit: null
+    cost_limit: null
+evaluation:
+  repetitions: 1
+  execution_timeout: 420
+  grading_timeout: 10
+  recovery:
+    max_retries: 0
+    initial_delay: 1
+    max_delay: 10
+  total_timeout: 7200
+orchestrator:
+  use: batch
+  config:
+    candidate_count: 4
+  operators:
+    select:
+      use: greedy_best
+    rollout:
+      module: library.operators.rollout.epoch_batch
+      name: EpochBatchSampler
+    diagnose:
+      config:
+        components:
+          instruction:
+          - prompts/system.md
+        optimization_object:
+          kind: instruction
+          paths:
+          - prompts/system.md
+        history_enabled: true
+        history_limit: 20
+        score_threshold: 0.1
+        few_shot_size: 3
+        seed: 42
+        max_evidence_chars: 24000
+        history_scope: all
+      module: library.operators.diagnose.opro_history_diagnoser
+      name: OPROHistoryDiagnoser
+    optimize:
+      config:
+        objective: Improve task performance using the scored instruction history
+        optimization_object:
+          kind: instruction
+          paths:
+          - prompts/system.md
+      module: library.operators.optimize.opro_instruction_mutator
+      name: OPROInstructionMutator
+      workspace:
+        max_operations: 4
+        resource_validator: corsi.agents.jiuwenswarm:validate_agent
+    filter:
+      use: syntax_check
+      config:
+        required_entries:
+          prompts/system.md: true
+    gate:
+      module: library.operators.gate.agent_gate
+      name: AgentGate
+      config:
+        require_strict_improvement: true
+        minimum_retention: 1.0
+        maximum_token_ratio: 2.0
+    score:
+      use: full_train_batch_scorer
+training: null
+evolution:
+  edit_budget: 4
+  max_evidence_chars: 30000
+  objective: Improve reusable task solving using Train evidence.
+  modules:
+    instruction:
+    - prompts/system.md
+  strategy: opro
+  editable_components:
+  - prompt
+  readonly_components: []
+mode: evolution

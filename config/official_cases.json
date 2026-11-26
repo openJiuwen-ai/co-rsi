@@ -1,0 +1,20 @@
+{
+  "configurations": {
+    "searchqa/searchqa.yaml": "examples/searchqa_harness/searchqa.yaml",
+    "hello_world/codex.yaml": "examples/hello_world/codex.yaml",
+    "hello_world/dsh.yaml": "examples/hello_world/dsh.yaml",
+    "hello_world/pi.yaml": "examples/hello_world/pi.yaml",
+    "hello_world/claude.yaml": "examples/hello_world/claude.yaml",
+    "hello_world/jiuwenswarm.yaml": "examples/hello_world/jiuwenswarm.yaml"
+  },
+  "artifacts": {
+    "paper_refinement": "examples/paper_refinement/rsi-lab-artifact.yaml",
+    "cannbench_operator": "examples/cannbench_operator/rsi-lab-artifact.yaml",
+    "tetris_group": "examples/tetris_group/rsi-lab-artifact.yaml",
+    "werewolf_arena": "examples/werewolf_arena/rsi-lab-artifact.yaml"
+  },
+  "configuration_aliases": {
+    "searchqa/baseline.yaml": "searchqa/searchqa.yaml",
+    "searchqa/evolution.yaml": "searchqa/searchqa.yaml"
+  }
+}

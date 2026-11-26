@@ -1,0 +1,8 @@
+id: component
+evolution:
+  strategy: component_rca
+  edit_budget: 6
+  max_evidence_chars: 120000
+training:
+  num_epochs: 1
+  batch_size: 20

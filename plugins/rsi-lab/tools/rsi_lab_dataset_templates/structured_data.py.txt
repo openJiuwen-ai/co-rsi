@@ -1,0 +1,49 @@
+"""Prepare pinned JSON tasks while keeping answers private at runtime."""
+from hashlib import sha256
+import json
+from pathlib import Path
+
+DATASET = "@SLUG@"
+SOURCE = Path(__file__).resolve().parents[5] / @DATA@ / "data"
+SPLITS = @SPLITS@
+SCORE = @SCORE@
+
+
+def data_plan():
+    return dict(benchmark=DATASET, kind="local", directory=str(SOURCE))
+
+
+def definition():
+    return data_plan()
+
+
+def sources(cache, *, offline=False, cancelled=lambda: False):
+    if cancelled():
+        raise InterruptedError("Benchmark preparation cancelled")
+    return tuple(json.loads((SOURCE / name).read_text(encoding="utf-8"))
+                 for name in ("inputs.json", "answers.json"))
+
+
+def write_dataset(destination, raw, *, counts, seed):
+    inputs, answers = raw
+    if set(counts) != set(SPLITS) or not 0 < sum(counts.values()) <= len(inputs):
+        raise ValueError("Invalid split sizes for the pinned dataset")
+    ordered = sorted(inputs, key=lambda task: sha256(f"{seed}:{task}".encode()).digest())
+    root = Path(destination)
+    root.mkdir(exist_ok=False, parents=True)
+    files = {}
+    offset = 0
+    for split in SPLITS:
+        ids = ordered[offset:offset + counts[split]]
+        rows = [
+            dict(task_id=task, group=sha256(inputs[task].encode()).hexdigest(), prompt=inputs[task],
+                 expected=answers[task] if SCORE == "exact" else json.dumps(answers[task], ensure_ascii=False),
+                 grading=SCORE)
+            for task in ids
+        ]
+        offset += counts[split]
+        payload = "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows).encode()
+        filename = split + ".jsonl"
+        (root / filename).write_bytes(payload)
+        files[filename] = sha256(payload).hexdigest()
+    (root / "manifest.json").write_text(json.dumps(files, sort_keys=True), encoding="utf-8")

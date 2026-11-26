@@ -1,0 +1,31 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{graphicx}
+
+\title{Norm-Guided Token Pruning for Efficient Long-Context Retrieval}
+\author{Anonymous}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Dense retrievers that encode long documents spend most of their compute on tokens that contribute little to the
+final passage representation. We propose norm-guided token pruning, a training-free method that drops low-salience
+tokens between encoder layers using the norm of their hidden states. On three open-domain question answering
+benchmarks, pruning keeps 35\% of the tokens, reduces encoding latency from 412 ms to 229 ms per document at
+32768 tokens, a $1.8\times$ speedup, and lowers average recall@10 by only 0.6 points (71.2 to 70.6).
+\end{abstract}
+
+\input{sections/introduction}
+\input{sections/related}
+\input{sections/method}
+\input{sections/experiments}
+\input{sections/conclusion}
+
+\bibliographystyle{plain}
+\bibliography{refs}
+
+\end{document}

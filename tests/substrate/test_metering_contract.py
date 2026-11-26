@@ -1,0 +1,166 @@
+# coding: utf-8
+# Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
+"""Explicit observation sources and durable cost-budget degradation."""
+
+import pytest
+
+from corsi.kernel.assembly import create_run, resume_run
+from corsi.kernel.recipe import RecipeError
+from corsi.substrate.metering.llm_meter import BudgetExhausted, CallContext, UsageMeter
+from tests.support.evaluation import run, setup
+from tests.support.recipe import journal, resolve
+
+
+def test_unmetered_output_is_not_a_bill_and_cannot_bypass_prior_budget():
+    meter = UsageMeter("run", lambda fact: None, token_limit=5)
+    ctx = CallContext("run", "target_usage", "execute")
+    meter.record(
+        "blackbox",
+        ctx,
+        dict(input_tokens=1000, output_tokens=1000),
+        provider="x",
+        model="y",
+        metering="none",
+    )
+    assert meter.summary()["known_tokens"] == 0
+    assert meter.summary()["unmetered"] == 1
+    meter.check_budget()
+    meter.record("observed", ctx, dict(input_tokens=3, output_tokens=2), provider="x", model="y")
+    with pytest.raises(BudgetExhausted):
+        meter.check_budget()
+
+
+@pytest.mark.parametrize("source", ["gateway", "external", "none"])
+def test_target_none_usage_retained_without_budget_stop(source):
+    evaluator, target, _, _ = setup()
+    target.metering = source
+    target.execute = lambda *args, **kwargs: dict(
+        output="answer", elapsed=0, status="completed", token_usage=None
+    )
+    meter = UsageMeter("run", lambda fact: None)
+    evaluator.usage_meter = meter
+    report = run(evaluator)
+    assert report["complete"]
+    summary = meter.summary(purpose="target_usage")
+    assert summary["known_tokens"] == 0 and summary["incomplete_usage"] == 10
+    assert summary["unmetered"] == (10 if source == "none" else 0)
+
+
+@pytest.mark.parametrize("value", [None, "auto", True])
+def test_recipe_rejects_invalid_metering(recipe_config, tmp_path, value):
+    recipe_config["worker"]["client"]["metering"] = value
+    with pytest.raises(RecipeError, match="worker.client.metering"):
+        resolve(recipe_config, tmp_path)
+
+
+@pytest.mark.usefixtures("local_component_checks")
+def test_recipe_captures_declared_and_default_sources(recipe_config, tmp_path):
+    recipe = resolve(recipe_config, tmp_path)
+    assert recipe.config["worker"]["client"]["metering"] == "external"
+    assert recipe.config["target"]["adapter"]["metering"] == "none"
+    recipe_config["target"]["adapter"]["metering"] = "gateway"
+    assert resolve(recipe_config, tmp_path).config["target"]["adapter"]["metering"] == "gateway"
+
+
+@pytest.mark.parametrize("token_limit", [None, 100])
+@pytest.mark.usefixtures("local_component_checks")
+def test_unpriced_cost_limit_is_durably_disabled(recipe_config, tmp_path, token_limit):
+    prices = tmp_path / "empty.yaml"
+    prices.write_text("unit: per_million_tokens\nproviders: {}\n")
+    recipe_config["loop"].update(
+        max_attempts=0, budget=dict(cost_limit="0", token_limit=token_limit, price_file=str(prices))
+    )
+    directory = tmp_path / "run"
+    with create_run(resolve(recipe_config, tmp_path), run_dir=directory) as prepared:
+        result = prepared.run()
+        run_id = prepared.run_id
+    assert result["reason"] == "attempt_limit"
+    assert result["usage"]["configured_cost_limit"] == "0"
+    assert result["usage"]["effective_cost_limit"] is None
+    assert result["usage"]["cost_limit_ignored"]
+    policy = journal(directory, run_id).get("recipe:cost-policy")
+    assert policy["cost_limit_ignored_reason"]
+    prices.write_text("invalid external file after initial snapshot")
+    with resume_run(directory) as prepared:
+        assert prepared.run() == result
+
+
+@pytest.mark.parametrize("required", [True, False])
+def test_snapshot_harness_usage_requirement_is_independent(tmp_path, required):
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+
+    from corsi.adapters.targets.harness.legacy import SnapshotHarness
+    from corsi.substrate.evaluation.evaluator import AdapterError
+    from corsi.substrate.metering.external_usage import UsageStats
+
+    harness = object.__new__(SnapshotHarness)
+    harness.requires_usage = required
+    harness.config = dict(
+        provider="fixture", failure_policy="stop", max_tokens=16, max_retry_tokens=16
+    )
+    harness.run_id = "run"
+    adapter = SimpleNamespace(
+        run_task=lambda *args, **kwargs: ("answer", [], UsageStats(usage_unknown=True), None)
+    )
+    store = SimpleNamespace(materialize=lambda snapshot: nullcontext(tmp_path))
+    archive = SimpleNamespace(write_json_artifact=lambda path, value: dict(path=path))
+    task = SimpleNamespace(task_id="task", content_id="content", repetition=0)
+    args = (
+        adapter,
+        store,
+        SimpleNamespace(snapshot_id="snapshot"),
+        archive,
+        task,
+        "question",
+        dict(api_key="placeholder", base_url="http://local", model_name="fixture", max_tokens=16),
+    )
+    if required:
+        with pytest.raises(AdapterError, match="usage incomplete"):
+            harness._execute(*args)
+    else:
+        result = harness._execute(*args)
+        assert result["status"] == "completed"
+        assert result["token_usage"]["complete"] is False
+
+
+@pytest.mark.parametrize("attempts,enabled", [(0, True), (1, False)])
+@pytest.mark.usefixtures("local_component_checks")
+def test_cost_limit_only_requires_prices_for_active_models(
+    recipe_config, tmp_path, attempts, enabled
+):
+    prices = tmp_path / "prices.yaml"
+    import yaml
+
+    prices.write_text(
+        yaml.safe_dump(
+            dict(
+                unit="per_million_tokens",
+                providers=dict(
+                    test=dict(
+                        models=dict(
+                            priced=dict(
+                                currency="USD",
+                                pricing=dict(
+                                    mode="fixed",
+                                    rates=dict(
+                                        input="1", output="2", cache_read="1", cache_write="1"
+                                    ),
+                                ),
+                            )
+                        )
+                    )
+                ),
+            )
+        )
+    )
+    recipe_config["target"]["adapter"].update(
+        module="tests.support.priced_target", name="PricedTarget"
+    )
+    recipe_config["loop"].update(
+        max_attempts=attempts, budget=dict(cost_limit="1", price_file=str(prices))
+    )
+    directory = tmp_path / "run"
+    with create_run(resolve(recipe_config, tmp_path), run_dir=directory) as prepared:
+        policy = journal(directory, prepared.run_id).get("recipe:cost-policy")
+        assert bool(policy["cost_limit_ignored_reason"]) is not enabled

@@ -1,0 +1,4 @@
+# Synthetic test fixture parameters; production uses experiments/*.yaml.
+runtime: {max_turns: 3, timeout: 120, max_tokens: 1024}
+worker_runtime: {max_turns: 8, timeout: 180, max_tokens: 1024}
+gate: {require_strict_improvement: true, minimum_retention: 1.0, maximum_token_ratio: 2.0}

@@ -1,0 +1,388 @@
+# coding: utf-8
+# Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
+"""Harness payload and transport bridge to the shared Broker protocol."""
+
+import asyncio
+import base64
+import hashlib
+import json
+import os
+import shutil
+import threading
+import time
+import uuid
+from pathlib import Path
+
+from corsi.substrate.metering.external_usage import UsageStats, collect_usage
+from corsi.substrate.sandbox.client import BrokerClient, SandboxError
+from corsi.substrate.sandbox.payload import (
+    MAX_BYTES,
+    TRANSPORT,
+    decode_files,
+    relative_path,
+    stdout_bytes,
+)
+
+TASK_BOOTSTRAP = """import os
+import shutil
+from pathlib import Path
+source = Path('/tmp/task/corsi-task-request.json')
+destination = Path('/tmp/corsi-task-request.json')
+source.replace(destination)
+os.environ['CORSI_TASK_REQUEST'] = str(destination)
+from corsi.agents.miniagent._container import main
+main()
+"""
+
+
+class ExperimentClient(BrokerClient):
+    def execute(self, request, *, cancelled=lambda: False):
+        self.cancelled = cancelled
+        self.wait_deadline = time.monotonic() + max(0, request["deadline"] - time.time()) + 32
+        task = decode_files(request["files"]).get("corsi-task-request.json")
+        task = json.loads(task) if task is not None else {}
+        self.required_capabilities = set()
+        miniagent_worker = task.get("worker_operation") and task.get("backend") == "miniagent"
+        if miniagent_worker:
+            self.required_capabilities.add("miniagent_workspace_worker")
+        if task.get("worker") is True or miniagent_worker:
+            self.required_capabilities.add("native_worker_v1")
+            from corsi.adapters.shared.worker_options import worker_wire_api
+
+            options = task["config"]
+            if worker_wire_api(task["backend"], options.get("model_api", "auto"), options["model_name"]) == "responses":
+                self.required_capabilities.add("native_worker_responses")
+        from corsi.agents.registry import harness
+
+        backend = task.get("backend", "miniagent")
+        selected = harness(backend)
+        if backend == "miniagent":
+            self.required_capabilities.add("miniagent_task_gateway")
+        if backend == "jiuwenswarm" and task.get("worker_operation") is not None:
+            self.required_capabilities.add("jiuwenswarm_worker")
+        if selected.wire_api == "responses":
+            self.required_capabilities.update(
+                ("responses_sse", "physical_max_calls", "responses_tool_policy")
+            )
+        if selected.wire_api == "messages":
+            self.required_capabilities.add("messages_sse")
+        if backend == "claude":
+            self.required_capabilities.add("claude_messages")
+        if selected.artifact_mounts:
+            self.required_capabilities.add(backend.replace("-", "_") + "_artifact")
+        if selected.chat_sse_capability:
+            self.required_capabilities.update((selected.chat_sse_capability, "physical_max_calls"))
+        elif "max_calls" in task:
+            self.required_capabilities.add("physical_max_calls")
+        try:
+            return super().execute(request, cancelled=cancelled)
+        finally:
+            del self.wait_deadline, self.cancelled, self.required_capabilities
+
+    def call(self, operation, request):
+        while True:
+            result = super().call(operation, request)
+            if operation == "create" and result.get("corsi_transport") != TRANSPORT:
+                raise SandboxError(
+                    "C transport requires the experiment Broker service; rebuild/recreate Broker"
+                )
+            if operation == "create":
+                capabilities = result.get("corsi_capabilities", [])
+                if (
+                    not isinstance(capabilities, list)
+                    or any(not isinstance(value, str) for value in capabilities)
+                    or not getattr(self, "required_capabilities", set()) <= set(capabilities)
+                ):
+                    raise SandboxError(
+                        "Broker lacks required Task transport capabilities; rebuild/recreate Broker"
+                    )
+            if operation != "wait" or "result" in result or not hasattr(self, "wait_deadline"):
+                return result
+            # Keep short HTTP polls local until Broker confirms a terminal result.
+            # Returning a near-deadline 'running' reply to the base execute loop
+            # races its deadline check and can discard the final billing audit.
+            if getattr(self, "cancelled", lambda: False)():
+                raise SandboxError("Sandbox execution cancelled during billing settlement")
+            if time.monotonic() >= self.wait_deadline:
+                raise SandboxError(
+                    "Broker billing settlement did not finish; retain execution identity"
+                )
+            time.sleep(0.1)
+
+
+def client_from_environment():
+    return ExperimentClient(
+        os.environ["CORSI_BROKER_URL"],
+        Path(os.environ["CORSI_BROKER_SECRET_FILE"]).read_text().strip(),
+    )
+
+
+def miniagent_logs(encoded, *, interruption="interrupted"):
+    if not encoded:
+        return {}, []
+    value, events = {}, []
+    for line in stdout_bytes(base64.b64decode(encoded, validate=True)).splitlines():
+        try:
+            frame = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(frame, dict):
+            continue
+        event = frame.get("corsi_miniagent_event")
+        if isinstance(event, dict):
+            events.append(dict(type="runtime_event", agent_id="miniagent", record=event))
+        elif isinstance(frame.get("output"), str) and isinstance(frame.get("steps"), list):
+            value = frame
+    if not value:
+        from corsi.agents.miniagent._audit import interrupted_delegations
+
+        for event in interrupted_delegations((step["record"] for step in events), interruption):
+            events.append(dict(type="runtime_event", agent_id="miniagent", record=event))
+    return value, events
+
+
+async def run_task(
+    adapter, source, question, context=None, *, worker_operation=None,
+    source_artifact=None, remaining_timeout=None, worker_scope=None,
+):
+    from corsi.substrate.sandbox.workspace_paths import checked_directory
+
+    started = time.monotonic()
+    backend = getattr(adapter, "name", "miniagent")
+    from corsi.agents.registry import harness, resolve
+
+    selected = harness(backend)
+    if not selected.container_entry or not selected.container_validate:
+        raise ValueError("Harness has no registered sandbox entry")
+    if source is None:
+        if backend != "miniagent":
+            raise ValueError(f"{backend} Task requires snapshot resources")
+        from corsi.agents.miniagent import RESOURCES
+
+        source = RESOURCES
+    root = checked_directory(Path(source))
+    validation_options = (
+        {"prompt_profile": getattr(adapter, "prompt_profile", None)}
+        if backend == "jiuwenswarm"
+        else {}
+    )
+    if worker_operation is None:
+        resolve(selected.container_validate)(root, **validation_options)
+    elif not selected.broker_worker or worker_operation not in ("ask", "edit"):
+        raise ValueError("Invalid Broker Worker operation")
+    if not isinstance(question, str) or not question.strip():
+        raise ValueError("Task prompt must be non-empty")
+    files, size = {}, 0
+    for path in root.rglob("*"):
+        if path.is_symlink():
+            raise ValueError("Sandbox resources cannot contain links")
+        if path.is_file():
+            name = relative_path(path.relative_to(root).as_posix())
+            with path.open("rb") as stream:
+                data = stream.read(MAX_BYTES - size + 1)
+            size += len(data)
+            if size > MAX_BYTES:
+                raise ValueError("Sandbox resources exceed the payload limit")
+            files[name] = base64.b64encode(data).decode()
+    context = context or {}
+    execution_id = (
+        context.get("execution_id") or os.environ.get("CORSI_EXECUTION_ID") or uuid.uuid4().hex
+    )
+    if worker_operation is not None:
+        parent = os.environ.get("CORSI_WORKER_PARENT")
+        input_digest = hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()
+        binding = hashlib.sha256(json.dumps([parent, input_digest]).encode()).hexdigest()
+        execution_id += f":worker:{backend}:{binding}:{uuid.uuid4().hex}"
+    deadline = min(
+        time.time() + (adapter.timeout if remaining_timeout is None else remaining_timeout),
+        float(context.get("deadline", os.environ.get("CORSI_EXECUTION_DEADLINE", "inf"))),
+    )
+    llm = dict(
+        adapter.llm_config, api_key="task-local-placeholder", base_url="http://model-egress:8080/v1"
+    )
+    if selected.model_api:
+        llm["model_api"] = (
+            llm.get("model_api", selected.wire_api) if worker_operation else selected.wire_api
+        )
+    elif getattr(adapter, "gateway_reasoning_effort", None) is not None:
+        llm["reasoning_effort"] = adapter.gateway_reasoning_effort
+    if backend == "miniagent":
+        from corsi.substrate.sandbox.miniagent_gateway import client_settings
+
+        llm = dict(
+            client_settings(adapter.llm_config, "http://model-egress:8080/v1", "task-local-placeholder"),
+            model_name=adapter.llm_config["model_name"],
+            model_api=adapter.llm_config.get("model_api", "auto"),
+            max_tokens=adapter.llm_config.get("max_tokens", 4096),
+            reasoning_effort=adapter.llm_config.get("reasoning_effort"),
+        )
+    payload = dict(
+        files=files,
+        question=question,
+        config=llm,
+        max_turns=getattr(adapter, "max_turns", None),
+        timeout=max(0.001, deadline - time.time()),
+        enable_file_tools=getattr(adapter, "enable_file_tools", False),
+        upstream_stream=adapter.upstream_stream,
+    )
+    if getattr(adapter, "runtime_identity", None) is not None:
+        payload["runtime_identity"] = adapter.runtime_identity
+    if source_artifact is not None:
+        payload["source_artifact"] = source_artifact
+    if worker_operation is not None:
+        payload["worker_operation"] = worker_operation
+        if backend == "miniagent":
+            payload["worker_scope"] = worker_scope
+    max_calls = getattr(adapter, "max_calls", None)
+    if selected.wire_api == "responses":
+        payload["allow_web_search"] = getattr(adapter, "allow_web_search", False)
+    if backend != "miniagent" or max_calls is not None or worker_operation is not None:
+        payload.update(
+            backend=backend,
+            deadline=deadline,
+            max_calls=adapter.max_turns if max_calls is None else max_calls,
+        )
+    if backend == "jiuwenswarm" and getattr(adapter, "prompt_profile", None) is not None:
+        from corsi.agents.jiuwenswarm.runner import prompt_profile_identity
+
+        payload["prompt_profile"] = adapter.prompt_profile
+        payload["prompt_profile_identity"] = prompt_profile_identity(adapter.prompt_profile)
+    entry_module, entry_function = selected.container_entry.split(":")
+    entry_code = f"from {entry_module} import {entry_function} as main"
+    if worker_operation == "edit":
+        # Broker collects this path even when the Task image lacks the registered entry.
+        entry_code = "Path('/tmp/task/workspace').mkdir(exist_ok=True)\n" + entry_code
+    request = dict(
+        run_id=context.get("run_id", "standalone"),
+        execution_id=execution_id,
+        task_id=context.get("task_id", execution_id),
+        profile="container",
+        deadline=deadline,
+        image=adapter.container_image,
+        argv=[
+            "/opt/corsi-env/bin/python",
+            "-c",
+            TASK_BOOTSTRAP.replace(
+                "from corsi.agents.miniagent._container import main",
+                entry_code,
+            ),
+        ],
+        files={"corsi-task-request.json": base64.b64encode(json.dumps(payload).encode()).decode()},
+        result_paths=["workspace"] if worker_operation == "edit" else [],
+        gateway_ref=adapter.llm_config["model_name"],
+    )
+    if deadline <= time.time():
+        raise TimeoutError("Sandbox execution deadline reached before dispatch")
+    client, stopping = client_from_environment(), threading.Event()
+    job = asyncio.create_task(asyncio.to_thread(client.execute, request, cancelled=stopping.is_set))
+    try:
+        observed = await asyncio.shield(job)
+    except asyncio.CancelledError as exc:
+        stopping.set()
+        try:
+            await job
+        except SandboxError:
+            pass
+        if backend == "miniagent":
+            from corsi.substrate.sandbox.audit import decode_audit
+
+            scope = {key: request[key] for key in ("run_id", "execution_id")}
+            observation = await asyncio.to_thread(client.call, "logs", scope)
+            result = observation.get("result") or {}
+            audit = decode_audit(observation) or {"records": [], "violations": []}
+            _, steps = miniagent_logs(
+                result.get("logs") or observation.get("interrupted_task_logs"),
+                interruption="cancelled",
+            )
+            steps.append(dict(type="trusted_model_gateway", **audit))
+            usage = collect_usage(audit["records"])
+            usage.usage_unknown = True
+            exc.target_result = "", steps, usage, "CancelledError: caller cancelled sandbox Task"
+        raise
+    if worker_operation is not None:
+        if any(observed.get(key) != request[key] for key in ("run_id", "execution_id", "task_id")):
+            raise ValueError("Worker receipt belongs to another execution or input")
+        if not observed.get("cleanup_confirmed"):
+            raise ValueError("Worker cleanup is not confirmed")
+    result = observed["result"]
+    audit = json.loads(decode_files(result["audit"])["corsi-gateway-audit.json"])
+    usage = collect_usage(audit["records"]) if audit["records"] else UsageStats(usage_unknown=True)
+    usage.latency_ms = round((time.monotonic() - started) * 1000, 3)
+    failed = result["exit_code"] != 0 or result["timed_out"]
+    recovered = []
+    if backend == "miniagent":
+        value, recovered = miniagent_logs(result["logs"])
+        if failed or not value:
+            value = dict(output="", steps=recovered, error="Sandbox task failed or timed out")
+    else:
+        value = (
+            dict(output="", steps=[], error="Sandbox task failed or timed out")
+            if failed
+            else json.loads(stdout_bytes(base64.b64decode(result["logs"], validate=True)))
+        )
+    if not isinstance(value.get("output"), str) or not isinstance(value.get("steps"), list):
+        raise ValueError("Invalid sandbox task output")
+    steps = [
+        s
+        for s in value["steps"]
+        if isinstance(s, dict)
+        and s.get("type") not in ("model_usage", "trusted_model_gateway", "task_container")
+    ]
+    steps.extend(
+        dict(type="model_usage", agent_id="trusted-gateway", **r) for r in audit["records"]
+    )
+    steps.append(
+        dict(
+            type="task_container",
+            profile="container",
+            execution_id=execution_id,
+            run_id=observed["run_id"],
+            name=observed["resources"]["task"],
+            image_id=observed["image_id"],
+            mounts=int(source_artifact is not None),
+            model_only_network=True,
+            resources=observed["resources"],
+            removed=observed["cleanup_confirmed"],
+            **(dict(parent=parent, input_digest=input_digest) if worker_operation else {}),
+
+        )
+    )
+    steps.append(
+        dict(
+            type="trusted_model_gateway",
+            records=audit["records"],
+            violations=audit["violations"],
+            max_calls=audit.get("max_calls", payload.get("max_calls")),
+        )
+    )
+    records = audit["records"]
+    recovered = bool(records) and not records[-1].get("error")
+    gateway_errors = audit["violations"] + [
+        row["error"]
+        for row in records
+        if row.get("error") and not (recovered and row.get("retryable_timeout") is True)
+    ]
+    errors = [value["error"]] if value.get("error") else []
+    if gateway_errors:
+        errors.append("TrustedModelGateway: " + "; ".join(gateway_errors))
+    if worker_operation == "edit" and not errors:
+        returned = {}
+        for name, data in decode_files(result["files"]).items():
+            if not name.startswith("workspace/"):
+                raise ValueError("Broker Worker result escaped its workspace")
+            returned[relative_path(name.removeprefix("workspace/"))] = data
+        for path in root.iterdir():
+            if path.is_dir():
+                shutil.rmtree(path)
+            else:
+                path.unlink()
+        for name, data in returned.items():
+            path = root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+    return (
+        value["output"] if not errors else "",
+        steps,
+        usage,
+        "; ".join(errors) if errors else None,
+    )

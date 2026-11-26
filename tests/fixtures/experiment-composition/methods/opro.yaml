@@ -1,0 +1,18 @@
+id: opro
+evolution:
+  strategy: opro
+  edit_budget: 4
+  max_evidence_chars: 24000
+training: null
+loop:
+  max_attempts: 5
+orchestrator:
+  config:
+    candidate_count: 4
+  operators:
+    diagnose:
+      config:
+        score_threshold: 0.1
+        few_shot_size: 3
+        seed: 42
+        history_limit: 20

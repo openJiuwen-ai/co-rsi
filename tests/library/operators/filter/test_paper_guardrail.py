@@ -1,0 +1,201 @@
+# coding: utf-8
+# Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
+"""PaperIntegrityGuard L0 checks (PAPER-V02..V04): hard failures reject before any compile or Judge call."""
+
+import json
+from pathlib import Path
+
+import pytest
+
+from corsi.contracts.models import FileChange, SurfaceView
+from corsi.substrate.configuration import ConfigurationError
+from library.operators.filter import _paper_latex as latex
+from library.operators.filter.paper import PaperIntegrityGuard
+
+MAIN = """\\documentclass{article}
+\\usepackage{graphicx}
+\\begin{document}
+\\begin{abstract}
+We reach 91.2\\% accuracy \\cite{smith2020}.
+\\end{abstract}
+\\input{sections/intro}
+\\end{document}
+"""
+INTRO = """\\section{Introduction}\\label{sec:intro}
+Our method improves accuracy to 91.2\\% on 3 datasets, see Section~\\ref{sec:intro}.
+"""
+BIB = "@article{smith2020, title={A}}\n@article{other2019, title={B}}\n"
+
+
+pytestmark = pytest.mark.unit
+
+
+def files(**over):
+    base = {
+        "main.tex": MAIN,
+        "sections/intro.tex": INTRO,
+        "refs.bib": BIB,
+        "evidence/numbers.json": json.dumps(
+            {"numbers": [{"id": "acc", "value": "91.2"}], "allow_integers_upto": 10}
+        ),
+        "evidence/citations.json": json.dumps(["smith2020"]),
+        "private/notes.txt": "secret",
+    }
+    base.update(over)
+    return {k: v.encode() for k, v in base.items() if v is not None}
+
+
+class Builder:
+    def __init__(self, **result):
+        self.calls, self.result = [], result
+
+    def __call__(self, root, *, image, timeout, cache_dir, main):
+        self.calls.append(
+            sorted(p.relative_to(root).as_posix() for p in Path(root).rglob("*") if p.is_file())
+        )
+        return latex.BuildResult(
+            **{"ok": True, "key": "k", "log_tail": "", "pages": 4, **self.result}
+        )
+
+
+def check(cand, parent=None, builder=None, **cfg):
+    parent = SurfaceView("p", parent or files())
+    cand = SurfaceView("c", cand)
+    diff = tuple(
+        FileChange(p, "modified" if p in parent.files else "added")
+        for p in sorted(set(parent.files) | set(cand.files))
+        if parent.files.get(p) != cand.files.get(p) and p in cand.files
+    ) + tuple(FileChange(p, "deleted") for p in sorted(set(parent.files) - set(cand.files)))
+    builder = builder or Builder()
+    guard = PaperIntegrityGuard(builder=builder, cache_dir="unused", **cfg)
+    d = guard.check(parent, cand, diff, None, None)
+    return d.accepted, json.loads(d.reason), builder
+
+
+def test_legal_edit_passes_and_compiles_without_private_files():
+    ok, rep, b = check(
+        files(**{"sections/intro.tex": INTRO.replace("improves", "clearly improves")})
+    )
+    assert ok and rep["stage"] == "passed" and rep["build"]["pages"] == 4 and rep["diff_ratio"] > 0
+    assert len(b.calls) == 1 and not any(p.startswith("private/") for p in b.calls[0])
+    assert "main.tex" in b.calls[0] and "evidence/numbers.json" in b.calls[0]
+
+
+@pytest.mark.parametrize("path", ["evidence/numbers.json", "refs.bib", "private/notes.txt"])
+def test_readonly_surface_rejected(path):  # PAPER-V02
+    ok, rep, b = check(files(**{path: "{}"}))
+    assert not ok and rep["stage"] == "surface" and any(path in f for f in rep["failures"])
+    assert b.calls == []
+
+
+def test_missing_main_rejected():
+    ok, rep, _ = check(files(**{"main.tex": None}))
+    assert not ok and rep["stage"] == "surface" and "main.tex missing" in rep["failures"][-1]
+
+
+def test_new_unlisted_number_rejected_without_compile():  # PAPER-V03
+    ok, rep, b = check(
+        files(**{"sections/intro.tex": INTRO.replace("datasets", "datasets (95.7\\% F1)")})
+    )
+    assert not ok and rep["stage"] == "numbers" and b.calls == []
+    assert rep["failures"] == ["number: number '95.7' at sections/intro.tex:2"]
+
+
+def test_undefined_citation_rejected_with_file_and_line():  # PAPER-V04
+    ok, rep, b = check(files(**{"sections/intro.tex": INTRO + "As shown \\cite{ghost2021}.\n"}))
+    assert not ok and rep["stage"] == "citations" and b.calls == []
+    assert rep["failures"] == ["citation: citation_undefined 'ghost2021' at sections/intro.tex:3"]
+
+
+def test_defined_but_not_whitelisted_citation_rejected():
+    ok, rep, _ = check(files(**{"sections/intro.tex": INTRO + "Also \\citet{other2019}.\n"}))
+    assert not ok and "citation_not_whitelisted 'other2019'" in rep["failures"][0]
+
+
+def test_inherited_defects_do_not_block_unrelated_edits():
+    bad = INTRO + "Prior work \\cite{ghost2021} got 77.7 and Fig.~\\ref{fig:none}.\n"
+    parent = files(**{"sections/intro.tex": bad})
+    b = Builder(undefined_citations=["ghost2021"], undefined_refs=["fig:none"])
+    ok, rep, _ = check(
+        files(**{"sections/intro.tex": bad.replace("improves", "lifts")}), parent=parent, builder=b
+    )
+    assert ok, rep
+    b2 = Builder(undefined_citations=["ghost2021", "fresh"])
+    ok, rep, _ = check(
+        files(**{"sections/intro.tex": bad.replace("improves", "lifts")}), parent=parent, builder=b2
+    )
+    assert (
+        not ok
+        and rep["stage"] == "compile"
+        and rep["failures"] == ["compile: undefined citation fresh"]
+    )
+
+
+@pytest.mark.parametrize(
+    "extra,needle",
+    [
+        ("\\includegraphics[width=2cm]{fig/missing}\n", "fig/missing not found"),
+        ("See \\ref{sec:nope}.\n", "\\ref{sec:nope} has no \\label"),
+    ],
+)
+def test_figure_and_ref_targets(extra, needle):
+    ok, rep, _ = check(files(**{"sections/intro.tex": INTRO + extra}))
+    assert not ok and rep["stage"] == "figures" and needle in rep["failures"][0]
+    ok, _, _ = check(
+        files(
+            **{
+                "sections/intro.tex": INTRO + extra,
+                "fig/missing.pdf": "%PDF",
+                "sections/more.tex": "\\label{sec:nope}",
+            }
+        )
+    )
+    assert ok
+
+
+@pytest.mark.parametrize(
+    "main,needle",
+    [
+        (
+            MAIN.replace("\\input{sections/intro}\n", ""),
+            "section sections/intro no longer included",
+        ),
+        (
+            MAIN.replace("\\begin{abstract}\n", "").replace("\\end{abstract}\n", ""),
+            "abstract environment removed",
+        ),
+        (MAIN.replace("\\end{abstract}\n", ""), "unbalanced \\end{document}"),
+    ],
+)
+def test_structure(main, needle):
+    ok, rep, _ = check(files(**{"main.tex": main}), max_diff_ratio=1)
+    assert not ok and rep["stage"] == "structure" and needle in rep["failures"][0], rep
+
+
+def test_diff_size_limit():
+    cand = files(**{"sections/intro.tex": INTRO.replace("improves", "lifts")})
+    assert check(cand)[0]
+    ok, rep, b = check(cand, max_diff_ratio=0.05)
+    assert not ok and rep["stage"] == "diff" and rep["diff_ratio"] == 0.1 and b.calls == []
+
+
+def test_compile_failures():
+    cand = files(**{"sections/intro.tex": INTRO.replace("improves", "lifts")})
+    ok, rep, _ = check(cand, builder=Builder(ok=False, errors=["! Undefined control sequence."]))
+    assert not ok and rep["failures"] == ["compile: failed: ! Undefined control sequence."]
+    ok, rep, _ = check(cand, builder=Builder(ok=False, timed_out=True), build_timeout=5)
+    assert not ok and rep["failures"] == ["compile: timed out after 5s"]
+    ok, rep, _ = check(cand, builder=Builder(chktex_warnings=["Warning 24 in main.tex line 3"]))
+    assert ok and rep["warnings"] == ["Warning 24 in main.tex line 3"]
+    ok, rep, b = check(cand, compile=False)
+    assert ok and b.calls == [] and "build" not in rep
+
+
+def test_normalize_config(tmp_path):
+    r = PaperIntegrityGuard.normalize_config({}, base_dir=tmp_path)
+    assert (
+        r["cache_dir"] == str((tmp_path / ".paper_cache").resolve()) and r["max_diff_ratio"] == 0.3
+    )
+    for bad in ({"max_diff_ratio": 1.5}, {"compile": "yes"}, {"image": 3}, {"nope": 1}):
+        with pytest.raises(ConfigurationError):
+            PaperIntegrityGuard.normalize_config(bad, base_dir=tmp_path)

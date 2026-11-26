@@ -1,0 +1,35 @@
+.venv
+.venvs
+local_runs
+.cache
+**/__pycache__
+**/*.pyc
+.env
+.env.*
+!.env.example
+.git
+tests
+docs/*
+!docs/zh/
+docs/zh/*
+!docs/zh/how-to/
+docs/zh/how-to/*
+!docs/zh/how-to/tree-exploration.md
+
+examples/**/*.local.yaml
+examples/cannbench_operator/grading.ssh.yaml
+**/.paper_cache
+
+# Historical research trees and local workflow records are outside the image context.
+/CO-RSI
+/RSI
+/.agents
+/.worktrees
+/.projects
+/resources
+
+/containers/cannbench/credentials.env
+
+# Research and host run directories are mounted by explicit Compose workflows.
+/experiments
+/runs

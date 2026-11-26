@@ -1,0 +1,7 @@
+\section{Conclusion}\label{sec:conclusion}
+
+We presented norm-guided token pruning, a training-free way to shorten passage sequences inside a dense retriever.
+Keeping 35\% of the tokens gives a $1.3\times$ speedup on long documents of 32768 tokens with an average recall@10
+loss of 0.6 points. Because the method changes neither the index nor the query encoder, it can be added to an
+existing retrieval system without re-encoding queries. Future work includes learning the keep ratio per document
+and combining pruning with efficient attention.

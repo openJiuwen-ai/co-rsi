@@ -1,0 +1,16 @@
+id: gepa
+evolution:
+  strategy: gepa
+  edit_budget: 4
+  max_evidence_chars: 30000
+training: null
+orchestrator:
+  config:
+    num_epochs: 1
+    reflection_minibatch_size: 3
+    skip_perfect_score: true
+    acceptance_criterion: strict_improvement
+    candidate_selection_strategy: pareto
+    max_evidence_chars: 24000
+    seed: 42
+    use_merge: false

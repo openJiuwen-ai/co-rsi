@@ -1,0 +1,5 @@
+{
+  "experiments/harness-method-comparison/datasets/sampled/searchqa.yaml": "benchmark:\n  name: searchqa\n  source: skillopt2000\n  scoring: text_em_f1\n  seed: 42\n  counts:\n    train: 32\n    val: 16\n    test: 32\n",
+  "experiments/harness-method-comparison/methods/component.yaml": "id: component\nevolution:\n  strategy: component_rca\n  edit_budget: 6\n  max_evidence_chars: 120000\ntraining:\n  num_epochs: 1\n  batch_size: 20\n",
+  "experiments/transfer/methods/component.yaml": "id: component\nevolution:\n  strategy: component_rca\n  edit_budget: 6\n  max_evidence_chars: 120000\ntraining:\n  num_epochs: 1\n  batch_size: 20\n"
+}

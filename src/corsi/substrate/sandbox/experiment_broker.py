@@ -1,0 +1,421 @@
+# coding: utf-8
+# Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
+"""Broker service for Harness Tasks and their model gateways."""
+
+import base64
+import json
+import os
+import secrets
+import threading
+import time
+from contextvars import ContextVar
+from copy import deepcopy
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+
+from corsi.substrate.configuration import fields, integer, number, text
+from corsi.substrate.sandbox.broker import Broker, BrokerUncertain, validate_request
+from corsi.substrate.sandbox.docker_api import DockerAPI, DockerError
+from corsi.substrate.sandbox.payload import (
+    TRANSPORT,
+    audit_from_logs,
+    decode_files,
+    validate_call_budget,
+)
+from corsi.substrate.sandbox.service import handler
+
+RESPONSES_ENTRYPOINT = "corsi.substrate.sandbox.responses_gateway"
+MINIAGENT_GATEWAY_ENTRYPOINT = "corsi.substrate.sandbox.miniagent_gateway"
+# Existing containers retain the entrypoint recorded when they were created.
+RESPONSES_STOP_ENTRYPOINTS = (
+    ("-m", RESPONSES_ENTRYPOINT),
+    ("-m", MINIAGENT_GATEWAY_ENTRYPOINT),
+    ("-m", "corsi.adapters.broker.responses_gateway"),
+)
+CAPABILITIES = (
+    "jiuwenswarm_source_artifact",
+    "jiuwenswarm_worker",
+    "jiuwenswarm_sse", "physical_max_calls", "responses_sse", "responses_tool_policy",
+    "codex_source_artifact", "dsh_source_artifact", "messages_sse", "pi_source_artifact", "pi_chat_sse", "claude_messages",
+    "independent_miniagent_call_budget",
+    "native_worker_v1",
+    "miniagent_workspace_worker",
+    "miniagent_task_gateway",
+    "native_worker_responses",
+    "native_session_v1",
+)
+_policy = ContextVar("corsi_gateway_policy", default=None)
+
+
+class GatewayEngine(DockerAPI):
+    def __init__(self, engine=None):
+        self.delegate = engine if engine is not None else DockerAPI()
+
+    def request(self, method, path, body=None, **kwargs):
+        if (
+            method == "POST"
+            and path.startswith("/containers/create?")
+            and body.get("Labels", {}).get("corsi.role") == "gateway"
+        ):
+            from corsi.agents.miniagent.profiles.benchmark_runtime import model_gateway
+
+            body = deepcopy(body)
+            policy = _policy.get() or {}
+            module = {
+                "responses": RESPONSES_ENTRYPOINT,
+                "miniagent": MINIAGENT_GATEWAY_ENTRYPOINT,
+                "messages": "corsi.substrate.sandbox.messages_gateway",
+            }.get(policy.get("wire_api"))
+            if module is not None:
+                body["Entrypoint"] = [
+                    "/opt/corsi-env/bin/python",
+                    "-B",
+                    "-u",
+                    "-m",
+                    module,
+                ]
+            else:
+                body["Entrypoint"] = [
+                    "/opt/corsi-env/bin/python",
+                    "-B",
+                    "-u",
+                    "-c",
+                    Path(model_gateway.__file__).read_text(),
+                ]
+            if _policy.get() is not None:
+                body["Env"] = [v for v in body["Env"] if not v.startswith("CORSI_GATEWAY_CONFIG=")]
+                body["Env"].append("CORSI_GATEWAY_CONFIG=" + json.dumps(_policy.get()))
+        return self.delegate.request(method, path, body, **kwargs)
+
+
+def encoded_audit(audit):
+    return {"corsi-gateway-audit.json": base64.b64encode(json.dumps(audit).encode()).decode()}
+
+
+def pending(audit):
+    return [r for r in audit["records"] if r.get("error") == "incomplete model request"]
+
+
+class ExperimentBroker(Broker):
+    settlement_seconds = 30
+
+    def __init__(self, *args, engine=None, **kwargs):
+        super().__init__(*args, engine=GatewayEngine(engine), **kwargs)
+
+    def task_mounts(self, request):
+        payload = decode_files(request["files"]).get("corsi-task-request.json")
+        if payload is not None:
+            task = json.loads(payload)
+            from corsi.agents.registry import harness, resolve
+
+            selected = harness(task.get("backend", "miniagent"))
+            if selected.artifact_mounts:
+                return resolve(selected.artifact_mounts)(task.get("source_artifact"))
+        return super().task_mounts(request)
+
+    def health(self):
+        self.engine.json("GET", "/version")
+        return dict(
+            transport=TRANSPORT,
+            capabilities=list(CAPABILITIES),
+            gateway_max_calls={name: policy["max_calls"] for name, policy in self.gateways.items()},
+            gateway_worker_max_calls={
+                name: policy.get("worker_max_calls", policy["max_calls"])
+                for name, policy in self.gateways.items()
+            },
+        )
+
+    def create(self, request):
+        validate_request(request)
+        gateway = deepcopy(self.gateways[request["gateway_ref"]])
+        worker_cap = gateway.pop("worker_max_calls", gateway["max_calls"])
+        worker_timeout = gateway.pop("worker_timeout", gateway["timeout"])
+        files = decode_files(request["files"])
+        if "corsi-task-request.json" in files:
+            task = json.loads(files["corsi-task-request.json"])
+            options = task["config"]
+            from corsi.agents.registry import harness
+
+            backend = task.get("backend", "miniagent")
+            selected = harness(backend)
+            native_worker = task.get("worker") is True or (
+                backend == "miniagent" and task.get("worker_operation") is not None
+            )
+            worker = native_worker or task.get("worker_operation") is not None
+            if worker and selected.worker is None:
+                raise ValueError("Unsupported container Worker backend")
+            if worker:
+                gateway["timeout"] = worker_timeout
+                gateway.pop("web", None)
+            if selected.wire_api == "chat_completions" and selected.uses_max_turns and (
+                type(task.get("max_turns")) is not int or task["max_turns"] <= 0
+            ):
+                raise ValueError("Task max_turns must be a positive integer")
+            logical_steps = task.get("max_turns") if backend == "miniagent" and not worker else None
+            physical_default = (
+                gateway["max_calls"] if logical_steps is not None else task.get("max_turns")
+            )
+            max_calls = task.get("max_calls", physical_default)
+            validate_call_budget(logical_steps, max_calls, worker_cap if worker else gateway["max_calls"])
+            max_tokens = options["max_tokens"]
+            if type(max_tokens) is not int or not 0 < max_tokens <= gateway["llm"]["max_tokens"]:
+                raise ValueError("Task exceeds configured Broker max_tokens")
+            if options["model_name"] != gateway["llm"]["model_name"]:
+                raise ValueError("Task and Broker model identities differ")
+            native_session = worker and backend == "jiuwenswarm" and task.get("native_session") is True
+            if not native_session and options.get("reasoning_effort") != gateway["llm"].get("reasoning_effort"):
+                raise ValueError("Task and Broker reasoning policies differ")
+            stream = task.get("upstream_stream", False)
+            if type(stream) is not bool or (selected.wire_api == "messages" and not stream):
+                raise ValueError("Invalid Task transport policy")
+            if not selected.container_entry:
+                raise ValueError("Unsupported Task backend")
+            gateway["wire_api"] = selected.wire_api
+            if backend == "claude":
+                gateway["claude_messages"] = True
+            if worker:
+                from corsi.adapters.shared.worker_options import worker_wire_api
+
+                gateway["wire_api"] = worker_wire_api(
+                    backend, options.get("model_api", "auto"), options["model_name"]
+                )
+            if gateway["wire_api"] == "responses":
+                if native_worker:
+                    gateway["worker_responses"] = True
+                    gateway["llm"]["model_name"] = options["model_name"].removeprefix("openai/")
+                allow_web_search = task.get("allow_web_search", False)
+                if type(allow_web_search) is not bool:
+                    raise ValueError("allow_web_search must be boolean")
+                gateway["allow_web_search"] = allow_web_search
+            gateway.update(max_calls=max_calls, upstream_stream=stream)
+            if backend == "miniagent":
+                from corsi.substrate.sandbox.miniagent_gateway import model_protocol
+
+                gateway["llm"]["model_api"] = options.get("model_api", selected.wire_api)
+                expected = model_protocol(gateway["llm"])
+                if options.get("protocol", expected) != expected:
+                    raise ValueError("MiniAgent Task and Broker model protocols differ")
+                gateway["wire_api"] = "miniagent"
+                gateway["retry_upstream_timeout"] = True
+            if selected.chat_sse_capability:
+                gateway["downstream_sse"] = True
+            gateway["llm"]["max_tokens"] = options["max_tokens"]
+        token = _policy.set(gateway)
+        try:
+            return dict(
+                super().create(request),
+                corsi_transport=TRANSPORT,
+                corsi_capabilities=list(CAPABILITIES),
+            )
+        finally:
+            _policy.reset(token)
+
+    def _capture_interrupted_task(self, record):
+        if "result" in record or "interrupted_task_logs" in record:
+            return False
+        try:
+            self._owned(record, "task")
+            name = record["resources"]["task"]
+            raw = self.engine.request("GET", f"/containers/{name}/logs?stdout=1&stderr=0")
+            if len(raw) <= 8 * 1024 * 1024:
+                record["interrupted_task_logs"] = base64.b64encode(raw).decode()
+                return True
+        except (DockerError, BrokerUncertain, ValueError):
+            pass
+        return False
+
+    def logs(self, run_id, execution_id):
+        with self._lock(run_id, execution_id):
+            _, record = self._load(run_id, execution_id)
+            result = super().logs(run_id, execution_id)
+            result["interrupted_task_logs"] = record.get("interrupted_task_logs")
+            return result
+
+    def _stop_responses_gateway(self, record):
+        gateway = self._owned(record, "gateway")
+        entrypoint = gateway.get("Config", {}).get("Entrypoint") or []
+        if tuple(entrypoint[-2:]) not in RESPONSES_STOP_ENTRYPOINTS:
+            return False
+        if gateway["State"].get("Running"):
+            name = record["resources"]["gateway"]
+            try:
+                # SIGTERM lets the SDK exchange close and the gateway publish
+                # its final audit. Docker bounds the grace before force stop.
+                self.engine.request("POST", f"/containers/{name}/stop?t=3")
+            except DockerError as error:
+                if error.status != 304:
+                    raise
+        return True
+
+    def _interrupted_gateway_audit(self, record):
+        self._stop_responses_gateway(record)
+        return super()._interrupted_gateway_audit(record)
+
+    def _capture_interrupted_gateway_audit(self, record):
+        if "result" not in record:
+            task_saved = self._capture_interrupted_task(record)
+            return super()._capture_interrupted_gateway_audit(record) or task_saved
+        if "settlement_deadline" not in record or record.get("settlement_complete"):
+            return False
+        try:
+            if not self._stop_responses_gateway(record):
+                return False
+            record["result"]["audit"] = super()._interrupted_gateway_audit(record)
+            record["settlement_complete"] = True
+        except (DockerError, BrokerUncertain, ValueError):
+            record["audit_missing"] = True
+        return True
+
+    def wait(self, run_id, execution_id):
+        with self._lock(run_id, execution_id):
+            observation = super().wait(run_id, execution_id)
+            if "result" not in observation:
+                return observation
+            key, record = self._load(run_id, execution_id)
+            if record.get("settlement_complete") or record.get("cleanup_confirmed"):
+                return observation
+            audit = json.loads(decode_files(record["result"]["audit"])["corsi-gateway-audit.json"])
+            if pending(audit):
+                record.setdefault("settlement_deadline", time.time() + self.settlement_seconds)
+                self._owned(record, "gateway")
+                raw = self.engine.request(
+                    "GET",
+                    f"/containers/{record['resources']['gateway']}/logs?stdout=1&stderr=0&tail=1",
+                )
+                audit = json.loads(decode_files(audit_from_logs(raw))["corsi-gateway-audit.json"])
+            if pending(audit) and time.time() < record["settlement_deadline"]:
+                record["result"]["audit"] = encoded_audit(audit)
+                self._save(key, record)
+                return dict(
+                    self._view(record),
+                    settling=True,
+                    settlement_deadline=record["settlement_deadline"],
+                )
+            if pending(audit) and self._stop_responses_gateway(record):
+                saved = super()._interrupted_gateway_audit(record)
+                audit = json.loads(decode_files(saved)["corsi-gateway-audit.json"])
+            for row in pending(audit):
+                row.update(
+                    error="Model request unsettled after Target exit",
+                    error_kind="unsettled",
+                    error_stage="target_exit",
+                )
+            # Only billing evidence changes. Task output/exit/deadline remain fixed.
+            record["result"]["audit"] = encoded_audit(audit)
+            record["settlement_complete"] = True
+            self._save(key, record)
+            return dict(self._view(record), result=record["result"])
+
+
+def expire(broker, stopped):
+    """Use the original lifecycle; retain only stopped tasks' billing grace."""
+    while not stopped.wait(0.2):
+        for path in broker.directory.glob("*.json"):
+            record = {}
+            try:
+                record = json.loads(path.read_text())
+                if record["cleanup_confirmed"] or time.time() < record["deadline"]:
+                    continue
+                scope = record["run_id"], record["execution_id"]
+                if record["status"] in ("running", "starting", "finished"):
+                    result = broker.wait(*scope)
+                    if "result" not in result:
+                        continue
+                broker.delete(*scope)
+            except Exception:
+                try:
+                    if record.get("deadline", float("inf")) <= time.time():
+                        broker.delete(record["run_id"], record["execution_id"])
+                except Exception:
+                    pass
+
+
+def configuration(path):
+    import yaml
+
+    value = fields(yaml.safe_load(Path(path).read_text()), {}, ("images", "model"))
+    if not isinstance(value["images"], (list, dict)) or not value["images"]:
+        raise ValueError("Broker images must be a nonempty list or image mapping")
+    for image in value["images"]:
+        text(image, "images")
+    if isinstance(value["images"], dict):
+        for image in value["images"].values():
+            text(image, "images")
+    model = fields(
+        value["model"],
+        {
+            "web_api_key_env": None, "web_fetch_url_env": None, "web_search_url_env": None,
+        },
+        (
+            "api_key_env",
+            "base_url_env",
+            "model_env",
+            "max_tokens",
+            "max_calls",
+            "reasoning_effort",
+            "timeout",
+        ),
+    )
+    for key in ("api_key_env", "base_url_env", "model_env", "reasoning_effort"):
+        text(model[key], key)
+    for key in ("max_tokens", "max_calls"):
+        integer(model[key], key, 1)
+    number(model["timeout"], "timeout")
+    llm = {
+        key: os.environ[model[env]]
+        for key, env in (
+            ("api_key", "api_key_env"),
+            ("base_url", "base_url_env"),
+            ("model_name", "model_env"),
+        )
+    }
+    from corsi.adapters.shared.native_options import miniagent_web
+
+    web = miniagent_web(model)
+    llm.update(max_tokens=model["max_tokens"], reasoning_effort=model["reasoning_effort"])
+    return value["images"], {
+        llm["model_name"]: dict(llm=llm, max_calls=model["max_calls"], timeout=model["timeout"], web=web)
+    }
+
+
+def main():
+    local_policy = os.environ.get("CORSI_BROKER_LOCAL_POLICY")
+    if local_policy:
+        policy = json.loads(Path(local_policy).read_text())
+        images, gateways = policy["images"], policy["gateways"]
+    else:
+        images, gateways = configuration(
+            os.environ.get("CORSI_BROKER_CONFIG", "/opt/corsi-build/config/broker.yaml")
+        )
+    secret_file = Path(os.environ["CORSI_BROKER_SECRET_FILE"])
+    secret_file.parent.mkdir(parents=True, exist_ok=True)
+    if not secret_file.exists():
+        descriptor = os.open(secret_file, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        with os.fdopen(descriptor, "w") as stream:
+            stream.write(secrets.token_urlsafe(48))
+            stream.flush()
+            os.fsync(stream.fileno())
+    expected_engine = os.environ.get("CORSI_BROKER_ENGINE_ID")
+    if expected_engine and DockerAPI().json("GET", "/info").get("ID") != expected_engine:
+        raise RuntimeError("Broker socket points to a different Docker Engine")
+    broker = ExperimentBroker(
+        os.environ.get("CORSI_BROKER_STATE", "/state"),
+        secret_file.read_text().strip(),
+        gateways,
+        images,
+    )
+    stopped = threading.Event()
+    watcher = threading.Thread(target=expire, args=(broker, stopped), daemon=True)
+    watcher.start()
+    try:
+        with ThreadingHTTPServer(
+            (os.environ.get("CORSI_BROKER_BIND", "127.0.0.1"), 8081), handler(broker)
+        ) as server:
+            server.serve_forever()
+    finally:
+        stopped.set()
+        watcher.join(timeout=10)
+
+
+if __name__ == "__main__":
+    main()

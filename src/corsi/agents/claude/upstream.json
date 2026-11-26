@@ -1,0 +1,8 @@
+{
+  "sdk_repository": "https://github.com/anthropics/claude-agent-sdk-python",
+  "sdk_tag": "v0.2.189",
+  "sdk_commit": "6c1b03f920981a5e93efae884a31fadbfabb9418",
+  "sdk_package": "claude-agent-sdk",
+  "sdk_version": "0.2.189",
+  "cli_version": "2.1.332"
+}

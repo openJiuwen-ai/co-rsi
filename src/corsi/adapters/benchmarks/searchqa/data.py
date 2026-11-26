@@ -1,0 +1,307 @@
+# coding: utf-8
+# Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
+"""The pinned 2,000-task SkillOpt SearchQA export used by FlashRSI experiments."""
+
+import random
+from pathlib import Path
+
+from corsi.adapters.benchmarks.pinned_data import digest, encode, fetch_sources, full_pool
+from corsi.substrate.json_io import load_json_strict
+from corsi.substrate.storage._archive_storage import read_regular
+
+PREFIX = (
+    "Answer the question using the supplied context. Return only the short answer.\n\nContext:\n"
+)
+SEPARATOR = "\n\nQuestion:\n"
+ROLES = {"train": "train", "val": "dev", "test": "test"}
+SCORERS = ("skillopt_hard_f1", "text_em_f1")
+
+
+def definition():
+    return load_json_strict((Path(__file__).parent / "assets/source.json").read_bytes())
+
+
+def local_definition():
+    return dict(benchmark="searchqa", input_format="SkillOpt SearchQA supplied context")
+
+
+def sources(cache, *, offline=False, cancelled=lambda: False):
+    return fetch_sources(definition(), cache, offline=offline, cancelled=cancelled)
+
+
+def required_text(value, field):
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"Invalid QA {field}")
+    return value
+
+
+def answer_list(value, *, allow_empty=False):
+    if not isinstance(value, list) or (not value and not allow_empty):
+        raise ValueError("Expected a list of QA answers")
+    return [required_text(item, "answer") for item in value]
+
+
+def task_from_row(row, scoring):
+    prompt = required_text(row.get("input"), "input")
+    context, separator, question = prompt[len(PREFIX):].rpartition(SEPARATOR)
+    if not prompt.startswith(PREFIX) or not separator or not context.strip() or not question.strip():
+        raise ValueError("Invalid SearchQA supplied-context prompt")
+    return dict(
+        task_id=required_text(row.get("id"), "id"),
+        group=digest(" ".join(question.split()).casefold().encode()),
+        prompt=prompt,
+        expected=encode(answer_list(row.get("answers"))).decode(),
+        grading=scoring,
+    )
+
+
+def build(raw, *, counts, seed, scoring="skillopt_hard_f1"):
+    from corsi.compatibility import SPLITS, aliases
+
+    counts = aliases(counts, SPLITS)
+    source = definition()
+    if full_pool(counts):
+        counts = {role: source["counts"][native] for role, native in ROLES.items()}
+    if set(counts) != set(ROLES) or any(type(n) is not int or n < 1 for n in counts.values()):
+        raise ValueError("SearchQA needs positive Train/Validation/Test counts")
+    if type(seed) is not int or scoring not in SCORERS:
+        raise ValueError("Invalid SearchQA sampling seed or scoring protocol")
+    blobs = {name: read_regular(raw, name) for name in source["files"]}
+    if any(digest(blobs[name]) != entry["sha256"] for name, entry in source["files"].items()):
+        raise ValueError("SearchQA raw source checksum mismatch")
+    upstream = load_json_strict(blobs["manifest.json"])
+    pools, ids, questions = {}, set(), set()
+    for role, native in ROLES.items():
+        name = native + ".jsonl"
+        if upstream["metadata"]["sha256." + native] != digest(blobs[name]):
+            raise ValueError("SearchQA upstream manifest differs from source bytes")
+        pool = []
+        for line in blobs[name].decode("utf-8").splitlines():
+            row = load_json_strict(line)
+            if (
+                not isinstance(row, dict)
+                or set(row) != {"id", "input", "answers", "grader", "metadata"}
+                or row["grader"] != "qa"
+                or row["metadata"] != {"task_type": "searchqa"}
+                or not isinstance(row["id"], str)
+                or not row["id"].strip()
+                or not isinstance(row["input"], str)
+                or not row["input"].startswith(PREFIX)
+                or not isinstance(row["answers"], list)
+                or not row["answers"]
+                or any(not isinstance(a, str) or not a.strip() for a in row["answers"])
+            ):
+                raise ValueError("Invalid SearchQA source row")
+            context, separator, question = row["input"][len(PREFIX) :].rpartition(SEPARATOR)
+            if (
+                not separator
+                or not context.strip()
+                or not question.strip()
+                or PREFIX + context + SEPARATOR + question != row["input"]
+            ):
+                raise ValueError("SearchQA prompt cannot be reconstructed losslessly")
+            question_id = digest(" ".join(question.split()).casefold().encode())
+            if row["id"] in ids or question_id in questions:
+                raise ValueError("Duplicate SearchQA ID or question across source pools")
+            ids.add(row["id"])
+            questions.add(question_id)
+            pool.append(
+                dict(
+                    task_id=row["id"],
+                    group=question_id,
+                    prompt=row["input"],
+                    expected=encode(row["answers"]).decode(),
+                    grading=scoring,
+                )
+            )
+        if len(pool) != source["counts"][native] or counts[role] > len(pool):
+            raise ValueError("SearchQA source or selected count mismatch")
+        indices = (
+            sorted(random.Random(seed).sample(range(len(pool)), counts[role]))
+            if counts[role] < len(pool)
+            else range(len(pool))
+        )
+        pools[role] = [pool[index] for index in indices]
+    files = {
+        role + ".jsonl": b"\n".join(encode(row) for row in rows) + b"\n"
+        for role, rows in pools.items()
+    }
+    manifest = dict(
+        schema_version=1,
+        dataset="searchqa",
+        source=source,
+        counts=counts,
+        seed=seed,
+        scoring=scoring,
+        native_roles=ROLES,
+        selection="sorted-random-sample-indices-v1",
+        members={role: [row["task_id"] for row in rows] for role, rows in pools.items()},
+        sha256={name: digest(data) for name, data in files.items()},
+    )
+    return manifest, files, blobs
+
+
+def write_dataset(destination, raw, **options):
+    manifest, files, blobs = build(raw, **options)
+    root = Path(destination)
+    root.mkdir(exist_ok=False)
+    (root / "raw").mkdir()
+    for name, payload in blobs.items():
+        (root / "raw" / name).write_bytes(payload)
+    for name, payload in files.items():
+        (root / name).write_bytes(payload)
+    (root / "manifest.json").write_bytes(encode(manifest))
+    return manifest
+
+
+def verify_dataset(manifest_path):
+    root = Path(manifest_path).parent
+    manifest = load_json_strict(read_regular(root, Path(manifest_path).name))
+    if not isinstance(manifest, dict) or not isinstance(manifest.get("counts"), dict):
+        raise ValueError("Invalid SearchQA manifest")
+    expected, files, _ = build(
+        root / "raw",
+        counts=manifest["counts"],
+        seed=manifest.get("seed"),
+        scoring=manifest.get("scoring"),
+    )
+    from corsi.compatibility import verify_dataset_contents
+
+    return verify_dataset_contents(root, manifest, expected, files, "SearchQA")
+
+
+SPLITS = ("train", "val", "test")
+SELECTION = "supplied-order-v1"
+
+
+def resolve_splits(benchmark, base_dir):
+    options = benchmark.get("options")
+    files = options.get("splits") if isinstance(options, dict) else None
+    if not isinstance(files, dict):
+        return
+    options["splits"] = {
+        split: str((base_dir / required_text(path, f"{split} path")).resolve())
+        for split, path in files.items()
+    }
+
+
+def validate(config):
+    options = config.get("options")
+    files = options.get("splits") if isinstance(options, dict) else None
+    if not isinstance(files, dict) or "test" not in files or files.keys() - set(SPLITS):
+        raise ValueError("Local QA requires options.splits.test and accepts train and val")
+    if "train" in files and "val" not in files:
+        raise ValueError("Local QA with Train requires a Validation file")
+    for split, path in files.items():
+        required_text(path, f"{split} path")
+
+
+def _rows(payload):
+    # JSONL uses LF as the record separator. Unicode separators may be part
+    # of the JSON strings, and the JSON parser accepts CR in CRLF records.
+    for line in payload.decode("utf-8").split("\n"):
+        if line.strip():
+            row = load_json_strict(line)
+            if not isinstance(row, dict):
+                raise ValueError("QA JSONL rows must be objects")
+            yield row
+
+
+def counts_for(config):
+    """Derive absent counts for scheduling without changing the supplied members."""
+    validate(config)
+    if "counts" not in config:
+        paths = config["options"]["splits"]
+        config["counts"] = {
+            split: sum(1 for _ in _rows(_read(paths[split]))) if split in paths else 0
+            for split in SPLITS
+        }
+    config.setdefault("seed", 0)
+    counts = config["counts"]
+    if (
+        not isinstance(counts, dict) or counts.keys() != set(SPLITS)
+        or any(type(n) is not int or n < 0 for n in counts.values())
+        or {split for split, n in counts.items() if n} != config["options"]["splits"].keys()
+        or type(config["seed"]) is not int
+    ):
+        raise ValueError("Local QA counts must match the supplied split files")
+    return counts
+
+
+def _read(path):
+    path = Path(path)
+    return read_regular(path.parent, path.name)
+
+
+def build_local(files, scoring, *, cancelled):
+    """Build in memory so invalid input fails before the dataset is written."""
+    members, inputs, payloads, seen_ids, seen_groups = {}, {}, {}, set(), set()
+    for split in SPLITS:
+        if split not in files:
+            continue
+        payload = _read(files[split])
+        inputs[split] = dict(sha256=digest(payload))
+        tasks = []
+        for row in _rows(payload):
+            if cancelled():
+                raise InterruptedError("QA preparation cancelled")
+            task = task_from_row(row, scoring)
+            if task["task_id"] in seen_ids or task["group"] in seen_groups:
+                raise ValueError("Duplicate QA task ID or question across supplied splits")
+            seen_ids.add(task["task_id"])
+            seen_groups.add(task["group"])
+            tasks.append(task)
+        if not tasks:
+            raise ValueError(f"QA {split} split is empty")
+        members[split] = [task["task_id"] for task in tasks]
+        payloads[f"{split}.jsonl"] = b"".join(encode(task) + b"\n" for task in tasks)
+    source = local_definition()
+    manifest = dict(
+        schema_version=1, dataset=source["benchmark"].lower(),
+        selection=SELECTION, scoring=scoring, source=source,
+        counts={split: len(ids) for split, ids in members.items()},
+        members=members, inputs=inputs,
+        sha256={name: digest(payload) for name, payload in payloads.items()},
+    )
+    return manifest, payloads
+
+
+def write_local_dataset(destination, manifest, payloads):
+    root = Path(destination)
+    root.mkdir(exist_ok=False)
+    for name, payload in payloads.items():
+        (root / name).write_bytes(payload)
+    (root / "manifest.json").write_bytes(encode(manifest))
+    return manifest
+
+
+def verify_local_dataset(path, scoring):
+    """Verify the frozen bytes and return the validated rows in file order."""
+    manifest = load_json_strict(_read(path))
+    if (
+        not isinstance(manifest, dict)
+        or manifest.get("schema_version") != 1
+        or manifest.get("selection") != SELECTION
+        or manifest.get("dataset") != "searchqa"
+        or manifest.get("scoring") != scoring
+    ):
+        raise ValueError("QA dataset manifest has an unsupported format or scorer")
+    members, checksums = manifest.get("members"), manifest.get("sha256")
+    if (
+        not isinstance(members, dict) or "test" not in members or members.keys() - set(SPLITS)
+        or not isinstance(checksums, dict) or checksums.keys() != {f"{split}.jsonl" for split in members}
+    ):
+        raise ValueError("Invalid QA dataset membership or files")
+    splits = {}
+    for split in members:
+        name = f"{split}.jsonl"
+        payload = _read(Path(path).parent / name)
+        if digest(payload) != checksums[name]:
+            raise ValueError("QA dataset split checksum mismatch")
+        rows = list(_rows(payload))
+        if [row.get("task_id") for row in rows] != members[split]:
+            raise ValueError("QA dataset membership changed")
+        splits[split] = rows
+    if manifest.get("counts") != {split: len(items) for split, items in members.items()}:
+        raise ValueError("QA dataset counts changed")
+    return manifest, splits

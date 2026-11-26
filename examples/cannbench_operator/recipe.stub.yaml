@@ -1,0 +1,74 @@
+schema_version: 1
+name: cannbench-operator-stub
+# 只用来验证平台流程：不启动 agent、不连 NPU、不跑官方评测。
+# target 与 grader 都是确定性 stub，分数没有意义。
+target:
+  source: ./seed
+  include:
+  - brief.md
+  exclude: []
+  adapter:
+    module: corsi.adapters.targets.cannbench.cannforge
+    name: CannforgeAgent
+    config:
+      dataset_root: /opt/cann-bench
+      mode: stub
+      timeout: 60
+scope:
+  editable:
+  - brief.md
+  readonly: []
+  no_access: []
+orchestrator:
+  use: default
+  config: {}
+  operators:
+    select:
+      use: greedy_best
+    rollout:
+      use: full_or_random_sampler
+    diagnose:
+      use: raw_passthrough
+    optimize:
+      use: direct_llm_patch
+      config:
+        objective: 只改 brief.md。当前是 stub 流程验证，不需要真实改动。
+    filter:
+      use: syntax_check
+      config:
+        required_entries:
+          brief.md: true
+    gate:
+      use: simple_hillclimb_gate
+loop:
+  max_attempts: 0
+  run_seed: 0
+  stage_timeout: 600
+  max_retries: 0
+  total_timeout: 900
+  budget:
+    token_limit: null
+    cost_limit: null
+evaluation:
+  benchmark:
+    module: corsi.adapters.benchmarks.cannbench.benchmark
+    name: CannBenchOperators
+    config:
+      dataset_root: /opt/cann-bench
+      levels:
+      - 1
+      - 2
+      train: 1
+      val: 2
+      test: 1
+      seed: 0
+      mode: stub
+  primary_metric: score
+  repetitions: 1
+  execution_timeout: 60
+  grading_timeout: 60
+  total_timeout: 300
+  recovery:
+    max_retries: 0
+    initial_delay: 1
+    max_delay: 30

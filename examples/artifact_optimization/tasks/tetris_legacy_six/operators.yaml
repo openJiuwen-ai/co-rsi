@@ -1,0 +1,48 @@
+# Recipe fragment. Add the task-owned Target, Benchmark and required delivery checks.
+# Paths below are for the original managed Linux runtime, not the Windows host.
+orchestrator:
+  use: artifact_group
+  config:
+    num_agents: 6
+    optimization_workers: 6
+    persistent_sessions: true
+    seed: 0
+  operators:
+    select: {use: greedy_best}
+    rollout: {use: full_or_random_sampler}
+    diagnose: {use: raw_passthrough}
+    optimize:
+      use: artifact_single_session
+      config:
+        timeout: 1900  # Outer supervision includes native shutdown and history verification.
+        session:
+          directory: /work/sessions
+          scope_id: tetris-legacy-six-new-run
+          backend: jiuwenswarm
+          model: DeepSeek-V4.1-Flash-1017
+          # Replace with SHA-256 of the frozen task inputs before preparing a run.
+          input_fingerprint: REPLACE_WITH_FROZEN_TASK_SHA256
+          history_policy: best_effort
+          driver:
+            source_dir: /opt/corsi-backends/jiuwenswarm/sources/jiuwenswarm
+            core_source_dir: /opt/corsi-backends/jiuwenswarm/sources/agent-core
+            python_executable: /opt/corsi-backends/jiuwenswarm/venv/bin/python
+            api_key_env: CORSI_MODEL_API_KEY
+            base_url_env: CORSI_MODEL_BASE_URL
+            timeout: 1800
+            max_tokens: null
+            max_turns: null
+            tools: [read_file, write_file, list_files, bash]
+            allow_local_execution: true  # Opt-in only for the dedicated experiment container.
+            shell_type: bash
+    filter: {use: syntax_check}  # Generic validity only; training evidence is audited by the task.
+    gate:
+      use: group_lexicographic
+      config:
+        criteria:
+          - {metric: '{agent}.rank', direction: minimize}
+          - {metric: '{agent}.survival_ticks', direction: maximize}
+loop:
+  concurrency:
+    max_operator_calls: 6
+    max_active_workers: 12

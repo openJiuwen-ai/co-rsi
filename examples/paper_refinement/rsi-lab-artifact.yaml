@@ -1,0 +1,51 @@
+title: LaTeX 论文修订
+description: 在冻结证据下改进论证与表达，使用编译检查和双向盲评。
+recipe: recipe.yaml
+relative_paths:
+- evaluation.benchmark.config.paper
+run_paths:
+  orchestrator.operators.filter.config.cache_dir: paper-cache
+recipe_environment:
+  worker.client.config.model: MODEL_NAME
+  worker.client.config.api_base: OPENAI_BASE_URL
+  worker.model_name: MODEL_NAME
+environment_fallbacks:
+  CORSI_MODEL_API_KEY: OPENAI_API_KEY
+  CORSI_JUDGE_MODEL: MODEL_NAME
+  CORSI_JUDGE_BASE_URL: OPENAI_BASE_URL
+  CORSI_JUDGE_API_KEY: OPENAI_API_KEY
+required_environment:
+- MODEL_NAME
+- OPENAI_BASE_URL
+- CORSI_MODEL_API_KEY
+- CORSI_JUDGE_MODEL
+- CORSI_JUDGE_BASE_URL
+- CORSI_JUDGE_API_KEY
+docker_images:
+- paper-tex:min
+method_operators:
+  artifact_single:
+    gate:
+      use: task_function_gate
+      config:
+        function:
+          module: examples.paper_refinement.gate
+          name: admit
+        parameters:
+          l1_min_delta: 0.0
+          accept_tie: false
+    filter:
+      use: task_function_filter
+      config:
+        function:
+          module: examples.paper_refinement.checks
+          name: check_artifact
+        parameters:
+          image: paper-tex:min
+          cache_dir: paper-cache
+          build_timeout: 180
+          max_diff_ratio: 0.3
+method_runtime:
+  artifact_single:
+    run_paths:
+      orchestrator.operators.filter.config.parameters.cache_dir: paper-cache

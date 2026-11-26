@@ -1,0 +1,128 @@
+# coding: utf-8
+# Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
+"""Managed deadlines exclude caller bookkeeping but reject late method results."""
+
+import hashlib
+import json
+
+import pytest
+
+from corsi.kernel.evaluation.managed import ManagedEvaluation
+from corsi.kernel.execution.supervisor import ProcessExecutor
+from tests.support.evaluation import run, setup
+from tests.support.kernel_runtime import spec
+
+
+def test_managed_evaluation_does_not_reapply_deadline_after_bookkeeping(tmp_path):
+    evaluator, _, _, _ = setup()
+    evaluator.tasks = evaluator.tasks[:1]
+    now = [0.0]
+    evaluator.clock = lambda: now[0]
+    executor = ProcessExecutor(tmp_path / "executions")
+    original = executor.execute
+
+    def execute(*args, **kwargs):
+        result = original(*args, **kwargs)
+        # Simulate delayed receipt/ledger processing after a positively ended call.
+        now[0] += 20
+        return result
+
+    executor.execute = execute
+    evaluator.call_runner = ManagedEvaluation(
+        executor,
+        dict(module="tests.support.evaluation", name="Target"),
+        dict(module="tests.support.evaluation", name="Benchmark"),
+    )
+    report = run(evaluator, execution_timeout=5, grading_timeout=5)
+    assert report["valid"] == 1 and report["errors"] == 0
+    assert all(
+        call["elapsed"] >= 20 and call["error"] is None for call in report["items"][0]["calls"]
+    )
+
+
+def test_unmanaged_evaluation_keeps_wall_time_limit():
+    evaluator, target, _, _ = setup()
+    now = [0.0]
+    evaluator.clock = lambda: now[0]
+    original = target.execute
+
+    def execute(*args, **kwargs):
+        now[0] += 20
+        return original(*args, **kwargs)
+
+    target.execute = execute
+    report = run(evaluator)
+    assert report["errors"] == 1 and report["not_started"] == 9
+    assert report["items"][0]["reason"] == "Adapter exceeded its time limit"
+
+
+@pytest.mark.parametrize("late", [False, True])
+def test_recovery_uses_method_return_not_cleanup_timestamp(tmp_path, late):
+    executor = ProcessExecutor(tmp_path / "executions")
+    initial = executor.execute(
+        "boundary",
+        spec("Operators", tmp_path / "pids"),
+        "background",
+        [],
+        timeout=5,
+        kwargs={"delay": 0},
+    )
+    assert initial["status"] == "completed"
+    directory = executor.directory / hashlib.sha256(b"boundary").hexdigest()
+    request = json.loads((directory / "request.json").read_text())
+    worker = json.loads((directory / "result.json").read_text())
+    request["deadline"] = worker["ended_at"] + (-0.1 if late else 0.1)
+    (directory / "request.json").write_text(json.dumps(request))
+    finished = json.loads((directory / "finished.json").read_text())
+    finished["ended_at"] = worker["ended_at"] + 5
+    (directory / "finished.json").write_text(json.dumps(finished))
+    before = (directory / "result.json").read_bytes()
+    recovered = executor.recover("boundary")
+    assert recovered["status"] == ("failed" if late else "completed")
+    if late:
+        assert recovered["fatal"] and recovered["retryable"] is False
+    assert executor.recover("boundary") == recovered
+    assert (directory / "result.json").read_bytes() == before
+
+
+def test_real_grade_timeout_remains_fatal(tmp_path):
+    executor = ProcessExecutor(tmp_path / "executions")
+    result = executor.execute(
+        "grade-timeout",
+        dict(module="tests.support.evaluation", name="SlowBenchmark"),
+        "grade",
+        [None, {}],
+        timeout=1,
+        kwargs={"timeout": 1},
+    )
+    assert result["status"] == "failed" and result["fatal"]
+    assert result["execution"]["termination_reason"] == "timeout"
+    assert result["retryable"] is False
+
+
+@pytest.mark.parametrize("deadline", ["missing", None, True, float("nan")])
+def test_current_execution_cannot_use_legacy_deadline_exception(tmp_path, deadline):
+    from corsi.kernel.execution.supervisor import ExecutionUncertain
+
+    executor = ProcessExecutor(tmp_path / "executions")
+    result = executor.execute(
+        "current",
+        spec("Operators", tmp_path / "pids"),
+        "background",
+        [],
+        timeout=5,
+        kwargs={"delay": 0},
+    )
+    assert result["status"] == "completed"
+    directory = executor.directory / hashlib.sha256(b"current").hexdigest()
+    path = directory / "request.json"
+    request = json.loads(path.read_text())
+    if deadline == "missing":
+        del request["deadline"]
+    else:
+        request["deadline"] = deadline
+    path.write_text(json.dumps(request))
+    before = (directory / "result.json").read_bytes()
+    with pytest.raises(ExecutionUncertain, match="deadline"):
+        executor.recover("current")
+    assert (directory / "result.json").read_bytes() == before

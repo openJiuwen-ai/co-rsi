@@ -1,0 +1,2 @@
+{"task_id":"train_integer_sum","group":"integer_addition","prompt":"Compute 18 + 24. Return only the integer, without any other text.","expected":"42"}
+{"task_id":"train_decimal_product","group":"decimal_multiplication","prompt":"Compute 1.25 times 2. Return only the exact decimal number, without explanation or rounding.","expected":"2.5"}

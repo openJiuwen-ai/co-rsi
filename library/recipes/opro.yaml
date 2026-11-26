@@ -1,0 +1,50 @@
+# Replace orchestrator and merge loop into a complete Recipe.
+# The Target must actually load prompts/system.md.
+orchestrator:
+  use: batch
+  config:
+    candidate_count: 8
+  operators:
+    select:
+      use: greedy_best
+    rollout:
+      use: full_or_random_sampler
+    diagnose:
+      use: opro_history
+      config:
+        components:
+          instruction:
+          - prompts/system.md
+        optimization_object:
+          kind: instruction
+          paths:
+          - prompts/system.md
+        history_scope: all
+        history_limit: 20
+        score_threshold: 0.1
+        few_shot_size: 3
+        max_evidence_chars: 24000
+        seed: 42
+    optimize:
+      use: opro_instruction
+      config:
+        objective: Improve task performance using the scored instruction history
+        optimization_object:
+          kind: instruction
+          paths:
+          - prompts/system.md
+    filter:
+      use: syntax_check
+      config:
+        required_entries:
+          prompts/system.md: true
+    gate:
+      use: simple_hillclimb_gate
+      config:
+        strict: true
+    score:
+      use: full_train_batch_scorer
+loop:
+  max_attempts: 200
+  run_seed: 42
+  candidate_train: true

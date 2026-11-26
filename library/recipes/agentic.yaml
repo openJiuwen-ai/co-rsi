@@ -1,0 +1,19 @@
+# Minimal Optimize configuration fragment. Agent/model credentials use its own config
+# or env-name allowlist. Set loop.stage_timeout above the Agent timeout plus overhead.
+loop:
+  stage_timeout: 1320
+orchestrator:
+  operators:
+    optimize:
+      use: agentic_mutator
+      config:
+        objective: Preserve existing behavior and public interfaces; improve the current artifact using the task, diagnosis and prior experience.
+        timeout: 1200
+        agent:
+          backend: workswarm
+          command: jiuwenswarm-process
+          args: []
+          model: ""
+          provider: ""
+          env: []
+          stdin: false

@@ -1,0 +1,84 @@
+# coding: utf-8
+# Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
+"""Bound ModelCalls for aggregate native Agent invocations.
+
+Receipts precede launch. The kernel collects receipts only after its executor
+has proved termination, so a killed invocation cannot silently disappear.
+"""
+
+import hashlib
+import time
+import uuid
+from contextvars import ContextVar
+from dataclasses import asdict
+from pathlib import Path
+
+from corsi.substrate.metering.llm_meter import CallContext, UsageMeter
+from corsi.substrate.storage._archive_storage import durable_publish, encode_json, ensure_directory
+
+
+external_agent_call = ContextVar("external_agent_call", default=None)
+
+
+class BoundExternalAgent:
+    def __init__(self, directory, configuration, client):
+        self.directory = Path(directory)
+        self.configuration, self.client = configuration, client
+        self.context = CallContext(**configuration["context"])
+        self.metering = (
+            configuration["model"]
+            .get("client", {})
+            .get("metering", getattr(client, "metering", "external"))
+        )
+        ensure_directory(self.directory / "usage")
+        ensure_directory(self.directory / "usage-starts")
+        self.meter = UsageMeter(self.context.run_id, self._save, **configuration["meter"])
+        self.meter.restore(configuration["facts"])
+
+    def _save(self, fact):
+        token = hashlib.sha256(fact["call_id"].encode()).hexdigest()
+        durable_publish(self.directory / "usage" / f"{token}.json", encode_json(fact))
+
+    async def invoke(self, **kwargs):
+        self.meter.check_budget()
+        call_id = uuid.uuid4().hex
+        token = hashlib.sha256(call_id.encode()).hexdigest()
+        receipt = dict(
+            call_id=call_id,
+            context=asdict(self.context),
+            metering=self.metering,
+            provider=self.configuration["model"]["provider"],
+            model=self.configuration["model"]["model_name"],
+        )
+        durable_publish(self.directory / "usage-starts" / f"{token}.json", encode_json(receipt))
+        started, result, error = time.monotonic(), None, None
+        binding = external_agent_call.set((self.context.run_id, call_id))
+        try:
+            result = await self.client.invoke(**kwargs)
+            return result
+        except BaseException as exc:
+            error = exc
+            result = getattr(exc, "agent_result", None)
+            raise
+        finally:
+            external_agent_call.reset(binding)
+            observation = result.get("agent_usage", {}) if isinstance(result, dict) else {}
+            self.meter.record(
+                call_id,
+                self.context,
+                observation.get("usage"),
+                provider=receipt["provider"],
+                model=observation.get("model", receipt["model"]),
+                complete=error is None and observation.get("complete") is True,
+                elapsed=time.monotonic() - started,
+                automatic=True,
+                metering=self.metering,
+                granularity="aggregate",
+                call_count=observation.get("call_count"),
+                scope_id=self.context.scope_id,
+                normalization=self.configuration["model"].get("normalization"),
+            )
+
+    async def stream(self, **kwargs):
+        raise NotImplementedError("Native Agent calls return one aggregate result")
+        yield  # ModelCalls async iterator contract.

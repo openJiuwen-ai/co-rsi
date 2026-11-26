@@ -1,0 +1,11 @@
+{
+  "objective": "Improve the participants through reproducible task-owned Tetris matches.",
+  "mode": "adversarial",
+  "num_agents": 4,
+  "agents": [
+    {"id": "player_a", "objective_file": "context/objectives/player_a.md", "editable": ["agents/player_a/**"]},
+    {"id": "player_b", "objective_file": "context/objectives/player_b.md", "editable": ["agents/player_b/**"]},
+    {"id": "player_c", "objective_file": "context/objectives/player_c.md", "editable": ["agents/player_c/**"]},
+    {"id": "player_d", "objective_file": "context/objectives/player_d.md", "editable": ["agents/player_d/**"]}
+  ]
+}

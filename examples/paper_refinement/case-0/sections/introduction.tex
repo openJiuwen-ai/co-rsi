@@ -1,0 +1,24 @@
+\section{Introduction}\label{sec:intro}
+
+Retrieval-augmented systems answer questions by first retrieving supporting passages and then conditioning a
+generator on them \cite{lewis2020retrieval}. Dense retrievers \cite{karpukhin2020dense} encode every passage with a
+Transformer \cite{vaswani2017attention}, and the cost of this encoding grows quickly as documents become longer.
+Sparse attention patterns \cite{beltagy2020longformer} reduce the quadratic cost of attention, but every token still
+passes through every layer.
+
+We observe that in a trained retriever many tokens carry little information about the final passage
+representation: function words, repeated boilerplate and formatting artifacts. If such tokens can be identified
+cheaply, they can be dropped part way through the encoder, so that later layers process a shorter sequence.
+
+This paper makes the following contributions:
+\begin{itemize}
+  \item We propose norm-guided token pruning, which ranks tokens by the norm of their hidden state and keeps a fixed
+        fraction of them after an intermediate layer. The method needs no training and no change to the index.
+  \item We show on three question answering benchmarks that keeping 35\% of the tokens reduces encoding latency by
+        $1.8\times$ at 32768 tokens while average recall@10 drops by 0.6 points.
+  \item We show that the pruned representations transfer without retraining to multilingual retrieval and to code
+        search, making the method a drop-in component for any dense retrieval stack.
+\end{itemize}
+
+Recent work has also explored learned pruning policies for long inputs \cite{zhang2024prune}; in contrast, our
+criterion is computed from quantities that the encoder already produces.

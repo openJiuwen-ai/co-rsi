@@ -1,0 +1,127 @@
+schema_version: 3
+name: jiuwenswarm-searchqa-ahe
+benchmark:
+  name: searchqa
+  source: skillopt2000
+  scoring: skillopt_hard_f1
+  seed: 42
+  counts:
+    train: 32
+    val: 16
+    test: 32
+agent:
+  backend: jiuwenswarm
+  resources: resources
+  target:
+    max_tokens: 16384
+    max_retry_tokens: null
+    failure_policy: score
+    max_turns: 10
+    timeout: 300
+    api_key_env: OPENAI_API_KEY
+    base_url_env: OPENAI_BASE_URL
+    model_env: MODEL_NAME
+    model_api: auto
+    reasoning_effort: high
+    container_image: corsi-jiuwenswarm:latest
+    model_only_network: true
+    trusted_model_gateway: true
+    upstream_stream: true
+    max_calls: 11
+    prompt_profile: qa_skill_v1
+  worker:
+    backend: miniagent
+    operations: [ask, edit]
+    edit_max_turns: 30
+    edit_timeout: 1200
+    max_tokens: 32768
+    max_turns: 1
+    timeout: 600
+    api_key_env: OPENAI_API_KEY
+    base_url_env: OPENAI_BASE_URL
+    model_env: WORKER_MODEL_NAME
+    max_retry_tokens: null
+    reasoning_effort: high
+    model_api: chat_completions
+    upstream_stream: true
+  environment: /opt/corsi-backends/jiuwenswarm
+  components:
+    prompt:
+    - prompts/**
+    skill:
+    - skills/**
+    config:
+    - agent.yaml
+system_prompt: 'You are a careful assistant solving the user''s task. Use the supplied
+  question,
+
+  context, skills, and any tools provided for this run. Check your work and follow
+
+  the requested output format. Return a clear, concise final answer.'
+loop:
+  stage_timeout: 7200
+  max_attempts: 4
+  run_seed: 42
+  max_retries: 0
+  total_timeout: 21600
+  budget:
+    token_limit: null
+    cost_limit: null
+evaluation:
+  repetitions: 1
+  execution_timeout: 420
+  grading_timeout: 10
+  recovery:
+    max_retries: 0
+    initial_delay: 1
+    max_delay: 10
+  total_timeout: 7200
+orchestrator:
+  use: ahe
+  config:
+    max_steps: 4
+    target_score: 1.0
+    use_debugger: true
+    debugger_max_tasks: 8
+    max_evidence_chars: 30000
+  operators:
+    rollout:
+      module: library.operators.rollout.epoch_batch
+      name: EpochBatchSampler
+    diagnose:
+      config: {}
+      module: library.operators.diagnose.ahe_debugger
+      name: AHEDebugger
+    optimize:
+      config:
+        optimization_object:
+          kind: harness
+        objective: Improve the general agent harness from public task evidence
+      module: library.operators.optimize.ahe_miniagent_mutator
+      name: AHEMiniAgentMutator
+      workspace:
+        max_operations: 6
+        resource_validator: corsi.agents.jiuwenswarm:validate_agent
+    filter:
+      use: syntax_check
+      config:
+        required_entries:
+          prompts/system.md: true
+training: null
+evolution:
+  edit_budget: 6
+  max_evidence_chars: 30000
+  objective: Improve reusable task solving using Train evidence.
+  modules:
+    instructions:
+    - prompts/system.md
+    - skills/strict_output/SKILL.md
+    resource_selection:
+    - agent.yaml
+  strategy: ahe
+  editable_components:
+  - prompt
+  - skill
+  - config
+  readonly_components: []
+mode: evolution

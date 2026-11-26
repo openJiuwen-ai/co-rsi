@@ -1,0 +1,544 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CO-RSI</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%2308090b'/%3E%3Cpath d='M3 12V4h4.5a2.5 2.5 0 010 5H5l4 3' stroke='%2339ff88' fill='none' stroke-width='1.4'/%3E%3C/svg%3E"
+    />
+    <link rel="stylesheet" href="./fonts.css?v=20261116-startup" />
+    <link rel="stylesheet" href="./experiment-assistant.css?v=20261118-mingshi-bee" />
+    <script src="./theme.js?v=20261117-theme"></script>
+    <link rel="stylesheet" href="./styles.css?v=20261126-node-tooltip-1" />
+  </head>
+  <body class="booting">
+    <section class="startup" aria-label="正在打开 CO-RSI">
+      <div class="startup-panel">
+        <div class="startup-orbit" aria-hidden="true"><span>▰</span></div>
+        <h1>CO<span class="brand-slash">-</span>RSI</h1>
+        <p id="startupStatus" role="status">连接宿主…</p>
+        <progress id="startupProgress" max="2" value="0" aria-label="工作台加载进度"></progress>
+      </div>
+    </section>
+    <div class="scanline" aria-hidden="true"></div>
+
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-glyph">▰</span>
+        <span class="brand-name">CO<span class="brand-slash">-</span>RSI</span>
+        <span class="brand-tag">EVOLUTION WORKBENCH</span>
+      </div>
+      <span id="hostState" class="chip idle">连接宿主…</span>
+      <div class="rootbox">
+        <span class="prompt">root&#8594;</span>
+        <input id="rootInput" spellcheck="false" placeholder="CO-RSI 项目根目录的绝对路径" />
+        <button id="rootBtn" class="btn ghost small">连接</button>
+      </div>
+      <div class="topbar-right">
+        <span id="clock" class="clock">--:--:--</span>
+        <button id="themeToggle" class="btn ghost small theme-toggle" type="button" aria-label="亮色主题" aria-pressed="false">
+          <span aria-hidden="true">☀</span><span>亮色</span>
+        </button>
+      </div>
+    </header>
+
+    <nav class="workbench-nav" aria-label="CO-RSI 导航">
+      <a href="#/" data-nav="overview" aria-current="page">概览</a>
+      <a href="#/new" data-nav="new">新建实验</a>
+      <a href="#/runs" data-nav="runs">实验记录</a>
+    </nav>
+
+    <main class="layout">
+      <div id="routeLoading" class="route-loader" role="status" aria-label="正在加载页面" hidden>
+        <div class="route-pulse" aria-hidden="true"></div>
+      </div>
+      <section data-page="overview" aria-label="实验概览">
+        <section class="ticker" id="ticker">
+          <div class="tick">
+            <span class="tick-label">RUNNING</span>
+            <span class="tick-value" id="tickRunning">0</span>
+            <span class="tick-sub">运行中</span>
+          </div>
+          <div class="tick">
+            <span class="tick-label">COMPLETED</span>
+            <span class="tick-value" id="tickCompleted">0</span>
+            <span class="tick-sub">已结束</span>
+          </div>
+          <div class="tick">
+            <span class="tick-label">FAILED</span>
+            <span class="tick-value warn" id="tickFailed">0</span>
+            <span class="tick-sub">失败 / 中断</span>
+          </div>
+          <div class="tick">
+            <span class="tick-label">EVALS</span>
+            <span class="tick-value" id="tickEvals">0</span>
+            <span class="tick-sub">最近 5 个实验</span>
+          </div>
+          <div class="tick">
+            <span class="tick-label">TOTAL RUNS</span>
+            <span class="tick-value" id="tickTotal">0</span>
+            <span class="tick-sub">local_runs + 容器</span>
+          </div>
+        </section>
+        <section class="panel analytics">
+          <div class="panel-head">
+            <h2>实验概览</h2>
+            <div class="runs-tools">
+              <button id="analyticsRefresh" class="btn ghost tiny">刷新概览</button>
+            </div>
+          </div>
+          <div class="analytics-grid">
+            <div class="analytics-cell recent-cell">
+              <h3 class="overview-caption">最近实验</h3>
+              <div id="recentRuns" class="recent-runs"></div>
+            </div>
+            <div class="analytics-cell">
+              <h3 class="overview-caption">运行状态分布</h3>
+              <div class="status-mix">
+                <svg id="chartStatus" class="chart-svg" viewBox="0 0 220 140"></svg>
+                <div id="chartStatusLegend" class="chart-legend mono"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </section>
+
+      <aside class="panel config" data-page="new" hidden>
+        <div class="panel-head">
+          <h2>新建实验</h2>
+          <span class="panel-hint mono">yaml → prepare → init → run</span>
+        </div>
+        <div id="configHint" class="health-strip"></div>
+
+        <div class="config-grid">
+          <section class="config-column" aria-labelledby="baseConfigTitle">
+            <h3 id="baseConfigTitle" class="config-column-title">基础配置</h3>
+            <details class="section api-box" id="apiBox" open>
+              <summary>
+                <span class="section-label">API 与模型</span>
+                <span id="apiState" class="chip idle small">未配置</span>
+              </summary>
+              <div class="api-body">
+                <label class="field">
+                  <span>API 地址 BASE_URL</span>
+                  <input id="apiBaseUrl" spellcheck="false" placeholder="https://api.deepseek.com/v1" />
+                </label>
+                <label class="field">
+                  <span>模型名 MODEL_NAME</span>
+                  <input id="apiModel" spellcheck="false" placeholder="deepseek-v4" />
+                </label>
+                <label class="field">
+                  <span>API Key API_KEY</span>
+                  <input id="apiKey" type="password" spellcheck="false" placeholder="留空则保持已存密钥" />
+                </label>
+                <div class="api-row">
+                  <button id="apiSave" class="btn ghost small">保存 API 设置</button>
+                  <span class="hint mono" id="apiHint"></span>
+                </div>
+              </div>
+            </details>
+
+            <div class="section">
+              <span class="section-label">运行环境</span>
+              <label class="field">
+                <span>镜像 image</span>
+                <span class="inline">
+                  <select id="imageList" aria-label="本地 Docker 镜像"><option value="__custom__">手动输入镜像</option></select>
+                  <button id="imageRefresh" class="btn ghost tiny" title="刷新本地镜像">↻</button>
+                </span>
+              </label>
+              <input id="imageInput" aria-label="自定义 Docker 镜像" spellcheck="false" placeholder="repository:tag" hidden />
+              <label class="field">
+                <span>Agent 后端（仅用于 agentic_mutator）</span>
+                <select id="agentBackend" aria-describedby="agentHint"></select>
+              </label>
+              <label class="field">
+                <span>Agent 模型（CLI 后端用）</span>
+                <input id="agentModel" spellcheck="false" placeholder="留空则用镜像默认" />
+              </label>
+              <p class="hint mono" id="agentHint"></p>
+            </div>
+          </section>
+          <section class="config-column" aria-labelledby="taskConfigTitle">
+            <h3 id="taskConfigTitle" class="config-column-title">任务配置</h3>
+            <div class="section">
+              <div class="dataset-section-head">
+                <span class="section-label">场景与模板</span>
+                <a class="btn ghost small" href="#/new/dataset">接入新数据集</a>
+              </div>
+              <label class="field">
+                <span>场景</span>
+                <select id="benchmarkSelect"></select>
+              </label>
+              <label class="field">
+                <span>优化对象</span>
+                <select id="optimizationObject"><option value="harness">Harness</option><option value="artifact">Artifact</option></select>
+              </label>
+              <div id="harnessBaseField" hidden>
+                <label class="field">
+                  <span>Harness 底座</span>
+                  <select id="harnessBase" aria-describedby="harnessBaseHint"></select>
+                </label>
+                <p id="harnessBaseHint" class="meta">决定初始 Harness 和加载候选 Harness 跑题的 Agent。</p>
+              </div>
+              <div id="benchmarkMeta" class="meta mono"></div>
+              <div id="paperModels" hidden>
+                <label class="field"><span>论文 Worker 模型</span><input id="paperModel" spellcheck="false" /></label>
+                <label class="field"><span>论文 Worker API 地址</span><input id="paperEndpoint" spellcheck="false" /></label>
+                <p class="hint">论文配方在宿主运行，由 Docker 编译 LaTeX。裁判默认沿用 API 设置。</p>
+              </div>
+              <label class="field">
+                <span>任务模板</span>
+                <select id="baseSelect"></select>
+              </label>
+              <div>
+                <button id="templateImport" class="btn ghost small" type="button">导入 YAML 模板</button>
+                <input id="templateFile" type="file" accept=".yaml,.yml,application/yaml,text/yaml" hidden />
+              </div>
+              <label class="field">
+                <span>方法模板</span>
+                <select id="methodSelect" aria-describedby="methodDescription"></select>
+              </label>
+              <div id="methodDescription" class="meta" aria-live="polite"></div>
+              <fieldset id="editableScope" class="editable-scope" hidden>
+                <legend>可编辑范围</legend>
+                <p id="scopeMessage" class="meta"></p>
+                <div id="scopePaths" class="scope-paths"></div>
+              </fieldset>
+            </div>
+
+            <div class="section">
+              <span class="section-label">阶段算子</span>
+              <div id="operatorFields" class="operator-fields"></div>
+            </div>
+
+            <div class="section">
+              <span class="section-label">运行规模</span>
+              <div class="grid2">
+                <label class="field"><span>实验名</span><input id="expName" spellcheck="false" /></label>
+                <label class="field"><span>最大尝试</span><input id="maxAttempts" type="number" min="0" title="0 表示不执行演进尝试；初始版本评估仍可能调用模型" /></label>
+                <label class="field"><span>Token 预算</span><input id="tokenLimit" type="number" min="0" placeholder="不限" /></label>
+                <label class="field"><span>Train/Validation/Test</span><input id="counts" placeholder="8/4/4" /></label>
+              </div>
+              <div id="cannParallelFields" class="grid2" hidden>
+                <label class="field"><span>探索并行数（父本 / 实现 Agent）</span><input id="cannExplorationWorkers" type="number" min="1" value="4" /></label>
+                <label class="field"><span>测评并行数</span><input id="cannEvaluationWorkers" type="number" min="1" value="4" /></label>
+              </div>
+              <div class="row">
+                <label class="field"><span>算子并发上限</span><input id="maxOperatorCalls" type="number" min="1" placeholder="继承模板" title="max_operator_calls：同时推进的算子调用上限" /></label>
+                <label class="field"><span>活跃 Worker 上限</span><input id="maxActiveWorkers" type="number" min="1" placeholder="继承模板" title="max_active_workers：正在工作的 Worker 上限；等待子评测时让出名额" /></label>
+              </div>
+              <p class="hint">调用上限控制同时推进的算子；Worker 上限控制正在工作的执行，等待子评测时让出名额。留空继承模板。</p>
+            </div>
+          </section>
+        </div>
+        <div class="config-submit">
+          <label class="check">
+            <input type="checkbox" id="confirmRun" checked />
+            <span>确认调用真实模型</span>
+          </label>
+
+          <div class="actions">
+            <button id="yamlOpen" class="btn ghost" type="button">高级选项 · 编辑 YAML</button>
+            <button id="createBtn" class="btn ghost">只生成配置</button>
+            <button id="runBtn" class="btn primary">生成并运行 ▸</button>
+          </div>
+        </div>
+        <p id="yamlActive" class="yaml-active" role="status" hidden>已应用高级 YAML，生成和运行将使用编辑后的配置。</p>
+        <pre id="commandPreview" class="command" hidden></pre>
+        <dialog id="yamlDialog" class="yaml-dialog" aria-labelledby="yamlHeading">
+          <div class="yaml-dialog-head">
+            <h2 id="yamlHeading">编辑实验 YAML</h2>
+            <button id="yamlClose" class="btn ghost small" type="button">关闭</button>
+          </div>
+          <label class="sr-only" for="yamlText">实验配置 YAML</label>
+          <textarea id="yamlText" spellcheck="false" autocapitalize="off" wrap="off"></textarea>
+          <p id="yamlStatus" role="status" aria-live="polite"></p>
+          <div class="actions yaml-actions">
+            <button id="yamlRestore" class="btn ghost" type="button">恢复表单配置</button>
+            <button id="yamlValidate" class="btn ghost" type="button">校验</button>
+            <button id="yamlApply" class="btn primary" type="button">应用 YAML</button>
+          </div>
+        </dialog>
+      </aside>
+
+      <section class="panel dataset-page" data-page="dataset" hidden>
+        <div class="panel-head">
+          <h2>接入新数据集</h2>
+          <a class="route-back" href="#/new">← 返回新建实验</a>
+        </div>
+        <div class="dataset-form">
+          <label class="field"><span>场景 ID</span><input id="datasetSlug" spellcheck="false" placeholder="my_qa_dataset" /></label>
+          <label class="field"><span>数据来源</span><input id="datasetSource" spellcheck="false" placeholder="本地绝对路径或 HTTPS 链接" /></label>
+          <label class="field"><span>任务需求</span><textarea id="datasetNotes" rows="5" placeholder="用自然语言描述你想接入的数据集、评价指标和优化对象。例如：我想接入 BFCL，用工具调用正确率评分，优化 Agent 的 Harness。"></textarea></label>
+          <div class="dataset-actions">
+            <button id="datasetInspect" class="btn ghost">预览字段</button>
+            <button id="datasetStart" class="btn primary">用 WorkSwarm 接入</button>
+            <button id="datasetCancel" class="btn ghost" hidden>取消任务</button>
+            <button id="datasetApply" class="btn ghost" hidden>启用并返回新建实验</button>
+          </div>
+          <p id="datasetPreview" class="meta" hidden></p>
+          <p id="datasetNative" class="meta" hidden></p>
+          <p id="datasetStatus" class="phase" role="status"></p>
+          <pre id="datasetFiles" class="command" hidden></pre>
+        </div>
+      </section>
+
+      <section class="panel runs" data-page="runs" hidden>
+        <div class="panel-head">
+          <h2 id="runsTitle">实验记录</h2>
+          <div class="runs-tools">
+            <label class="check tiny"><input type="checkbox" id="autoRefresh" checked /><span>自动刷新</span></label>
+            <label class="check tiny"><input type="checkbox" id="showStopped" checked /><span>含已结束容器</span></label>
+            <button id="refreshBtn" class="btn ghost tiny">刷新</button>
+            <button id="compareToggle" class="btn ghost tiny" aria-pressed="false">对比实验</button>
+          </div>
+        </div>
+        <div id="compareSelection" class="compare-selection" hidden>
+          <span id="compareCount" role="status"></span>
+          <button id="compareClear" class="btn ghost tiny" type="button">清空</button>
+          <button id="compareStart" class="btn tiny" type="button" disabled>开始对比</button>
+        </div>
+        <input id="runFilter" class="filter" placeholder="筛选运行名，例如 cummin / searchqa" spellcheck="false" />
+        <div class="runlist-head mono">
+          <span>实验名称</span><span>趋势</span><span>状态</span><span>更新时间</span>
+        </div>
+        <div id="runList" class="runlist"></div>
+      </section>
+
+      <section class="panel comparison" data-page="compare" hidden>
+        <div class="panel-head">
+          <a class="route-back" href="#/runs">← 返回实验记录</a>
+          <h2>实验对比</h2>
+        </div>
+        <p id="compareMessage" class="meta" role="status" hidden></p>
+        <div id="compareContent" class="comparison-content" hidden>
+          <section class="comparison-card">
+            <h3>Test 成绩</h3>
+            <div id="compareTable" class="comparison-table"></div>
+          </section>
+          <label id="compareScopeField" class="comparison-control" hidden>图表分组 <select id="compareScope"></select></label>
+          <section class="comparison-card">
+            <div class="comparison-heading"><h3>Token 与 Test 效果</h3><label class="comparison-control">指标 <select id="compareTestMetric"></select></label></div>
+            <div id="compareScatter"></div>
+            <p class="meta">横轴为已记录的实际 Token 消耗。</p>
+          </section>
+          <section class="comparison-card">
+            <div class="comparison-heading"><h3>Validation 成绩趋势</h3><label class="comparison-control">指标 <select id="compareValMetric"></select></label></div>
+            <div id="compareVal"></div>
+            <p class="meta">按已完成的 Validation 评测顺序排列，虚线用末次成绩补齐。</p>
+          </section>
+        </div>
+      </section>
+
+      <section class="panel detail" data-page="detail" hidden>
+        <div class="panel-head"><a class="route-back" href="#/runs">← 返回实验记录</a></div>
+        <p id="detailEmpty" class="empty" role="status" hidden></p>
+        <div id="detailBody" hidden>
+          <div class="detail-head">
+            <div class="detail-title">
+              <h2 id="detailName">-</h2>
+              <p id="artifactExportPath" class="meta mono" hidden></p>
+              <div id="detailPath" class="path mono"></div>
+            </div>
+            <div class="detail-head-right">
+              <span id="detailStatus" class="chip">-</span>
+              <button id="reloadBtn" class="btn ghost small" title="重新同步容器产物；失败时保留上次成功内容">重新载入产物</button>
+              <button id="deleteBtn" class="btn danger small" title="删除实验及其容器/卷">删除实验</button>
+              <button id="checkpointBtn" class="btn ghost small" hidden>历史分支</button>
+              <button id="resumeBtn" class="btn ghost small" hidden title="由框架检查恢复条件；已完成结果复用，未完成调用可能重新执行">恢复</button>
+
+              <button id="artifactResume" class="btn ghost small" hidden>恢复运行</button>
+              <button id="artifactExport" class="btn ghost small" hidden>导出产物 ZIP</button>
+              <button id="stopBtn" class="btn danger small" hidden>停止</button>
+            </div>
+          </div>
+
+          <section class="run-summary" aria-label="实验摘要">
+            <div id="phaseLine" class="phase"></div>
+            <details>
+              <summary>运行详情</summary>
+              <dl id="runSummaryFields"></dl>
+            </details>
+            <p id="summaryWarnings" class="meta" hidden></p>
+          </section>
+
+          <div id="pipeline" class="pipeline"></div>
+
+          <div class="cards">
+            <div class="card"><span class="card-label">TRAIN</span><dl id="metricTrain" class="metric-list"></dl></div>
+            <div class="card"><span class="card-label">VALIDATION</span><dl id="metricVal" class="metric-list"></dl></div>
+            <div id="testCard" class="card" hidden><span class="card-label">TEST</span><dl id="metricTest" class="metric-list"></dl></div>
+            <div class="card"><span class="card-label">TOKENS</span><strong id="metricTokens">-</strong></div>
+          </div>
+
+          <div class="charts">
+            <figure class="chart chart-score">
+              <figcaption class="score-header">
+                <span id="chartScoreTitle" class="chart-cap mono">评测得分趋势</span>
+                <div class="score-switch" role="group" aria-label="选择评测划分">
+                  <button id="scoreVal" class="btn ghost small" type="button" aria-pressed="false">Validation 验证</button>
+                  <button id="scoreTrain" class="btn ghost small" type="button" aria-pressed="false">Train 训练</button>
+                </div>
+              </figcaption>
+              <div class="evolution-chart-scroll"><svg id="chartScore" class="chart-svg" role="img" aria-labelledby="chartScoreTitle" viewBox="0 0 720 340"></svg></div>
+              <div id="chartScoreLegend" class="chart-legend mono"></div>
+              <div id="evolutionTooltip" class="evolution-tooltip" role="tooltip" hidden></div>
+            </figure>
+          </div>
+
+          <div class="tabs">
+            <button class="tab active" data-tab="timeline">时间线</button>
+            <button class="tab" data-tab="evaluations" id="tabBtnEval">评测</button>
+            <button class="tab" data-tab="attempts" id="tabBtnAttempt">尝试</button>
+            <button class="tab" data-tab="logs" id="tabBtnLogs">日志</button>
+            <button class="tab" data-tab="paper" id="tabBtnPaper" hidden>论文产物</button>
+          </div>
+
+          <div id="tab-timeline" class="tabpane">
+            <ol id="timeline" class="timeline"></ol>
+          </div>
+
+          <div id="tab-evaluations" class="tabpane" hidden>
+            <table class="table">
+              <thead>
+                <tr><th>评测 ID</th><th>划分</th><th>指标</th><th>完整</th><th>时间</th></tr>
+              </thead>
+              <tbody id="evalRows"></tbody>
+            </table>
+          </div>
+
+          <div id="tab-attempts" class="tabpane" hidden>
+            <div id="attemptRows" class="attempts"></div>
+          </div>
+
+          <div id="tab-logs" class="tabpane" hidden>
+            <div class="logbar">
+              <select id="logSelect"></select>
+              <select id="logLevel" title="日志级别过滤">
+                <option value="">ALL</option>
+                <option value="E">ERROR</option>
+                <option value="W">WARN</option>
+                <option value="I">INFO</option>
+              </select>
+              <input id="logSearch" class="logsearch" placeholder="高亮关键字" spellcheck="false" />
+              <label class="check tiny"><input type="checkbox" id="followLog" checked /><span>跟随尾部</span></label>
+              <button id="reloadLogBtn" class="btn ghost tiny">重新加载</button>
+            </div>
+            <pre id="logView" class="logview"></pre>
+          </div>
+          <div id="tab-paper" class="tabpane" hidden>
+            <div class="logbar">
+              <select id="paperSnapshot" title="选择快照"></select>
+              <button id="paperReloadBtn" class="btn ghost tiny">刷新</button>
+              <span id="paperSummary" class="muted tiny mono"></span>
+            </div>
+            <div id="paperEmpty" class="muted" hidden></div>
+            <div id="paperBody" class="paper-grid" hidden>
+              <section class="paper-files">
+                <div class="paper-head">文件</div>
+                <ul id="paperFiles" class="paper-filelist"></ul>
+              </section>
+              <section class="paper-text">
+                <div class="paper-head">
+                  <span id="paperFileName" class="mono"></span>
+                  <span class="paper-toggle">
+                    <label class="check tiny"><input type="radio" name="paperMode" value="diff" checked /><span>改动</span></label>
+                    <label class="check tiny"><input type="radio" name="paperMode" value="full" /><span>全文</span></label>
+                  </span>
+                </div>
+                <pre id="paperView" class="logview paper-view"></pre>
+              </section>
+            </div>
+            <section id="paperPdf" class="paper-pdf" hidden>
+              <div class="paper-head">
+                <span>PDF 预览</span>
+                <span id="paperPdfInfo" class="muted tiny mono"></span>
+                <span class="paper-actions">
+                  <button id="paperCompileBtn" class="btn ghost tiny" hidden>编译此快照</button>
+                  <button id="paperDownloadBtn" class="btn ghost tiny" hidden>下载 PDF</button>
+                </span>
+              </div>
+              <pre id="paperBuildLog" class="logview paper-buildlog" hidden></pre>
+              <div id="paperPages" class="paper-pages"></div>
+            </section>
+          </div>
+
+          <details class="operator-call-details">
+            <summary>阶段执行明细</summary>
+            <div id="callList" aria-label="算子调用"></div>
+          </details>
+        </div>
+      </section>
+    </main>
+    <button type="button" id="experimentBee" class="experiment-bee" aria-label="打开实验助手"
+        title="实验助手 · 可拖动" aria-haspopup="dialog" hidden>
+      <img src="./bee-static.png?v=20261118-mingshi" alt="" draggable="false" width="96" height="96" />
+    </button>
+    <dialog id="checkpointDialog" class="yaml-dialog" aria-labelledby="checkpointHeading">
+      <h2 id="checkpointHeading">从历史创建分支</h2>
+      <label>历史点 <select id="checkpointPoint"></select></label>
+      <label>新运行名 <input id="checkpointName" autocomplete="off"></label>
+      <label>Recipe 覆盖配置（JSON）<textarea id="checkpointOverrides" rows="5" placeholder="{}"></textarea></label>
+      <pre id="checkpointPreview" aria-live="polite"></pre>
+      <button id="checkpointClose" class="btn ghost">关闭</button>
+      <button id="checkpointPlan" class="btn ghost">预览</button>
+      <button id="checkpointCreate" class="btn" disabled>创建分支</button>
+    </dialog>
+    <dialog id="experimentAssistant" class="experiment-assistant" aria-labelledby="experimentAssistantTitle">
+      <header class="experiment-assistant-header">
+        <img src="./bee-static.png?v=20261118-mingshi" alt="" width="34" height="34" />
+        <h2 id="experimentAssistantTitle">实验助手</h2>
+        <button type="button" class="btn ghost small" id="assistantClose" aria-label="关闭实验助手">×</button>
+      </header>
+      <form id="assistantForm">
+        <label class="field" for="assistantPrompt">
+          <span>任务需求</span>
+          <textarea id="assistantPrompt" rows="4" maxlength="6000" required
+            placeholder="例如：用 SearchQA 优化 JiuwenSwarm 的 Harness，用 GEPA 跑一轮。"></textarea>
+        </label>
+        <p id="assistantStatus" class="meta" role="status" hidden></p>
+        <section id="assistantReview" hidden aria-label="待确认的实验方案">
+          <dl id="assistantSummary" class="experiment-assistant-summary"></dl>
+          <details>
+            <summary>查看配置 YAML</summary>
+            <pre id="assistantYaml"></pre>
+          </details>
+        </section>
+        <div id="assistantRevision" hidden>
+          <label class="field" for="assistantFeedback">
+            <span>修改意见</span>
+            <textarea id="assistantFeedback" rows="3" maxlength="6000"
+              placeholder="例如：改成跑两轮，Token 预算设为 50,000。"></textarea>
+          </label>
+          <button class="btn ghost small" id="assistantRevise" type="button">按意见修改</button>
+        </div>
+        <footer class="experiment-assistant-actions">
+          <button class="btn primary" id="assistantPlan" type="submit">生成方案</button>
+          <button class="btn primary" id="assistantRun" type="button" hidden>确认运行</button>
+        </footer>
+      </form>
+    </dialog>
+
+    <div id="confirmModal" class="modal-backdrop" hidden>
+      <div class="modal-card">
+        <h3>删除实验</h3>
+        <p id="confirmText" class="modal-text"></p>
+        <label class="modal-opt">
+          <input type="checkbox" id="confirmVolume" checked />
+          <span>同时删除 docker 卷（容器里的实验产物，勾掉则只删记录与容器）</span>
+        </label>
+        <div class="modal-actions">
+          <button id="confirmCancel" class="btn ghost small">取消</button>
+          <button id="confirmOk" class="btn danger small">确认删除</button>
+        </div>
+      </div>
+    </div>
+    <div id="toast" class="toast" hidden></div>
+    <script src="./host-bridge.js?v=20261123-paper"></script>
+    <script src="./app.js?v=20261126-node-tooltip-1"></script>
+    <script src="./experiment-assistant.js?v=20261118-assistant-revision"></script>
+  </body>
+</html>

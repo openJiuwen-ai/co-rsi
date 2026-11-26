@@ -1,0 +1,5 @@
+# Overlay on the pinned upstream config template; credentials are supplied by adapter.
+preferred_language: en
+progressive_tool_enabled: false
+setup_guide:
+  enabled: false

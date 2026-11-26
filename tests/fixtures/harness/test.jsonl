@@ -1,0 +1,2 @@
+{"task_id":"sealed_signed_difference","group":"integer_subtraction","prompt":"Compute 4 minus 13. Return only the signed integer.","expected":"-9"}
+{"task_id":"sealed_word","group":"word_case","prompt":"Convert the word ORCHID to lowercase. Return only the resulting word.","expected":"orchid"}

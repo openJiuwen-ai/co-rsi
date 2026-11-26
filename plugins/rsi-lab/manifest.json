@@ -1,0 +1,101 @@
+{
+  "version": "1.0.0",
+  "package_type": "plugin",
+  "id": "rsi-lab",
+  "name": "CO-RSI",
+  "description": "CO-RSI 测评平台的可视化实验室：选择 benchmark 与各阶段组件、发起新实验、实时观察进展并查看日志。",
+  "display_name": {
+    "en": "CO-RSI",
+    "zh": "CO-RSI"
+  },
+  "display_description": {
+    "en": "Visual lab for the CO-RSI platform: pick benchmarks and stage operators, launch runs, watch progress and read logs.",
+    "zh": "CO-RSI 测评平台的可视化实验室：选 benchmark 与阶段组件、跑实验、看进展与日志。"
+  },
+  "category": "Engineering",
+  "source": "local",
+  "avatar": "",
+  "default_init_input": {
+    "zh": "打开 CO-RSI页面，看看平台上有哪些 benchmark 和组件可选",
+    "en": "Open the CO-RSI console and show me which benchmarks and operator components are available"
+  },
+  "tags": [
+    {
+      "en": "RSI Experiments",
+      "zh": "RSI 实验"
+    },
+    {
+      "en": "Self-Improvement",
+      "zh": "自演进闭环"
+    },
+    {
+      "en": "Run Monitoring",
+      "zh": "运行观测"
+    }
+  ],
+  "quick_inputs": [
+    {
+      "zh": "打开 CO-RSI页面，看看平台上有哪些 benchmark 和组件可选",
+      "en": "Open the CO-RSI console and show me which benchmarks and operator components are available"
+    },
+    {
+      "zh": "用 searchqa 场景和 agentic_mutator 组件新建一个 RSI 实验并启动运行",
+      "en": "Create an RSI experiment on the searchqa benchmark with the agentic_mutator component and launch it"
+    },
+    {
+      "zh": "看看 local_runs 里最近那个实验跑到哪一步了，把日志尾部贴出来",
+      "en": "Check how far the most recent run under local_runs has progressed and show its log tail"
+    }
+  ],
+  "skills": [
+    {
+      "dir": "./skills/rsi-lab",
+      "mode": "all"
+    }
+  ],
+  "tools": [
+    {
+      "file": "./tools/rsi_lab_catalog_tool.py",
+      "class": "RsiLabCatalogTool",
+      "display_name": {
+        "en": "CO-RSI Catalog",
+        "zh": "实验可选清单"
+      },
+      "display_description": {
+        "en": "List benchmarks, operator components, experiment presets and execution readiness.",
+        "zh": "列出可选的 benchmark、六大阶段组件、实验预设与执行环境检查结果。"
+      }
+    },
+    {
+      "file": "./tools/rsi_lab_run_tool.py",
+      "class": "RsiLabRunTool",
+      "display_name": {
+        "en": "CO-RSI Runner",
+        "zh": "实验编排"
+      },
+      "display_description": {
+        "en": "Write an experiment YAML and launch or stop the prepare → init → run pipeline.",
+        "zh": "生成实验 YAML，并按 prepare → init → run 启动或终止实验。"
+      }
+    },
+    {
+      "file": "./tools/rsi_lab_monitor_tool.py",
+      "class": "RsiLabMonitorTool",
+      "display_name": {
+        "en": "CO-RSI Monitor",
+        "zh": "进展观察"
+      },
+      "display_description": {
+        "en": "Read run list, phase progress, Train/Gate/Test metrics and incremental log tails.",
+        "zh": "读取运行列表、阶段进度、Train/Gate/Test 指标与增量日志尾部。"
+      }
+    }
+  ],
+  "metadata": {
+    "frontend_runtime": {
+      "kind": "application",
+      "id": "rsi-lab",
+      "deploy_entrypoint": "deploy.py"
+    }
+  }
+}

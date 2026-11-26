@@ -1,0 +1,40 @@
+# coding: utf-8
+# Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
+"""Generic wave/phase dispatch and frozen assignment reuse, without real backends."""
+from types import SimpleNamespace
+
+from corsi.kernel.runtime import Kernel
+from corsi.kernel.evaluation.managed import plan_dispatch
+from corsi.kernel.execution.supervisor import encode
+
+
+def test_waves_separate_cards_and_pair_phases_preserve_result_order(monkeypatch):
+    hints = [dict(wave=0,phase=0,device="0"),dict(wave=0,phase=1,device="0"),
+             dict(wave=0,phase=0,device="1"),dict(wave=0,phase=1,device="1"),dict(wave=1,phase=0,device="0")]
+    monkeypatch.setattr("corsi.kernel.evaluation.managed.plan_dispatch",lambda *a:hints)
+    calls = []
+    def wave(requests,limit):
+        assert len({r["evaluation_dispatch"]["device"] for r in requests}) == len(requests)
+        assert all("dispatch_group" not in r for r in requests)
+        calls.append([r["evaluation_id"] for r in requests])
+        return [r["evaluation_id"] for r in requests]
+    kernel = SimpleNamespace(_drive_evaluation_wave=wave)
+    rows = [dict(evaluation_id=str(i),dispatch_group=str(i//2)) for i in range(5)]
+    assert Kernel._drive_evaluations(kernel,rows,4) == list("01234")
+    assert calls == [["0","2"],["1","3"],["4"]]
+
+
+def test_recovery_reuses_frozen_plan_without_new_load_query():
+    facts, calls = {}, []
+    value = [dict(wave=0,phase=0,device="2")]
+    def put(key,item): facts[key]=item; return item
+    def execute(*args,**kw): calls.append(args); return dict(status="completed",value=encode(value))
+    kernel = SimpleNamespace(benchmark=dict(module="corsi.adapters.benchmarks.cannbench.benchmark",name="CannBenchOperators",
+        config={"eval":{"device_selection":{"policy":"least_busy"}}}),
+        journal=SimpleNamespace(get=facts.get,put=put),_stop=lambda:None,
+        archive=SimpleNamespace(run_id="run"),config={"stage_timeout":20},deadline=None,cancelled=lambda:False,
+        executor=SimpleNamespace(recover=lambda _:None,execute=execute))
+    request = [dict(evaluation_id="one",snapshot_id="s",split="train")]
+    assert plan_dispatch(kernel,request) == value
+    assert plan_dispatch(kernel,request) == value
+    assert len(calls) == 1

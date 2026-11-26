@@ -1,0 +1,4 @@
+prompt:
+  - AGENTS.md
+plugin:
+  - plugins/**

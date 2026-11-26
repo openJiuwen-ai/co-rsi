@@ -1,0 +1,4 @@
+{
+  "probe_command": ["{python}", "context/tools/probe.py"],
+  "max_tokens": null
+}

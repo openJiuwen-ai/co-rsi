@@ -1,0 +1,13 @@
+id: ahe
+evolution:
+  strategy: ahe
+  edit_budget: null
+  max_evidence_chars: 30000
+training: null
+orchestrator:
+  config:
+    max_steps: 5
+    target_score: 1.0
+    use_debugger: true
+    debugger_max_tasks: 10
+    max_evidence_chars: 30000

@@ -1,0 +1,9 @@
+benchmark:
+  name: searchqa
+  options:
+    splits:
+      test: searchqa/test.jsonl
+      train: searchqa/train.jsonl
+      val: searchqa/val.jsonl
+  scoring: text_em_f1
+  source: local

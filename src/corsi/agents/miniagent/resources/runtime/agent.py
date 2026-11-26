@@ -1,0 +1,304 @@
+# coding: utf-8
+# Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
+"""Execute model/tool turns from the selected MiniAgent candidate."""
+
+import asyncio
+import json
+import re
+from collections.abc import Mapping
+from contextlib import nullcontext
+from copy import deepcopy
+from dataclasses import dataclass, field
+from pathlib import Path
+from types import MappingProxyType
+
+from openjiuwen.core.foundation.llm import Model, ModelClientConfig, ModelRequestConfig, ToolMessage
+from openjiuwen.core.foundation.llm.schema.message import BaseMessage
+from openjiuwen.core.foundation.tool import ToolInfo
+from openjiuwen.core.session.stream.base import BaseStreamMode, OutputSchema
+from openjiuwen.core.single_agent.base import BaseAgent
+from openjiuwen.core.single_agent.rail.base import (
+    AgentCallbackContext,
+    AgentCallbackEvent as Event,
+    ModelCallInputs,
+    ToolCallInputs,
+)
+from openjiuwen.core.single_agent.schema.agent_card import AgentCard
+
+from . import llm, workspace
+from .trace import Trace
+
+
+@dataclass
+class TurnBudget:
+    remaining: int
+
+
+@dataclass
+class Context:
+    workspace: workspace.WorkspaceBundle
+    trace: Trace
+    working_dir: Path
+    question: str
+    web: dict
+    model_call: object
+    max_turns: int
+    budget: TurnBudget
+    agent_id: str = "miniagent"
+    delegation_id: str | None = None
+    turn: int = 0
+    state: dict = field(default_factory=dict)
+
+    @property
+    def identity(self):
+        return {"agent_id": self.agent_id, "delegation_id": self.delegation_id}
+
+
+@dataclass(frozen=True)
+class ToolInvocation:
+    agent: BaseAgent
+    context: Context
+    id: str
+    tools: Mapping[str, workspace.Tool]
+
+
+def _rail_result(result):
+    """Map the SDK's terminal payload to MiniAgent's text result."""
+    output = result.get("output")
+    if (
+        result.get("result_type") in (None, "answer")
+        and not result.get("error") and not result.get("cancelled")
+        and isinstance(output, str) and output.strip()
+    ):
+        return output, "completed"
+    detail = result.get("error") or result.get("reason") or output or "No answer supplied"
+    return "", f"rail_force_finish: {detail}"
+
+
+class MiniAgent(BaseAgent):
+    """One request-local kernel used by both parent and delegated agents."""
+
+    def __init__(self, card):
+        super().__init__(card)
+
+    def configure(self, config):
+        self._config = dict(config)
+        return self
+
+    def register_tool(self, schema, call, *, delegable=True):
+        ctx = self.config["context"]
+        if ctx.turn:
+            raise ValueError("Register tools before model turns begin")
+        ctx.workspace.register_tool(schema, call, delegable=delegable, extension=True)
+
+    async def invoke(self, inputs, session=None):
+        ctx = self.config["context"]
+        question = inputs["user_input"] if isinstance(inputs, dict) else inputs
+        callbacks = AgentCallbackContext(agent=self, config=self.config, session=session)
+        registered = []
+        try:
+            for rail in sorted(ctx.workspace.rails, key=lambda item: -item.priority):
+                await self.register_rail(rail)
+                registered.append(rail)
+            messages = [
+                {"role": "system", "content": ctx.workspace.system_prompt},
+                *deepcopy(self.config.get("history", [])),
+                {"role": "user", "content": question},
+            ]
+            if self.config.get("text_only") and ctx.workspace.tools:
+                raise ValueError("Invalid text-only conversation history")
+            answer, reason = await self._turns(ctx, messages, callbacks)
+        finally:
+            for rail in reversed(registered):
+                await self.unregister_rail(rail)
+        return {"answer": answer, "stop_reason": reason, "turns": ctx.turn,
+                "messages": messages}
+
+    async def stream(self, inputs, session=None, stream_modes=None):
+        result = await self.invoke(inputs, session)
+        if stream_modes is None or BaseStreamMode.OUTPUT in stream_modes:
+            yield OutputSchema(type="answer", index=0, payload=result)
+
+    async def _tool(self, ctx, call, callbacks, allowed):
+        original_id = call.id
+        name = requested = call.name
+        arguments = call.arguments
+        metadata = {}
+        event = ToolCallInputs(tool_call=call.model_copy(deep=True), tool_name=name,
+                               tool_args=arguments, react_iteration=ctx.turn)
+        callbacks.inputs = event
+        try:
+            if name not in allowed:
+                raise ValueError(f"Unavailable tool: {name}")
+            await callbacks.fire(Event.BEFORE_TOOL_CALL)
+            finish = callbacks.consume_force_finish()
+            if finish is not None:
+                return None, finish
+            name = event.tool_name
+            if name not in allowed:
+                raise ValueError(f"Unavailable tool: {name}")
+            arguments = event.tool_args
+            if isinstance(arguments, str):
+                try:
+                    arguments = json.loads(arguments)
+                except ValueError:
+                    arguments = None
+            if not isinstance(arguments, dict):
+                raise ValueError("Tool arguments must be a JSON object")
+            executed_args = deepcopy(arguments)
+            invocation = ToolInvocation(self, ctx, original_id, allowed)
+            value = await allowed[name].call(arguments, invocation)
+            content = str(getattr(value, "content", value) if value is not None else "")
+            metadata = dict(getattr(value, "metadata", {}) or {})
+        except Exception as exc:
+            executed_args = deepcopy(arguments)
+            value = content = f"Tool {name} error: {exc}"
+        event.tool_name, event.tool_args = name, arguments
+        event.tool_result = value
+        event.tool_msg = ToolMessage(tool_call_id=original_id, content=content)
+        await callbacks.fire(Event.AFTER_TOOL_CALL)
+        finish = callbacks.consume_force_finish()
+        output = event.tool_msg.content
+        ctx.trace.event("tool_call", **ctx.identity, turn=ctx.turn, tool=requested,
+                        executed_name=name, tool_call_id=original_id, args=executed_args,
+                        result=content, model_result=output, result_metadata=metadata)
+        return output, finish
+
+    async def _turns(self, ctx, messages, callbacks):
+        responses_history = []
+        final_only = False
+
+        while ctx.turn < ctx.max_turns and ctx.budget.remaining:
+            ctx.turn += 1
+            ctx.budget.remaining -= 1
+            offered = (
+                ctx.workspace.tools.copy()
+                if ctx.turn < ctx.max_turns and ctx.budget.remaining and not final_only
+                else {}
+            )
+            inputs = ModelCallInputs(
+                messages=deepcopy(messages),
+                tools=[ToolInfo(**deepcopy(tool.schema)) for tool in offered.values()] or None,
+                react_iteration=ctx.turn,
+            )
+            callbacks.inputs = inputs
+            output_items = []
+            try:
+                await callbacks.fire(Event.BEFORE_MODEL_CALL)
+                finish = callbacks.consume_force_finish()
+                if finish is not None:
+                    return _rail_result(finish.result)
+                messages[:] = [
+                    message.model_dump(exclude_none=True) if isinstance(message, BaseMessage)
+                    else message for message in inputs.messages
+                ]
+                inputs.messages = messages
+                names = dict.fromkeys(item.name for item in inputs.tools or [])
+                allowed = MappingProxyType({name: offered[name] for name in names if name in offered})
+                schemas = [{"type": "function", "function": tool.schema} for tool in allowed.values()]
+                inputs.tools = [ToolInfo(**tool.schema) for tool in allowed.values()] or None
+                ctx.trace.event("model_turn", **ctx.identity, turn=ctx.turn)
+                inputs.response = await ctx.model_call(
+                    messages, tools=schemas or None, history=responses_history, captured=output_items,
+                )
+                await callbacks.fire(Event.AFTER_MODEL_CALL)
+                finish = callbacks.consume_force_finish()
+                if finish is not None:
+                    return _rail_result(finish.result)
+                assistant = inputs.response
+                calls = assistant.tool_calls or []
+                content = assistant.content or ""
+                if calls and not schemas:
+                    raise ValueError("Model requested a tool on the final text-only turn")
+                ids = [call.id for call in calls]
+                if any(not isinstance(key, str) or not key for key in ids) or len(set(ids)) != len(ids):
+                    raise ValueError("Model returned missing or duplicate tool call IDs")
+            except Exception as exc:
+                return "", f"llm_error: {exc}"
+            ctx.trace.event("assistant", **ctx.identity, turn=ctx.turn, content=content)
+            if not calls:
+                answer = content.strip()
+                if answer and not re.search(r"<｜｜DSML｜｜\s*(?:tool_calls|calls)>", answer):
+                    messages.append({"role": "assistant", "content": answer})
+                    return answer, "completed"
+                if ctx.turn < ctx.max_turns and ctx.budget.remaining and not final_only:
+                    messages.append({"role": "user", "content": "Return the final answer as text."})
+                    final_only = True
+                    continue
+                break
+            message = {"role": "assistant", "content": content, "tool_calls": [
+                dict(id=call.id, type="function", function={
+                    "name": call.name, "arguments": call.arguments,
+                }, **({"response_item_id": call.response_item_id} if call.response_item_id else {}))
+                for call in calls
+            ]}
+            if assistant.reasoning_content:
+                message["reasoning_content"] = assistant.reasoning_content
+            messages.append(message)
+            if output_items:
+                responses_history.append((deepcopy(message), output_items))
+            for call in calls:
+                output, finish = await self._tool(ctx, call, callbacks, allowed)
+                if output is not None:
+                    messages.append({"role": "tool", "tool_call_id": call.id, "content": output})
+                if finish is not None:
+                    return _rail_result(finish.result)
+        return "", "llm_error: model returned no final answer text"
+
+
+def model_call(config):
+    responses = config["protocol"] == "responses"
+    model = Model(
+        ModelClientConfig(
+            client_provider="OpenAI", api_base=config["base_url"], api_key=config["api_key"],
+            api_mode=config["protocol"], max_retries=0, use_shared_llm_http_client=False,
+        ),
+        ModelRequestConfig(model=config["model_name"]),
+    )
+
+    async def invoke(messages, *, tools=None, history=None, captured=None):
+        options = {}
+        if responses:
+            options["include_reasoning_encrypted_content"] = True
+            if history:
+                options["extra_body"] = {"input": llm.responses_input(messages, history)}
+        for attempt in range(config["llm_max_retries"]):
+            try:
+                capture = llm.capture_response_items(model, captured) if responses and captured is not None else nullcontext()
+                with capture:
+                    return await model.invoke(messages=messages, tools=tools, **options)
+            except Exception:
+                if attempt + 1 == config["llm_max_retries"]:
+                    raise
+                await asyncio.sleep(min(2 ** attempt, 5))
+
+    return invoke
+
+
+async def run(
+    question, *, workspace_dir, emit, max_turns=100, working_dir,
+    llm_config, web_config, system_prompt_append="",
+    enable_file_tools=False, editable_paths=None, conversation_history=None, session_id=None,
+):
+    resources = workspace.load(workspace_dir)
+    if enable_file_tools:
+        from corsi.agents.miniagent.resources.tools.files import attach
+        attach(resources, Path(working_dir), editable_paths=editable_paths)
+    history = conversation_history or []
+    if conversation_history is not None and any(
+        not isinstance(row, dict) or row.get("role") not in {"user", "assistant"}
+        or not isinstance(row.get("content"), str) for row in history
+    ):
+        raise ValueError("Invalid text-only conversation history")
+    resources.system_prompt += "\n\n" + system_prompt_append
+    trace = Trace(emit)
+    trace.event("run_start", question=question)
+    ctx = Context(resources, trace, Path(working_dir), question,
+                  web_config, model_call(llm_config), max_turns, TurnBudget(max_turns))
+    if session_id:
+        trace.event("session", session_id=session_id)
+    instance = MiniAgent(AgentCard(id="miniagent", name="miniagent"))
+    instance.configure({"context": ctx, "history": history, "text_only": conversation_history is not None})
+    result = await instance.invoke({"user_input": question, "session_id": session_id})
+    trace.event("run_end", stop_reason=result["stop_reason"], turns=ctx.turn)
+    return result

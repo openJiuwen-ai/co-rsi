@@ -1,0 +1,366 @@
+# coding: utf-8
+# Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
+"""L2 pairwise judging, blinding (PAPER-V05/V06/V07/V09/V20)."""
+
+import json
+
+import pytest
+
+from corsi.adapters.benchmarks.paper.judge.blind import blind
+from corsi.adapters.benchmarks.paper.judge.cache import JudgeCache
+from corsi.adapters.benchmarks.paper.judge.client import JudgeOutputError, empty_usage
+from corsi.adapters.benchmarks.paper.judge.pairwise import (
+    RUBRIC_V1,
+    FakePairwiseJudge,
+    assign,
+    build_messages,
+    compare,
+    conditions_id,
+    normalize,
+    pairwise_conditions,
+    parse_judgment,
+    summarize,
+    validate_pairwise_report,
+)
+
+ICLR_ACCEPTED = """# A GREAT TITLE
+## CONTINUED
+
+**Jane Doe[∗]** **John Roe**
+Some University
+{jane, john}@uni.edu
+
+ABSTRACT
+
+We propose a method. Accuracy is 95% on X.
+
+1 INTRODUCTION
+
+Body text stays.
+
+ACKNOWLEDGMENTS
+
+We thank the Foo Foundation for funding.
+
+REFERENCES
+
+A. Author. A paper. 2020.
+"""
+
+ICLR_REJECTED = """# A GREAT TITLE
+
+**Anonymous authors**
+Paper under double-blind review
+
+ABSTRACT
+
+We propose a method. Accuracy is 95% on X.
+"""
+
+
+# ---------------------------------------------------------------- blinding
+
+pytestmark = pytest.mark.unit
+
+
+def test_iclr_accepted_loses_identity():
+    t = blind(ICLR_ACCEPTED, redact=(), iclr=True)
+    for leak in ("Jane", "Some University", "uni.edu", "ACKNOWLEDGMENTS", "Foo Foundation"):
+        assert leak not in t
+    for keep in (
+        "# A GREAT TITLE",
+        "## CONTINUED",
+        "ABSTRACT",
+        "95% on X",
+        "Body text stays.",
+        "REFERENCES",
+    ):
+        assert keep in t
+
+
+def test_iclr_accepted_and_rejected_heads_look_alike():
+    a = (
+        blind(ICLR_ACCEPTED, redact=(), iclr=True)
+        .split("1 INTRODUCTION")[0]
+        .replace("## CONTINUED\n", "")
+    )
+    assert a.strip() == blind(ICLR_REJECTED, redact=(), iclr=True).strip()
+
+
+def test_title_case_heading_ends_acknowledgments():
+    t = blind(
+        "Body.\n\nAcknowledgments\nWe thank Bob.\nReferences\nA. Author. 2020.\n",
+        redact=(),
+        iclr=True,
+    )
+    assert "Bob" not in t
+    assert "References\nA. Author. 2020." in t
+
+
+def test_iclr_urls_masked():
+    t = blind(
+        "Code: [repo](https://github.com/janedoe/proj) and github.com/janedoe/x.",
+        redact=(),
+        iclr=True,
+    )
+    assert "janedoe" not in t
+
+
+def test_latex_comments_and_conflicts():
+    t = blind("Acc 95\\% here % TODO v3 note\n<<<<<<< HEAD\nx\n=======\n", fmt="latex", redact=())
+    assert "95\\%" in t and "TODO" not in t and "<<<<<<<" not in t
+
+
+def test_v20_redact_required_and_framework_always_masked():
+    with pytest.raises(TypeError):
+        blind("text")  # The keyword is mandatory (B2).
+    t = blind("from snap_42 at /runs/x/snap_42 by CO-RSI and corsi", redact=("snap_42", "/runs/x"))
+    assert t == "from [redacted] at [redacted]/[redacted] by [redacted] and [redacted]\n"
+
+
+# ---------------------------------------------------------------- parsing
+
+
+def _good(w="A"):
+    return {"dimensions": {d: w for d in RUBRIC_V1}, "winner": w, "rationale": "r"}
+
+
+def test_parse_ok_and_fenced():
+    assert parse_judgment(json.dumps(_good()))[0] == "A"
+    assert parse_judgment("```json\n" + json.dumps(_good("B")) + "\n```")[0] == "B"
+
+
+def test_parse_strict():
+    for bad in (
+        "A is better",
+        "Winner: " + json.dumps(_good()),
+        json.dumps({"winner": "A"}),
+        json.dumps({**_good(), "winner": "C"}),
+    ):
+        with pytest.raises(JudgeOutputError):
+            parse_judgment(bad)
+    g = _good()
+    del g["dimensions"]["clarity"]
+    with pytest.raises(JudgeOutputError):
+        parse_judgment(json.dumps(g))
+
+
+def test_documents_are_delimited():
+    m = build_messages("doc a", "doc b")
+    assert "untrusted" in m[0]["content"]
+    assert "<document_A>\ndoc a\n</document_A>" in m[1]["content"]
+
+
+# ---------------------------------------------------------------- normalization
+
+FWD = {"A": "X", "B": "Y"}
+REV = {"A": "Y", "B": "X"}
+CAND_X = {"X": "candidate", "Y": "parent"}
+CAND_Y = {"X": "parent", "Y": "candidate"}
+
+
+def _usage():
+    return {
+        **empty_usage(),
+        "input_tokens": 10,
+        "output_tokens": 5,
+        "requests": 1,
+        "cache_unknown": 1,
+    }
+
+
+def _call(role, order, status="ok", raw="A"):
+    ok = status == "ok"
+    return {
+        "role": role,
+        "order": order,
+        "status": status,
+        "raw_winner": raw if ok else None,
+        "raw_dimensions": {d: raw for d in RUBRIC_V1} if ok else {},
+        "winner": None,
+        "dimensions": {},
+        "rationale": "",
+        "attempts": 1,
+        "latency_s": 1.0,
+        "model": "m",
+        "usage": _usage(),
+        "error": None,
+    }
+
+
+def _report(fwd, rev, assignment, lengths=None):
+    r = {
+        "schema_version": "pairwise.v1",
+        "report_id": "r",
+        "run_id": "run",
+        "split": "gate",
+        "task_id": "t",
+        "conditions_id": conditions_id({"model": "m"}),
+        "parent_snapshot_id": "p",
+        "candidate_snapshot_id": "c",
+        "assignment": assignment,
+        "lengths": lengths or {"parent": 10, "candidate": 20},
+        "calls": [fwd, rev],
+        "wall_time_s": 2.0,
+    }
+    r.update(normalize(fwd, rev, assignment))
+    return r
+
+
+def _outcome(raw_f, raw_r, assignment=CAND_X, sf="ok", sr="ok"):
+    r = _report(
+        _call("judge.pairwise_forward", FWD, sf, raw_f),
+        _call("judge.pairwise_reverse", REV, sr, raw_r),
+        assignment,
+    )
+    validate_pairwise_report(r)
+    return r["outcome"]
+
+
+@pytest.mark.parametrize(
+    "raw_f,raw_r,assignment,expected",
+    [
+        ("A", "B", CAND_X, "candidate_win"),
+        ("B", "A", CAND_Y, "candidate_win"),
+        ("B", "A", CAND_X, "parent_win"),
+        ("tie", "tie", CAND_X, "tie"),
+        ("A", "A", CAND_X, "position_conflict"),
+        ("B", "B", CAND_X, "position_conflict"),
+        ("A", "tie", CAND_X, "position_conflict"),
+    ],
+)
+def test_normalize_outcomes(raw_f, raw_r, assignment, expected):
+    assert _outcome(raw_f, raw_r, assignment) == expected
+
+
+def test_invalid_or_timeout():
+    assert _outcome("A", "B", sr="invalid") == "invalid"
+    assert _outcome("A", "B", sf="timeout") == "invalid"
+
+
+def test_dimension_outcomes():
+    f = _call("judge.pairwise_forward", FWD, raw="A")
+    f["raw_dimensions"]["clarity"] = "B"
+    r = _report(f, _call("judge.pairwise_reverse", REV, raw="B"), CAND_X)
+    validate_pairwise_report(r)
+    assert r["dimension_outcomes"]["clarity"] == "position_conflict"
+    assert r["dimension_outcomes"]["coherence"] == "candidate_win"
+
+
+@pytest.mark.parametrize(
+    "tamper",
+    [
+        lambda r: r.update(outcome="candidate_win"),
+        lambda r: r["calls"][0]["usage"].update(input_tokens=-1),
+        lambda r: r.update(lengths={"parent": 1}),
+        lambda r: r.update(candidate_snapshot_id="p"),
+    ],
+)
+def test_validator_rejects_tampering(tamper):
+    r = _report(
+        _call("judge.pairwise_forward", FWD, raw="A"),
+        _call("judge.pairwise_reverse", REV, raw="A"),
+        CAND_X,
+    )
+    tamper(r)
+    with pytest.raises(ValueError):
+        validate_pairwise_report(r)
+
+
+def test_b3_summarize_reports_length_baseline():
+    pairs = (("A", "B"), ("A", "A"), ("tie", "tie"), ("B", "A"))
+    rs = [
+        _report(
+            _call("judge.pairwise_forward", FWD, raw=a),
+            _call("judge.pairwise_reverse", REV, raw=b),
+            CAND_X,
+            lengths={"parent": 10, "candidate": 20 if i % 2 == 0 else 5},
+        )
+        for i, (a, b) in enumerate(pairs)
+    ]
+    s = summarize(rs, expected=["candidate_win", "candidate_win", None, "parent_win"])
+    assert s["counts"]["position_conflict"] == 1
+    assert s["rates"]["candidate_win"] == pytest.approx(0.25)
+    assert s["length_baseline"]["counts"] == {"candidate_win": 2, "parent_win": 2, "tie": 0}
+    assert s["labelled"] == 3
+    assert s["agreement"] == pytest.approx(2 / 3)
+    assert s["length_baseline"]["agreement"] == pytest.approx(2 / 3)
+
+
+def test_conditions_id_stable():
+    assert conditions_id({"a": 1, "b": 2}) == conditions_id({"b": 2, "a": 1})
+
+
+# ---------------------------------------------------------------- compare
+
+
+def _run(client, parent, cand, seed=0, cache=None, **kw):
+    return compare(
+        client,
+        run_id="run",
+        split="calibration",
+        task_id="t",
+        parent_doc=parent,
+        candidate_doc=cand,
+        parent_snapshot_id="p",
+        candidate_snapshot_id="c",
+        conditions=pairwise_conditions(client),
+        cache=cache or JudgeCache(None),
+        seed=seed,
+        backoff_s=0,
+        **kw,
+    )
+
+
+def test_v05_clear_improvement_is_candidate_win_for_any_assignment():
+    seen = set()
+    for seed in range(8):
+        seen.add(assign("t|p|c", seed)["X"])
+        assert (
+            _run(FakePairwiseJudge("longer"), "short", "much longer text", seed)["outcome"]
+            == "candidate_win"
+        )
+    assert seen == {"parent", "candidate"}
+
+
+def test_v06_same_document():
+    assert _run(FakePairwiseJudge("longer"), "same", "same")["outcome"] == "tie"
+    r = _run(FakePairwiseJudge("first"), "same", "same")
+    assert r["outcome"] == "position_conflict" and r["position_conflict"]
+
+
+@pytest.mark.parametrize("policy", ["invalid", "timeout"])
+def test_v07_invalid_and_timeout_bounded(policy):
+    j = FakePairwiseJudge(policy)
+    r = _run(j, "a", "b", max_attempts=3)
+    assert r["outcome"] == "invalid"
+    assert [c["status"] for c in r["calls"]] == [policy, policy]
+    assert [c["attempts"] for c in r["calls"]] == [3, 3]
+    assert j.calls == 6
+
+
+def test_v09_resume_reuses_cache_and_does_not_rebill(tmp_path):
+    j = FakePairwiseJudge("longer")
+    r1 = _run(j, "short", "longer one", cache=JudgeCache(tmp_path))
+    r2 = _run(j, "short", "longer one", cache=JudgeCache(tmp_path))
+    assert [c["cache_hit"] for c in r1["calls"]] == [False, False]
+    assert [c["cache_hit"] for c in r2["calls"]] == [True, True]
+    assert j.calls == 2 and r1["outcome"] == r2["outcome"]
+
+
+def test_failed_calls_not_cached(tmp_path):
+    _run(FakePairwiseJudge("invalid"), "a", "bb", cache=JudgeCache(tmp_path), max_attempts=1)
+    r = _run(FakePairwiseJudge("longer"), "a", "bb", cache=JudgeCache(tmp_path))
+    assert [c["cache_hit"] for c in r["calls"]] == [False, False]
+
+
+def test_cache_key_changes_with_content(tmp_path):
+    _run(FakePairwiseJudge("longer"), "a", "bb", cache=JudgeCache(tmp_path))
+    r = _run(FakePairwiseJudge("longer"), "a", "bbb", cache=JudgeCache(tmp_path))
+    assert [c["cache_hit"] for c in r["calls"]] == [False, False]
+
+
+def test_unknown_usage_counted_not_zeroed():
+    r = _run(FakePairwiseJudge("longer", usage="unknown"), "a", "bb")
+    u = r["calls"][0]["usage"]
+    assert (u["requests"], u["n_unknown"], u["input_tokens"]) == (1, 1, 0)

@@ -1,0 +1,11 @@
+extends: searchqa-pilot.yaml
+name: searchqa-miniagent-smoke
+benchmark:
+  counts:
+    train: 4
+    gate: 4
+    sealed: 8
+loop:
+  total_timeout: 3600
+  budget:
+    token_limit: 200000

@@ -1,0 +1,100 @@
+schema_version: 1
+name: paper-artifact-refinement
+target:
+  source: case-0
+  include:
+  - main.tex
+  - sections/*.tex
+  - refs.bib
+  - evidence/**
+  - context/**
+  exclude: []
+  adapter:
+    module: corsi.adapters.targets.paper
+    name: PaperSnapshotTarget
+    config:
+      main: main.tex
+worker:
+  client:
+    module: corsi.substrate.metering.model_client
+    name: AgentCoreClient
+    config:
+      model: configured-model
+      client_provider: OpenAI
+      api_base: https://api.example.invalid/v1
+      api_key_env: CORSI_MODEL_API_KEY
+      timeout: 900
+      max_tokens: 32000
+  provider: custom
+  model_name: configured-model
+surface:
+  editable:
+  - main.tex
+  - sections/*.tex
+  observable:
+  - evidence/**
+  - refs.bib
+  - context/**
+  protected: []
+orchestrator:
+  use: default
+  config: {}
+  operators:
+    select:
+      use: greedy_best
+    rollout:
+      use: full_or_random_sampler
+    diagnose:
+      module: library.operators.diagnose.paper
+      name: PaperReviewDiagnoser
+    optimize:
+      module: library.operators.optimize.paper
+      name: PaperSectionMutator
+      config:
+        objective: 在冻结证据下改进论文表达与论证
+        section_guides: true
+        self_critique: false
+    filter:
+      module: library.operators.filter.paper
+      name: PaperIntegrityGuard
+      config:
+        image: paper-tex:min
+        cache_dir: .paper_cache
+        build_timeout: 180
+        max_diff_ratio: 0.3
+    gate:
+      module: library.operators.gate.paper
+      name: PaperPairedGate
+      config:
+        l1_min_delta: 0.0
+        accept_tie: false
+loop:
+  max_attempts: 3
+  run_seed: 0
+  stage_timeout: 1800
+  max_retries: 2
+  total_timeout: 14400
+  budget:
+    token_limit: null
+    cost_limit: null
+evaluation:
+  benchmark:
+    module: corsi.adapters.benchmarks.paper.benchmark
+    name: PaperJudgeBenchmark
+    config:
+      paper: case-0
+      judge_model_env: CORSI_JUDGE_MODEL
+      max_tokens: 32000
+      max_concurrency: 2
+  pairwise:
+    module: corsi.adapters.benchmarks.paper.pairwise_evaluator
+    name: PaperPairwiseEvaluator
+  primary_metric: l1_composite
+  repetitions: 1
+  execution_timeout: 30
+  grading_timeout: 3600
+  total_timeout: 7200
+  recovery:
+    max_retries: 2
+    initial_delay: 1
+    max_delay: 30

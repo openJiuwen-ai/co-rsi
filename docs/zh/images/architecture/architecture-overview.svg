@@ -1,0 +1,201 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2400" height="1500" viewBox="0 0 2400 1500"><defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M1 1 L9 5 L1 9" fill="none" stroke="context-stroke" stroke-width="1.5"/></marker></defs>
+<rect x="0" y="0" width="2400" height="1500" rx="0" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="1.5"/>
+<text x="48" y="62" font-family="PingFang SC,Arial,sans-serif" font-size="38" font-weight="650" fill="#26384B" text-anchor="start">CO-RSI</text>
+<text x="215" y="62" font-family="PingFang SC,Arial,sans-serif" font-size="34" font-weight="600" fill="#26384B" text-anchor="start">演进框架总体架构</text>
+<rect x="48" y="103" width="2304" height="206" rx="7" fill="#F3F6F9" stroke="#CBD4DD" stroke-width="1.5"/>
+<rect x="48" y="103" width="2304" height="52" rx="5" fill="#53728E" stroke="#53728E" stroke-width="1.5"/>
+<text x="68" y="138" font-family="PingFang SC,Arial,sans-serif" font-size="25" font-weight="600" fill="white" text-anchor="start">演进任务层</text>
+<text x="2332" y="137" font-family="PingFang SC,Arial,sans-serif" font-size="15" font-weight="400" fill="#F2F5F8" text-anchor="end">实线框为首版范围 · 虚线为规划</text>
+<rect x="68" y="170" width="714" height="121" rx="5" fill="#FFFFFF" stroke="#BCC9D5" stroke-width="1.5"/>
+<text x="86" y="205" font-family="PingFang SC,Arial,sans-serif" font-size="26" font-weight="600" fill="#26384B" text-anchor="start">交付产物演进</text>
+<text x="86" y="241" font-family="PingFang SC,Arial,sans-serif" font-size="21" font-weight="400" fill="#56687A" text-anchor="start">源文件 · 文本产物</text>
+<text x="86" y="271" font-family="PingFang SC,Arial,sans-serif" font-size="21" font-weight="400" fill="#56687A" text-anchor="start">以候选快照交付</text>
+<path d="M787 222 H838" stroke-dasharray="5 5" fill="none" stroke="#53728E" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#a)"/>
+<path d="M838 240 H787" stroke-dasharray="5 5" fill="none" stroke="#53728E" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#a)"/>
+<rect x="843" y="170" width="714" height="121" rx="5" fill="#FFFFFF" stroke="#BCC9D5" stroke-width="1.5"/>
+<text x="861" y="205" font-family="PingFang SC,Arial,sans-serif" font-size="26" font-weight="600" fill="#26384B" text-anchor="start">Agent Harness 演进</text>
+<text x="861" y="241" font-family="PingFang SC,Arial,sans-serif" font-size="21" font-weight="400" fill="#56687A" text-anchor="start">Prompt · Skill · 工具与工作流</text>
+<text x="861" y="271" font-family="PingFang SC,Arial,sans-serif" font-size="21" font-weight="400" fill="#56687A" text-anchor="start">资源随 Harness 后端装配</text>
+<path d="M1562 222 H1613" stroke-dasharray="5 5" fill="none" stroke="#53728E" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#a)"/>
+<path d="M1613 240 H1562" stroke-dasharray="5 5" fill="none" stroke="#53728E" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#a)"/>
+<rect stroke-dasharray="5 5" x="1618" y="170" width="714" height="121" rx="5" fill="#FFFFFF" stroke="#BCC9D5" stroke-width="1.5"/>
+<text x="1636" y="205" font-family="PingFang SC,Arial,sans-serif" font-size="26" font-weight="600" fill="#26384B" text-anchor="start">模型与训练器演进（规划）</text>
+<text x="1636" y="241" font-family="PingFang SC,Arial,sans-serif" font-size="21" font-weight="400" fill="#56687A" text-anchor="start">模型权重 · 训练脚本与超参策略</text>
+<text x="1636" y="271" font-family="PingFang SC,Arial,sans-serif" font-size="21" font-weight="400" fill="#56687A" text-anchor="start">训练数据合成 · 难例挖掘与配比</text>
+<path d="M1200 309 V369" fill="none" stroke="#53728E" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#a)"/>
+<rect x="48" y="371" width="480" height="768" rx="7" fill="#F3F6F9" stroke="#CBD4DD" stroke-width="1.5"/>
+<rect x="48" y="371" width="480" height="52" rx="5" fill="#53728E" stroke="#53728E" stroke-width="1.5"/>
+<text x="68" y="406" font-family="PingFang SC,Arial,sans-serif" font-size="25" font-weight="600" fill="white" text-anchor="start">核心抽象</text>
+<text x="508" y="405" font-family="PingFang SC,Arial,sans-serif" font-size="15" font-weight="400" fill="#F2F5F8" text-anchor="end">定义演进方式</text>
+<rect x="574" y="371" width="1252" height="768" rx="7" fill="#FAFAFC" stroke="#CBD4DD" stroke-width="1.5"/>
+<rect x="574" y="371" width="1252" height="52" rx="5" fill="#7A7094" stroke="#7A7094" stroke-width="1.5"/>
+<text x="594" y="406" font-family="PingFang SC,Arial,sans-serif" font-size="25" font-weight="600" fill="white" text-anchor="start">演进编排</text>
+<text x="1806" y="405" font-family="PingFang SC,Arial,sans-serif" font-size="15" font-weight="400" fill="#F2F5F8" text-anchor="end">Orchestrator 组织步骤 · 内核受管执行</text>
+<rect x="1872" y="371" width="480" height="768" rx="7" fill="#F2F6F5" stroke="#CBD4DD" stroke-width="1.5"/>
+<rect x="1872" y="371" width="480" height="52" rx="5" fill="#4C807B" stroke="#4C807B" stroke-width="1.5"/>
+<text x="1892" y="406" font-family="PingFang SC,Arial,sans-serif" font-size="25" font-weight="600" fill="white" text-anchor="start">生态接入</text>
+<text x="2332" y="405" font-family="PingFang SC,Arial,sans-serif" font-size="15" font-weight="400" fill="#F2F5F8" text-anchor="end">外部角色适配</text>
+<rect x="68" y="445" width="440" height="201" rx="5" fill="white" stroke="#B9C7D3" stroke-width="1.5"/>
+<text x="88" y="481" font-family="PingFang SC,Arial,sans-serif" font-size="24" font-weight="600" fill="#26384B" text-anchor="start">Recipe · 流程配方</text>
+<text x="88" y="515" font-family="PingFang SC,Arial,sans-serif" font-size="20" font-weight="400" fill="#56687A" text-anchor="start">组合目标、权限、算法与验收条件</text>
+<rect x="88" y="535" width="90" height="34" rx="3" fill="#E8EEF4" stroke="none" stroke-width="1.5"/>
+<text x="133" y="558" font-family="PingFang SC,Arial,sans-serif" font-size="15" font-weight="500" fill="#53728E" text-anchor="middle">Target</text>
+<rect x="188" y="535" width="90" height="34" rx="3" fill="#E8EEF4" stroke="none" stroke-width="1.5"/>
+<text x="233" y="558" font-family="PingFang SC,Arial,sans-serif" font-size="15" font-weight="500" fill="#53728E" text-anchor="middle">Scope</text>
+<rect x="288" y="535" width="90" height="34" rx="3" fill="#E8EEF4" stroke="none" stroke-width="1.5"/>
+<text x="333" y="558" font-family="PingFang SC,Arial,sans-serif" font-size="15" font-weight="500" fill="#53728E" text-anchor="middle">Operator</text>
+<rect x="388" y="535" width="90" height="34" rx="3" fill="#E8EEF4" stroke="none" stroke-width="1.5"/>
+<text x="433" y="558" font-family="PingFang SC,Arial,sans-serif" font-size="15" font-weight="500" fill="#53728E" text-anchor="middle">Gate</text>
+<text x="88" y="606" font-family="PingFang SC,Arial,sans-serif" font-size="20" font-weight="400" fill="#56687A" text-anchor="start">单轮 / 批量 / 种群</text>
+<rect x="68" y="666" width="440" height="213" rx="5" fill="white" stroke="#B9C7D3" stroke-width="1.5"/>
+<text x="88" y="702" font-family="PingFang SC,Arial,sans-serif" font-size="24" font-weight="600" fill="#26384B" text-anchor="start">Scope · 修改边界</text>
+<rect x="88" y="722" width="400" height="38" rx="3" fill="#E5EFEB" stroke="none" stroke-width="1.5"/>
+<text x="102" y="748" font-family="PingFang SC,Arial,sans-serif" font-size="18" font-weight="500" fill="#26384B" text-anchor="start">Editable</text>
+<text x="470" y="748" font-family="PingFang SC,Arial,sans-serif" font-size="19" font-weight="400" fill="#56687A" text-anchor="end">允许修改</text>
+<rect x="88" y="769" width="400" height="38" rx="3" fill="#E7EDF4" stroke="none" stroke-width="1.5"/>
+<text x="102" y="795" font-family="PingFang SC,Arial,sans-serif" font-size="18" font-weight="500" fill="#26384B" text-anchor="start">Readonly</text>
+<text x="470" y="795" font-family="PingFang SC,Arial,sans-serif" font-size="19" font-weight="400" fill="#56687A" text-anchor="end">只读参考</text>
+<rect x="88" y="816" width="400" height="38" rx="3" fill="#ECE9F1" stroke="none" stroke-width="1.5"/>
+<text x="102" y="842" font-family="PingFang SC,Arial,sans-serif" font-size="18" font-weight="500" fill="#26384B" text-anchor="start">NoAccess</text>
+<text x="470" y="842" font-family="PingFang SC,Arial,sans-serif" font-size="19" font-weight="400" fill="#56687A" text-anchor="end">禁止访问</text>
+<rect x="68" y="899" width="440" height="218" rx="5" fill="white" stroke="#B9C7D3" stroke-width="1.5"/>
+<text x="88" y="935" font-family="PingFang SC,Arial,sans-serif" font-size="24" font-weight="600" fill="#26384B" text-anchor="start">Operator · 算子插件</text>
+<text x="88" y="968" font-family="PingFang SC,Arial,sans-serif" font-size="20" font-weight="400" fill="#56687A" text-anchor="start">统一接口，按演进任务替换算法</text>
+<rect x="88" y="982" width="400" height="32" rx="3" fill="#EDF1F5" stroke="none" stroke-width="1.5"/>
+<text x="288" y="1005" font-family="PingFang SC,Arial,sans-serif" font-size="19" font-weight="400" fill="#56687A" text-anchor="middle">文本、配置与静态数据</text>
+<rect x="88" y="1022" width="400" height="32" rx="3" fill="#EDF1F5" stroke="none" stroke-width="1.5"/>
+<text x="288" y="1045" font-family="PingFang SC,Arial,sans-serif" font-size="19" font-weight="400" fill="#56687A" text-anchor="middle">技能、代码与协同拓扑</text>
+<rect x="88" y="1062" width="400" height="32" rx="3" fill="#EDF1F5" stroke="none" stroke-width="1.5"/>
+<text x="288" y="1085" font-family="PingFang SC,Arial,sans-serif" font-size="19" font-weight="400" fill="#56687A" text-anchor="middle">适用范围由 Target 声明</text>
+<path d="M528 756 H572" fill="none" stroke="#53728E" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#a)"/>
+<path d="M1872 756 H1828" fill="none" stroke="#4C807B" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#a)"/>
+<rect x="606" y="468" width="326" height="149" rx="5" fill="#E7EEF5" stroke="#53728E" stroke-width="1.7"/>
+<text x="624" y="503" font-family="PingFang SC,Arial,sans-serif" font-size="27" font-weight="600" fill="#26384B" text-anchor="start">选择版本</text>
+<rect x="818" y="477" width="98" height="32" rx="4" fill="#53728E"/>
+<text x="867" y="500" font-family="Arial,sans-serif" font-size="20" font-weight="600" fill="#FFFFFF" text-anchor="middle">Select</text>
+<path d="M624 518 H914" fill="none" stroke="#53728E" stroke-width="1" stroke-linejoin="round"/>
+<text x="624" y="551" font-family="PingFang SC,Arial,sans-serif" font-size="20" font-weight="400" fill="#56687A" text-anchor="start">历史快照择优</text>
+<text x="624" y="584" font-family="PingFang SC,Arial,sans-serif" font-size="20" font-weight="400" fill="#56687A" text-anchor="start">帕累托前沿 / 探索分支</text>
+<rect x="1037" y="468" width="326" height="149" rx="5" fill="#E7EEF5" stroke="#53728E" stroke-width="1.7"/>
+<text x="1055" y="503" font-family="PingFang SC,Arial,sans-serif" font-size="27" font-weight="600" fill="#26384B" text-anchor="start">请求训练评测</text>
+<rect x="1241" y="477" width="106" height="32" rx="4" fill="#53728E"/>
+<text x="1294" y="500" font-family="Arial,sans-serif" font-size="20" font-weight="600" fill="#FFFFFF" text-anchor="middle">Rollout</text>
+<path d="M1055 518 H1345" fill="none" stroke="#53728E" stroke-width="1" stroke-linejoin="round"/>
+<text x="1055" y="551" font-family="PingFang SC,Arial,sans-serif" font-size="20" font-weight="400" fill="#56687A" text-anchor="start">选择任务或复用训练反馈</text>
+<text x="1055" y="584" font-family="PingFang SC,Arial,sans-serif" font-size="20" font-weight="400" fill="#56687A" text-anchor="start">批量采样 / 同题对比</text>
+<rect x="1468" y="468" width="326" height="149" rx="5" fill="#ECE8F3" stroke="#7A7094" stroke-width="1.7"/>
+<text x="1486" y="503" font-family="PingFang SC,Arial,sans-serif" font-size="27" font-weight="600" fill="#26384B" text-anchor="start">诊断归因</text>
+<rect x="1656" y="477" width="122" height="32" rx="4" fill="#7A7094"/>
+<text x="1717" y="500" font-family="Arial,sans-serif" font-size="20" font-weight="600" fill="#FFFFFF" text-anchor="middle">Diagnose</text>
+<path d="M1486 518 H1776" fill="none" stroke="#7A7094" stroke-width="1" stroke-linejoin="round"/>
+<text x="1486" y="551" font-family="PingFang SC,Arial,sans-serif" font-size="20" font-weight="400" fill="#56687A" text-anchor="start">失败根因与冗余成本</text>
+<text x="1486" y="584" font-family="PingFang SC,Arial,sans-serif" font-size="20" font-weight="400" fill="#56687A" text-anchor="start">组件定位 / 多角色归因</text>
+<rect x="1468" y="832" width="326" height="149" rx="5" fill="#ECE8F3" stroke="#7A7094" stroke-width="1.7"/>
+<text x="1486" y="867" font-family="PingFang SC,Arial,sans-serif" font-size="27" font-weight="600" fill="#26384B" text-anchor="start">优化修改</text>
+<rect x="1674" y="841" width="104" height="32" rx="4" fill="#7A7094"/>
+<text x="1726" y="864" font-family="Arial,sans-serif" font-size="20" font-weight="600" fill="#FFFFFF" text-anchor="middle">Optimize</text>
+<path d="M1486 882 H1776" fill="none" stroke="#7A7094" stroke-width="1" stroke-linejoin="round"/>
+<text x="1486" y="915" font-family="PingFang SC,Arial,sans-serif" font-size="20" font-weight="400" fill="#56687A" text-anchor="start">产物优化 / Harness 重构</text>
+<text x="1486" y="948" font-family="PingFang SC,Arial,sans-serif" font-size="20" font-weight="400" fill="#56687A" text-anchor="start">在候选工作区修改资源</text>
+<rect x="1037" y="832" width="326" height="149" rx="5" fill="#F3EDDF" stroke="#9B8057" stroke-width="1.7"/>
+<text x="1055" y="867" font-family="PingFang SC,Arial,sans-serif" font-size="27" font-weight="600" fill="#26384B" text-anchor="start">候选预检</text>
+<rect x="1225" y="841" width="122" height="32" rx="4" fill="#9B8057"/>
+<text x="1286" y="864" font-family="Arial,sans-serif" font-size="20" font-weight="600" fill="#FFFFFF" text-anchor="middle">Filter</text>
+<path d="M1055 882 H1345" fill="none" stroke="#9B8057" stroke-width="1" stroke-linejoin="round"/>
+<text x="1055" y="915" font-family="PingFang SC,Arial,sans-serif" font-size="20" font-weight="400" fill="#56687A" text-anchor="start">语法与单测预检 / 候选去重</text>
+<text x="1055" y="948" font-family="PingFang SC,Arial,sans-serif" font-size="20" font-weight="400" fill="#56687A" text-anchor="start">可选 TrainProbe</text>
+<rect x="606" y="832" width="326" height="149" rx="5" fill="#E3EEEA" stroke="#4C807B" stroke-width="1.7"/>
+<text x="624" y="867" font-family="PingFang SC,Arial,sans-serif" font-size="27" font-weight="600" fill="#26384B" text-anchor="start">准入决策</text>
+<rect x="828" y="841" width="88" height="32" rx="4" fill="#4C807B"/>
+<text x="872" y="864" font-family="Arial,sans-serif" font-size="20" font-weight="600" fill="#FFFFFF" text-anchor="middle">Gate</text>
+<path d="M624 882 H914" fill="none" stroke="#4C807B" stroke-width="1" stroke-linejoin="round"/>
+<text x="624" y="915" font-family="PingFang SC,Arial,sans-serif" font-size="20" font-weight="400" fill="#56687A" text-anchor="start">依据评测与成本判定</text>
+<text x="624" y="948" font-family="PingFang SC,Arial,sans-serif" font-size="20" font-weight="400" fill="#56687A" text-anchor="start">裁决交给内核提交</text>
+<path d="M932 542 H1035" fill="none" stroke="#53728E" stroke-width="2.8" stroke-linejoin="round" marker-end="url(#a)"/>
+<path d="M1363 542 H1466" fill="none" stroke="#7A7094" stroke-width="2.8" stroke-linejoin="round" marker-end="url(#a)"/>
+<path d="M1631 617 V830" fill="none" stroke="#7A7094" stroke-width="2.8" stroke-linejoin="round" marker-end="url(#a)"/>
+<path d="M1468 907 H1365" fill="none" stroke="#9B8057" stroke-width="2.8" stroke-linejoin="round" marker-end="url(#a)"/>
+<path d="M769 832 V619" fill="none" stroke="#4C807B" stroke-width="2.8" stroke-linejoin="round" marker-end="url(#a)"/>
+<text x="785" y="729" font-family="PingFang SC,Arial,sans-serif" font-size="18" font-weight="400" fill="#4C807B" text-anchor="start">继承</text>
+<rect x="1035" y="675" width="53" height="43" rx="2" fill="#EDF1F5" stroke="#AEBCCA" stroke-width="1.5"/>
+<rect x="1027" y="682" width="53" height="43" rx="2" fill="#F7F9FB" stroke="#91A4B6" stroke-width="1.5"/>
+<rect x="1019" y="689" width="53" height="43" rx="2" fill="white" stroke="#53728E" stroke-width="1.5"/>
+<path d="M1029 702 H1062 M1029 710 H1056 M1029 718 H1059" fill="none" stroke="#53728E" stroke-width="1" stroke-linejoin="round"/>
+<text x="1104" y="705" font-family="PingFang SC,Arial,sans-serif" font-size="26" font-weight="600" fill="#26384B" text-anchor="start">候选快照</text>
+<text x="1104" y="739" font-family="PingFang SC,Arial,sans-serif" font-size="20" font-weight="400" fill="#4C807B" text-anchor="start">正式准入后可进入版本集合</text>
+<path d="M1037 907 H934" fill="none" stroke="#53728E" stroke-width="2.8" stroke-linejoin="round" marker-end="url(#a)"/>
+<text x="984" y="869" font-family="PingFang SC,Arial,sans-serif" font-size="18" font-weight="500" fill="#53728E" text-anchor="middle">独立评估</text>
+<text x="984" y="892" font-family="PingFang SC,Arial,sans-serif" font-size="16" font-weight="400" fill="#56687A" text-anchor="middle">底座执行</text>
+<rect x="606" y="1051" width="1188" height="63" rx="4" fill="#EAE5F1" stroke="#9A8EAC" stroke-width="1.5"/>
+<text x="626" y="1090" font-family="PingFang SC,Arial,sans-serif" font-size="23" font-weight="600" fill="#7A7094" text-anchor="start">改进器自身演进（规划）</text>
+<text x="904" y="1090" font-family="PingFang SC,Arial,sans-serif" font-size="21" font-weight="400" fill="#26384B" text-anchor="start">在固定评测条件下验证改进策略</text>
+<path d="M606 1082 H550 V440 H300 V443" fill="none" stroke="#7A7094" stroke-width="2" stroke-linejoin="round" stroke-dasharray="7 5" marker-end="url(#a)"/>
+<path d="M550 1082 H510" fill="none" stroke="#7A7094" stroke-width="2" stroke-linejoin="round" stroke-dasharray="7 5" marker-end="url(#a)"/>
+<rect x="1892" y="445" width="440" height="201" rx="5" fill="white" stroke="#B9CDC7" stroke-width="1.5"/>
+<text x="1912" y="481" font-family="PingFang SC,Arial,sans-serif" font-size="24" font-weight="600" fill="#26384B" text-anchor="start">Harness 接入</text>
+<text x="1912" y="517" font-family="PingFang SC,Arial,sans-serif" font-size="19" font-weight="400" fill="#56687A" text-anchor="start">注册后端、任务接口与运行环境</text>
+<text x="1912" y="549" font-family="PingFang SC,Arial,sans-serif" font-size="19" font-weight="400" fill="#56687A" text-anchor="start">声明资源、组件规则与快照装配</text>
+<rect x="1912" y="573" width="114" height="38" rx="4" fill="#E2ECE8" stroke="none"/>
+<text x="1969" y="598" font-family="PingFang SC,Arial,sans-serif" font-size="15" font-weight="500" fill="#3B6E69" text-anchor="middle">JiuwenSwarm</text>
+<rect x="2034" y="573" width="108" height="38" rx="4" fill="#E2ECE8" stroke="none"/>
+<text x="2088" y="598" font-family="PingFang SC,Arial,sans-serif" font-size="15" font-weight="500" fill="#3B6E69" text-anchor="middle">MiniAgent</text>
+<rect x="2150" y="573" width="68" height="38" rx="4" fill="#E2ECE8" stroke="none"/>
+<text x="2184" y="598" font-family="PingFang SC,Arial,sans-serif" font-size="15" font-weight="500" fill="#3B6E69" text-anchor="middle">Codex</text>
+<rect x="2226" y="573" width="86" height="38" rx="4" fill="#E2ECE8" stroke="none"/>
+<text x="2269" y="598" font-family="PingFang SC,Arial,sans-serif" font-size="15" font-weight="500" fill="#3B6E69" text-anchor="middle">后端注册</text>
+<rect x="1892" y="666" width="440" height="213" rx="5" fill="white" stroke="#B9CDC7" stroke-width="1.5"/>
+<text x="1912" y="702" font-family="PingFang SC,Arial,sans-serif" font-size="24" font-weight="600" fill="#26384B" text-anchor="start">Benchmark 接入</text>
+<text x="1912" y="740" font-family="PingFang SC,Arial,sans-serif" font-size="19" font-weight="400" fill="#56687A" text-anchor="start">固定来源、任务成员及评分协议</text>
+<text x="1912" y="774" font-family="PingFang SC,Arial,sans-serif" font-size="19" font-weight="400" fill="#56687A" text-anchor="start">验证数据摘要并保存评测结果</text>
+<rect x="1912" y="800" width="98" height="38" rx="4" fill="#E2ECE8" stroke="none"/>
+<text x="1961" y="825" font-family="PingFang SC,Arial,sans-serif" font-size="15" font-weight="500" fill="#3B6E69" text-anchor="middle">任务清单</text>
+<rect x="2018" y="800" width="126" height="38" rx="4" fill="#E2ECE8" stroke="none"/>
+<text x="2081" y="825" font-family="PingFang SC,Arial,sans-serif" font-size="15" font-weight="500" fill="#3B6E69" text-anchor="middle">评分协议</text>
+<rect x="2152" y="800" width="86" height="38" rx="4" fill="#E2ECE8" stroke="none"/>
+<text x="2195" y="825" font-family="PingFang SC,Arial,sans-serif" font-size="15" font-weight="500" fill="#3B6E69" text-anchor="middle">数据来源</text>
+<rect x="2246" y="800" width="66" height="38" rx="4" fill="#E2ECE8" stroke="none"/>
+<text x="2279" y="825" font-family="PingFang SC,Arial,sans-serif" font-size="15" font-weight="500" fill="#3B6E69" text-anchor="middle">适配器</text>
+<rect x="1892" y="899" width="440" height="218" rx="5" fill="white" stroke="#B9CDC7" stroke-width="1.5"/>
+<text x="1912" y="935" font-family="PingFang SC,Arial,sans-serif" font-size="24" font-weight="600" fill="#26384B" text-anchor="start">Algorithm 接入</text>
+<text x="1912" y="973" font-family="PingFang SC,Arial,sans-serif" font-size="19" font-weight="400" fill="#56687A" text-anchor="start">遵循六步标准算子接口，按阶段插拔与组合</text>
+<text x="1912" y="1007" font-family="PingFang SC,Arial,sans-serif" font-size="19" font-weight="400" fill="#56687A" text-anchor="start">支持不同阶段策略与搜索流程</text>
+<rect x="1912" y="1035" width="80" height="38" rx="4" fill="#E2ECE8" stroke="none"/>
+<text x="1952" y="1060" font-family="PingFang SC,Arial,sans-serif" font-size="15" font-weight="500" fill="#3B6E69" text-anchor="middle">OPRO</text>
+<rect x="2000" y="1035" width="96" height="38" rx="4" fill="#E2ECE8" stroke="none"/>
+<text x="2048" y="1060" font-family="PingFang SC,Arial,sans-serif" font-size="15" font-weight="500" fill="#3B6E69" text-anchor="middle">ACE</text>
+<rect x="2104" y="1035" width="80" height="38" rx="4" fill="#E2ECE8" stroke="none"/>
+<text x="2144" y="1060" font-family="PingFang SC,Arial,sans-serif" font-size="15" font-weight="500" fill="#3B6E69" text-anchor="middle">GEPA</text>
+<rect x="2192" y="1035" width="120" height="38" rx="4" fill="#E2ECE8" stroke="none"/>
+<text x="2252" y="1060" font-family="PingFang SC,Arial,sans-serif" font-size="15" font-weight="500" fill="#3B6E69" text-anchor="middle">AHE</text>
+<path d="M1200 1141 V1201" fill="none" stroke="#56687A" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#a)"/>
+<text x="1220" y="1178" font-family="PingFang SC,Arial,sans-serif" font-size="18" font-weight="400" fill="#56687A" text-anchor="start">调用公共服务</text>
+<rect x="48" y="1203" width="2304" height="215" rx="7" fill="#EEF2F6" stroke="#CBD4DD" stroke-width="1.5"/>
+<rect x="48" y="1203" width="2304" height="52" rx="5" fill="#53728E" stroke="#53728E" stroke-width="1.5"/>
+<text x="68" y="1238" font-family="PingFang SC,Arial,sans-serif" font-size="25" font-weight="600" fill="white" text-anchor="start">公共底座</text>
+<text x="2332" y="1237" font-family="PingFang SC,Arial,sans-serif" font-size="15" font-weight="400" fill="#F2F5F8" text-anchor="end">算子提供策略 · 内核负责调度 · 底座执行机制</text>
+<rect x="68" y="1277" width="437" height="118" rx="5" fill="white" stroke="#B8C5D1" stroke-width="1.5"/>
+<text x="86" y="1310" font-family="PingFang SC,Arial,sans-serif" font-size="24" font-weight="600" fill="#26384B" text-anchor="start">版本管理</text>
+<text x="86" y="1346" font-family="PingFang SC,Arial,sans-serif" font-size="20" font-weight="400" fill="#56687A" text-anchor="start">候选快照 · 父子关系</text>
+<text x="86" y="1375" font-family="PingFang SC,Arial,sans-serif" font-size="20" font-weight="400" fill="#56687A" text-anchor="start">版本状态 · 完整性校验</text>
+<rect x="525" y="1277" width="437" height="118" rx="5" fill="white" stroke="#B8C5D1" stroke-width="1.5"/>
+<text x="543" y="1310" font-family="PingFang SC,Arial,sans-serif" font-size="24" font-weight="600" fill="#26384B" text-anchor="start">运行记录</text>
+<text x="543" y="1346" font-family="PingFang SC,Arial,sans-serif" font-size="20" font-weight="400" fill="#56687A" text-anchor="start">正式归档 · 过程观测</text>
+<text x="543" y="1375" font-family="PingFang SC,Arial,sans-serif" font-size="20" font-weight="400" fill="#56687A" text-anchor="start">调用结果 · 产物引用</text>
+<rect x="982" y="1277" width="437" height="118" rx="5" fill="white" stroke="#B8C5D1" stroke-width="1.5"/>
+<text x="1000" y="1310" font-family="PingFang SC,Arial,sans-serif" font-size="24" font-weight="600" fill="#26384B" text-anchor="start">独立评估</text>
+<text x="1000" y="1346" font-family="PingFang SC,Arial,sans-serif" font-size="20" font-weight="400" fill="#56687A" text-anchor="start">固定条件 · 结果记录</text>
+<text x="1000" y="1375" font-family="PingFang SC,Arial,sans-serif" font-size="20" font-weight="400" fill="#56687A" text-anchor="start">三分评估 · 同条件比较</text>
+<rect x="1439" y="1277" width="437" height="118" rx="5" fill="white" stroke="#B8C5D1" stroke-width="1.5"/>
+<text x="1457" y="1310" font-family="PingFang SC,Arial,sans-serif" font-size="24" font-weight="600" fill="#26384B" text-anchor="start">隔离运行</text>
+<text x="1457" y="1346" font-family="PingFang SC,Arial,sans-serif" font-size="20" font-weight="400" fill="#56687A" text-anchor="start">沙箱执行 · 权限保护 · 容器适配</text>
+<text x="1457" y="1375" font-family="PingFang SC,Arial,sans-serif" font-size="20" font-weight="400" fill="#56687A" text-anchor="start">预算与计数器外置</text>
+<rect x="1896" y="1277" width="437" height="118" rx="5" fill="white" stroke="#B8C5D1" stroke-width="1.5"/>
+<text x="1914" y="1310" font-family="PingFang SC,Arial,sans-serif" font-size="24" font-weight="600" fill="#26384B" text-anchor="start">成本与指标</text>
+<text x="1914" y="1346" font-family="PingFang SC,Arial,sans-serif" font-size="20" font-weight="400" fill="#56687A" text-anchor="start">演进迭代开销 · 系统推理成本统计</text>
+<text x="1914" y="1375" font-family="PingFang SC,Arial,sans-serif" font-size="20" font-weight="400" fill="#56687A" text-anchor="start">准确率 · 延迟 · Token · 预算控制</text>
+<path d="M49 1456 H91" fill="none" stroke="#53728E" stroke-width="2.5" stroke-linejoin="round" marker-end="url(#a)"/>
+<text x="104" y="1463" font-family="PingFang SC,Arial,sans-serif" font-size="18" font-weight="400" fill="#56687A" text-anchor="start">内环演进流</text>
+<path d="M300 1456 H342" fill="none" stroke="#7A7094" stroke-width="2" stroke-linejoin="round" stroke-dasharray="7 5" marker-end="url(#a)"/>
+<text x="355" y="1463" font-family="PingFang SC,Arial,sans-serif" font-size="18" font-weight="400" fill="#56687A" text-anchor="start">规划的数据流</text>
+<text x="2352" y="1463" font-family="PingFang SC,Arial,sans-serif" font-size="18" font-weight="400" fill="#56687A" text-anchor="end">Test 用于评测最终选中版本，演进使用 Train 与 Validation。</text>
+</svg>

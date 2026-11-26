@@ -1,0 +1,13 @@
+{
+  "claims": [
+    {"id": "c_speed_long", "text": "Keeping 35% of tokens gives a 1.8x encoding speedup at 32768 tokens (412 ms to 229 ms).",
+     "numbers": ["keep_ratio", "ctx_long", "lat_long_full_ms", "lat_long_pruned_ms", "speedup_long"]},
+    {"id": "c_speed_short", "text": "At 4096 tokens the speedup is 1.3x (58 ms to 45 ms).",
+     "numbers": ["ctx_short", "lat_short_full_ms", "lat_short_pruned_ms", "speedup_short"]},
+    {"id": "c_recall", "text": "Average recall@10 over NQ, TriviaQA and HotpotQA drops by 0.6 points (71.2 to 70.6); at most 0.8 on any benchmark.",
+     "numbers": ["r10_avg_full", "r10_avg_pruned", "r10_avg_drop", "r10_max_drop"]},
+    {"id": "c_training_free", "text": "The method needs no training, no new parameters and no index change."},
+    {"id": "c_related", "text": "Sparse attention reduces attention cost but every token still passes through every layer.",
+     "citations": ["beltagy2020longformer", "vaswani2017attention"]}
+  ]
+}

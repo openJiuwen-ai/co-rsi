@@ -1,0 +1,7 @@
+{
+  "benchmark": "musique",
+  "input_format": "MuSiQue-Ans",
+  "origin": {
+    "repository": "https://github.com/stonybrooknlp/musique"
+  }
+}

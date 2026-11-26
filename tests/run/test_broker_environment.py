@@ -1,0 +1,188 @@
+# coding: utf-8
+# Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
+import pytest
+
+from corsi.cli import _model_environment
+from corsi.doctor import environment_checks
+from corsi.run.broker_environment import requirements
+from corsi.run.experiment import plan_experiment
+
+
+def test_container_jiuwen_plan_does_not_require_a_host_backend(tmp_path):
+    plan = plan_experiment("builtin:hello_world/jiuwenswarm.yaml", tmp_path / "input")
+    config = plan["recipe"]
+    [(options, backend)] = list(requirements(config))
+    assert backend.container_entry
+    assert options["container_image"] == "corsi-jiuwenswarm:latest"
+    assert not options.get("environment")
+    checks = environment_checks(config, planned=True, include_host=False)
+    assert next(check for check in checks if check["id"] == "agent.backend")["status"] == "pass"
+
+
+def test_local_dotenv_cannot_override_docker_control_plane(tmp_path, monkeypatch):
+    file = tmp_path / "model.env"
+    file.write_text(
+        "MODEL_NAME=file-model\nALT_API_KEY=test-key\n"
+        "CORSI_BROKER_URL=http://unexpected\nDOCKER_HOST=tcp://unexpected\n"
+    )
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("CORSI_MODEL_ENV_FILE", str(file))
+    monkeypatch.setenv("MODEL_NAME", "exported-model")
+    for name in ("ALT_API_KEY", "DOCKER_HOST", "CORSI_BROKER_URL"):
+        monkeypatch.delenv(name, raising=False)
+
+    import os
+
+    with _model_environment("evaluate"):
+        assert os.environ["MODEL_NAME"] == "exported-model"
+        assert os.environ["ALT_API_KEY"] == "test-key"
+        assert "CORSI_BROKER_URL" not in os.environ
+        assert "DOCKER_HOST" not in os.environ
+    assert "ALT_API_KEY" not in os.environ
+
+
+@pytest.mark.parametrize(("turns", "calls", "configured", "error"), [
+    (11, None, None, None),
+    (12, 10, None, "max_turns requested 12; Broker allows 1 through 11"),
+    (10, 12, None, "max_calls requested 12; Broker allows 1 through 11"),
+    (12, 13, "13", None),
+    (1, None, "0", "CORSI_BROKER_MAX_CALLS must be a positive integer"),
+])
+def test_searchqa_broker_budget_is_checked_before_docker(
+    tmp_path, monkeypatch, turns, calls, configured, error
+):
+    from corsi.run.broker_environment import gateway_policy
+
+    config = plan_experiment("builtin:searchqa/baseline.yaml", tmp_path / "input")["recipe"]
+    selected = list(requirements(config))
+    options, _ = selected[0]
+    options["max_turns"] = turns
+    if calls is not None:
+        options["max_calls"] = calls
+    monkeypatch.setenv("OPENAI_API_KEY", "test")
+    monkeypatch.setenv("OPENAI_BASE_URL", "http://host.docker.internal:8080/v1")
+    monkeypatch.setenv("MODEL_NAME", "fixture")
+    monkeypatch.delenv("CORSI_BROKER_MAX_CALLS", raising=False)
+    if configured is not None:
+        monkeypatch.setenv("CORSI_BROKER_MAX_CALLS", configured)
+    if error is not None:
+        with pytest.raises(ValueError, match=error):
+            gateway_policy(selected)
+    else:
+        assert gateway_policy(selected)["gateways"]["fixture"]["max_calls"] == int(configured or 11)
+
+
+
+def test_local_broker_receipt_rejects_explicit_override(tmp_path, monkeypatch):
+    from corsi.run.broker_environment import connection
+
+    config = plan_experiment("builtin:searchqa/baseline.yaml", tmp_path / "input")["recipe"]
+    endpoint = "http://127.0.0.1:18081"
+    receipt = tmp_path / "reports/local-broker.json"
+    receipt.parent.mkdir()
+    receipt.write_text(f'{{"url": "{endpoint}"}}')
+    secret_file = tmp_path / "auth"
+    secret_file.write_text("x" * 48)
+    monkeypatch.setenv("CORSI_BROKER_URL", endpoint)
+    monkeypatch.setenv("CORSI_BROKER_SECRET_FILE", str(secret_file))
+
+    def accept_any_external_broker(*args):
+        return True
+
+    monkeypatch.setattr(
+        "corsi.run.broker_environment.check_external_budgets", accept_any_external_broker
+    )
+    with pytest.raises(ValueError, match="recorded local Broker"):
+        with connection(config, tmp_path, offline=True, cancelled=lambda: False):
+            pytest.fail("Explicit endpoint bypassed the recorded local Broker identity")
+
+
+def test_legacy_broker_serves_baseline_but_rejects_native_worker_before_dispatch(tmp_path, monkeypatch):
+    from corsi.run.broker_environment import check_external_budgets, required_capabilities
+    from corsi.substrate.sandbox.payload import TRANSPORT
+
+    baseline = plan_experiment("builtin:searchqa/baseline.yaml", tmp_path)["recipe"]
+    evolution = plan_experiment("builtin:searchqa/evolution.yaml", tmp_path)["recipe"]
+    baseline_roles = list(requirements(baseline))
+    evolution_roles = list(requirements(evolution))
+    monkeypatch.setenv("MODEL_NAME", "fixture")
+    monkeypatch.setenv("WORKER_MODEL_NAME", "fixture")
+
+    class OldBroker:
+        def health(self):
+            return dict(
+                transport=TRANSPORT,
+                capabilities=sorted(required_capabilities(baseline_roles)),
+                gateway_max_calls={"fixture": 11},
+            )
+
+    check_external_budgets(OldBroker(), baseline_roles)
+    with pytest.raises(ValueError, match="Upgrade the external Broker"):
+        check_external_budgets(OldBroker(), evolution_roles)
+
+
+def test_continuous_session_broker_uses_frozen_model_and_driver_budget(monkeypatch):
+    from corsi.doctor import environment_checks
+    from corsi.run.broker_environment import CONTINUOUS_SESSION, gateway_policy, required_capabilities
+
+    module, name = CONTINUOUS_SESSION
+    recipe = dict(orchestrator=dict(operators=dict(optimize=dict(
+        module=module, name=name,
+        config=dict(
+            sandbox=dict(profile="container", image="session:test"),
+            session=dict(
+                backend="jiuwenswarm", model="session-model",
+                driver=dict(api_key_env="SESSION_KEY", base_url_env="SESSION_URL", max_turns=21),
+            ),
+            timeout=810,
+        ),
+    ))))
+    selected = list(requirements(recipe))
+    assert "native_session_v1" in required_capabilities(selected)
+    monkeypatch.delenv("SESSION_KEY", raising=False)
+    monkeypatch.delenv("SESSION_URL", raising=False)
+    checks = environment_checks(recipe, include_host=False)
+    assert next(row for row in checks if row["id"] == "model.credentials")["status"] == "skip"
+    monkeypatch.setenv("SESSION_KEY", "fixture-key")
+    monkeypatch.setenv("SESSION_URL", "http://host.docker.internal:1234/v1")
+    monkeypatch.delenv("MODEL_NAME", raising=False)
+    monkeypatch.delenv("CORSI_BROKER_MAX_CALLS", raising=False)
+    gateway = gateway_policy(selected)["gateways"]["session-model"]
+    assert gateway["worker_max_calls"] == 21 and gateway["worker_timeout"] == 810
+
+
+def test_continuous_session_model_normalizes_to_existing_gateway_identity(tmp_path):
+    from library.operators.optimize.continuous_session_mutator import ContinuousSessionMutator
+    from tests.support.continuous_session_mutator_fixtures import config
+
+    raw = dict(config(tmp_path), sandbox=dict(profile="container", image="session:test"))
+    omitted = ContinuousSessionMutator.normalize_config(raw, base_dir=tmp_path)
+    model = raw["session"]["model"]
+    assert omitted["sandbox"]["gateway_ref"] == model
+    assert "gateway_ref" not in raw["sandbox"]
+
+    raw["sandbox"]["gateway_ref"] = model
+    assert ContinuousSessionMutator.normalize_config(raw, base_dir=tmp_path) == omitted
+    raw["sandbox"]["gateway_ref"] = "other-model"
+    with pytest.raises(ValueError, match="gateway_ref must match session.model"):
+        ContinuousSessionMutator.normalize_config(raw, base_dir=tmp_path)
+
+
+def test_doctor_reports_invalid_container_worker_as_structured_check(tmp_path):
+    import yaml
+    from tests.support.paths import PROJECT
+
+    path = tmp_path / "invalid-worker.yaml"
+    recipe = yaml.safe_load((PROJECT / "examples/tetris_group/recipe.yaml").read_bytes())
+    recipe["worker"] = dict(provider="fixture", model_name="fixture", client=dict(
+        module="corsi.adapters.workers.client",
+        name="AgentClient",
+        config=dict(container_image="worker:test", operations=["delete"]),
+    ))
+    path.write_text(yaml.safe_dump(recipe))
+    from corsi.doctor import diagnose
+
+    result = diagnose(recipe=path, offline=True)
+    broker = next(item for item in result["checks"] if item["id"] == "broker.readiness")
+    assert broker["status"] == "fail"
+    assert "Worker operations" in broker["remediation"]

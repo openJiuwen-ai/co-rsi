@@ -1,0 +1,35 @@
+{
+  "benchmark": "SearchQA",
+  "cache_key": "evoos-searchqa-2e2d97feb4a3394fd577017024e6d9f3176e9fbc",
+  "repository": "jinjiajie/EvoOS",
+  "revision": "2e2d97feb4a3394fd577017024e6d9f3176e9fbc",
+  "subset": "SkillOpt 2000",
+  "counts": {
+    "train": 400,
+    "dev": 200,
+    "test": 1400
+  },
+  "license": "source maintainer authorization; see retained README",
+  "files": {
+    "manifest.json": {
+      "url": "https://huggingface.co/datasets/jinjiajie/EvoOS/resolve/2e2d97feb4a3394fd577017024e6d9f3176e9fbc/benchmarks/searchqa/manifest.json",
+      "sha256": "bc5bd9f90151d6a38b5a09599e4ae328b2085b346690100661f0a7cb872dbbe2"
+    },
+    "train.jsonl": {
+      "url": "https://huggingface.co/datasets/jinjiajie/EvoOS/resolve/2e2d97feb4a3394fd577017024e6d9f3176e9fbc/benchmarks/searchqa/train.jsonl",
+      "sha256": "7db2a5450bab1d09613d0ef9319a7079583c646a4e3ec14a70bca27d72d8f54b"
+    },
+    "dev.jsonl": {
+      "url": "https://huggingface.co/datasets/jinjiajie/EvoOS/resolve/2e2d97feb4a3394fd577017024e6d9f3176e9fbc/benchmarks/searchqa/dev.jsonl",
+      "sha256": "9e3c320e77095dd1330f974cbeb6d4563d00d764f570edec5ef8f457cacedd0d"
+    },
+    "test.jsonl": {
+      "url": "https://huggingface.co/datasets/jinjiajie/EvoOS/resolve/2e2d97feb4a3394fd577017024e6d9f3176e9fbc/benchmarks/searchqa/test.jsonl",
+      "sha256": "fd32ef04ba54aa1cf2cb1b9c8b791969e93d0678a0c6c6a640e1f6c82662e770"
+    },
+    "README.md": {
+      "url": "https://huggingface.co/datasets/jinjiajie/EvoOS/resolve/2e2d97feb4a3394fd577017024e6d9f3176e9fbc/README.md",
+      "sha256": "2cbf442c903a86eb497cc5d93f51617e297702b22a0ad90bc388c9a94d7cff3e"
+    }
+  }
+}

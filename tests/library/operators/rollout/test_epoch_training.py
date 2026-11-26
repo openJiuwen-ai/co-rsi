@@ -1,0 +1,33 @@
+# coding: utf-8
+# Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
+"""Epoch sampling exhausts each training task once per epoch."""
+
+import random
+
+import pytest
+
+from corsi.contracts.models import OperatorContext, TrainTask
+from library.operators.rollout.epoch_batch import EpochBatchSampler
+
+
+@pytest.mark.parametrize("size,batch", [(32, 8), (30, 8), (3, 8), (16, 8), (9, 1)])
+def test_epochs_cover_every_train_task_once_with_tail_and_resume(size, batch):
+    tasks = tuple(TrainTask(str(n), "") for n in range(size))
+    sampler = EpochBatchSampler(batch_size=batch, num_epochs=2, seed=42)
+    batches = (size + batch - 1) // batch
+    state = random.getstate()
+    for epoch in range(2):
+        collected = []
+        for i in range(batches):
+            ctx = OperatorContext(call_id=f"attempt-{epoch * batches + i}")
+            plan = sampler.plan_rollout(None, tasks, (), ctx)
+            assert plan.reuse_result_id is None
+            assert sampler.plan_rollout(None, tasks, (), ctx) == plan
+            assert len(plan.task_ids) <= batch
+            collected.extend(plan.task_ids)
+        expected = [t.task_id for t in tasks]
+        random.Random(42 + epoch).shuffle(expected)
+        assert collected == expected and len(set(collected)) == size
+    assert random.getstate() == state
+    with pytest.raises(ValueError, match="exceeds"):
+        sampler.plan_rollout(None, tasks, (), OperatorContext(call_id=f"attempt-{2 * batches}"))

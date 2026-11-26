@@ -1,0 +1,184 @@
+# coding: utf-8
+# Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
+"""Stream collection preserves tools, terminal usage, authority and failure visibility."""
+
+import asyncio
+import json
+from io import BytesIO
+
+import pytest
+
+from corsi.adapters.workers.client import AgentClient
+from corsi.agents.miniagent.profiles.benchmark_runtime.model_gateway import read_chat_stream
+from tests.support.gateway_provider import body, call, server
+from tests.support.miniagent_http import provider
+from tests.support.streaming_transport_fixtures import stream
+
+
+def test_collects_incremental_text_tools_and_terminal_usage():
+    events = [
+        dict(
+            id="test",
+            model="model",
+            choices=[
+                dict(
+                    index=0,
+                    delta=dict(
+                        content="中",
+                        reasoning_content="think",
+                        tool_calls=[
+                            dict(index=1, id="b", function=dict(name="read_file", arguments="{"))
+                        ],
+                    ),
+                    finish_reason=None,
+                )
+            ],
+        ),
+        dict(
+            choices=[
+                dict(
+                    index=0,
+                    delta=dict(
+                        content="文",
+                        tool_calls=[
+                            dict(index=0, id="a", function=dict(name="list_files", arguments="{}")),
+                            dict(index=1, function=dict(arguments="}")),
+                        ],
+                    ),
+                    finish_reason="tool_calls",
+                )
+            ]
+        ),
+        dict(choices=[], usage=dict(prompt_tokens=4, completion_tokens=2, total_tokens=6)),
+    ]
+    result = read_chat_stream(stream(events), 10)
+    message = result["choices"][0]["message"]
+    assert message["content"] == "中文" and message["reasoning_content"] == "think"
+    assert [t["id"] for t in message["tool_calls"]] == ["a", "b"]
+    assert message["tool_calls"][1]["function"]["arguments"] == "{}"
+    assert result["usage"]["total_tokens"] == 6
+
+
+@pytest.mark.parametrize(
+    "events,done",
+    [
+        ([], True),
+        (
+            [dict(choices=[dict(index=0, delta=dict(content="partial"), finish_reason="stop")])],
+            False,
+        ),
+        ([dict(error=dict(message="private provider body"))], True),
+    ],
+)
+def test_incomplete_or_failed_stream_is_never_success(events, done):
+    with pytest.raises(ValueError):
+        read_chat_stream(stream(events, done), 10)
+
+
+def test_http_failure_is_not_retried_or_parsed_as_success(tmp_path):
+    import urllib.error
+
+    with (
+        provider(failures=1, failure_status=502) as (llm, requests),
+        server(tmp_path, llm) as (gateway, url),
+    ):
+        gateway.config["upstream_stream"] = True
+        with pytest.raises(urllib.error.HTTPError) as error:
+            call(url, body())
+        assert error.value.code == 502 and len(requests) == 1
+        assert gateway.audit["records"][0]["error"] == "Model HTTP 502"
+        assert gateway.audit["records"][0]["usage"] is None and gateway.audit["stopped"]
+
+
+@pytest.mark.parametrize("known_usage", [False, True])
+def test_truncated_stream_keeps_only_observed_usage_and_never_success(
+    tmp_path, monkeypatch, known_usage
+):
+    import http.client
+
+    from corsi.agents.miniagent.profiles.benchmark_runtime.model_gateway import Gateway
+
+    usage = dict(prompt_tokens=4, completion_tokens=2, total_tokens=6)
+
+    class Response(BytesIO):
+        status = 200
+
+        def getheader(self, name, default=""):
+            return "text/event-stream"
+
+    events = [dict(choices=[dict(index=0, delta=dict(content="partial"), finish_reason="stop")])]
+    if known_usage:
+        events.append(dict(choices=[], usage=usage))
+    response = Response(stream(events, done=False).read())
+
+    class Connection:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def request(self, *args):
+            pass
+
+        def getresponse(self):
+            return response
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(http.client, "HTTPConnection", Connection)
+    gateway = Gateway(
+        dict(
+            llm=dict(
+                model_name="fixed",
+                max_tokens=512,
+                api_key="private-key",
+                base_url="http://unused.invalid/v1",
+            ),
+            max_calls=1,
+            timeout=1,
+            upstream_stream=True,
+        ),
+        tmp_path / "audit.json",
+    )
+    status, raw = gateway.invoke(body())
+    record = gateway.audit["records"][0]
+    assert status == 502 and gateway.audit["stopped"]
+    assert record["usage"] == (usage if known_usage else None)
+    assert record["response_mode"] == "sse" and record["error_stage"] == "response_stream"
+    assert b"partial" not in raw and "private-key" not in json.dumps(gateway.audit)
+
+
+def test_intermediate_stream_counters_are_not_final_usage():
+    receipts = []
+    events = [
+        dict(
+            choices=[dict(index=0, delta=dict(content="partial"), finish_reason=None)],
+            usage=dict(prompt_tokens=4, completion_tokens=1, total_tokens=5),
+        ),
+        dict(choices=[dict(index=0, delta={}, finish_reason="stop")]),
+    ]
+    result = read_chat_stream(stream(events), 1, receipts.append)
+    assert result["usage"] is None and not receipts
+
+
+@pytest.mark.parametrize("missing_usage", [False, True])
+def test_native_worker_uses_same_stream_gateway_and_complete_usage_rules(
+    monkeypatch, missing_usage
+):
+    def transform(response):
+        if missing_usage:
+            response.pop("usage")
+
+    with provider(transform=transform) as (llm, requests):
+        for key, value in dict(
+            OPENAI_API_KEY=llm["api_key"],
+            OPENAI_BASE_URL=llm["base_url"],
+            MODEL_NAME=llm["model_name"],
+        ).items():
+            monkeypatch.setenv(key, value)
+        client = AgentClient(model_api="chat_completions", upstream_stream=True)
+        result = asyncio.run(client.invoke(messages=[dict(role="user", content="Return 42")]))
+        assert len(requests) == 1 and requests[0]["stream"]
+        assert result["agent_usage"]["complete"] == (not missing_usage)
+        assert result["agent_usage"]["call_count"] == 1
+        assert result["upstream_gateway"]["records"][0]["response_mode"] == "sse"
+        assert llm["api_key"] not in str(result)

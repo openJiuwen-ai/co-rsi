@@ -1,0 +1,32 @@
+schema_version: 3
+name: dsh-hello-world
+mode: baseline
+benchmark:
+  name: hello_world
+  seed: 42
+  counts: {test: 1}
+agent:
+  backend: dsh
+  target:
+    container_image: corsi-dsh:0.2.2rc2
+    reasoning_effort: high
+    max_calls: 2
+    timeout: 60
+    model_only_network: true
+    trusted_model_gateway: true
+    upstream_stream: true
+orchestrator:
+  use: evaluation
+  operators: {}
+training: null
+system_prompt: ''
+loop:
+  max_attempts: 0
+  run_seed: 42
+  stage_timeout: 300
+  max_retries: 0
+  budget: {}
+evaluation:
+  repetitions: 1
+  execution_timeout: 90
+  grading_timeout: 10

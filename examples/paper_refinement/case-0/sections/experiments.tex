@@ -1,0 +1,34 @@
+\section{Experiments}\label{sec:experiments}
+
+\paragraph{Setup.}
+We evaluate on three open-domain question answering benchmarks: Natural Questions, TriviaQA and HotpotQA. The
+retriever is a dual encoder in the style of dense passage retrieval \cite{karpukhin2020dense}. We report recall@10,
+the fraction of questions for which an answer-bearing passage is among the top ten retrieved passages, and encoding
+latency per document measured on a single GPU. Long-context latency is measured on documents of 32768 tokens and
+short-context latency on documents of 4096 tokens.
+
+\paragraph{Retrieval quality.}
+Table~\ref{tab:main} compares the unpruned retriever with norm-guided pruning at $\rho = 0.35$. Recall@10 decreases
+by at most 0.8 points on any benchmark and by 0.6 points on average.
+
+\begin{table}[t]
+  \centering
+  \begin{tabular}{lcc}
+    \toprule
+    Benchmark & Full & Pruned \\
+    \midrule
+    Natural Questions & 68.4 & 67.9 \\
+    TriviaQA          & 74.0 & 73.5 \\
+    HotpotQA          & 71.2 & 70.4 \\
+    \midrule
+    Average           & 71.2 & 70.6 \\
+    \bottomrule
+  \end{tabular}
+  \caption{Recall@10 of the full and the pruned retriever.}
+  \label{tab:main}
+\end{table}
+
+\paragraph{Latency.}
+At 32768 tokens, encoding latency falls from 412 ms to 229 ms per document, a $1.8\times$ speedup. At 4096
+tokens, latency falls from 58 ms to 45 ms, a $1.3\times$ speedup: for short documents a larger share of the time is
+spent in the layers before the pruning point and in fixed overheads.

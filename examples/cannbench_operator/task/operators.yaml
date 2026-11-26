@@ -1,0 +1,38 @@
+select:
+  use: greedy_best
+rollout:
+  use: full_or_random_sampler
+diagnose:
+  use: artifact_agent_diagnoser
+  config:
+    objective: Read context/DIAGNOSIS.md and deliver the requested report using the task files and public feedback.
+    benchmark_measurement: true
+    session_service:
+      module: corsi.adapters.benchmarks.cannbench.operator_probe
+      name: CANNProbeSession
+      config:
+        require_delivery_validation: false
+optimize:
+  use: artifact_agent
+  config:
+    objective: Read context/IMPLEMENT.md and implement the delivered diagnosis under the task's source and correctness constraints.
+    benchmark_measurement: true
+    session_service:
+      module: corsi.adapters.benchmarks.cannbench.operator_probe
+      name: CANNProbeSession
+      config:
+        require_delivery_validation: true
+filter:
+  use: task_function_filter
+  config:
+    function:
+      module: examples.cannbench_operator.checks
+      name: check_artifact
+gate:
+  use: task_function_gate
+  config:
+    function:
+      module: examples.cannbench_operator.gate
+      name: admit
+    parameters:
+      min_relative_gain: 0.015

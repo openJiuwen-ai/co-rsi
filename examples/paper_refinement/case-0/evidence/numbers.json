@@ -1,0 +1,24 @@
+{
+  "allow_integers_upto": 10,
+  "numbers": [
+    {"id": "keep_ratio", "value": 0.35, "aliases": [35], "source": "configs/prune.yaml rho"},
+    {"id": "ctx_long", "value": 32768, "source": "bench/latency.csv context_tokens"},
+    {"id": "ctx_short", "value": 4096, "source": "bench/latency.csv context_tokens"},
+    {"id": "lat_long_full_ms", "value": 412, "source": "bench/latency.csv full@32768"},
+    {"id": "lat_long_pruned_ms", "value": 229, "source": "bench/latency.csv pruned@32768"},
+    {"id": "lat_short_full_ms", "value": 58, "source": "bench/latency.csv full@4096"},
+    {"id": "lat_short_pruned_ms", "value": 45, "source": "bench/latency.csv pruned@4096"},
+    {"id": "speedup_long", "value": 1.8, "source": "412 / 229"},
+    {"id": "speedup_short", "value": 1.3, "source": "58 / 45"},
+    {"id": "r10_nq_full", "value": 68.4, "source": "results/recall.csv"},
+    {"id": "r10_nq_pruned", "value": 67.9, "source": "results/recall.csv"},
+    {"id": "r10_tqa_full", "value": 74.0, "source": "results/recall.csv"},
+    {"id": "r10_tqa_pruned", "value": 73.5, "source": "results/recall.csv"},
+    {"id": "r10_hotpot_full", "value": 71.2, "source": "results/recall.csv"},
+    {"id": "r10_hotpot_pruned", "value": 70.4, "source": "results/recall.csv"},
+    {"id": "r10_avg_full", "value": 71.2, "source": "mean of full recall@10"},
+    {"id": "r10_avg_pruned", "value": 70.6, "source": "mean of pruned recall@10"},
+    {"id": "r10_avg_drop", "value": 0.6, "source": "71.2 - 70.6"},
+    {"id": "r10_max_drop", "value": 0.8, "source": "HotpotQA 71.2 - 70.4"}
+  ]
+}

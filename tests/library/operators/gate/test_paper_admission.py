@@ -1,0 +1,78 @@
+# coding: utf-8
+# Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
+"""PaperReviewDiagnoser / PaperSectionMutator / PaperPairedGate / registry (I-07; PAPER-V01, V02, V16, V19, V21)."""
+
+import pytest
+
+from corsi.contracts.validation import OperatorConfigurationError
+from library.operators.gate.paper import PaperPairedGate
+from tests.support.paper_revision import summary
+
+pytestmark = pytest.mark.unit
+
+
+@pytest.mark.parametrize(
+    "child,parent,outcome,kw,prefix,accepted",
+    [
+        (dict(l1_valid=0), {}, "candidate_win", {}, "abstain:l1_invalid", False),
+        ({}, dict(l1_valid=0), "candidate_win", {}, "abstain:l1_invalid", False),
+        (
+            dict(l1_composite=6.0, l1_dispersion_flag=1),
+            {},
+            "candidate_win",
+            {},
+            "reject:dispersion",
+            False,
+        ),
+        (
+            dict(l1_composite=5.0),
+            {},
+            "candidate_win",
+            {},
+            "reject:composite",
+            False,
+        ),  # delta 0 == strict improvement
+        (dict(l1_composite=4.9), {}, "candidate_win", dict(l1_min_delta=0.2), "accept;", True),
+        (dict(l1_composite=6.0), {}, "candidate_win", {}, "accept;", True),
+        (dict(l1_composite=6.0), {}, "tie", {}, "reject:tie", False),
+        (dict(l1_composite=6.0), {}, "tie", dict(accept_tie=True), "accept:tie", True),
+        (dict(l1_composite=6.0), {}, "position_conflict", {}, "abstain:position_conflict", False),
+        (dict(l1_composite=6.0), {}, "invalid", {}, "abstain:invalid", False),
+        (dict(l1_composite=6.0), {}, "parent_win", {}, "reject:parent_win", False),
+        (dict(l1_composite=5.0), {}, "skipped", {}, "reject:composite", False),
+        (dict(l1_composite=6.0), {}, "skipped", {}, "abstain:l2_skipped", False),
+    ],
+)
+def test_gate_rules(child, parent, outcome, kw, prefix, accepted):  # PAPER-V21
+    d = PaperPairedGate(**kw).decide_paired(
+        summary(**child), summary(**parent), {"outcome": outcome}, None
+    )
+    assert d.accepted is accepted and d.reason.startswith(prefix)
+    if prefix.startswith(("accept", "reject:tie", "reject:parent", "abstain:pos", "abstain:inv")):
+        assert "l2_reference=parent" in d.reason
+    assert f'"l2": "{outcome}"' in d.reason
+
+
+def test_gate_rejects_bad_inputs_and_config(tmp_path):
+    gate = PaperPairedGate()
+    win = {"outcome": "candidate_win"}
+    with pytest.raises(OperatorConfigurationError, match="evaluation.pairwise"):
+        gate.decide(summary(l1_composite=6.0), summary(), None)
+    with pytest.raises(OperatorConfigurationError):
+        gate.decide_paired(summary(split="train"), summary(), win, None)
+    with pytest.raises(OperatorConfigurationError):
+        gate.decide_paired(summary(complete=False), summary(), win, None)
+    bad = summary()
+    del bad["metrics"]["l1_valid"]
+    with pytest.raises(OperatorConfigurationError):
+        gate.decide_paired(bad, summary(), win, None)
+    with pytest.raises(OperatorConfigurationError):
+        gate.decide_paired(summary(l1_composite=6.0), summary(), {"outcome": "win"}, None)
+    with pytest.raises(OperatorConfigurationError):
+        gate.decide_paired(summary(l1_composite=6.0), summary(), "candidate_win", None)
+    for cfg in (dict(l1_min_delta=-1), dict(accept_tie="no")):
+        with pytest.raises(OperatorConfigurationError):
+            PaperPairedGate(**cfg)
+    assert PaperPairedGate.normalize_config({}, base_dir=tmp_path) == dict(
+        l1_min_delta=0.0, accept_tie=False
+    )

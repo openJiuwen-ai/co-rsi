@@ -1,0 +1,8 @@
+{
+  "benchmark": "triviaqa",
+  "input_format": "MRQA v2 TriviaQA",
+  "origin": {
+    "url": "https://s3.us-east-2.amazonaws.com/mrqa/release/v2/dev/TriviaQA-web.jsonl.gz",
+    "sha256": "faf8add436de5a5fa81071a4e7190850d7e9a20acc811439e8a127ba8ec25640"
+  }
+}

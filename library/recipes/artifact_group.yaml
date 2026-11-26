@@ -1,0 +1,68 @@
+label: 通用群体优化
+description: N 个独立目标文件；冻结父本、并行优化、同计划独立评价与晋升，支持持久会话。任务提供知识、目标及评分接口。
+optimization_objects:
+- artifact
+orchestrator:
+  use: artifact_group
+  config:
+    optimization_workers: 6
+    persistent_sessions: true
+    seed: 0
+  operators:
+    select:
+      use: greedy_best
+    rollout:
+      use: full_or_random_sampler
+    diagnose:
+      use: raw_passthrough
+    optimize:
+      use: artifact_single_session
+      config:
+        timeout: 1900
+        session:
+          directory: group-sessions
+          scope_id: rsi-artifact-group-method
+          backend: jiuwenswarm
+          model: DeepSeek-V4.1-Flash-1017
+          input_fingerprint: task_snapshot
+          history_policy: best_effort
+          driver:
+            source_dir: /opt/corsi-backends/jiuwenswarm/sources/jiuwenswarm
+            core_source_dir: /opt/corsi-backends/jiuwenswarm/sources/agent-core
+            python_executable: /opt/corsi-backends/jiuwenswarm/venv/bin/python
+            api_key_env: CORSI_MODEL_API_KEY
+            base_url_env: CORSI_MODEL_BASE_URL
+            timeout: 1800
+            max_tokens: null
+            max_turns: null
+            tools:
+            - read_file
+            - write_file
+            - list_files
+            - bash
+            allow_local_execution: true
+            shell_type: bash
+    filter:
+      use: syntax_check
+    gate:
+      use: group_lexicographic
+      config:
+        criteria:
+        - metric: '{agent}.score'
+          direction: maximize
+loop:
+  concurrency:
+    max_operator_calls: 6
+    max_active_workers: 12
+runtime:
+  run_paths:
+    orchestrator.operators.optimize.config.session.directory: group-sessions
+  recipe_environment:
+    orchestrator.operators.optimize.config.session.model: MODEL_NAME
+  environment_fallbacks:
+    CORSI_MODEL_API_KEY: OPENAI_API_KEY
+    CORSI_MODEL_BASE_URL: OPENAI_BASE_URL
+  required_environment:
+  - MODEL_NAME
+  - CORSI_MODEL_API_KEY
+  - CORSI_MODEL_BASE_URL

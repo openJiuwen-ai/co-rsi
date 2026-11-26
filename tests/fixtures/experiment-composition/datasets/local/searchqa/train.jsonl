@@ -1,0 +1,2 @@
+{"id": "train-0", "input": "Answer the question using the supplied context. Return only the short answer.\n\nContext:\nSome context.\n\nQuestion:\nQuestion train-0?", "answers": ["42"]}
+{"id": "train-1", "input": "Answer the question using the supplied context. Return only the short answer.\n\nContext:\nSome context.\n\nQuestion:\nQuestion train-1?", "answers": ["42"]}

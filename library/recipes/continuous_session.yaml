@@ -1,0 +1,35 @@
+# Fragment: merge orchestrator.operators into a complete Recipe.
+# Allocate a unique persistent session directory per run.
+loop:
+  stage_timeout: 1380
+orchestrator:
+  operators:
+    optimize:
+      module: library.operators.optimize.continuous_session_mutator
+      name: ContinuousSessionMutator
+      config:
+        objective: Improve the current artifact from public task evidence; preserve
+          its interfaces.
+        timeout: 1320
+        # For Docker, set profile: container, image, then set session.model below.
+        # Use /opt/corsi-backends/jiuwenswarm as the runtime root inside the image.
+        sandbox:
+          profile: process
+        session:
+          directory: /absolute/run-owned/conversation
+          scope_id: REPLACE_WITH_UNIQUE_RUN_ID
+          backend: jiuwenswarm
+          model: REPLACE_WITH_PROVIDER_MODEL_NAME
+          input_fingerprint: REPLACE_WITH_64_HEX_INPUT_DIGEST
+          history_policy: best_effort
+          driver:
+            source_dir: /absolute/pinned/JiuwenSwarm
+            core_source_dir: /absolute/pinned/agent-core
+            python_executable: /absolute/jiuwen-venv/bin/python
+            api_key_env: CORSI_MODEL_API_KEY
+            base_url_env: CORSI_MODEL_BASE_URL
+            timeout: 900
+            preflight_timeout: 60
+            max_turns: 30
+            max_tokens: 4096
+            env_names: []

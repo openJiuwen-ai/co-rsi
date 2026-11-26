@@ -1,0 +1,14 @@
+title: 狼人杀 · 六人 Harness 群体优化
+description: 2 个 Jiuwen、2 个 Mini 和 2 个 Codex 按两个方向优化 Harness；支持中间产物、4 路对局与 6 路优化，按胜率晋升。
+recipe: task/recipe.yaml
+optimization_object: harness
+runtime_image: corsi-werewolf-three-backends:local
+runtime_python: /opt/corsi-env/bin/python
+method_runtime:
+  artifact_group:
+    run_paths: {}
+    recipe_environment: {}
+    environment_fallbacks: {}
+    required_environment: [MODEL_NAME, OPENAI_BASE_URL, OPENAI_API_KEY]
+required_environment: [MODEL_NAME, OPENAI_BASE_URL, OPENAI_API_KEY]
+

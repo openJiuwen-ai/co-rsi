@@ -1,0 +1,8 @@
+{
+  "benchmark": "nq",
+  "input_format": "MRQA v2 NaturalQuestionsShort",
+  "origin": {
+    "url": "https://s3.us-east-2.amazonaws.com/mrqa/release/v2/dev/NaturalQuestionsShort.jsonl.gz",
+    "sha256": "2ba8b2181b520f81b49d62c0e4a23819f33d5dec0e8cf4a623edcda0feb73530"
+  }
+}

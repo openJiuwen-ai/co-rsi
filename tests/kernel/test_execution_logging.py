@@ -1,0 +1,83 @@
+# coding: utf-8
+# Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
+"""SDK output and pipe draining exercised with actual supervised processes."""
+
+import hashlib
+
+import pytest
+
+from corsi.kernel.execution.supervisor import ProcessExecutor
+
+SPEC = dict(module="tests.support.logging_components", name="LogProducer")
+
+
+def execution_dir(tmp_path, identity="call"):
+    return tmp_path / "executions" / hashlib.sha256(identity.encode()).hexdigest()
+
+
+def test_sdk_and_raw_output_are_redacted_and_recoverable(tmp_path, monkeypatch):
+    monkeypatch.setenv("TEST_API_KEY", "fake-private-token-xyz")
+    executor = ProcessExecutor(tmp_path / "executions")
+    result = executor.execute("call", SPEC, "output", [], timeout=10)
+    directory = execution_dir(tmp_path)
+    sdk = (directory / "sdk.log").read_text()
+    worker = (directory / "worker.log").read_text()
+    assert "SDK marker" in sdk and "SDK exception marker" in sdk
+    assert "ValueError: [REDACTED]" in sdk
+    assert "SDK marker" not in worker
+    assert "split [REDACTED]" in worker and "stderr marker [REDACTED]" in worker
+    assert "fake-private-token-xyz" not in sdk + worker
+    assert "undeclared-test-credential" not in sdk
+    assert result["execution"]["returncode"] == 0
+    assert result["execution"]["ended_at"] >= result["execution"]["started_at"]
+    original = (directory / "worker.log").read_bytes()
+    assert executor.execute("call", SPEC, "output", [], timeout=10) == result
+    assert (directory / "worker.log").read_bytes() == original
+
+
+@pytest.mark.parametrize("name", ["worker.log", "sdk.log", "supervisor.log"])
+def test_unwritable_log_does_not_block_large_output(tmp_path, name):
+    executor = ProcessExecutor(tmp_path / "executions")
+    directory = execution_dir(tmp_path)
+    directory.mkdir()
+    (directory / name).mkdir()
+    result = executor.execute("call", SPEC, "output", [], timeout=15, kwargs={"count": 100})
+    assert result["status"] == "completed"
+    assert executor.recover("call") == result
+
+
+def test_business_failure_is_distinct_from_process_exit(tmp_path):
+    result = ProcessExecutor(tmp_path / "executions").execute(
+        "call", SPEC, "output", [], timeout=10, kwargs={"fail": True}
+    )
+    assert result["status"] == "failed"
+    assert result["execution"]["returncode"] == 0
+    assert result["execution"]["termination_reason"] == "completed"
+
+
+def test_os_exit_keeps_output_and_original_end_facts(tmp_path):
+    executor = ProcessExecutor(tmp_path / "executions")
+    result = executor.execute("call", SPEC, "terminate", [], timeout=10)
+    assert result["status"] == "failed" and result["execution"]["returncode"] == 3
+    assert "flushed before exit" in (execution_dir(tmp_path) / "worker.log").read_text()
+    assert executor.recover("call") == result
+
+
+def test_oversized_line_is_bounded_and_subsequent_line_survives(tmp_path):
+    result = ProcessExecutor(tmp_path / "executions").execute(
+        "call", SPEC, "oversized", [], timeout=10
+    )
+    assert result["status"] == "completed"
+    text = (execution_dir(tmp_path) / "worker.log").read_text()
+    assert "[oversized diagnostic line omitted]" in text and "kept tail" in text
+    assert len(text) < 1000
+
+
+def test_multiline_private_value_is_redacted_before_line_splitting(tmp_path, monkeypatch):
+    monkeypatch.setenv("TEST_PRIVATE_KEY", "private-first-line\nprivate-second-line")
+    result = ProcessExecutor(tmp_path / "executions").execute(
+        "call", SPEC, "multiline", [], timeout=10
+    )
+    assert result["status"] == "completed"
+    text = (execution_dir(tmp_path) / "worker.log").read_text()
+    assert text == "[REDACTED]\nend marker\n"

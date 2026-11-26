@@ -1,0 +1,35 @@
+# Regression fixture for a supported alternative strategy; not a user experiment.
+extends: ../native-baseline/searchqa.yaml
+name: searchqa-skill-fast-smoke
+agent:
+  resources: benchmark-evolution
+  worker:
+    execution: process
+    model_env: WORKER_MODEL_NAME
+    max_turns: 1
+    max_tokens: 32768
+    max_retry_tokens: null
+    timeout: 600
+    reasoning_effort: high
+    model_api: chat_completions
+    llm_max_retries: 1
+benchmark:
+  counts: {train: 4, val: 4, test: 8}
+loop:
+  max_attempts: 1
+  stage_timeout: 900
+  total_timeout: 3600
+  budget: {token_limit: 500000}
+orchestrator:
+  operators:
+    rollout:
+      use: full_or_random_sampler
+evolution:
+  strategy: skillopt_fast
+  editable_components: [skill]
+  readonly_components: []
+  edit_budget: 4
+  reflection_minibatch_size: 4
+  merge_batch_size: 8
+  success_threshold: 0.0
+  max_evidence_chars: 30000

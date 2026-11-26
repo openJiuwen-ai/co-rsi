@@ -1,0 +1,14 @@
+benchmark:
+  name: hotpotqa
+  options:
+    splits:
+      test: ../experiment-composition/datasets/local/hotpotqa/test.jsonl
+      train: ../experiment-composition/datasets/local/hotpotqa/train.jsonl
+      val: ../experiment-composition/datasets/local/hotpotqa/val.jsonl
+  scoring: hotpot_answer_em_f1
+  source: local
+extends: ../../../src/corsi/agents/miniagent/qa.yaml
+loop:
+  budget:
+    token_limit: 200000
+name: hotpotqa-miniagent-smoke

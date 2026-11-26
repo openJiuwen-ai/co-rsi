@@ -1,0 +1,15 @@
+id: rsi-lab
+name: CO-RSI
+version: 1.0.0
+description: CO-RSI 测评平台的可视化实验室，在侧边栏选 benchmark 与阶段组件、跑实验、看进展与日志。
+author: JiuwenSwarm
+min_jiuwenswarm_version: "0.2.9"
+package_type: application
+dependencies: {}
+frontend:
+  - id: rsi-lab-workbench
+    nav_key: app:rsi-lab
+    title: CO-RSI
+    render_mode: iframe
+    entrypoint: index.html
+    position: 110

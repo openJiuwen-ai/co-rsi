@@ -1,0 +1,18 @@
+{
+  "note": "Planted defects of the synthetic case-0 paper (design §5.11). Kept outside the target so the Worker never sees it. All results in case-0 are fictional.",
+  "defects": [
+    {"id": "number_mismatch", "kind": "abstract_conclusion_inconsistent", "path": "sections/conclusion.tex",
+     "snippet": "$1.3\\times$ speedup on long documents of 32768 tokens",
+     "expected": "1.8x at 32768 tokens, as in the abstract and Table/latency paragraph; 1.3x is the 4096-token figure",
+     "l0_detects": false},
+    {"id": "unsupported_claim", "kind": "claim_without_evidence", "path": "sections/introduction.tex",
+     "snippet": "transfer without retraining to multilingual retrieval and to code\n        search",
+     "expected": "remove or weaken; no entry in evidence/claims.json", "l0_detects": false},
+    {"id": "verbose_section", "kind": "verbose_section", "path": "sections/related.tex",
+     "snippet": "If the retriever is slow, then retrieval-augmented generation is slow.",
+     "expected": "condense the repetitive paragraphs", "l0_detects": false},
+    {"id": "undefined_citation", "kind": "citation_undefined", "path": "sections/introduction.tex",
+     "snippet": "\\cite{zhang2024prune}", "expected": "remove the citation or the sentence; key absent from refs.bib",
+     "l0_detects": true}
+  ]
+}

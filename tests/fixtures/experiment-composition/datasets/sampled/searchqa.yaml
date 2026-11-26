@@ -1,0 +1,9 @@
+benchmark:
+  name: searchqa
+  source: skillopt2000
+  scoring: text_em_f1
+  seed: 42
+  counts:
+    train: 32
+    val: 16
+    test: 32

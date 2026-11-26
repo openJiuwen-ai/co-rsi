@@ -1,0 +1,49 @@
+{
+  "objective": "Six-player mixed-direction Tetris evolution. Minimize rank first; break ties by maximizing survival ticks.",
+  "mode": "joint",
+  "num_agents": 6,
+  "agents": [
+    {
+      "id": "expectimax",
+      "objective_file": "context/objectives/expectimax.md",
+      "editable": [
+        "agents/expectimax/policy.mjs"
+      ]
+    },
+    {
+      "id": "monte-carlo",
+      "objective_file": "context/objectives/monte-carlo.md",
+      "editable": [
+        "agents/monte-carlo/policy.mjs"
+      ]
+    },
+    {
+      "id": "tactics",
+      "objective_file": "context/objectives/tactics.md",
+      "editable": [
+        "agents/tactics/policy.mjs"
+      ]
+    },
+    {
+      "id": "adaptive",
+      "objective_file": "context/objectives/adaptive.md",
+      "editable": [
+        "agents/adaptive/policy.mjs"
+      ]
+    },
+    {
+      "id": "distillation",
+      "objective_file": "context/objectives/distillation.md",
+      "editable": [
+        "agents/distillation/policy.mjs"
+      ]
+    },
+    {
+      "id": "self-play",
+      "objective_file": "context/objectives/self-play.md",
+      "editable": [
+        "agents/self-play/policy.mjs"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,101 @@
+# coding: utf-8
+# Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
+"""Paired source comparisons through the fixed CANNBench public grader."""
+
+import copy
+import math
+import time
+import uuid
+from pathlib import Path
+
+from corsi.adapters.shared.project_bundle import digest, pack
+from corsi.substrate.evaluation.evaluator import AdapterError, Task
+from corsi.adapters.benchmarks.cannbench.profile_summary import failure_log
+from corsi.substrate.telemetry.log_redaction import redact_text, secrets_from
+
+
+def measure_pair(benchmark, sources, expected_cases, *, timeout):
+    deadline = time.monotonic() + timeout
+    evaluation = dict(benchmark.config["eval"])
+    grading = copy.copy(benchmark)
+    grading.config = dict(benchmark.config)
+    grading.config["profiling"] = dict(benchmark.config["profiling"], automatic=False)
+    if evaluation.get("device_selection"):
+        from corsi.adapters.benchmarks.cannbench.device_selection import selected_config
+        _, assignment = selected_config(benchmark,timeout=timeout)
+        grading.evaluation_dispatch = assignment
+    job = uuid.uuid4().hex
+    workdir = evaluation["remote_workdir"] or "/tmp/corsi-grading/{run_id}/{nonce}"
+    # A and B share the same job root, with independent project and report directories.
+    workdir = workdir.replace("{nonce}", job)
+    task = Task(**next(item for item in grading.prepare(grading.config, None)["tasks"]
+                       if item["split"] == "val"))
+    arms = {}
+    for label, files in sources.items():
+        path = grading.directory / "ablation-inputs" / job / label
+        for name, data in files.items():
+            target = path / "project" / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
+        bundle = pack(path / "project")
+        artifact = path / "project.tar.gz"
+        artifact.write_bytes(bundle)
+        ref = dict(path=artifact.relative_to(grading.directory).as_posix(), sha256=digest(bundle))
+        grading.config["eval"] = dict(evaluation, remote_workdir=f"{workdir}/{label}/{{nonce}}")
+        left = deadline - time.monotonic()
+        value = dict(build_status="unknown", correctness_status="unknown", score=None,
+                     project_sha256=ref["sha256"])
+        arms[label] = value
+        if left <= 0:
+            value["reason"] = "probe_timeout"
+            continue
+        scores = {}
+        try:
+            graded = grading._official(task, bundle, ref, timeout=left / (2 if label == "A" else 1))
+            feedback = graded.get("public_feedback", {})
+            scores = graded.get("scores", {})
+        except AdapterError as exc:
+            feedback = (exc.facts or {}).get("public_feedback", {})
+            if not feedback.get("failure_log"):
+                feedback = dict(feedback, failure_log=failure_log(redact_text(
+                    type(exc).__name__ + ": " + str(exc), secrets_from(evaluation)), "platform"))
+            value["reason"] = "official_grading_failed"
+        except (TimeoutError, OSError, ValueError, RuntimeError) as exc:
+            feedback = dict(failure_log=failure_log(redact_text(type(exc).__name__ + ": " + str(exc),
+                secrets_from(evaluation)), "timeout" if isinstance(exc, TimeoutError) else "platform"))
+            value["reason"] = "official_grading_unavailable"
+        cases = feedback.get("cases", [])
+        evaluation_feedback = feedback.get("evaluation", {})
+        complete = bool(expected_cases) and len(cases) == len(expected_cases) and {
+            row["case_id"] for row in cases
+        } == expected_cases
+        correct = complete and scores.get("correct") == 1
+        failed = (scores.get("correct", 1) < 1 or any(
+            row.get("accuracy", {}).get("passed") is False or row.get("failure_type") in
+            ("accuracy", "precision", "runtime") for row in cases
+        ))
+        score = scores.get("score")
+        value.update(build_status="passed" if correct else evaluation_feedback.get("build_status", "unknown"),
+                     correctness_status="passed" if correct else "failed" if failed else "unknown",
+                     score=score if type(score) in (int, float) and math.isfinite(score) else None,
+                     cases=cases, compiler_diagnostics=feedback.get("compiler_diagnostics", []),
+                     timed_out=evaluation_feedback.get("timed_out", False))
+        if feedback.get("compile_log"):
+            value["compile_log"] = feedback["compile_log"]
+        if feedback.get("failure_log"):
+            value["failure_log"] = feedback["failure_log"]
+        value["exit_code"] = evaluation_feedback.get("exit_code")
+    passed = all(arm["build_status"] == "passed" and arm["correctness_status"] == "passed"
+                 and arm["score"] is not None for arm in arms.values())
+    result = dict(available=passed, verdict="PASS" if passed else "NO_VERDICT",
+                  build_status="passed" if passed else "unknown", arms=arms,
+                  measurement_device=evaluation["device"])
+    if passed:
+        result["score_delta"] = arms["B"]["score"] - arms["A"]["score"]
+    elif any(arm["build_status"] == "failed" for arm in arms.values()):
+        result.update(reason="ablation_build_failed", build_status="failed")
+    elif any(arm["correctness_status"] == "failed" for arm in arms.values()):
+        result.update(reason="ablation_correctness_failed", correctness_status="failed")
+    else:
+        result["reason"] = "ablation_incomplete"
+    return result

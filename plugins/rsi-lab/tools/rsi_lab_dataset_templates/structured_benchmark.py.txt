@@ -1,0 +1,54 @@
+"""Pinned structured dataset with a selected deterministic grader."""
+import hashlib
+from pathlib import Path
+
+from corsi.substrate.json_io import load_json_strict
+from corsi.adapters.benchmarks.reference_answer import ReferenceAnswerBenchmark
+
+
+class StructuredCall(ReferenceAnswerBenchmark):
+    grading_modes = (@SCORE@,)
+    grader_id = "structured-dataset-v1:" + grading_modes[0]
+
+    @classmethod
+    def normalize_config(cls, config, *, base_dir):
+        if set(config) != {"manifest"} or not isinstance(config["manifest"], str):
+            raise ValueError("Expected a dataset manifest path")
+        return {"manifest": str((Path(base_dir) / config["manifest"]).resolve())}
+
+    @classmethod
+    def input_resources(cls, config):
+        return [dict(field="manifest", path=config["manifest"], kind="file")]
+
+    @classmethod
+    def prepare(cls, config, context):
+        path = Path(config["manifest"])
+        manifest = load_json_strict(path.read_bytes())
+        files = {}
+        for split in @SPLITS@:
+            file = path.with_name(split + ".jsonl")
+            if hashlib.sha256(file.read_bytes()).hexdigest() != manifest.get(file.name):
+                raise ValueError("Pinned dataset split changed")
+            files[split] = str(file)
+        return super().prepare(files, context)
+
+    @classmethod
+    def score_answer(cls, answer, expected, grading):
+        if grading != "function_call":
+            return super().score_answer(answer, expected, grading)
+        try:
+            call = load_json_strict(answer)
+        except (TypeError, ValueError):
+            return {"correct": 0}
+        if not isinstance(call, dict) or set(call) != {"name", "arguments"}:
+            return {"correct": 0}
+        arguments = call["arguments"]
+        expected = load_json_strict(expected)
+        if not isinstance(arguments, dict) or not isinstance(call["name"], str) or call["name"] not in expected:
+            return {"correct": 0}
+        accepted = expected[call["name"]]
+        matches = not set(arguments) - set(accepted) and all(
+            arguments[key] in values if key in arguments else "" in values
+            for key, values in accepted.items()
+        )
+        return {"correct": int(matches)}

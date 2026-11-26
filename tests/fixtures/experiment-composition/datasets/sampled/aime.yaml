@@ -1,0 +1,9 @@
+benchmark:
+  name: aime
+  counts:
+    train: 30
+    val: 10
+    test: 20
+  seed: 42
+  options:
+    prompt_protocol: flashrsi-v1

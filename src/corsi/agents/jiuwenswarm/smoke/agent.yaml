@@ -1,0 +1,5 @@
+# Default no-tool profile. To select strict_output, explicitly enable read_file
+# and set skills: [strict_output].
+mode: agent.work.normal
+tools: []
+skills: []

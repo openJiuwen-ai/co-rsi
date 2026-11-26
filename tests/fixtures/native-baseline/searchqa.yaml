@@ -1,0 +1,11 @@
+extends: ../../../src/corsi/agents/miniagent/qa-isolated.yaml
+name: searchqa-miniagent-flashrsi-native-initial
+benchmark:
+  name: searchqa
+  source: skillopt2000
+  scoring: skillopt_hard_f1
+  seed: 42
+  counts:
+    train: 2
+    val: 2
+    test: 8

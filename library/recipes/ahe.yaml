@@ -1,0 +1,28 @@
+# Merge into a full Recipe; Scope declares the harness, Agent edits real files.
+# FlashRSI 0ce41eb: implementation defaults (example overrides max_steps to 3).
+orchestrator:
+  use: ahe
+  config:
+    max_steps: 10
+    target_score: 1.0
+    use_debugger: true
+    debugger_max_tasks: 90
+    max_evidence_chars: 30000
+  operators:
+    rollout:
+      use: full_or_random_sampler
+    diagnose:
+      use: ahe_debugger
+    optimize:
+      use: ahe_agentic_mutator
+      config:
+        optimization_object:
+          kind: harness
+        objective: Improve the general agent harness from public task evidence
+        agent:
+          backend: workswarm
+        timeout: 1200
+    filter:
+      use: declared_change_paths
+loop:
+  stage_timeout: 1320

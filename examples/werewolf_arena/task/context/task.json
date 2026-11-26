@@ -1,0 +1,49 @@
+{
+  "objective": "Optimize six isolated gameplay harnesses for balanced faction win rate; two Jiuwen, two Mini and two Codex.",
+  "mode": "joint",
+  "num_agents": 6,
+  "agents": [
+    {
+      "id": "jiuwenswarm-evidence",
+      "objective_file": "context/objectives/jiuwenswarm-evidence.md",
+      "editable": [
+        "agents/jiuwenswarm-evidence/harness.json"
+      ]
+    },
+    {
+      "id": "jiuwenswarm-planning",
+      "objective_file": "context/objectives/jiuwenswarm-planning.md",
+      "editable": [
+        "agents/jiuwenswarm-planning/harness.json"
+      ]
+    },
+    {
+      "id": "miniagent-evidence",
+      "objective_file": "context/objectives/miniagent-evidence.md",
+      "editable": [
+        "agents/miniagent-evidence/harness.json"
+      ]
+    },
+    {
+      "id": "miniagent-planning",
+      "objective_file": "context/objectives/miniagent-planning.md",
+      "editable": [
+        "agents/miniagent-planning/harness.json"
+      ]
+    },
+    {
+      "id": "codex-evidence",
+      "objective_file": "context/objectives/codex-evidence.md",
+      "editable": [
+        "agents/codex-evidence/harness.json"
+      ]
+    },
+    {
+      "id": "codex-planning",
+      "objective_file": "context/objectives/codex-planning.md",
+      "editable": [
+        "agents/codex-planning/harness.json"
+      ]
+    }
+  ]
+}

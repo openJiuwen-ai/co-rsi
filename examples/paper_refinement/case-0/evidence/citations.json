@@ -1,0 +1,8 @@
+{
+  "citations": [
+    {"key": "vaswani2017attention", "supports": "Transformer architecture; quadratic attention"},
+    {"key": "karpukhin2020dense", "supports": "dense passage retrieval with a dual encoder"},
+    {"key": "lewis2020retrieval", "supports": "retrieval-augmented generation"},
+    {"key": "beltagy2020longformer", "supports": "linear-cost local plus global attention for long documents"}
+  ]
+}

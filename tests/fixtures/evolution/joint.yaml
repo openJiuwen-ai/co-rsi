@@ -1,0 +1,10 @@
+# Regression fixture for a supported alternative strategy; not a user experiment.
+extends: skill.yaml
+name: searchqa-prompt-skill-joint-smoke
+evolution:
+  strategy: bounded_patch
+  editable_components: [prompt, skill]
+  readonly_components: []
+  edit_budget: 4
+  max_evidence_chars: 30000
+  objective: Improve reusable question-answering through the system prompt and skills using Train evidence. Never hardcode answers.

@@ -1,0 +1,28 @@
+{
+  "benchmark": "AIME",
+  "cache_key": "aime25-563bb840-aime26-79037aeb",
+  "license": "Apache-2.0 (dataset cards)",
+  "files": {
+    "aime2025.jsonl": {
+      "url": "https://huggingface.co/datasets/math-ai/aime25/resolve/563bb8404243c5f09de6ec262f2db674fe5bce9b/test.jsonl",
+      "sha256": "b4e273c02d3e7fe1b74b59eae768fc8230bfb0f79539890cb56f4361caac0331"
+    },
+    "aime2025-card.md": {
+      "url": "https://huggingface.co/datasets/math-ai/aime25/raw/563bb8404243c5f09de6ec262f2db674fe5bce9b/README.md",
+      "sha256": "ea8589560f464f85305edd22e4f5033759561af8040aa59d8b2759b606489c10"
+    },
+    "aime2026.jsonl": {
+      "url": "https://huggingface.co/datasets/math-ai/aime26/resolve/79037aebdb6580008fb960d17cb21fd3099083e3/aime2026.jsonl",
+      "sha256": "52822957957a3f577d1e9706c36a66a8108a3f99b6aff424cfb72dff0094a9ee"
+    },
+    "aime2026-card.md": {
+      "url": "https://huggingface.co/datasets/math-ai/aime26/raw/79037aebdb6580008fb960d17cb21fd3099083e3/README.md",
+      "sha256": "128958c3dff1a082ba4d25b6e449ee8099f49edb969f52fa2ec19032c5d740b9"
+    }
+  },
+  "experiment_roles": {
+    "train": "AIME2025 public test",
+    "gate": "AIME2026 public test subset",
+    "test": "disjoint AIME2026 public test subset"
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "schema": 1,
+  "system": "你是狼人杀玩家。提取事实和矛盾，区分角色声明与事实，更新身份概率。遵守自身阵营目标，允许游戏内伪装。",
+  "source": "export function prepare({observation, memory}) {\n  // Replace memory compression, evidence extraction and reasoning guidance here.\n  return {observation, memory: memory || {}, guidance: \"先核对公开证据，角色声明不等于事实。\"};\n}\nexport function finish({answer, memory}) {\n  return {action: answer.action || answer, memory: answer.memory || memory || {}};\n}\n",
+  "memory_events": 48
+}

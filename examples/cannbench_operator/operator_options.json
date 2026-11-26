@@ -1,0 +1,39 @@
+{
+  "select": {
+    "greedy_best": null,
+    "latest_accepted": {
+      "use": "latest_accepted"
+    },
+    "agent_tree_selector": null,
+    "batch_function_selector": null
+  },
+  "rollout": {
+    "full_or_random_sampler": null
+  },
+  "diagnose": {
+    "artifact_agent_diagnoser": null,
+    "artifact_joint_agent_diagnoser": null,
+    "raw_passthrough": {
+      "use": "raw_passthrough"
+    }
+  },
+  "optimize": {
+    "artifact_agent": null
+  },
+  "filter": {
+    "task_function_filter": null,
+    "syntax_check": {
+      "use": "syntax_check",
+      "config": {
+        "required_entries": {
+          "project/build.sh": true,
+          "project/setup.py": true,
+          "project/cann_bench/__init__.py": true
+        }
+      }
+    }
+  },
+  "gate": {
+    "task_function_gate": null
+  }
+}

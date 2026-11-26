@@ -1,0 +1,3 @@
+runner: cannbench-product
+title: CANNBench 算子源码优化
+description: 从 level1/exp 源码基线开始，通用 Agent 按任务文件分别诊断和实现，用 CANNBench 官方精度及 NPU 性能评分。

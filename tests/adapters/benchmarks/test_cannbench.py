@@ -1,0 +1,502 @@
+# coding: utf-8
+# Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
+"""CANNBench dataset scanning, split determinism and report grading."""
+
+import io
+import json
+import tarfile
+from pathlib import Path
+
+import pytest
+
+from corsi.adapters.benchmarks.cannbench import benchmark as cannbench
+from corsi.adapters.benchmarks.cannbench.benchmark import (
+    CannBenchOperators,
+    dataset_revision,
+    locate_tasks,
+    partition,
+    scan_operators,
+)
+from corsi.adapters.shared import project_bundle as _bundle
+from corsi.substrate.configuration import ConfigurationError
+from corsi.substrate.evaluation.evaluator import AdapterError, Task
+
+SPECS = {
+    "desc.md": "# 算子说明\n",
+    "cases.yaml": "cases: []\n",
+    "cases.csv": "shape\n",
+    "golden.py": "def golden():\n    return 1\n",
+}
+
+
+def write_operator(root, level, name, official=None, category="math"):
+    directory = root / "cann-bench" / "tasks" / f"level{level}" / name
+    directory.mkdir(parents=True)
+    proto = (
+        "operator:\n"
+        f"  name: {official or name.capitalize()}\n"
+        f"  category: {category}\n"
+        f"  difficulty: L{level}\n"
+    )
+    (directory / "proto.yaml").write_text(proto, encoding="utf-8")
+    for file, content in SPECS.items():
+        (directory / file).write_text(content, encoding="utf-8")
+    return directory
+
+
+@pytest.fixture
+def dataset(tmp_path):
+    root = tmp_path / "data"
+    write_operator(root, 1, "exp")
+    write_operator(root, 1, "swi_glu", official="SwiGlu", category="activation")
+    write_operator(root, 2, "gcd")
+    return root
+
+
+def test_locate_tasks_accepts_root_subdirectory_and_tasks(dataset):
+    direct = locate_tasks(dataset)
+    assert direct == dataset / "cann-bench" / "tasks"
+    assert locate_tasks(dataset / "cann-bench") == direct
+    assert locate_tasks(direct) == direct
+    with pytest.raises(ConfigurationError):
+        locate_tasks(Path(dataset) / "cann-bench" / "tasks" / "level1" / "exp")
+
+
+def test_scan_reads_official_names_and_ignores_incomplete_directories(dataset):
+    (dataset / "cann-bench" / "tasks" / "level1" / "empty").mkdir()
+    records = scan_operators(dataset)
+    task_ids = [record["task_id"] for record in records]
+    assert task_ids == ["level1/exp", "level1/swi_glu", "level2/gcd"]
+    assert [record["official_name"] for record in records] == ["Exp", "SwiGlu", "Gcd"]
+    assert records[1]["category"] == "activation" and records[2]["level"] == 2
+    assert all(record["spec_dir"] == record["task_id"] for record in records)
+    assert len(scan_operators(dataset, [2])) == 1
+
+
+def test_revision_tracks_specification_content(dataset):
+    first = dataset_revision(scan_operators(dataset))
+    assert first == dataset_revision(scan_operators(dataset))
+    target = dataset / "cann-bench" / "tasks" / "level1" / "exp" / "cases.csv"
+    target.write_text("shape\n1,2\n", encoding="utf-8")
+    assert dataset_revision(scan_operators(dataset)) != first
+
+
+def test_partition_is_seeded_disjoint_and_keeps_gate(dataset):
+    records = scan_operators(dataset)
+    train, gate, test = partition(records, train=1, gate=1, test=1, seed=7)
+    picked = [record["task_id"] for record in train + gate + test]
+    assert len(picked) == len(set(picked)) == 3
+    again = partition(records, train=1, gate=1, test=1, seed=7)
+    assert [record["task_id"] for record in again[1]] == [record["task_id"] for record in gate]
+    with pytest.raises(ConfigurationError):
+        partition(records, train=1, gate=0, test=0, seed=0)
+    with pytest.raises(ConfigurationError):
+        partition(records, train=2, gate=2, test=2, seed=0)
+
+
+def test_config_validation_rejects_unknown_and_incomplete_values(dataset):
+    with pytest.raises(ConfigurationError):
+        CannBenchOperators.normalize_config(
+            {"dataset_root": str(dataset), "extra": 1}, base_dir=None
+        )
+    with pytest.raises(ConfigurationError):
+        CannBenchOperators.normalize_config({}, base_dir=None)
+    with pytest.raises(ConfigurationError):
+        CannBenchOperators.normalize_config({"dataset_root": "relative", "gate": 1}, base_dir=None)
+    with pytest.raises(ConfigurationError):
+        CannBenchOperators.normalize_config(
+            {"dataset_root": str(dataset), "gate": 0, "mode": "stub"}, base_dir=None
+        )
+    with pytest.raises(ConfigurationError):
+        CannBenchOperators.normalize_config(
+            {"dataset_root": str(dataset), "gate": 1, "mode": "official"}, base_dir=None
+        )
+    config = CannBenchOperators.normalize_config(
+        {"dataset_root": str(dataset), "gate": 1, "mode": "stub"}, base_dir=None
+    )
+    assert config["eval"] is None and config["report_glob"] == "**/cann_final_eval_*.json"
+
+
+def test_prepare_declares_conditions_and_split_tasks(dataset):
+    config = CannBenchOperators.normalize_config(
+        {
+            "dataset_root": str(dataset),
+            "levels": [1],
+            "train": 1,
+            "gate": 1,
+            "test": 0,
+            "seed": 3,
+            "mode": "stub",
+        },
+        base_dir=None,
+    )
+    prepared = CannBenchOperators.prepare(config, None)
+    assert prepared["schema_version"] == 1
+    assert prepared["public_artifacts"] == [] and prepared["private_artifacts"] == []
+    splits = [task["split"] for task in prepared["tasks"]]
+    assert splits == ["train", "val"]
+    conditions = prepared["conditions"]
+    assert set(conditions) == {
+        "grader_id",
+        "runtime_id",
+        "metrics",
+        "failure_scores",
+        "execution",
+        "grading",
+    }
+    assert conditions["grader_id"].startswith("cannbench:")
+    assert conditions["grading"] == {"mode": "stub", "command": "stub"}
+    assert set(conditions["execution"]) == {
+        "adapter",
+        "dataset_revision",
+        "dataset_full_revision",
+    }
+    assert set(conditions["metrics"]) == set(conditions["failure_scores"]) == {"correct", "score"}
+    fields = {"task_id", "official_name", "category", "difficulty", "spec_dir"}
+    assert all(set(task["public_input"]) == fields for task in prepared["tasks"])
+
+
+def test_from_runtime_rejects_changed_dataset_or_mode(dataset):
+    config = CannBenchOperators.normalize_config(
+        {"dataset_root": str(dataset), "gate": 1, "mode": "stub"}, base_dir=None
+    )
+    prepared = CannBenchOperators.prepare(config, None)
+    runtime = dict(directory=str(dataset), run_id="run-1", conditions=prepared["conditions"])
+    instance = CannBenchOperators.from_runtime(config, runtime)
+    assert instance.grader_id == prepared["conditions"]["grader_id"]
+    assert instance.runtime_id == prepared["conditions"]["runtime_id"]
+    stale = dict(
+        runtime,
+        conditions=dict(
+            prepared["conditions"], execution={"adapter": "x", "dataset_revision": "0"}
+        ),
+    )
+    with pytest.raises(ValueError):
+        CannBenchOperators.from_runtime(config, stale)
+    regraded = dict(runtime, conditions=dict(prepared["conditions"], grading={"mode": "official"}))
+    with pytest.raises(ValueError):
+        CannBenchOperators.from_runtime(config, regraded)
+
+
+def behavioral_scores(report):
+    return cannbench._scores(report)
+
+
+def test_report_scores_use_pass_rate_and_official_score():
+    assert behavioral_scores(
+        {"overall_score": 92.5, "total_cases": 4, "passed_cases": 4, "failed_cases": 0}
+    ) == {"correct": 1.0, "score": 92.5}
+    assert behavioral_scores(
+        {"overall_score": 12.0, "total_cases": 4, "passed_cases": 3, "failed_cases": 1}
+    ) == {"correct": 0.75, "score": 12.0}
+    single = {
+        "overall_score": 140.0,
+        "operators": [{"total_cases": 2, "passed_cases": 2, "failed_cases": 0}],
+    }
+    assert behavioral_scores(single) == {"correct": 1.0, "score": 140.0}
+    assert behavioral_scores({"total_cases": 0, "passed_cases": 0, "failed_cases": 0}) is None
+    assert behavioral_scores({"overall_score": "high"}) is None
+
+
+def build_candidate(run_dir, name="main.cpp"):
+    project = run_dir / "candidate"
+    project.mkdir()
+    (project / name).write_text("// kernel\n", encoding="utf-8")
+    data = _bundle.pack(project)
+    reference = run_dir / "target-outputs" / "candidate.tar.gz"
+    reference.parent.mkdir(exist_ok=True)
+    reference.write_bytes(data)
+    return dict(path="target-outputs/candidate.tar.gz", sha256=_bundle.digest(data))
+
+
+def prepared_pair(dataset, tmp_path, mode="stub", eval_config=None):
+    config = CannBenchOperators.normalize_config(
+        {
+            "dataset_root": str(dataset),
+            "levels": [1],
+            "gate": 1,
+            "mode": mode,
+            "eval": eval_config,
+        },
+        base_dir=None,
+    )
+    prepared = CannBenchOperators.prepare(config, None)
+    run_dir = tmp_path / "run"
+    run_dir.mkdir(exist_ok=True)
+    runtime = dict(directory=str(run_dir), run_id="run-1", conditions=prepared["conditions"])
+    task = Task(**next(item for item in prepared["tasks"] if item["split"] == "val"))
+    return CannBenchOperators.from_runtime(config, runtime), run_dir, task
+
+
+def test_stub_grading_is_deterministic_and_matches_task(dataset, tmp_path):
+    benchmark, run_dir, task = prepared_pair(dataset, tmp_path)
+    reference = build_candidate(run_dir)
+    output = dict(
+        status="completed",
+        output=dict(
+            task_id=task.task_id, content_id=task.content_id, repetition=0, project=reference
+        ),
+    )
+    first = benchmark.grade(task, output, timeout=30)
+    assert set(first["scores"]) == {"correct", "score"}
+    assert first["scores"]["correct"] == 1.0
+    assert 0 < first["scores"]["score"] < 200
+    assert first["artifacts"] == [reference]
+    assert benchmark.grade(task, output, timeout=30)["scores"] == first["scores"]
+    (run_dir / reference["path"]).write_bytes(b"tampered")
+    with pytest.raises(AdapterError):
+        benchmark.grade(task, output, timeout=30)
+
+
+def test_failed_or_mismatched_outputs_score_the_failure_floor(dataset, tmp_path):
+    benchmark, run_dir, task = prepared_pair(dataset, tmp_path)
+    reference = build_candidate(run_dir)
+    failed = benchmark.grade(task, {"status": "failed", "output": {}}, timeout=30)
+    assert failed["scores"] == {"correct": 0.0, "score": 0.0}
+    other = dict(
+        task_id="level1/other",
+        content_id=task.content_id,
+        repetition=0,
+        project=reference,
+    )
+    with pytest.raises(AdapterError) as error:
+        benchmark.grade(task, {"status": "completed", "output": other}, timeout=30)
+    assert error.value.fatal
+
+
+def test_official_grading_runs_template_and_reads_newest_report(dataset, tmp_path, monkeypatch):
+    command = "bash eval.sh {project} {task_dir} {operator} {device} {reports}"
+    benchmark, run_dir, task = prepared_pair(
+        dataset,
+        tmp_path,
+        mode="official",
+        eval_config=dict(command=command, cwd="/opt/cann-bench", device="7", timeout=60),
+    )
+    seen = []
+
+    def fake_run(argv, *, cwd=None, timeout=None, env=None):
+        seen.append(dict(argv=[str(part) for part in argv], cwd=cwd, timeout=timeout))
+        workspace = sorted((run_dir / "grading-workspaces").iterdir())[-1]
+        reports = workspace / "reports"
+        stale = reports / "cann_final_eval_old.json"
+        stale.write_text(json.dumps({"overall_score": 1.0}), encoding="utf-8")
+        (reports / "cann_final_eval_new.json").write_text(
+            json.dumps(
+                {
+                    "overall_score": 88.0,
+                    "total_cases": 5,
+                    "passed_cases": 5,
+                    "failed_cases": 0,
+                    "result_stage": "final",
+                    "contains_performance": True,
+                    "operators": [
+                        {"rel_path": task.task_id, "operator": task.public_input["official_name"]}
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+        return dict(code=0, stdout="", stderr="", timed_out=False)
+
+    monkeypatch.setattr(cannbench, "run", fake_run)
+    reference = build_candidate(run_dir)
+    output = dict(
+        status="completed",
+        output=dict(
+            task_id=task.task_id, content_id=task.content_id, repetition=0, project=reference
+        ),
+    )
+    grade = benchmark.grade(task, output, timeout=120)
+    assert grade["scores"] == {"correct": 1.0, "score": 88.0}
+    assert len(grade["artifacts"]) == 3
+    report_ref = grade["artifacts"][1]
+    report = json.loads((run_dir / report_ref["path"]).read_bytes())
+    assert report["overall_score"] == 88.0
+    script = " ".join(seen[0]["argv"])
+    assert "tasks/level1/exp" in script and "Exp" in script and " 7 " in script
+    assert seen[0]["timeout"] <= 120
+
+
+def test_official_grading_without_report_is_retryable(dataset, tmp_path, monkeypatch):
+    benchmark, run_dir, task = prepared_pair(
+        dataset,
+        tmp_path,
+        mode="official",
+        eval_config=dict(command="bash eval.sh {project} {reports}", timeout=30),
+    )
+    monkeypatch.setattr(
+        cannbench,
+        "run",
+        lambda argv, *, cwd=None, timeout=None, env=None: dict(
+            code=1, stdout="", stderr="boom", timed_out=False
+        ),
+    )
+    reference = build_candidate(run_dir)
+    output = dict(
+        status="completed",
+        output=dict(
+            task_id=task.task_id, content_id=task.content_id, repetition=0, project=reference
+        ),
+    )
+    with pytest.raises(AdapterError) as error:
+        benchmark.grade(task, output, timeout=60)
+    assert error.value.retryable and not error.value.fatal
+
+
+def test_aggregate_uses_declared_metrics():
+    benchmark = object.__new__(CannBenchOperators)
+    benchmark.metrics = CannBenchOperators.metrics
+    benchmark.failure_scores = CannBenchOperators.failure_scores
+    assert benchmark.aggregate([]) == {"correct": 0.0, "score": 0.0}
+    assert benchmark.aggregate(
+        [{"correct": 1.0, "score": 90.0}, {"correct": 0.0, "score": 10.0}]
+    ) == {"correct": 0.5, "score": 50.0}
+
+
+def test_ssh_argv_passes_the_remote_command_as_one_argument():
+    argv = cannbench._ssh_argv(
+        {"ssh_host": "192.0.2.1", "ssh_user": "root"}, "mkdir -p /tmp/x && tar -xzf -"
+    )
+    assert argv[-1] == "bash -lc 'mkdir -p /tmp/x && tar -xzf -'"
+    assert argv[-2] == "root@192.0.2.1"
+
+
+def test_unpack_accepts_an_archive_root_entry(tmp_path):
+    payload = io.BytesIO()
+    with tarfile.open(fileobj=payload, mode="w:gz") as archive:
+        root = tarfile.TarInfo("./")
+        root.type = tarfile.DIRTYPE
+        archive.addfile(root)
+        body = b"score\n"
+        report = tarfile.TarInfo("./reports/a.json")
+        report.size = len(body)
+        archive.addfile(report, io.BytesIO(body))
+    destination = _bundle.unpack(payload.getvalue(), tmp_path / "out")
+    assert (destination / "reports" / "a.json").read_bytes() == b"score\n"
+
+
+@pytest.mark.parametrize(
+    "update",
+    [
+        {"result_stage": "correctness"},
+        {"contains_performance": False},
+        {"passed_cases": 5},
+        {"failed_cases": -1},
+        {"total_cases": True},
+        {"overall_score": float("nan")},
+        {"overall_score": -1},
+    ],
+)
+def test_rejects_incomplete_or_inconsistent_official_scores(update):
+    report = dict(
+        overall_score=57.8,
+        total_cases=4,
+        passed_cases=4,
+        failed_cases=0,
+        result_stage="final",
+        contains_performance=True,
+    )
+    assert cannbench._scores(dict(report, **update)) is None
+
+
+@pytest.mark.parametrize("variant", ["valid", "wrong_operator", "correctness_only"])
+def test_ssh_transfer_preserves_binary_project_and_reports(dataset, tmp_path, monkeypatch, variant):
+    from corsi.adapters.shared.project_bundle import pack, unpack
+
+    benchmark, run_dir, task = prepared_pair(
+        dataset,
+        tmp_path,
+        mode="official",
+        eval_config=dict(
+            kind="ssh", ssh_host="example", command="evaluate {project} {reports}", timeout=60
+        ),
+    )
+    reference = build_candidate(run_dir)
+    remote = tmp_path / "remote"
+    remote.mkdir()
+    (remote / "cann_final_eval_test.json").write_text(
+        json.dumps(
+            dict(
+                overall_score=58.1,
+                total_cases=20,
+                passed_cases=20,
+                failed_cases=0,
+                result_stage="correctness" if variant == "correctness_only" else "final",
+                contains_performance=True,
+                operators=[
+                    dict(
+                        rel_path="level1/other" if variant == "wrong_operator" else task.task_id,
+                        operator=task.public_input["official_name"],
+                    )
+                ],
+            )
+        )
+    )
+
+    def transfer(config, script, *, timeout, data=None):
+        if data is not None:
+            assert (unpack(data, tmp_path / "uploaded") / "main.cpp").read_bytes() == (
+                run_dir / "candidate/main.cpp"
+            ).read_bytes()
+            body = b""
+        else:
+            body = pack(remote)
+        return dict(code=0, stdout=body, stderr=b"", timed_out=False)
+
+    monkeypatch.setattr(cannbench, "_ssh_binary", transfer)
+    monkeypatch.setattr(
+        cannbench,
+        "_ssh",
+        lambda *a, **kw: dict(code=0, stdout="measured", stderr="", timed_out=False),
+    )
+    output = dict(
+        status="completed",
+        output=dict(
+            task_id=task.task_id, content_id=task.content_id, repetition=0, project=reference
+        ),
+    )
+    if variant != "valid":
+        with pytest.raises(AdapterError):
+            benchmark.grade(task, output, timeout=60)
+        return
+    result = benchmark.grade(task, output, timeout=60)
+    assert result["scores"] == dict(correct=1.0, score=58.1)
+    assert len(result["artifacts"]) == 3
+
+
+def test_binary_command_roundtrip():
+    import sys
+
+    from corsi.substrate.process.command import run_binary
+
+    payload = bytes(range(256)) * 2048
+    result = run_binary(
+        [sys.executable, "-c", "import sys; sys.stdout.buffer.write(sys.stdin.buffer.read())"],
+        timeout=10,
+        data=payload,
+    )
+    assert result["code"] == 0 and result["stdout"] == payload
+
+
+@pytest.mark.skipif(__import__("os").name != "posix", reason="Recipe imports POSIX runtime")
+def test_official_recipe_uses_supported_ssh_config(dataset):
+    from examples.cannbench_operator.cannbench import build_recipe
+
+    recipe = build_recipe(
+        dataset,
+        Path("examples/cannbench_operator/seed"),
+        mode="stub",
+        grading_mode="official",
+        gate=1,
+        eval_kind="ssh",
+        eval_host="example",
+        eval_user="root",
+        eval_cwd="/srv/cannbench/cann-bench",
+        eval_command="evaluate {project}",
+        eval_password_env="TEST_SSH_PASSWORD",
+        eval_remote_workdir="/tmp/{nonce}",
+    )
+    config = recipe.config["evaluation"]["benchmark"]["config"]["eval"]
+    assert config["password_env"] == "TEST_SSH_PASSWORD"
+    assert config["remote_workdir"] == "/tmp/{nonce}"
+    assert "upload" not in config and "remote_project" not in config

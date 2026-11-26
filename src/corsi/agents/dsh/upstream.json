@@ -1,0 +1,8 @@
+{
+  "repository": "https://github.com/deepseek-ai/deepseek-harness",
+  "tag": "dsh-v0.2.2-rc.2",
+  "commit": "ddac96760b6edf8fa0fe17cbdcf0b512f4c12b2c",
+  "version": "0.2.2-rc.2",
+  "sdk_version": "0.2.2rc2",
+  "runtime_version": "0.2.2rc2"
+}

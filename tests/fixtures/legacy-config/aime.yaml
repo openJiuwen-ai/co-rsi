@@ -1,0 +1,16 @@
+extends: ../../../src/corsi/agents/miniagent/qa.yaml
+name: aime-miniagent-cross-year
+benchmark: {name: aime, counts: {train: 8, gate: 4, sealed: 4}, seed: 42}
+agent:
+  target: {max_tokens: 32768, max_turns: 1, timeout: 600}
+  worker: {max_tokens: 2048, max_turns: 7, timeout: 240}
+loop: {max_attempts: 3, total_timeout: 14400, budget: {token_limit: 1000000}}
+evaluation: {execution_timeout: 630}
+orchestrator:
+  operators:
+    rollout:
+      use: full_or_random_sampler
+system_prompt: >-
+  Solve the given problem carefully. Check arithmetic and units, and follow
+  the requested final-answer format. Use a general solution strategy rather
+  than memorizing examples.

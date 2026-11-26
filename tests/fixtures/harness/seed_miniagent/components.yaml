@@ -1,0 +1,10 @@
+prompt:
+  - prompts/**
+skill:
+  - skills/**
+code:
+  - runtime/**
+tool:
+  - tools/**
+config:
+  - agent.yaml

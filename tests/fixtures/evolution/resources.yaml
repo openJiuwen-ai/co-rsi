@@ -1,0 +1,31 @@
+# Regression fixture for a supported alternative strategy; not a user experiment.
+extends: joint.yaml
+name: searchqa-yaml-resources-smoke
+agent:
+  components_file: ../experiment-composition/miniagent-components.yaml
+  target:
+    trusted_model_gateway: true
+benchmark:
+  counts: {train: 2, val: 2, test: 4}
+loop:
+  budget: {token_limit: null, cost_limit: null}
+evolution:
+  strategy: bounded_patch
+  editable_components: [prompt, skill, tool, config, code]
+  readonly_components: []
+  edit_budget: 6
+  max_evidence_chars: 30000
+  # Concrete files narrow this experiment; omit modules to permit the complete
+  # selected component paths, including creation of new tools/rails/skills.
+  modules:
+    instructions: [prompts/system.md, skills/main/SKILL.md]
+    tool_use: [tools/shell.py]
+    agent_loop: [runtime/agent.py]
+    resource_selection: [agent.yaml]
+  objective: >-
+    Improve reusable supplied-context question answering from Train evidence.
+    You may revise prompts, skills, the shell implementation and definition,
+    resource selections in agent.yaml, and the Agent loop. Preserve tool and
+    run-result interfaces. Do not hardcode answers, disable tools, or replace
+    the model client, model connections, usage accounting, or execution budgets.
+    Prefer the smallest justified edit; not every resource needs to change.

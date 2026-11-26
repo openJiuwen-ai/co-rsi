@@ -1,0 +1,136 @@
+# coding: utf-8
+# Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
+"""Bounded regular-file transport shared by sandbox clients and the Broker."""
+
+import base64
+import io
+import tarfile
+from pathlib import PurePosixPath
+
+TRANSPORT = "corsi-stream-settlement-v1"
+MAX_BYTES = 16 * 1024 * 1024
+MAX_FILES = 4096
+
+
+def relative_path(value):
+    if (
+        not isinstance(value, str)
+        or not value
+        or "\\" in value
+        or ":" in value
+        or "\x00" in value
+        or any(p in ("", ".", "..") for p in value.split("/"))
+        or PurePosixPath(value).is_absolute()
+    ):
+        raise ValueError("Sandbox paths must be canonical relative paths")
+    return value
+
+
+def decode_files(files):
+    if not isinstance(files, dict) or len(files) > MAX_FILES:
+        raise ValueError("Invalid sandbox file manifest")
+    result, total = {}, 0
+    for name, encoded in files.items():
+        relative_path(name)
+        if not isinstance(encoded, str) or len(encoded) > MAX_BYTES * 2:
+            raise ValueError("Invalid sandbox file encoding")
+        data = base64.b64decode(encoded, validate=True)
+        total += len(data)
+        if total > MAX_BYTES:
+            raise ValueError("Sandbox file payload exceeds limit")
+        result[name] = data
+    return result
+
+
+def pack_files(files):
+    contents = decode_files(files)
+    stream = io.BytesIO()
+    with tarfile.open(fileobj=stream, mode="w") as archive:
+        directory = tarfile.TarInfo("task")
+        directory.type, directory.mode = tarfile.DIRTYPE, 0o700
+        archive.addfile(directory)
+        for name, data in contents.items():
+            info = tarfile.TarInfo("task/" + name)
+            info.size, info.mode = len(data), 0o600
+            archive.addfile(info, io.BytesIO(data))
+    return stream.getvalue()
+
+
+def unpack_files(raw, prefix):
+    """Read without extracting to the host; reject links, devices and duplicates."""
+    if len(raw) > MAX_BYTES * 2:
+        raise ValueError("Sandbox result archive exceeds limit")
+    result, total = {}, 0
+    with tarfile.open(fileobj=io.BytesIO(raw), mode="r:") as archive:
+        for index, member in enumerate(archive):
+            if index >= MAX_FILES:
+                raise ValueError("Too many sandbox archive entries")
+            name = relative_path(member.name.rstrip("/"))
+            if name != prefix and not name.startswith(prefix + "/"):
+                raise ValueError("Sandbox archive escaped its result path")
+            if member.isdir():
+                continue
+            if not member.isfile() or member.size < 0:
+                raise ValueError("Sandbox results must be regular files")
+            if name in result:
+                raise ValueError("Duplicate sandbox result path")
+            total += member.size
+            if total > MAX_BYTES:
+                raise ValueError("Sandbox results exceed limit")
+            stream = archive.extractfile(member)
+            data = stream.read(member.size + 1)
+            if len(data) != member.size:
+                raise ValueError("Incomplete sandbox result file")
+            result[name] = base64.b64encode(data).decode("ascii")
+    return result
+
+
+def stdout_bytes(raw):
+    """Decode bounded Docker non-TTY frames without trusting frame lengths."""
+    import struct
+
+    if len(raw) > MAX_BYTES * 2:
+        raise ValueError("Sandbox logs exceed limit")
+    output, offset = bytearray(), 0
+    while offset < len(raw):
+        if offset + 8 > len(raw):
+            raise ValueError("Incomplete Docker log frame")
+        channel, size = raw[offset], struct.unpack(">I", raw[offset + 4 : offset + 8])[0]
+        offset += 8
+        if offset + size > len(raw):
+            raise ValueError("Incomplete Docker log payload")
+        if channel == 1:
+            output.extend(raw[offset : offset + size])
+        offset += size
+    return bytes(output)
+
+
+def audit_from_logs(raw):
+    import json
+
+    latest = None
+    for line in stdout_bytes(raw).splitlines():
+        try:
+            value = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(value, dict) and isinstance(value.get("corsi_gateway_audit"), dict):
+            latest = value["corsi_gateway_audit"]
+    if latest is None:
+        raise ValueError("Gateway audit is unavailable")
+    return {"corsi-gateway-audit.json": base64.b64encode(json.dumps(latest).encode()).decode()}
+
+
+class TaskCallBudgetError(ValueError):
+    """The selected Task requests a call budget the Broker cannot grant."""
+
+
+def validate_call_budget(max_turns, max_calls, cap):
+    """Validate the task's logical and physical limits against the service limit."""
+    for field, requested in (("max_turns", max_turns), ("max_calls", max_calls)):
+        if field == "max_turns" and requested is None:
+            continue  # Codex exposes a physical limit only.
+        if type(requested) is not int or not 0 < requested <= cap:
+            raise TaskCallBudgetError(
+                f"Task {field} requested {requested}; Broker allows 1 through {cap}"
+            )

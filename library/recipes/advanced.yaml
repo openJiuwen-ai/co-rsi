@@ -1,0 +1,44 @@
+# Operator section only: merge into a full Recipe with target, evaluation, worker,
+# scope and loop settings. target_cost must be a declared minimize metric.
+orchestrator:
+  use: default
+  config: {}
+  operators:
+    select:
+      use: pareto_selector
+      config:
+        cost_metric: target_cost
+    rollout:
+      use: cached_failure_sampler
+      config:
+        sample_size: 8
+        exploration_fraction: 0.25
+        success_threshold: 1
+    diagnose:
+      use: structured_rca_diagnoser
+      config:
+        components:
+          solver:
+          - solver.py
+    optimize:
+      use: targeted_component_mutator
+      config:
+        objective: Improve the declared primary metric while preserving solved tasks.
+        components:
+          solver:
+          - solver.py
+    filter:
+      use: novelty_and_minibatch_guard
+      config:
+        similarity_threshold: 0.95
+        sample_size: 4
+        min_gain: 0
+        syntax_check: true
+    gate:
+      use: retention_cost_gate
+      config:
+        cost_metric: target_cost
+        success_threshold: 1
+        min_retention: 1
+        min_gain: 0
+        max_cost: 10

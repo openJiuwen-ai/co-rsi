@@ -1,0 +1,67 @@
+.experiment-bee {
+  position: fixed;
+  z-index: 8;
+  right: 22px;
+  bottom: 22px;
+  display: grid;
+  place-items: center;
+  width: 96px;
+  height: 96px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.experiment-bee[hidden] { display: none; }
+.experiment-bee:active { cursor: grabbing; }
+.experiment-bee:hover img { filter: drop-shadow(0 4px 7px rgba(0, 0, 0, 0.28)); }
+.experiment-bee:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
+.experiment-bee img { width: 100%; height: 100%; pointer-events: none; }
+
+.experiment-assistant {
+  position: fixed;
+  inset: auto 20px 20px auto;
+  width: min(420px, calc(100vw - 28px));
+  max-height: calc(100dvh - 40px);
+  margin: 0;
+  padding: 18px;
+  border: 1px solid var(--border-hot);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.28);
+}
+
+.experiment-assistant::backdrop { background: rgba(13, 19, 25, 0.46); }
+.experiment-assistant-header { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; }
+.experiment-assistant-header h2 { margin: 0; font-size: 17px; }
+.experiment-assistant-header button { margin-left: auto; }
+
+.experiment-assistant textarea {
+  min-height: 92px;
+  padding: 9px;
+  resize: vertical;
+  border: 1px solid var(--border-hot);
+  border-radius: 5px;
+  background: var(--surface-2);
+  color: var(--ink);
+  font: inherit;
+  line-height: 1.5;
+}
+
+.experiment-assistant .meta { overflow-wrap: anywhere; }
+.experiment-assistant [data-invalid="true"] { color: var(--bad); }
+.experiment-assistant-summary { display: grid; grid-template-columns: 9em 1fr; gap: 6px 9px; font-size: 12px; }
+.experiment-assistant-summary dt { color: var(--ink-2); }
+.experiment-assistant-summary dd { margin: 0; overflow-wrap: anywhere; }
+.experiment-assistant pre { max-height: 160px; overflow: auto; padding: 8px; background: var(--code-bg); }
+.experiment-assistant-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+
+@media (max-width: 480px) {
+  .experiment-assistant { right: 14px; bottom: 14px; padding: 14px; }
+  .experiment-assistant-summary { grid-template-columns: 8em 1fr; }
+}

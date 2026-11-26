@@ -1,0 +1,11 @@
+# Merge this fragment into a complete Recipe's orchestrator configuration.
+# loop.max_attempts counts batches for this orchestrator.
+orchestrator:
+  use: batch
+  config:
+    candidate_count: 8
+  operators:
+    score:
+      use: full_train_batch_scorer
+      config:
+        sample_size: null

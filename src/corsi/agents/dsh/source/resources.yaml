@@ -1,0 +1,2 @@
+kernel:
+  - packages/core/agent/src/dispatch.ts

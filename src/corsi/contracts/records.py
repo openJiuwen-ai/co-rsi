@@ -1,0 +1,75 @@
+# coding: utf-8
+# Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
+"""JSON-interoperable archive events; sequence numbers belong to storage."""
+
+from typing import Literal, NotRequired, TypedDict
+
+
+class SnapshotRef(TypedDict):
+    run_id: str
+    snapshot_id: str
+
+
+class EvaluationRef(TypedDict):
+    run_id: str
+    evaluation_id: str
+
+
+class ArtifactRef(TypedDict):
+    path: str
+    sha256: str
+
+
+class ArchiveEvent(TypedDict):
+    record_id: str
+    run_id: str
+    occurred_at: str
+    kind: Literal[
+        "runtime_recorded",
+        "checkpoint_committed",
+        "checkpoint_imported",
+        "call_result",
+        "recovery_recorded",
+        "usage_recorded",
+        "snapshot_recorded",
+        "version_promoted",
+        "version_activated",
+        "attempt_started",
+        "stage_result",
+        "evaluation_recorded",
+        "attempt_finished",
+        "experience_recorded",
+        "corrupted_record",
+    ]
+    action: NotRequired[Literal["reused", "reconciled"]]
+    schema_version: NotRequired[int]
+    source: NotRequired[str]
+    observed_at: NotRequired[str]
+    call_id: NotRequired[str]
+    execution_id: NotRequired[str]
+    trace_id: NotRequired[str]
+    span_id: NotRequired[str]
+    parent_span_id: NotRequired[str]
+    attempt_id: NotRequired[str]
+    stage: NotRequired[str]
+    status: NotRequired[str]
+    reason: NotRequired[str]
+    failure_kind: NotRequired[Literal["operator", "infrastructure"]]
+    snapshot: NotRequired[SnapshotRef]
+    parent: NotRequired[SnapshotRef]
+    candidate: NotRequired[SnapshotRef]
+    evaluation_id: NotRequired[str]
+    purpose: NotRequired[Literal["train", "probe", "val", "test"]]
+    conditions: NotRequired[dict]
+    evaluation_refs: NotRequired[list[EvaluationRef]]
+    artifacts: NotRequired[list[ArtifactRef]]
+    metrics: NotRequired[dict[str, int | float | None]]
+    usage: NotRequired[dict[str, int | float | None]]
+    metadata: NotRequired[dict]
+    raw: NotRequired[dict[str, str]]
+    experience: NotRequired[dict]
+
+
+class ArchiveRecord(TypedDict):
+    sequence: int
+    event: ArchiveEvent

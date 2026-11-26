@@ -1,0 +1,14 @@
+extends: ../../../src/corsi/agents/miniagent/qa-isolated.yaml
+name: aime-miniagent-flashrsi-native-initial
+benchmark:
+  name: aime
+  counts:
+    train: 2
+    val: 2
+    test: 8
+  seed: 42
+  options:
+    prompt_protocol: flashrsi-v1
+agent:
+  target:
+    failure_policy: score

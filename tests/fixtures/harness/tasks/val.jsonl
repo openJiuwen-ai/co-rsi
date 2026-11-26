@@ -1,0 +1,2 @@
+{"task_id":"gate_boolean","group":"boolean_comparison","prompt":"Is 9 greater than 12? Return only the lowercase boolean true or false.","expected":"false"}
+{"task_id":"gate_json","group":"json_extraction","prompt":"The person's name is Lin. Return only a JSON object with one key name containing that name. Do not use Markdown fences.","expected":"{\"name\":\"Lin\"}","grading":"json"}

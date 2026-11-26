@@ -1,0 +1,40 @@
+# coding: utf-8
+# Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
+"""Deterministic epoch traversal through the existing RolloutOperator contract."""
+
+import random
+import re
+
+from corsi.contracts.interfaces import RolloutOperator
+from corsi.contracts.models import RolloutPlan
+from corsi.substrate.configuration import fields, integer
+
+
+class EpochBatchSampler(RolloutOperator):
+    retry_safe = True
+
+    @classmethod
+    def normalize_config(cls, config, *, base_dir):
+        result = fields(config, {}, ("batch_size", "num_epochs", "seed"))
+        integer(result["batch_size"], "batch_size", 1)
+        integer(result["num_epochs"], "num_epochs", 1)
+        integer(result["seed"], "seed")
+        return result
+
+    def __init__(self, **config):
+        self.config = self.normalize_config(config, base_dir=None)
+
+    def plan_rollout(self, parent, train_tasks, cached_results, ctx):
+        ids = [task.task_id for task in train_tasks]
+        if not ids or len(ids) != len(set(ids)):
+            raise ValueError("Epoch traversal requires nonempty distinct Train tasks")
+        match = re.fullmatch(r"attempt-(\d+)", ctx.call_id)
+        if not match:
+            raise ValueError("Epoch traversal requires Runner attempt-N identity")
+        size = self.config["batch_size"]
+        batches = (len(ids) + size - 1) // size
+        epoch, batch = divmod(int(match[1]), batches)
+        if epoch >= self.config["num_epochs"]:
+            raise ValueError("Attempt exceeds configured training epochs")
+        random.Random(self.config["seed"] + epoch).shuffle(ids)
+        return RolloutPlan(tuple(ids[batch * size : (batch + 1) * size]))

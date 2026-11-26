@@ -1,0 +1,6 @@
+prompts:
+  system: prompts/system.md
+tools: []
+skills: [format]
+rails: []
+sub_agents: []

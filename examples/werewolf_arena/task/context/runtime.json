@@ -1,0 +1,75 @@
+{
+  "directions": {
+    "evidence": [
+      "证据推理",
+      "提取事实和矛盾，区分角色声明与事实，更新身份概率。"
+    ],
+    "modeling": [
+      "对手建模",
+      "分析每个人的立场、投票关系、动机与伪装，不信任无证据的身份声明。"
+    ],
+    "planning": [
+      "博弈规划",
+      "推演投票和技能的后果，比较反事实局面，协调己方阵营的行动。"
+    ],
+    "persuasion": [
+      "表达说服",
+      "围绕证据质询、说服和协作；选择身份声明时机，清晰表达投票理由。"
+    ]
+  },
+  "lanes": [
+    {
+      "id": "jiuwenswarm-evidence",
+      "backend": "jiuwenswarm",
+      "direction": "evidence",
+      "name": "Jiuwen · 证据推理",
+      "focus": "提取事实和矛盾，区分角色声明与事实，更新身份概率。"
+    },
+    {
+      "id": "jiuwenswarm-planning",
+      "backend": "jiuwenswarm",
+      "direction": "planning",
+      "name": "Jiuwen · 博弈规划",
+      "focus": "推演投票和技能的后果，比较反事实局面，协调己方阵营的行动。"
+    },
+    {
+      "id": "miniagent-evidence",
+      "backend": "miniagent",
+      "direction": "evidence",
+      "name": "Mini · 证据推理",
+      "focus": "提取事实和矛盾，区分角色声明与事实，更新身份概率。"
+    },
+    {
+      "id": "miniagent-planning",
+      "backend": "miniagent",
+      "direction": "planning",
+      "name": "Mini · 博弈规划",
+      "focus": "推演投票和技能的后果，比较反事实局面，协调己方阵营的行动。"
+    },
+    {
+      "id": "codex-evidence",
+      "backend": "codex",
+      "direction": "evidence",
+      "name": "Codex · 证据推理",
+      "focus": "提取事实和矛盾，区分角色声明与事实，更新身份概率。"
+    },
+    {
+      "id": "codex-planning",
+      "backend": "codex",
+      "direction": "planning",
+      "name": "Codex · 博弈规划",
+      "focus": "推演投票和技能的后果，比较反事实局面，协调己方阵营的行动。"
+    }
+  ],
+  "decision_seconds": 120,
+  "game_seconds": 3600,
+  "roles": [
+    "wolf",
+    "wolf",
+    "seer",
+    "guard",
+    "villager",
+    "villager"
+  ],
+  "rules": "2狼人1预言家1守卫2村民；守卫可自守但不可连续两晚守同一人；保护免于狼刀；狼人数不少于好人即狼胜；狼全灭则好人胜；平票复投一次。"
+}

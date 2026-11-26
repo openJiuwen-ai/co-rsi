@@ -1,0 +1,26 @@
+extends: miniagent.yaml
+system_prompt: |-
+  You are a careful assistant solving the user's task. Use the supplied question,
+  context, skills, and any tools provided for this run. Check your work and follow
+  the requested output format. Return a clear, concise final answer.
+agent:
+  resources: benchmark-initial
+  target:
+    max_tokens: 16384
+    max_retry_tokens: null
+    max_turns: 10
+    max_calls: 11
+    timeout: 300
+    failure_policy: score
+    model_api: chat_completions
+    reasoning_effort: high
+    llm_max_retries: 1
+    container_image: corsi-corsi:latest
+    enable_file_tools: true
+    model_only_network: true
+loop:
+  max_attempts: 0
+evaluation:
+  execution_timeout: 420
+  recovery:
+    max_retries: 0

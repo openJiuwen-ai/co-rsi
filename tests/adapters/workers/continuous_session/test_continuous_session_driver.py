@@ -1,0 +1,130 @@
+# coding: utf-8
+# Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
+"""Explicit native-session extension contract has no benchmark assumptions."""
+
+import sys
+
+import pytest
+
+from corsi.adapters.workers.continuous_session.drivers.base import DriverCapabilities, SessionDriver
+from corsi.adapters.workers.continuous_session.drivers.registry import (
+    BUILTIN_DRIVERS,
+    driver_sources,
+    resolve_driver,
+)
+from corsi.adapters.workers.continuous_session.manager import SessionManager
+
+
+@pytest.fixture
+def extension(tmp_path, monkeypatch):
+    path = tmp_path / "continuous_session_test_extension.py"
+    path.write_text("""from pathlib import Path
+from corsi.adapters.workers.continuous_session.drivers.base import DriverCapabilities, SessionDriver
+from corsi.adapters.workers.continuous_session.manager import write_json
+class FakeDriver(SessionDriver):
+    backend = "fake-agent"
+    capabilities = DriverCapabilities(True, False, False, True)
+    def normalize_config(self, config):
+        if config:
+            raise ValueError("No settings are accepted")
+        return {}
+    def run_turn(self, turn, workspace, prompt_file, state_dir):
+        session = turn.get("previous_session_id") or "same-native-session"
+        receipt = {key: turn[key] for key in ("schema", "scope_id", "binding", "backend", "attempt_id", "sequence")}
+        write_json(Path(turn["receipt_path"]), dict(receipt, status="completed", dispatched=True,
+                   safe_to_resume=True, native_session_id=session))
+        return {"native_session_id": session}
+""")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    yield {"module": path.stem, "name": "FakeDriver"}, path
+    sys.modules.pop(path.stem, None)
+
+
+def test_only_jiuwen_is_built_in_and_other_backends_never_fall_back():
+    assert set(BUILTIN_DRIVERS) == {"jiuwenswarm"}
+    assert BUILTIN_DRIVERS["jiuwenswarm"] == {
+        "module": "corsi.adapters.workers.continuous_session.drivers.jiuwenswarm",
+        "name": "JiuwenSwarmSessionDriver",
+    }
+    for backend in ("codex", "claude", "pi", "command"):
+        with pytest.raises(ValueError, match="No session adapter is enabled"):
+            resolve_driver(backend)
+
+
+def test_extension_can_resume_two_turns_without_core_backend_branch(tmp_path, extension):
+    spec, path = extension
+    driver, resolved = resolve_driver("fake-agent", spec)
+    assert resolved == spec and isinstance(driver, SessionDriver)
+    assert driver.normalize_config({}) == {}
+    driver.capabilities.validate_policy("best_effort")
+    manager = SessionManager(
+        str(tmp_path / "session"),
+        scope_id="0123456789abcdef",
+        binding="a" * 64,
+        backend="fake-agent",
+    )
+    sessions = []
+    for i in range(2):
+        with manager.turn(attempt_id=f"attempt-{i}", parent_snapshot=str(i) * 64) as lease:
+            result = driver.run_turn(lease.turn, tmp_path, tmp_path / "TASK.md", tmp_path)
+            sessions.append(result["native_session_id"])
+            lease.validate_delivery()
+    assert sessions == ["same-native-session", "same-native-session"]
+    assert driver_sources(driver) == (path.resolve(),)
+
+
+@pytest.mark.parametrize(
+    "spec",
+    [
+        {"module": "x"},
+        {"module": "../x", "name": "Driver"},
+        {"module": "pathlib", "name": "Path"},
+        {"module": "os", "name": "path"},
+    ],
+)
+def test_invalid_extension_contract_is_rejected(spec):
+    with pytest.raises(ValueError):
+        resolve_driver("fake-agent", spec)
+
+
+def test_extension_backend_cannot_impersonate_another(extension):
+    spec, _ = extension
+    with pytest.raises(ValueError, match="backend or capabilities"):
+        resolve_driver("another-agent", spec)
+
+
+@pytest.mark.parametrize("backend", ["", "Fake Agent", "../../driver", None])
+def test_invalid_backend_is_rejected(backend):
+    with pytest.raises(ValueError, match="backend name"):
+        resolve_driver(backend)
+
+
+def test_runtime_dependency_sources_are_checked(tmp_path, extension):
+    spec, path = extension
+    driver, _ = resolve_driver("fake-agent", spec)
+    extra = tmp_path / "runtime.txt"
+    extra.write_text("frozen implementation")
+    driver.implementation_files = lambda: (extra,)
+    assert set(driver_sources(driver)) == {path.resolve(), extra.resolve()}
+    extra.unlink()
+    with pytest.raises(ValueError, match="implementation file is missing"):
+        driver_sources(driver)
+
+
+@pytest.mark.parametrize(
+    "capabilities,policy,error",
+    [
+        (DriverCapabilities(False, True, True, True), "best_effort", "cannot resume"),
+        (DriverCapabilities(True, True, True, False), "best_effort", "cannot isolate"),
+        (DriverCapabilities(True, False, True, True), "full_required", "full uncompressed"),
+        (DriverCapabilities(True, True, False, True), "full_required", "full uncompressed"),
+        (DriverCapabilities(True, True, True, True), "invented", "Unknown history"),
+    ],
+)
+def test_unsupported_history_policy_is_rejected_before_dispatch(capabilities, policy, error):
+    with pytest.raises(ValueError, match=error):
+        capabilities.validate_policy(policy)
+
+
+def test_full_history_requires_both_observability_and_compaction_control():
+    DriverCapabilities(True, True, True, True).validate_policy("full_required")

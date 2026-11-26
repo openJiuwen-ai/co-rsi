@@ -1,0 +1,169 @@
+# coding: utf-8
+# Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
+"""Install the CO-RSI workbench into the Gateway application plugin directory."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import shutil
+import tempfile
+import uuid
+from datetime import datetime
+from pathlib import Path
+
+PACKAGE_ID = "rsi-lab"
+SOURCE = Path(__file__).resolve().parent
+SHARED_RECORDS = SOURCE.parents[1] / "src/corsi/views/records.py"
+BUNDLED_RECORDS = "tools/_corsi_view_records.py"
+IGNORED = shutil.ignore_patterns(
+    "__pycache__",
+    "*.pyc",
+    "*.pyo",
+    ".DS_Store",
+    "logs",
+    "local_runs",
+    ".env",
+    ".env.*",
+    "model.env",
+    "*.log",
+)
+REQUIRED_FILES = (
+    "extension.yaml",
+    "extension.py",
+    "manifest.json",
+    "config.yaml",
+    "tools/rsi_lab_api.py",
+    "tools/rsi_lab_dataset.py",
+    "tools/rsi_lab_experiment_assistant.py",
+    "tools/rsi_lab_native.cjs",
+    "tools/rsi_lab_native.py",
+    "tools/rsi_lab_cli.cjs",
+    "tools/rsi_lab_snapshot_export.py",
+    "tools/rsi_lab_core.py",
+    "tools/rsi_lab_records.py",
+    "tools/rsi_lab_cannbench.py",
+    "tools/rsi_lab_cannbench_runtime.py",
+    "frontend/dist/index.html",
+    "frontend/dist/theme.js",
+    "frontend/dist/app.js",
+    "frontend/dist/styles.css",
+    "frontend/dist/host-bridge.js",
+    "frontend/dist/experiment-assistant.js",
+    "frontend/dist/experiment-assistant.css",
+    "frontend/dist/bee-static.png",
+)
+
+
+def package_files(root: Path) -> dict[str, str]:
+    """Hash every deployable file so repeated installs can detect changes."""
+    files: dict[str, str] = {}
+    for path in sorted(root.rglob("*")):
+        relative = path.relative_to(root)
+        if any(IGNORED("", [part]) for part in relative.parts):
+            continue
+        if path.is_symlink():
+            raise ValueError(f"插件目录不能包含符号链接：{relative}")
+        if path.is_file():
+            files[relative.as_posix()] = hashlib.sha256(path.read_bytes()).hexdigest()
+    return files
+
+
+def validate_source(source: Path) -> None:
+    """Fail fast when the page or the backend bridge is missing."""
+    for relative in REQUIRED_FILES:
+        if not (source / relative).is_file():
+            raise ValueError(f"插件包缺少文件：{relative}")
+    manifest = json.loads((source / "manifest.json").read_text(encoding="utf-8"))
+    if not isinstance(manifest, dict) or manifest.get("id") != PACKAGE_ID:
+        raise ValueError(f"部署脚本只处理 {PACKAGE_ID} 插件。")
+
+
+def install(
+    destination: Path,
+    *,
+    source: Path = SOURCE,
+    upgrade: bool = False,
+    backup_dir: Path | None = None,
+) -> dict[str, object]:
+    """Copy the package into ``destination`` with an optional backup."""
+    source = source.expanduser().resolve()
+    destination = destination.expanduser().absolute()
+    validate_source(source)
+    incoming = package_files(source)
+    shared = SHARED_RECORDS.read_bytes() if source == SOURCE and SHARED_RECORDS.is_file() else None
+    if shared is not None:
+        incoming[BUNDLED_RECORDS] = hashlib.sha256(shared).hexdigest()
+    if destination.is_symlink():
+        raise ValueError("目标是符号链接，请选择独立的插件安装目录。")
+    if destination.resolve() == source:
+        return {"status": "unchanged", "destination": str(destination), "backup": None}
+    if destination.exists():
+        if not destination.is_dir():
+            raise ValueError(f"安装目标须为目录：{destination}")
+        installed = package_files(destination)
+        # Configuration belongs to this installed instance, not the release.
+        if "config.yaml" in installed:
+            incoming["config.yaml"] = installed["config.yaml"]
+        if installed == incoming:
+            return {"status": "unchanged", "destination": str(destination), "backup": None}
+        if not upgrade:
+            raise ValueError(f"目标已有不同内容；更新时请加 --upgrade 自动备份：{destination}")
+        existing = destination / "extension.yaml"
+        if not existing.is_file() or PACKAGE_ID not in existing.read_text(encoding="utf-8"):
+            raise ValueError("已有目录不是 CO-RSI插件，拒绝覆盖。")
+    backup_dir = (backup_dir or destination.parent / "tmp" / f"{PACKAGE_ID}-backups").expanduser()
+    backup_dir = backup_dir.resolve()
+    backup_dir.mkdir(parents=True, exist_ok=True)
+    backup: Path | None = None
+    with tempfile.TemporaryDirectory(prefix=".deploy-", dir=backup_dir) as staging:
+        staged = Path(staging) / PACKAGE_ID
+        shutil.copytree(source, staged, ignore=IGNORED)
+        if shared is not None:
+            (staged / BUNDLED_RECORDS).write_bytes(shared)
+        if (destination / "config.yaml").is_file():
+            shutil.copy2(destination / "config.yaml", staged / "config.yaml")
+        if package_files(staged) != incoming:
+            raise ValueError("源包在部署过程中变化，请重新运行部署。")
+        if destination.exists():
+            backup = (
+                backup_dir / f"{PACKAGE_ID}-{datetime.now():%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:8]}"
+            )
+            destination.replace(backup)
+        try:
+            staged.replace(destination)
+        except OSError:
+            if backup is not None:
+                backup.replace(destination)
+            raise
+    return {
+        "status": "updated" if backup else "installed",
+        "destination": str(destination),
+        "backup": str(backup) if backup else None,
+    }
+
+
+def main(*, source: Path = SOURCE) -> None:
+    """Deploy the package and print the restart reminder."""
+    parser = argparse.ArgumentParser(description="Deploy the CO-RSI application page.")
+    parser.add_argument(
+        "--destination",
+        type=Path,
+        default=Path.home() / ".jiuwenswarm" / "application_plugins" / PACKAGE_ID,
+    )
+    parser.add_argument("--upgrade", action="store_true", help="备份已有目录后更新页面文件")
+    parser.add_argument("--backup-dir", type=Path, help="备份目录，默认放在安装目录旁")
+    args = parser.parse_args()
+    try:
+        result = install(
+            args.destination, source=source, upgrade=args.upgrade, backup_dir=args.backup_dir
+        )
+    except (ValueError, OSError) as error:
+        parser.exit(1, f"部署失败：{error}\n")
+    print(json.dumps(result, ensure_ascii=False))
+    print("重启 WorkSwarm 后侧边栏会出现「CO-RSI」入口。")
+
+
+if __name__ == "__main__":
+    main()

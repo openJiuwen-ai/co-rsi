@@ -1,0 +1,48 @@
+# coding: utf-8
+# Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
+"""Docker transport for the trusted Linux Broker only."""
+
+import http.client
+import json
+import socket
+
+from .payload import MAX_BYTES
+
+
+class DockerError(RuntimeError):
+    def __init__(self, status):
+        self.status = status
+        super().__init__(f"Docker operation failed (HTTP {status})")
+
+
+class _Connection(http.client.HTTPConnection):
+    def connect(self):
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.settimeout(self.timeout)
+        self.sock.connect("/var/run/docker.sock")
+
+
+class DockerAPI:
+    def request(self, method, path, body=None, *, archive=False):
+        connection = _Connection("localhost", timeout=5)
+        try:
+            payload = body if archive else json.dumps(body).encode() if body is not None else None
+            connection.request(
+                method,
+                path,
+                payload,
+                {"Content-Type": "application/x-tar" if archive else "application/json"},
+            )
+            response = connection.getresponse()
+            raw = response.read(MAX_BYTES * 2 + 1)
+            if len(raw) > MAX_BYTES * 2:
+                raise ValueError("Docker response exceeds sandbox limit")
+            if not 200 <= response.status < 300:
+                raise DockerError(response.status)
+            return raw
+        finally:
+            connection.close()
+
+    def json(self, method, path, body=None):
+        raw = self.request(method, path, body)
+        return json.loads(raw) if raw else {}

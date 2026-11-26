@@ -1,0 +1,109 @@
+schema_version: 1
+name: cannbench-operator
+# 真实运行：agent 在容器里跑 cannforge，判分跑 CANNBench 官方评测脚本。
+# 路径都按“容器内的挂载点”写；宿主机路径见 README。
+target:
+  source: ./seed
+  include:
+  - brief.md
+  exclude: []
+  adapter:
+    module: corsi.adapters.targets.cannbench.cannforge
+    name: CannforgeAgent
+    config:
+      dataset_root: /opt/cann-bench
+      rsi_root: /opt/rsiagent
+      mode: agent
+      agent_mode: single
+      rounds: 2
+      attempts: 1
+      image: rsi-cannbench:clean
+      timeout: 5400
+worker:
+  client:
+    module: corsi.substrate.metering.model_client
+    name: AgentCoreClient
+    config:
+      model: configured-model
+      client_provider: OpenAI
+      api_base: https://api.example.invalid/v1
+      api_key_env: CORSI_MODEL_API_KEY
+      timeout: 120
+      max_tokens: 8192
+  provider: custom
+  model_name: configured-model
+scope:
+  editable:
+  - brief.md
+  readonly: []
+  no_access: []
+orchestrator:
+  use: default
+  config: {}
+  operators:
+    select:
+      use: greedy_best
+    rollout:
+      use: full_or_random_sampler
+    diagnose:
+      use: raw_passthrough
+    optimize:
+      use: direct_llm_patch
+      config:
+        objective: 只改 brief.md，让 cannforge 的算子 agent 更容易一次做对、一次把基线跑出来。
+    filter:
+      use: syntax_check
+      config:
+        required_entries:
+          brief.md: true
+    gate:
+      use: simple_hillclimb_gate
+loop:
+  max_attempts: 1
+  run_seed: 0
+  stage_timeout: 7200
+  max_retries: 2
+  total_timeout: 21600
+  budget:
+    token_limit: null
+    cost_limit: null
+evaluation:
+  benchmark:
+    module: corsi.adapters.benchmarks.cannbench.benchmark
+    name: CannBenchOperators
+    config:
+      dataset_root: /opt/cann-bench
+      levels:
+      - 2
+      train: 1
+      val: 2
+      test: 1
+      seed: 0
+      mode: official
+      eval:
+        kind: ssh
+        ssh_host: verifier.example.invalid
+        ssh_user: verifier-user
+        password_env: CORSI_CANNBENCH_PASSWORD
+        remote_workdir: /srv/cannbench/corsi-grading/{run_id}/{nonce}
+        cwd: /srv/cannbench/cann-bench
+        command: >-
+          source /usr/local/Ascend/ascend-toolkit/set_env.sh
+          && source /srv/cannbench/venv/bin/activate
+          && export PYTHONPATH={project}:{cann_bench}/src:${PYTHONPATH:-}
+          && timeout --kill-after=30s 1700s
+          flock -w 30 /srv/cannbench/corsi-grading/evaluation.lock
+          bash scripts/run_evaluation.sh --source-dir {project}
+          --task-dir {task_dir} --operator {operator}
+          --device-id {device} --reports-dir {reports}
+        device: "6"
+        timeout: 1800
+  primary_metric: score
+  repetitions: 1
+  execution_timeout: 5400
+  grading_timeout: 1800
+  total_timeout: 7200
+  recovery:
+    max_retries: 2
+    initial_delay: 1
+    max_delay: 30

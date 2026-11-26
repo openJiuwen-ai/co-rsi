@@ -1,0 +1,38 @@
+\section{Related Work}\label{sec:related}
+
+\paragraph{Dense retrieval.}
+Dense retrieval represents queries and passages as vectors and retrieves passages by inner product. Dense passage
+retrieval \cite{karpukhin2020dense} showed that a dual encoder trained on question and passage pairs can outperform
+sparse lexical retrieval on open-domain question answering. Dense retrieval is therefore an important component of
+many systems. Dense retrieval has been used in many settings, and dense retrievers are now widely deployed. In dense
+retrieval, the passage encoder is usually the most expensive component, because each passage must be encoded, and
+because passages can be long, and because the encoder is a Transformer. The cost of dense retrieval is thus dominated
+by the cost of encoding passages. Many systems that use dense retrieval therefore spend most of their compute on
+encoding passages, which is the cost that we address in this paper, since the encoding cost is the main cost.
+
+\paragraph{Retrieval-augmented generation.}
+Retrieval-augmented generation \cite{lewis2020retrieval} combines a retriever with a sequence-to-sequence generator
+and trains them jointly. Retrieval-augmented generation has become a common way to give language models access to
+external knowledge. Retrieval-augmented generation depends on the quality and the speed of the retriever. Because
+retrieval-augmented generation depends on the retriever, the speed of the retriever matters for retrieval-augmented
+generation. If the retriever is slow, then retrieval-augmented generation is slow. If the retriever is fast, then
+retrieval-augmented generation can be faster. Our work makes the retriever faster, which can make
+retrieval-augmented generation faster, which matters for retrieval-augmented generation in practice.
+
+\paragraph{Efficient Transformers.}
+The Transformer \cite{vaswani2017attention} computes attention between all pairs of tokens, so its cost grows
+quadratically with sequence length. Longformer \cite{beltagy2020longformer} replaces full attention with a
+combination of local windowed attention and a small number of global tokens, which makes the cost of attention
+linear in sequence length. Efficient Transformers such as Longformer reduce the cost of attention. Efficient
+Transformers reduce the cost of attention but do not reduce the number of tokens. Because efficient Transformers do
+not reduce the number of tokens, the feed-forward layers still process every token. The feed-forward layers are a
+large part of the cost. Therefore efficient attention alone does not remove the cost of processing every token in
+every layer, and token pruning is complementary to efficient attention, because it reduces the number of tokens,
+which efficient attention does not do.
+
+\paragraph{Token pruning.}
+Token pruning removes tokens from the sequence during the forward pass. Token pruning has been studied for
+classification, where only a single pooled representation is needed. Token pruning for classification shows that
+many tokens can be removed. Token pruning for retrieval is less studied. In retrieval, the passage representation
+must preserve the information needed to match many possible queries, so token pruning for retrieval is harder than
+token pruning for classification. Our method is a token pruning method for retrieval.

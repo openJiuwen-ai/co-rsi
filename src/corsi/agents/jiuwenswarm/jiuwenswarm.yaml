@@ -1,0 +1,189 @@
+config:
+  schema_version: 1
+  agent:
+    backend: jiuwenswarm
+    environment: /opt/corsi-backends/jiuwenswarm
+    resources: resources
+    target:
+      api_key_env: OPENAI_API_KEY
+      base_url_env: OPENAI_BASE_URL
+      model_env: MODEL_NAME
+      max_tokens: 16384
+      max_retry_tokens: null
+      max_turns: 10
+      max_calls: 11
+      timeout: 300
+      failure_policy: score
+      model_api: auto
+      reasoning_effort: high
+      prompt_profile: qa_skill_v1
+      container_image: corsi-jiuwenswarm:latest
+      model_only_network: true
+      trusted_model_gateway: true
+      upstream_stream: true
+    worker:
+      execution: process
+      api_key_env: OPENAI_API_KEY
+      base_url_env: OPENAI_BASE_URL
+      model_env: WORKER_MODEL_NAME
+      max_tokens: 32768
+      max_retry_tokens: null
+      max_turns: 1
+      max_calls: 4
+      timeout: 600
+      model_api: auto
+      reasoning_effort: high
+      upstream_stream: true
+    components_file: components-jiuwenswarm.yaml
+  system_prompt: |-
+    You are a careful assistant solving the user's task. Use the supplied question,
+    context, skills, and any tools provided for this run. Check your work and follow
+    the requested output format. Return a clear, concise final answer.
+  loop:
+    max_attempts: 0
+    run_seed: 42
+    stage_timeout: null
+    max_retries: 0
+    total_timeout: null
+    budget:
+      token_limit: null
+      cost_limit: null
+  evaluation:
+    repetitions: 1
+    execution_timeout: 420
+    grading_timeout: 10
+    total_timeout: null
+    recovery:
+      max_retries: 0
+      initial_delay: 1
+      max_delay: 10
+  training: null
+  evolution: &baseline_policy
+    strategy: component_rca
+    editable_components:
+    - prompt
+    - skill
+    - config
+    readonly_components: []
+    modules: {}
+    objective: Preserve the frozen initial resources for independent evaluation.
+  orchestrator:
+    use: default
+    config: {}
+    operators:
+      select:
+        use: greedy_best
+      rollout:
+        use: full_or_random_sampler
+      diagnose:
+        module: library.operators.diagnose.component_rca
+        name: ComponentDiagnose
+        config:
+          policy: *baseline_policy
+          declarations: &components
+            prompt:
+            - prompts/**
+            skill:
+            - skills/**
+            config:
+            - agent.yaml
+      optimize:
+        module: library.operators.optimize.component_rca
+        name: ComponentOptimize
+        config:
+          policy: *baseline_policy
+          declarations: *components
+      filter:
+        use: syntax_check
+        config:
+          required_entries:
+            prompts/system.md: true
+      gate:
+        module: library.operators.gate.agent_gate
+        name: AgentGate
+        config:
+          require_strict_improvement: true
+          minimum_retention: 1.0
+          maximum_token_ratio: 2.0
+# Harness wiring only; algorithm parameters live in ../methods/.
+methods:
+  component:
+    evolution:
+      editable_components:
+      - prompt
+      - skill
+      - config
+      readonly_components: []
+      modules:
+        instructions:
+        - prompts/system.md
+        - skills/strict_output/SKILL.md
+        resource_selection:
+        - agent.yaml
+      objective: Improve reusable task solving using Train evidence and the declared native resources.
+        Preserve requested answer formats, native Skill metadata, model connections and execution budgets.
+        Never hardcode answers or benchmark task identifiers.
+  gepa:
+    evolution: &instruction_scope
+      editable_components:
+      - prompt
+      readonly_components: []
+      modules:
+        instruction:
+        - prompts/system.md
+      objective: Improve reusable task solving using Train evidence.
+    agent:
+      target:
+        max_tokens: 32768
+        timeout: 600
+      worker:
+        max_tokens: 65536
+        timeout: 900
+    evaluation:
+      execution_timeout: 720
+  ace:
+    evolution: *instruction_scope
+  opro:
+    evolution: *instruction_scope
+  ahe:
+    evolution:
+      editable_components:
+      - prompt
+      - skill
+      - config
+      readonly_components: []
+      modules:
+        instructions:
+        - prompts/**
+        - skills/**
+        resource_selection:
+        - agent.yaml
+      objective: Improve reusable task solving using Train evidence.
+    agent:
+      worker:
+        backend: miniagent
+        operations: [ask, edit]
+        edit_max_turns: 30
+        edit_timeout: 1200
+        max_calls: 30
+        execution: null
+        model_api: chat_completions
+        reasoning_effort: high
+        llm_max_retries: 1
+benchmarks:
+  hotpotqa: &high_budget
+    agent:
+      target:
+        max_tokens: 32768
+        timeout: 600
+        max_calls: 11
+      worker:
+        max_tokens: 65536
+        timeout: 900
+    evaluation:
+      execution_timeout: 720
+  musique: *high_budget
+data_protocols:
+  skillopt2000:
+    searchqa:
+      scoring: skillopt_hard_f1

@@ -1,0 +1,244 @@
+# coding: utf-8
+# Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
+"""Frozen-opponent group evolution using managed calls, task grading and role Gates."""
+
+import hashlib
+import json
+import random
+from dataclasses import replace
+
+from corsi.contracts.models import AttemptStatus, AttemptSummary, DiagnosisReport
+from corsi.contracts.validation import InvalidEvaluationResult
+from corsi.kernel.batching import FAILURES
+from corsi.substrate.configuration import fields, integer
+from corsi.substrate.evaluation.evaluator import Task
+from corsi.substrate.metering.llm_meter import BudgetExhausted
+from library.operators._artifact_task import roles
+
+
+def normalize_config(config):
+    value = fields(config, dict(num_agents=None, optimization_workers=6, rollout_workers=1,
+                               seed=0, persistent_sessions=True))
+    if type(value["persistent_sessions"]) is not bool:
+        raise ValueError("persistent_sessions must be boolean")
+    if value["num_agents"] is not None:
+        integer(value["num_agents"], "num_agents", 2)
+    integer(value["optimization_workers"], "optimization_workers", 1)
+    integer(value['rollout_workers'], 'rollout_workers', 1)
+    integer(value["seed"], "seed", 0)
+    if value['rollout_workers'] == 1:
+        value.pop('rollout_workers')  # Preserve existing serial Recipe identities.
+    return value
+
+
+def prepare(config, *, operators, **requirements):
+    value = normalize_config(config)
+    if value["persistent_sessions"] and operators["optimize"]["name"] != "ArtifactSingleSession":
+        raise ValueError("Persistent group optimization requires artifact_single_session")
+    return value, {}, None
+
+
+def validate_loop(config, loop):
+    limit = loop.get("concurrency", {})
+    required = max(config.get('rollout_workers', 1),
+                   min(config["optimization_workers"], config["num_agents"] or config["optimization_workers"]))
+    if min(limit.get("max_operator_calls", 1), limit.get("max_active_workers", 1)) < required:
+        raise ValueError("Group worker/call capacity must cover rollout_workers and optimization_workers")
+
+
+def _tasks(runtime, plan):
+    """Task adapters receive the frozen plan; business rules stay in the task."""
+    result = []
+    for task in runtime.tasks:
+        if task.split != "val":
+            continue
+        for seat, order in enumerate(plan["orders"]):
+            group = dict(seed=plan["seed"], order=order, round=plan["round"])
+            content = hashlib.sha256(
+                json.dumps([task.content_id, group], sort_keys=True).encode()
+            ).hexdigest()
+            result.append(
+                Task(
+                    task.task_id + "@seat-" + str(seat),
+                    content,
+                    "val",
+                    dict(task.public_input, optimization_group=group),
+                    seed=plan["seed"],
+                )
+            )
+    if not result:
+        raise ValueError("Group optimization requires task-owned Validation evaluations")
+    return tuple(result)
+
+
+def _complete(report):
+    return report["complete"] and all(item["status"] == "graded" for item in report["items"])
+
+
+class Orchestrator:
+    def recover(self, ctx):
+        # Round plans and runtime.map receipts are the recovery authority.
+        # Do not run the default single-candidate recovery policy on group attempts.
+        pass
+
+    def run(self, ctx):
+        runtime = ctx.runtime
+        config = normalize_config(dict(ctx.config))
+        entries = roles(runtime.view(ctx.root).files, config["num_agents"])
+        names = [item["id"] for item in entries]
+        parent, history, rounds = ctx.root, {name: [] for name in names}, []
+        start, state = runtime.import_round("artifact_group")
+        if state:
+            parent, history, rounds = state["current"], state["role_history"], state["rounds"]
+        try:
+            for index in range(start, runtime.max_attempts):
+                key = f"attempt-{index}-group"
+                saved = runtime.load_record(key + ":finished")
+                if saved is None:
+                    stop = runtime.stop_reason()
+                    if stop:
+                        return runtime.finish_selected(stop, [parent], parent, group_rounds=rounds)
+                    parent = self.round(
+                        runtime, key, index, parent, entries, history, config,
+                        previous=rounds[-1] if rounds else None,
+                    )
+                    saved = runtime.load_record(key + ":finished")
+                else:
+                    parent = saved["snapshot_id"]
+                rounds.append(saved)
+                for role, attempt in zip(entries, saved["attempts"], strict=True):
+                    event = runtime.terminal(attempt)
+                    history[role["id"]].append(
+                        AttemptSummary(
+                            attempt,
+                            event.get("parent", {}).get("snapshot_id"),
+                            event.get("candidate", {}).get("snapshot_id"),
+                            AttemptStatus(event["status"]),
+                            event["status"],
+                        )
+                    )
+                runtime.commit_round(
+                    "artifact_group", index, dict(current=parent, role_history=history, rounds=rounds),
+                    [parent],
+                )
+        except BudgetExhausted as exc:
+            return runtime.finish_selected(str(exc), [parent], parent, group_rounds=rounds)
+        return runtime.finish_selected(
+            runtime.stop_reason() or "attempt_limit", [parent], parent, group_rounds=rounds
+        )
+
+    def round(self, runtime, key, index, parent, entries, history, config, *, previous):
+        names = [role["id"] for role in entries]
+        plan = runtime.load_record(key + ":plan")
+        if plan is None:
+            seed = (
+                int.from_bytes(
+                    hashlib.sha256(f"{runtime.planning_run_id}:{config['seed']}:{index}".encode()).digest()[
+                        :4
+                    ],
+                    "big",
+                )
+                or 1
+            )
+            order = list(names)
+            random.Random(seed).shuffle(order)
+            plan = runtime.record(key + ":plan", dict(parent=parent, round=index, seed=seed,
+                orders=[order[n:] + order[:n] for n in range(len(order))]))
+        if plan["parent"] != parent:
+            raise ValueError("Frozen group parent identity changed")
+        tasks = _tasks(runtime, plan)
+        baseline_id = "baseline" if index == 0 else key + ":baseline"
+        rollout_options = ({'parallelism': config['rollout_workers']}
+                           if config.get('rollout_workers', 1) > 1 else {})
+        baseline = runtime.evaluate(baseline_id, parent, "val", tasks_override=tasks, **rollout_options)
+        if not _complete(baseline):
+            raise InvalidEvaluationResult("Frozen parent lineup failed task evaluation")
+        attempts = [f"attempt-{index}-agent-{name}" for name in names]
+        inputs, keys, contexts = [], [], {}
+        for role, attempt in zip(entries, attempts, strict=True):
+            runtime.start(attempt)
+            context = runtime.context(attempt, baseline=baseline)
+            context = replace(context, config=dict(context.config, agent_id=role["id"],
+                num_agents=len(entries), group_round=index,
+                group_history=json.dumps(history[role["id"]], default=lambda x: x.__dict__)))
+            contexts[attempt] = context
+            # Only committed public summaries are supplied, never private grading artifacts.
+            diagnosis = DiagnosisReport(parent, json.dumps(dict(objective=role["objective"], previous_round=previous), ensure_ascii=False))
+            runtime.record_result(attempt, "diagnose", diagnosis)
+            inputs.append(dict(attempt=attempt, parent=parent, diagnosis=diagnosis,
+                               ctx=context, history=tuple(history[role["id"]])))
+            keys.append(attempt + ":optimize")
+        # map uses the kernel's coordinator and durable call receipts, not Python threads.
+        if inputs:
+            results = runtime.map(runtime.operators.optimize, inputs=inputs, keys=keys,
+                batch_key=key + ":proposals", max_concurrency=min(config["optimization_workers"], len(entries)))
+            for item, result in zip(inputs, results, strict=True):
+                if result.failed and runtime.terminal(item["attempt"]) is None:
+                    runtime.fail(item["attempt"], str(result.error))
+        runtime.checkpoint("group:all-proposals-recorded")
+        def prepare_candidate(role, attempt):
+            if runtime.terminal(attempt) is not None:
+                return None
+            try:
+                mutation = runtime.result(attempt + ":optimize")
+                candidate = mutation["snapshot_id"]
+                if candidate is None:
+                    runtime.finish_attempt(attempt, "no_change", "No role change", parent=parent)
+                    return None
+                runtime.validate_group_candidate(parent, candidate, role)
+                runtime.record_candidate(attempt, parent, mutation, baseline)
+                common = dict(attempt=attempt, parent=parent, ctx=contexts[attempt])
+                check = runtime.call(runtime.operators.filter, key=attempt + ":filter", input=dict(
+                    common, mutation=mutation, report=baseline, history=tuple(history[role["id"]]), group_validation=True))
+                if not check.accepted:
+                    runtime.finish_attempt(attempt, "rejected_filter", check.reason, parent=parent, candidate=candidate)
+                    return None
+                return dict(attempt=attempt, candidate=candidate, common=common)
+            except FAILURES as exc:
+                runtime.fail(attempt, str(exc))
+                return None
+
+        def conclude_candidate(row, child):
+            attempt, candidate = row["attempt"], row["candidate"]
+            try:
+                if not _complete(child):
+                    runtime.finish_attempt(attempt, "rejected_gate", "Candidate task evaluation incomplete or invalid",
+                                           parent=parent, candidate=candidate)
+                else:
+                    decision = runtime.call(runtime.operators.gate, key=attempt + ":gate", input=dict(
+                        row["common"], parent_report=baseline, child_report=child))
+                    runtime.conclude_gate(attempt, parent, candidate, decision, (baseline, child), accept=decision.accepted)
+            except FAILURES as exc:
+                runtime.fail(attempt, str(exc))
+
+        if config.get('rollout_workers', 1) > 1:
+            pending = [row for role, attempt in zip(entries, attempts, strict=True)
+                       if (row := prepare_candidate(role, attempt)) is not None]
+            requests = [dict(evaluation_id=row['attempt'] + ':group-val', snapshot_id=row['candidate'],
+                             split='val', attempt=row['attempt'], tasks_override=tasks) for row in pending]
+            reports = runtime.evaluate_many(requests, parallelism=config['rollout_workers']) if requests else []
+            runtime.checkpoint('group:candidate-evaluations-recorded')
+            for row, child in zip(pending, reports, strict=True):
+                conclude_candidate(row, child)
+        else:
+            # Preserve the original serial stage order when sharing is disabled.
+            for role, attempt in zip(entries, attempts, strict=True):
+                row = prepare_candidate(role, attempt)
+                if row is not None:
+                    try:
+                        child = runtime.evaluate(attempt + ':group-val', row['candidate'], 'val', attempt,
+                                                 tasks_override=tasks)
+                        conclude_candidate(row, child)
+                    except FAILURES as exc:
+                        runtime.fail(attempt, str(exc))
+        decisions = {}
+        for role, attempt in zip(entries, attempts, strict=True):
+            event = runtime.terminal(attempt)
+            decisions[role["id"]] = dict(attempt_id=attempt, status=event["status"],
+                candidate=event.get("candidate", {}).get("snapshot_id"), reason=event.get("reason"),
+                evaluation_refs=event.get("evaluation_refs", []))
+        selected = runtime.commit_group(key, parent, entries, attempts)
+        runtime.record(key + ":finished", dict(round=index, parent=parent, snapshot_id=selected,
+            seed=plan["seed"], orders=plan["orders"], attempts=attempts, decisions=decisions))
+        runtime.checkpoint("group:round-published")
+        return selected

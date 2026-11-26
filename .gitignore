@@ -1,0 +1,63 @@
+# 排除第三方开源代码与本地代码目录（按要求不提交 code）
+RSI/code/
+RSI/openJiuwen/
+openJiuwen/
+code/
+**/code/
+
+# IDE 与编辑器配置
+.cursor/
+.vscode/
+.obsidian/
+
+# Office 临时锁文件与系统缓存
+~$*
+*.tmp
+*.temp
+.DS_Store
+Thumbs.db
+
+# Python 缓存与虚拟环境
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+.venvs/
+venv/
+env/
+
+# Local Agent smoke-run outputs and local private documents (never commit runtime logs, credentials, or local_docs)
+CO-RSI/reports/
+CO-RSI/local_docs/
+CO-RSI/v1_mvp/local_runs/
+CO-RSI/v1_mvp/.cache/
+# Upstream knowledge checkouts and reproducible, filtered Agent resource bundles
+CO-RSI/v1_mvp/resources/
+.env
+.env.*
+!.env.example
+
+# Private verifier connection configuration; publish only generic examples.
+CO-RSI/v1_mvp/scenarios/cannbench_operator/*.local.yaml
+CO-RSI/v1_mvp/scenarios/cannbench_operator/grading.ssh.yaml
+CO-RSI/v1_mvp/tmp_grade_real.py
+
+# User Recipe copies and verifier settings in official examples.
+CO-RSI/v1_mvp/examples/**/*.local.yaml
+CO-RSI/v1_mvp/examples/cannbench_operator/grading.ssh.yaml
+CO-RSI/v1_mvp/examples/paper_refinement/.paper_cache/
+
+# Local runs, datasets, and private case settings in the release checkout.
+/local_runs/
+/.cache/
+/resources/
+/examples/**/*.local.yaml
+/examples/cannbench_operator/grading.ssh.yaml
+/examples/paper_refinement/.paper_cache/
+!/CLAUDE.md
+
+/containers/cannbench/credentials.env
+
+# Local experiment evidence and exported artifacts.
+/logs/
+/local_exports/

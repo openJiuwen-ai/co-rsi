@@ -1,0 +1,42 @@
+# Replace orchestrator and merge loop into a complete Recipe.
+# Online ACE needs Train tasks; offline ACE also uses Validation.
+orchestrator:
+  use: ace
+  config:
+    mode: offline
+    num_epochs: 1
+    batch_size: 1
+    max_steps: null
+    edit_budget: 4
+    eval_steps: 100
+    max_reflection_rounds: 3
+    curator_frequency: 1
+    playbook_token_budget: 80000
+    success_threshold: 1.0
+    max_evidence_chars: 24000
+    seed: 42
+  operators:
+    rollout:
+      use: ace_task_stream_sampler
+    diagnose:
+      use: ace_playbook_reflector
+      config:
+        components:
+          instruction:
+          - prompts/system.md
+        optimization_object:
+          kind: instruction
+          paths:
+          - prompts/system.md
+    optimize:
+      use: ace_playbook_updater
+      config:
+        objective: Accumulate reusable lessons without changing native instructions
+        optimization_object:
+          kind: instruction
+          paths:
+          - prompts/system.md
+    filter:
+      use: ace_playbook_guard
+loop:
+  run_seed: 42

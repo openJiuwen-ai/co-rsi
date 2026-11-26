@@ -1,0 +1,12 @@
+code:
+  - runtime/**
+  - rails/**
+  - sub_agents/**
+skill:
+  - skills/**
+prompt:
+  - prompts/**
+tool:
+  - tools/**
+config:
+  - agent.yaml

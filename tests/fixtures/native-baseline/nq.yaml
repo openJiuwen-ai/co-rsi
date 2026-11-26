@@ -1,0 +1,11 @@
+benchmark:
+  name: nq
+  options:
+    splits:
+      test: ../experiment-composition/datasets/local/nq/test.jsonl
+      train: ../experiment-composition/datasets/local/nq/train.jsonl
+      val: ../experiment-composition/datasets/local/nq/val.jsonl
+  scoring: text_em_f1
+  source: local
+extends: ../../../src/corsi/agents/miniagent/qa-isolated.yaml
+name: nq-miniagent-flashrsi-native-initial

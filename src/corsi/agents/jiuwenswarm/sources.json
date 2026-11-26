@@ -1,0 +1,36 @@
+{
+  "jiuwenswarm": {
+    "url": "https://github.com/openJiuwen-ai/jiuwenswarm.git",
+    "path": "RSI/code/jiuwenswarm",
+    "commit": "241c9a42badb2ef9dfd26592f5ad18ab1d936160"
+  },
+  "agent-core": {
+    "url": "https://github.com/openJiuwen-ai/agent-core.git",
+    "path": "RSI/code/agent-core",
+    "commit": "c8c621b22f1ad5da6acee0ceee33778007c06efb"
+  },
+  "agent-protocol": {
+    "url": "https://github.com/openJiuwen-ai/agent-protocol.git",
+    "path": "RSI/code/agent-protocol",
+    "commit": "cbbadde9101db6e3d75e4ef2b9bdb6029fd92088",
+    "package_subdir": "openjiuwen-protocol"
+  },
+  "a4p": {
+    "url": "https://github.com/openJiuwen-ai/agent-protocol.git",
+    "path": "RSI/code/agent-protocol-a4p",
+    "commit": "1699ea352a08430731c6dddac0fc46a1b1a385f2",
+    "package_subdir": "A4P"
+  },
+  "intelli-router": {
+    "url": "https://github.com/openJiuwen-ai/agent-protocol.git",
+    "path": "RSI/code/agent-protocol-router",
+    "commit": "f70ae827ba059deddef87406f90b77bcde403dc1",
+    "package_subdir": "intelli_router"
+  },
+  "runtime-foundation": {
+    "url": "https://github.com/openJiuwen-ai/agent-runtime.git",
+    "path": "RSI/code/agent-runtime",
+    "commit": "d4a8761c8a561b1ee1b8a4333def0077b308e709",
+    "package_subdir": "foundation"
+  }
+}

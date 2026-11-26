@@ -1,0 +1,290 @@
+# coding: utf-8
+# Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
+"""Select the Broker needed by active Recipe components."""
+
+import json
+import os
+from contextlib import contextmanager
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from corsi.agents.registry import HARNESSES
+from corsi.adapters.workers.client import AgentClient
+from corsi.substrate.configuration import active_reference
+from corsi.substrate.sandbox.payload import TRANSPORT, validate_call_budget
+
+WORKER_TYPE = (AgentClient.__module__, AgentClient.__name__)
+NATIVE_TYPES = {
+    ("corsi.adapters.targets.harness.legacy", "SnapshotHarness"),
+    ("corsi.adapters.targets.harness.agent", "AgentTarget"),
+    WORKER_TYPE,
+}
+CONTINUOUS_SESSION = (
+    "library.operators.optimize.continuous_session_mutator", "ContinuousSessionMutator"
+)
+
+BROKER_ENV = "CORSI_BROKER_URL", "CORSI_BROKER_SECRET_FILE"
+
+
+def container_session_options(config):
+    reference = config.get("orchestrator", {}).get("operators", {}).get("optimize", {})
+    options = reference.get("config", {})
+    sandbox = options.get("sandbox", {})
+    if (
+        (reference.get("module"), reference.get("name")) == CONTINUOUS_SESSION
+        and config.get("loop", {}).get("max_attempts") != 0
+        and isinstance(sandbox, dict)
+        and sandbox.get("profile") == "container"
+    ):
+        return options
+    return None
+
+
+def requirements(config):
+    from corsi.doctor import nodes
+
+    if options := container_session_options(config):
+        session = options["session"]
+        driver = session["driver"]
+        yield (
+            dict(
+                container_image=options["sandbox"]["image"],
+                backend=session["backend"],
+                worker=True,
+                native_session=True,
+                model=session["model"],
+                api_key_env=driver.get("api_key_env", "OPENAI_API_KEY"),
+                base_url_env=driver.get("base_url_env", "OPENAI_BASE_URL"),
+                max_turns=driver.get("max_turns", 1),
+                timeout=options.get("timeout", 1200),
+            ),
+            HARNESSES.get(session["backend"]),
+        )
+    for path, item in nodes(config):
+        component = item.get("module"), item.get("name")
+        if not all(isinstance(value, str) for value in component):
+            continue
+        if component not in NATIVE_TYPES or not active_reference(config, path):
+            continue
+        options = item["config"]
+        if component == WORKER_TYPE:
+            from corsi.adapters.shared.worker_options import operation_config
+
+            options = AgentClient.normalize_config(options, base_dir=Path.cwd())
+            if options.get("container_image"):
+                backend = HARNESSES[options["backend"]]
+                for operation in options["operations"]:
+                    yield dict(operation_config(options, operation), worker=True), backend
+            continue
+        backend = HARNESSES.get(options.get("backend"))
+        if backend and backend.container_entry and options.get("container_image"):
+            yield options, backend
+
+
+def gateway_policy(selected):
+    gateways = {}
+    raw_cap = os.environ.get("CORSI_BROKER_MAX_CALLS", "11")
+    try:
+        cap = int(raw_cap)
+        if cap <= 0:
+            raise ValueError
+    except ValueError as exc:
+        raise ValueError("CORSI_BROKER_MAX_CALLS must be a positive integer") from exc
+    for options, _ in selected:
+        worker_cap = cap
+        if options.get("worker"):
+            requested = options.get("max_calls", options.get("max_turns"))
+            if "CORSI_BROKER_MAX_CALLS" not in os.environ:
+                worker_cap = requested
+        check_task_budget(options, worker_cap)
+        env_names = {
+            "api_key": options.get("api_key_env", "OPENAI_API_KEY"),
+            "base_url": options.get("base_url_env", "OPENAI_BASE_URL"),
+            "model_name": options.get("model_env", "MODEL_NAME"),
+        }
+        if options.get("native_session"):
+            del env_names["model_name"]
+        for name in env_names.values():
+            if not os.environ.get(name):
+                raise ValueError(f"Set {name} for the local Broker model gateway")
+        llm = {key: os.environ[name] for key, name in env_names.items()}
+        if options.get("native_session"):
+            llm["model_name"] = options["model"]
+        endpoint = urlsplit(llm["base_url"])
+        if endpoint.scheme not in ("http", "https") or not endpoint.hostname:
+            raise ValueError("Broker model gateway requires an HTTP(S) base URL")
+        if endpoint.hostname in {"localhost", "127.0.0.1", "::1"}:
+            raise ValueError("Set a model base URL reachable from Docker, such as host.docker.internal")
+        llm.update(max_tokens=65536, reasoning_effort=options.get("reasoning_effort"))
+        model = llm["model_name"]
+        entry = dict(llm=llm, max_calls=cap, timeout=900)
+        if model in gateways:
+            current = gateways[model]
+            if any(current[key] != value for key, value in entry.items()):
+                raise ValueError("One Broker model name cannot select different credential or reasoning policies")
+        else:
+            current = gateways[model] = entry
+        if options.get("backend") == "miniagent" and not options.get("worker"):
+            from corsi.adapters.shared.native_options import miniagent_web
+
+            web = miniagent_web(options)
+            if web and current.setdefault("web", web) != web:
+                raise ValueError("One Broker model name cannot select different document services")
+        if options.get("worker"):
+            current["worker_max_calls"] = max(current.get("worker_max_calls", 0), worker_cap)
+            current["worker_timeout"] = max(current.get("worker_timeout", 0), options["timeout"])
+    return dict(gateways=gateways)
+
+
+def required_capabilities(selected):
+    capabilities = {"physical_max_calls"}
+    for options, backend in selected:
+        if options.get("native_session"):
+            capabilities.add("native_session_v1")
+        elif options.get("worker"):
+            if options["backend"] == "miniagent":
+                capabilities.update(("native_worker_v1", "miniagent_workspace_worker"))
+                from corsi.adapters.shared.worker_options import worker_wire_api
+
+                model = os.environ.get(options.get("model_env", "MODEL_NAME"), "")
+                if worker_wire_api("miniagent", options.get("model_api", "auto"), model) == "responses":
+                    capabilities.add("native_worker_responses")
+            elif options["backend"] == "jiuwenswarm":
+                capabilities.add("jiuwenswarm_worker")
+        if options.get("backend") == "miniagent":
+            capabilities.update(("independent_miniagent_call_budget", "miniagent_task_gateway"))
+        if backend is None:
+            continue
+        if backend.wire_api == "responses":
+            capabilities.update(("responses_sse", "responses_tool_policy"))
+        if backend.wire_api == "messages":
+            capabilities.add("messages_sse")
+        if backend.chat_sse_capability:
+            capabilities.add(backend.chat_sse_capability)
+        if options.get("backend") == "claude":
+            capabilities.add("claude_messages")
+        if backend.artifact_mounts:
+            capabilities.add(options["backend"].replace("-", "_") + "_artifact")
+    return capabilities
+
+
+def local_request(selected):
+    return (
+        {item["container_image"] for item, _ in selected},
+        required_capabilities(selected),
+        gateway_policy(selected),
+    )
+
+
+def external_client():
+    values = [os.environ.get(name) for name in BROKER_ENV]
+    if not any(values):
+        return None
+    if not all(values):
+        raise ValueError("Configure both CORSI_BROKER_URL and CORSI_BROKER_SECRET_FILE")
+    from corsi.substrate.sandbox.client import BrokerClient
+
+    return BrokerClient(values[0], Path(values[1]).read_text().strip())
+
+
+def check_external_budgets(client, selected):
+    health = client.health()
+    if not isinstance(health, dict):
+        raise ValueError("External Broker returned invalid health metadata")
+    limits = health.get("gateway_max_calls")
+    if limits is None:
+        raise ValueError("Upgrade the external Broker to advertise call budgets before dispatch")
+    if not isinstance(limits, dict):
+        raise ValueError("External Broker returned invalid call budgets")
+    capabilities = health.get("capabilities")
+    if (
+        health.get("transport") != TRANSPORT
+        or not isinstance(capabilities, list)
+        or not all(isinstance(item, str) for item in capabilities)
+        or not required_capabilities(selected) <= set(capabilities)
+    ):
+        raise ValueError("Upgrade the external Broker to support required Task transport capabilities")
+    worker_limits = health.get("gateway_worker_max_calls", {})
+    if any(options.get("worker") for options, _ in selected) and not isinstance(worker_limits, dict):
+        raise ValueError("External Broker returned invalid Worker call budgets")
+    for options, _ in selected:
+        model = options.get("model") or os.environ.get(options.get("model_env", "MODEL_NAME"))
+        limit = worker_limits.get(model, limits.get(model)) if options.get("worker") else limits.get(model)
+        if type(limit) is not int or limit <= 0:
+            raise ValueError("External Broker has no call budget for the selected model")
+        check_task_budget(options, limit)
+
+
+def check_task_budget(options, cap):
+    turns = options.get("max_turns")
+    if options.get("worker"):
+        validate_call_budget(None, options.get("max_calls", turns), cap)
+        return
+    logical_steps = turns if options.get("backend") == "miniagent" else None
+    physical_default = cap if logical_steps is not None else turns
+    validate_call_budget(logical_steps, options.get("max_calls", physical_default), cap)
+
+
+def readiness(config, *, offline, cancelled):
+    from corsi.doctor import check
+
+    try:
+        selected = list(requirements(config))
+        if not selected:
+            return []
+        client = external_client()
+        if client:
+            check_external_budgets(client, selected)
+            return [check(
+                "broker.readiness", "pass",
+                "External Broker authenticated; selected call budgets valid",
+            )]
+        from corsi.substrate.sandbox.local_broker import prepare
+
+        ready = prepare(*local_request(selected), offline=offline, probe=True, cancelled=cancelled)
+    except (OSError, ValueError, RuntimeError, KeyError, TypeError) as exc:
+        return [check("broker.readiness", "fail", "Manual setup required", remediation=str(exc))]
+    return [check(
+        "broker.readiness",
+        "pass" if ready else "warn",
+        "Shared Broker is ready" if ready else "CO-RSI will prepare matching images and a Broker on first execution",
+    )]
+
+
+@contextmanager
+def connection(config, root, *, offline, cancelled, path="reports/local-broker.json"):
+    from corsi.reports.publication import publish
+    from corsi.substrate.storage._archive_storage import read_regular
+
+    selected = list(requirements(config))
+    if not selected:
+        yield
+        return
+    pinned = json.loads(read_regular(root, path)) if (root / path).exists() else None
+    if pinned is not None and any(os.environ.get(name) for name in BROKER_ENV):
+        raise ValueError(
+            "Resume requires the recorded local Broker. "
+            "Unset CORSI_BROKER_URL and CORSI_BROKER_SECRET_FILE."
+        )
+    client = external_client()
+    if client:
+        check_external_budgets(client, selected)
+        yield
+        return
+
+    from corsi.substrate.sandbox.local_broker import prepare
+
+    url, secret, provenance = prepare(
+        *local_request(selected),
+        pinned=pinned,
+        offline=offline,
+        cancelled=cancelled,
+    )
+    if pinned is None:
+        publish(root, path, json.dumps(provenance, indent=2))
+    os.environ.update(zip(BROKER_ENV, (url, str(secret))))
+    try:
+        yield
+    finally:
+        for name in BROKER_ENV:
+            os.environ.pop(name, None)

@@ -1,0 +1,9 @@
+benchmark:
+  name: nq
+  options:
+    splits:
+      test: nq/test.jsonl
+      train: nq/train.jsonl
+      val: nq/val.jsonl
+  scoring: text_em_f1
+  source: local

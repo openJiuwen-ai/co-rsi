@@ -1,0 +1,9 @@
+benchmark:
+  name: triviaqa
+  options:
+    splits:
+      test: triviaqa/test.jsonl
+      train: triviaqa/train.jsonl
+      val: triviaqa/val.jsonl
+  scoring: text_em_f1
+  source: local

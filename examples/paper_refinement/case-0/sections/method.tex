@@ -1,0 +1,20 @@
+\section{Method}\label{sec:method}
+
+Let $h^{(\ell)}_1, \dots, h^{(\ell)}_n$ denote the hidden states of the $n$ passage tokens after encoder layer
+$\ell$. We define the salience of token $i$ as the Euclidean norm of its hidden state,
+\begin{equation}
+  s_i = \lVert h^{(\ell)}_i \rVert_2 ,
+  \label{eq:salience}
+\end{equation}
+and keep the $k = \lceil \rho n \rceil$ tokens with the largest salience, where $\rho$ is the keep ratio. The
+special classification token is always kept, because the passage representation is read from it.
+
+\paragraph{Where to prune.}
+Pruning after the first layers removes tokens before their hidden states have aggregated context, while pruning
+late saves little compute. We prune once, after the middle layer of the encoder, and use $\rho = 0.35$ throughout.
+
+\paragraph{Cost.}
+Computing Equation~\eqref{eq:salience} and selecting the top $k$ tokens is linear in $n$ and negligible compared
+with a Transformer layer. All layers after the pruning point process $k$ instead of $n$ tokens, so their attention
+and feed-forward cost shrink accordingly. The method needs no training, no new parameters and no change to the
+index: query encoding is unchanged and passage vectors keep the same dimension.

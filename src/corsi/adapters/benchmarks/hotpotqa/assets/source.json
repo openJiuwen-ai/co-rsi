@@ -1,0 +1,7 @@
+{
+  "benchmark": "hotpotqa",
+  "input_format": "HotpotQA with supplied context",
+  "origin": {
+    "repository": "https://hotpotqa.github.io/"
+  }
+}
