@@ -60,7 +60,7 @@ benchmark:
 | 普通演进，或非 OPRO 配置提供了 Train | Train、Val、Test |
 | 本地 OPRO 演进 | Train、Test；Val 可省略 |
 
-OPRO 例外见 [experiment.py](../../../src/corsi/run/experiment.py) 的 `local_train_search` 分支及 [OPRO 用例](../../../tests/integration/experiments/test_user_qa_inputs.py)。历史 F 中“Train 必须配 Val”的笼统说法不适用于当前 OPRO 路径。
+OPRO 例外见 [experiment.py](../../../src/corsi/run/experiment.py) 的 `local_train_search` 分支及 [OPRO 用例](../../../tests/system_tests/run/experiments/test_user_qa_inputs.py)。历史 F 中“Train 必须配 Val”的笼统说法不适用于当前 OPRO 路径。
 
 ## 3. 准备产物与内容身份
 
@@ -99,7 +99,7 @@ dataset/
 
 ## 5. 验证入口
 
-[test_user_qa_inputs.py](../../../tests/integration/experiments/test_user_qa_inputs.py)提供以下检查，均以明确的合成输入构造条件：
+本地 QA 用例使用合成输入验证。运行与恢复由 [系统测试](../../../tests/system_tests/run/experiments/test_user_qa_inputs.py) 覆盖，输入校验和旧入口拒绝由 [单元测试](../../../tests/unit_tests/run/test_user_qa_input_validation.py) 覆盖。
 
 | 用例 | 对应保证 |
 | --- | --- |
@@ -109,4 +109,4 @@ dataset/
 | `test_opro_uses_local_train_and_test_without_validation` | OPRO 的 Train/Test 例外 |
 | `test_retired_experiment_reports_migration_before_creating_output` | 旧来源拒绝时不创建输出目录 |
 
-仓外资源交付另由 [test_qa_wheel.py](../../../tests/integration/packaging/test_qa_wheel.py)覆盖；有测试入口不表示本次已执行该环境验收。
+仓外资源交付需要在独立安装环境中核对。

@@ -11,7 +11,7 @@ files:
 - plugins/rsi-lab/tools/rsi_lab_api.py
 - plugins/rsi-lab/tools/rsi_lab_records.py
 - src/corsi/views/records.py
-- tests/plugins/rsi_lab/test_rsi_lab.py
+- tests/unit_tests/plugins/rsi_lab/test_rsi_lab.py
 ---
 
 
@@ -42,7 +42,7 @@ files:
 
 群体曲线统一使用实线，以颜色区分角色；全部显示时曲线及点的不透明度为 0.55，单独查看时为 1。相同成绩允许几何重合并混色，不偏移或改写数据。点击角色图例可单独查看，再次点击恢复全部；切换实验重置选择。
 
-验证入口见 [Lab 停止、恢复与同步测试](../../../tests/plugins/rsi_lab/test_rsi_lab.py)。外部接管、同名容器替换及卷保留见 [接管测试](../../../tests/plugins/rsi_lab/test_external_run_control.py)。自建作业的真实容器停止和恢复见 [Docker 集成测试](../../../tests/plugins/rsi_lab/test_rsi_lab_docker.py)。
+验证入口见 [Lab 停止、恢复与同步测试](../../../tests/unit_tests/plugins/rsi_lab/test_rsi_lab.py)。外部接管、同名容器替换及卷保留见 [接管测试](../../../tests/unit_tests/plugins/rsi_lab/test_external_run_control.py)。外部容器接管与卷保留另有 [真实 Docker 验证](../../../tests/system_tests/plugins/rsi_lab/test_docker_adopt.py)。自建作业的真实容器停止和恢复见 [Docker 集成测试](../../../tests/system_tests/plugins/rsi_lab/test_rsi_lab_docker.py)。
 
 
 
@@ -73,4 +73,4 @@ WorkSwarm通用Agent以归档绑定session_id的原生usage_events计量，不�
 
 ## 验证与经验
 
-[读取与缓存测试](../../../tests/plugins/rsi_lab/test_rsi_lab.py)覆盖轻量摘要、分页与哈希、同步失败保留镜像、概览副本隔离与删除竞态。原问题及测量范围见 [N](../notes/N-20261126-lazy-run-detail.md)。
+[读取与缓存测试](../../../tests/unit_tests/plugins/rsi_lab/test_rsi_lab.py)覆盖轻量摘要、分页与哈希、同步失败保留镜像、概览副本隔离与删除竞态。原问题及测量范围见 [N](../notes/N-20261126-lazy-run-detail.md)。

@@ -92,7 +92,7 @@ Target 按 `agent.backend` 和 `agent.environment` 读取环境。JiuwenSwarm �
 
 ## 变更验证
 
-从 [Harness 测试规范](../../../tests/AGENTS.md) 选择复测入口和可观测断言。
+按[全仓测试规范](../../../docs/testing.md)确定可观测断言，从[Harness 专项验证](../../../tests/README.md#harness-专项验证)选择复测入口。
 
 资源类别、Scope 和装配入口见[组件绑定](../../../docs/zh/explanation/evolution-process.md#组件怎样绑定) · [Scope 与候选快照](../../../docs/zh/explanation/evolution-process.md#scope-怎样约束修改)，运行环境及支持项见[支持清单](../../../docs/zh/reference/supported-components.md)。
 

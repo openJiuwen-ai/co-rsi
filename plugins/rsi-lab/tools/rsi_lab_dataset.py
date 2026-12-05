@@ -64,7 +64,7 @@ adapters.benchmarks.{slug}.benchmark 中的定义。不要读取凭证、删除�
 
 - {dataset}/
 - adapters/benchmarks/{slug}/ 下的 __init__.py、可选 data.py、benchmark.py
-- tests/adapters/benchmarks/{slug}/test_{slug}_adapter.py
+- tests/unit_tests/adapters/benchmarks/{slug}/test_{slug}_adapter.py
 
 ## 验证
 
@@ -161,7 +161,7 @@ def _allowed(path, slug, dataset_dir):
         f"adapters/benchmarks/{slug}/__init__.py",
         f"adapters/benchmarks/{slug}/data.py",
         f"adapters/benchmarks/{slug}/benchmark.py",
-        f"tests/adapters/benchmarks/{slug}/test_{slug}_adapter.py",
+        f"tests/unit_tests/adapters/benchmarks/{slug}/test_{slug}_adapter.py",
         # A previously reviewed job can still publish its original test path.
         f"tests/test_{slug}_adapter.py",
     )

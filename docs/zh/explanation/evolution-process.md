@@ -36,7 +36,7 @@ Target、Benchmark 和可选 Worker 同样绑定各自实现与配置。Orchestr
 | 原目录恢复 | 使用已保存的类 A 引用、配置和输入继续核对。原类或实现身份变化会触发身份冲突。 |
 | 恢复时另传 Recipe，短名解析到类 B | 有效实现和原身份不同，框架拒绝用它继续原运行。使用新策略时应创建新运行目录。 |
 
-判断原运行身份时，先看已保存的完整绑定和输入。短名服务于配置选择，重用同一个名称并不能让另一个实现继承原进度。 [装配与冲突测试](../../../tests/integration/assembly/test_recipe_assembly.py) · [短名与恢复测试](../../../tests/integration/assembly/test_custom_recipe_resume.py)
+判断原运行身份时，先看已保存的完整绑定和输入。短名服务于配置选择，重用同一个名称并不能让另一个实现继承原进度。 [装配与冲突测试](../../../tests/system_tests/kernel/recipe/test_recipe_assembly.py) · [短名与恢复测试](../../../tests/system_tests/kernel/recipe/test_custom_recipe_resume.py)
 
 ## 候选生命周期与 Scope
 
@@ -58,7 +58,7 @@ Target、Benchmark 和可选 Worker 同样绑定各自实现与配置。Orchestr
 
 同一路径按 NoAccess、Readonly、Editable 的顺序解析，未匹配的路径为 Hidden。规则支持精确路径、单层 `*` 和独立路径段 `**`，按大小写匹配。`src/*.py` 只匹配一层，`src/**/*.py` 可匹配多层。`resolve()` 检查权限，`matching_rules()` 返回命中规则，`violations()` 检查结构化差异。空规则会产生警告。
 
-例如，候选可以读取 `context/spec.md` 并修改可编辑文件。若 Worker 绕过编辑接口改写了只读规格，实际文件差异仍会触发 `ScopeViolation`。未受管的新文件同样会被报告。错误保留违规路径、变更类型、权限及命中规则。Scope 负责受管文件视图和提交校验，执行环境的隔离由受管执行与适配器处理。 [权限实现](../../../src/corsi/substrate/storage/scope_guard.py) · [权限与快照测试](../../../tests/substrate/test_snapshot_store.py)
+例如，候选可以读取 `context/spec.md` 并修改可编辑文件。若 Worker 绕过编辑接口改写了只读规格，实际文件差异仍会触发 `ScopeViolation`。未受管的新文件同样会被报告。错误保留违规路径、变更类型、权限及命中规则。Scope 负责受管文件视图和提交校验，执行环境的隔离由受管执行与适配器处理。 [权限实现](../../../src/corsi/substrate/storage/scope_guard.py) · [权限与快照测试](../../../tests/unit_tests/substrate/test_snapshot_store.py)
 
 ## 修改怎样成为可评估的候选
 
@@ -79,4 +79,4 @@ Target、Benchmark 和可选 Worker 同样绑定各自实现与配置。Orchestr
 | 默认编排已正式晋升候选 | 同一轮的 `attempt_finished` 状态为 `promoted`，其中引用该候选。 |
 | 最终交付的是哪个版本 | 读取运行结果的 `selected_version`。在回放版本状态时，框架也处理 `version_promoted` 和 `version_activated` 等正式事件。 |
 
-候选文件和 Gate 裁决可能先于轮次终态写入。看到候选快照时可以确定对象存在，确认默认流程的晋升应继续找 `promoted` 的尝试终态。其他编排还有 `admitted` 或 `updated` 等状态，框架按正式事件区分候选池成员、当前版本和最终选中版本。 [归档事件](../../../src/corsi/contracts/records.py) · [版本状态](../../../src/corsi/kernel/state/versions.py) · [晋升写入恢复测试](../../../tests/integration/recovery/test_kernel_runtime.py)
+候选文件和 Gate 裁决可能先于轮次终态写入。看到候选快照时可以确定对象存在，确认默认流程的晋升应继续找 `promoted` 的尝试终态。其他编排还有 `admitted` 或 `updated` 等状态，框架按正式事件区分候选池成员、当前版本和最终选中版本。 [归档事件](../../../src/corsi/contracts/records.py) · [版本状态](../../../src/corsi/kernel/state/versions.py) · [晋升写入恢复测试](../../../tests/system_tests/kernel/recovery/test_kernel_runtime.py)

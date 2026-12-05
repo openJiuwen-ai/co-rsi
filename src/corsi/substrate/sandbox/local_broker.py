@@ -84,7 +84,7 @@ def source_inputs(root):
     directories = ("src", "library", "adapters", "config", "examples")
     files = (
         "pyproject.toml", "uv.lock", "LICENSE", "Third_Party_Open_Source_Software_Notice.txt",
-        ".dockerignore", DOCKERFILE.as_posix(), "tools/verify_experiment_pair.py",
+        ".dockerignore", DOCKERFILE.as_posix(),
     )
     for name in files:
         entry = root / name

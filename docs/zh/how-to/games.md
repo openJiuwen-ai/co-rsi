@@ -59,10 +59,12 @@ Token 汇总合并框架与原生优化记录并去重。纯本地对局声明�
 
 | 改动范围 | 定向入口 |
 | --- | --- |
-| 描述、数据集、私有练习、选中回放 | `tests/integration/test_game_interface.py` |
-| 用量解析 | `tests/adapters/targets/games/test_usage.py` |
-| 最终 Test 收尾 | `tests/run/test_game_finish.py` |
-| 四种游戏模板与展示汇总 | `tests/plugins/rsi_lab/test_game_catalog.py` |
+| 描述、执行限制与发布条件 | `tests/unit_tests/adapters/targets/games/test_game_contract.py` |
+| 游戏预设与选中回放 | `tests/unit_tests/examples/games/test_game_presets.py`、`tests/unit_tests/plugins/rsi_lab/test_game_replay.py` |
+| 练习执行、评分与回放发布 | `tests/system_tests/examples/games/test_game_interface.py` |
+| 用量解析 | `tests/unit_tests/adapters/targets/games/test_usage.py` |
+| 最终 Test 收尾 | `tests/unit_tests/run/test_game_finish.py` |
+| 四种游戏模板与展示汇总 | `tests/unit_tests/plugins/rsi_lab/test_game_catalog.py` |
 | 插件交互 | `node --test tests/plugins/rsi_lab/rsi_lab_frontend.cjs` |
 | 游戏规则改变 | 对应游戏的规则测试 |
 

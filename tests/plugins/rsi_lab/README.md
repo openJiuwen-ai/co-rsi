@@ -22,8 +22,8 @@ node --test tests/plugins/rsi_lab/rsi_lab_frontend.cjs tests/plugins/rsi_lab/rsi
 真实 Docker 验收按需执行，默认跳过，不读取真实凭据：
 
 ```sh
-CORSI_LAB_ADOPT_TEST_IMAGE=python:3.12-slim PYTHONPATH=src:. python -m pytest tests/plugins/rsi_lab/test_external_run_control.py -k real_docker
-CORSI_LAB_TEST_IMAGE=<已构建的框架镜像> PYTHONPATH=src:. python -m pytest tests/plugins/rsi_lab/test_rsi_lab_docker.py
+CORSI_LAB_ADOPT_TEST_IMAGE=python:3.12-slim PYTHONPATH=src:. python -m pytest tests/unit_tests/plugins/rsi_lab/test_external_run_control.py -k real_docker
+CORSI_LAB_TEST_IMAGE=<已构建的框架镜像> PYTHONPATH=src:. python -m pytest tests/unit_tests/plugins/rsi_lab/test_rsi_lab_docker.py
 ```
 
 Windows 本地测试采用短临时目录；需要复制完整框架的数据集/Scope 集成优先在 Linux 容器执行，避免操作系统路径长度限制。

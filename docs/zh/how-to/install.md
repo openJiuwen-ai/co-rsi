@@ -184,6 +184,6 @@ corsi agent check --backend jiuwenswarm-source --environment /absolute/private/j
 
 首版 Scope 只开放 `sources/jiuwenswarm/jiuwenswarm/channels/process_cli/machine_entry.py`。完整固定基线与该文件的候选覆盖被打包为不可变 Python 源码产物，Core 与依赖保持固定。源码产物准备计入任务时限；相同内容与环境复用产物，已登记产物损坏或缺失时停止。演进时显式选择独立 Worker，源码后端本身没有 Worker 角色。
 
-已在 Docker 的 Linux amd64/Python 3.12 环境验证 POSIX 产物锁与恢复、真实 Worker 和源码 A/B/A；模型使用本地 HTTP 替身，不代表真实模型成绩或演进收益。测试入口为 `tests/agents/jiuwenswarm/test_source_target.py` 和 `tests/integration/sandbox/test_jiuwenswarm_unified_harness.py`，后者使用本地模型替身。
+已在 Docker 的 Linux amd64/Python 3.12 环境验证 POSIX 产物锁与恢复、真实 Worker 和源码 A/B/A；模型使用本地 HTTP 替身，不代表真实模型成绩或演进收益。测试入口为 `tests/unit_tests/agents/jiuwenswarm/test_source_target.py` 和 `tests/system_tests/agents/jiuwenswarm/test_jiuwenswarm_unified_harness.py`，后者使用本地模型替身。
 
 已准备固定 JiuwenSwarm 环境时，可在源码 setup 命令追加 --source-cache /opt/corsi-backends/jiuwenswarm --offline。准备入口先完整核验该环境，再复制锁定的跟踪源码，避免重复安装依赖。

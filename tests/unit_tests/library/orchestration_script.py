@@ -1,0 +1,85 @@
+# Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
+"""Script only the durable runtime boundary for policy tests."""
+
+from itertools import count
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+from corsi.contracts.models import OperatorContext, VersionSummary
+
+
+def scripted_runtime(*, candidate="child", guard=True, gate=True):
+    """Only script boundary results; production code owns every decision."""
+    ops = SimpleNamespace(
+        **{name: name for name in ("select", "rollout", "diagnose", "optimize", "filter", "gate")}
+    )
+    results = dict(
+        select=SimpleNamespace(parent_id="root"),
+        rollout={"evidence": "train"},
+        diagnose=object(),
+        optimize={"snapshot_id": candidate},
+        filter=SimpleNamespace(accepted=guard, reason="guard"),
+        gate=SimpleNamespace(accepted=gate, reason="gate"),
+    )
+    rt = Mock(
+        spec=[
+            "operators",
+            "call",
+            "context",
+            "versions",
+            "rollout_input",
+            "record_candidate",
+            "finish_attempt",
+            "gate_reports",
+            "conclude_gate",
+            "evaluate",
+            "finish",
+            "stop_reason",
+            "max_attempts",
+            "rounds",
+            "terminal",
+            "started",
+            "start",
+            "record_experience",
+            "fail",
+            "tasks",
+            "config",
+            "register_parent",
+            "metric_calls",
+            "inherited_metric_calls",
+            "validation_report",
+            "promote",
+            "record",
+            "load_record",
+            "finish_selected",
+            "import_round",
+            "commit_round",
+            "snapshot",
+        ]
+    )
+    rt.operators = ops
+
+    def call_result(op, **kwargs):
+        return results[op]
+
+    rt.call.side_effect = call_result
+    rt.context.return_value = OperatorContext(call_id="attempt-0")
+
+    def versions(ids):
+        return tuple(VersionSummary(v, val_score=0.5) for v in ids)
+
+    rt.versions.side_effect = versions
+    rt.gate_reports.return_value = ({"child": True}, {"parent": True})
+    rt.evaluate.return_value = {"complete": True}
+    rt.import_round.return_value = (0, None)
+    rt.inherited_metric_calls.return_value = 0
+    rt.stop_reason.return_value = None
+
+    def rounds(method, start=0, *, divisor=1, limit="run"):
+        maximum = rt.max_attempts // divisor if limit == "run" else limit
+        return count(start) if maximum is None else iter(range(start, maximum))
+
+    rt.rounds.side_effect = rounds
+    rt.max_attempts = 1
+    rt.started.return_value = False
+    return rt

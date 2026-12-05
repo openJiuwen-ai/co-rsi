@@ -12,7 +12,7 @@ files:
 - src/corsi/contracts/validation.py
 - src/corsi/kernel/registry.py
 - library/common/orchestrators/__init__.py
-- tests/kernel/test_registry.py
+- tests/unit_tests/kernel/test_registry.py
 ---
 
 
@@ -97,7 +97,7 @@ Scope 限定接口与候选提交范围。进程级文件系统隔离的支持�
 
 [整体架构](../README.md)说明能力装配与六步协作。验证以外部可观察结果为准：范围外父本或任务被拒绝；历史不会扩大可选范围；Optimize 不返回文件清单仍可完成提交；未注入能力明确不可用；拒绝、无修改和执行异常交给内核后保持不同含义。
 
-接口与校验入口为 [test_interfaces.py](../../../tests/contracts/test_interfaces.py) 和 [test_validation.py](../../../tests/contracts/test_validation.py)；六步接口组合见 [test_operator_contracts.py](../../../tests/integration/pipelines/test_operator_contracts.py)。底座策略的具体边界测试由对应规约维护。
+接口与校验入口为 [test_interfaces.py](../../../tests/unit_tests/contracts/test_interfaces.py) 和 [test_validation.py](../../../tests/unit_tests/contracts/test_validation.py)；六步接口组合见 [test_operator_composition.py](../../../tests/unit_tests/contracts/test_operator_composition.py)。底座策略的具体边界测试由对应规约维护。
 
 ## 7. 策略数据扩展
 
@@ -127,7 +127,7 @@ RRSI screening 的正常拒绝也须产出 corsi.rrsi.screen.v1 回执：parent_
 
 例如在 `builtin_registry()` 返回的注册表中以 `stage="select"` 注册 `my_selector`，再用 `list("select")` 核对它与 `greedy_best`。 `resolve("select", "my_selector")` 返回登记的实现。RRSI 条目需配合同名编排使用，连续会话算子经显式引用选择。CANNBench 当前通过任务文件选择通用算子；旧专用注册表已退役。 [CANNBench 实现归属](S-17-cannbench-product-tuning.md#实现归属)
 
-注册时校验引用形态。Recipe 选择引用后才校验实现接口、参数、重试和能力声明。 [Recipe 算子引用](S-11-recipe-assembly.md#322-算子引用与冻结身份) · [注册表测试](../../../tests/kernel/test_registry.py) · [Recipe 绑定测试](../../../tests/kernel/test_recipe_registry.py)
+注册时校验引用形态。Recipe 选择引用后才校验实现接口、参数、重试和能力声明。 [Recipe 算子引用](S-11-recipe-assembly.md#322-算子引用与冻结身份) · [注册表测试](../../../tests/unit_tests/kernel/test_registry.py) · [Recipe 绑定测试](../../../tests/unit_tests/kernel/test_recipe_registry.py)
 
 原 S-13 §1–2 的注册表规则和原 S-19 的 `generic`、`specialized` 分类由本节承接，专用算子注册表由装配入口选择。原 S-13 §3–4 的引用与冻结身份见 [S-11 算子引用与冻结身份](S-11-recipe-assembly.md#322-算子引用与冻结身份)。
 

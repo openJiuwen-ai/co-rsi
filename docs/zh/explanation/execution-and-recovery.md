@@ -25,7 +25,7 @@ Worker 打印“编辑完成”表示观察到了进度。保存的执行结果�
 | 已保存本地执行结果，阶段尚未提交 | 核对执行 ID、终止证明、结果和产物完整性。 | 用原父版本和 Scope 校验交接结果，生成或复用候选并补交记录。若只缺归档索引，Journal 可从已持久化工件补写 `runtime_recorded`。 |
 | 只知道外部请求已派发 | 先查旧执行的所有权和终止证明。受管容器还要检查 Broker 记录，适配器按其协议检查已有会话或回执。 | 可找回已验证的结果时优先复用。需要替代派发时，须同时满足旧执行已确认结束、失败可恢复、实现声明安全重试且仍有期限和重试额度。 |
 
-仅有外部派发证据时，远端可能已经执行了请求。即使本地进程退出，也要按适配器的恢复协议核对远端回执。不可重复的外部操作应保留默认的 `retry_safe: false`，或使用能够核对远端结果的恢复入口。终止证据不足时，框架通过 `ExecutionUncertain` 阻止替代派发。 [重试规则](../../../src/corsi/kernel/runtime.py) · [会话恢复](../../../src/corsi/adapters/workers/continuous_session/manager.py) · [不确定终止与复用测试](../../../tests/integration/recovery/test_durable_concurrency.py) · [会话回执测试](../../../tests/adapters/workers/continuous_session/test_continuous_session_manager.py)
+仅有外部派发证据时，远端可能已经执行了请求。即使本地进程退出，也要按适配器的恢复协议核对远端回执。不可重复的外部操作应保留默认的 `retry_safe: false`，或使用能够核对远端结果的恢复入口。终止证据不足时，框架通过 `ExecutionUncertain` 阻止替代派发。 [重试规则](../../../src/corsi/kernel/runtime.py) · [会话恢复](../../../src/corsi/adapters/workers/continuous_session/manager.py) · [不确定终止与复用测试](../../../tests/unit_tests/kernel/test_durable_concurrency_recovery.py) · [会话回执测试](../../../tests/unit_tests/adapters/workers/continuous_session/test_continuous_session_manager.py)
 
 ## 超时、取消与外部副作用
 
@@ -33,7 +33,7 @@ Worker 打印“编辑完成”表示观察到了进度。保存的执行结果�
 
 **结果保存了吗？** 清理完成后仍要检查是否有已校验和持久化的结果。已保存的 Target 输出只需补判分，已提交的评测项与最终报告可直接复用。评测或计量写入失败时，`retry_pending()` 只重试持久化。模型包装器的 `ModelResultPersistenceError` 携带原结果或异常。远端用量缺少已留存证据时保持未知。 [评测记录](../../../src/corsi/substrate/evaluation/evaluation_records.py) · [计量写入](../../../src/corsi/substrate/metering/llm_meter.py)
 
-Archive 写入失败后，`reload()` 重新检查状态。仅尾行损坏时，可显式使用 `repair_tail()` 保留原尾行并生成修复记录。中间记录损坏或结构无效会报错。 [归档实现](../../../src/corsi/substrate/storage/archive.py) · [归档恢复测试](../../../tests/substrate/test_archive.py)
+Archive 写入失败后，`reload()` 重新检查状态。仅尾行损坏时，可显式使用 `repair_tail()` 保留原尾行并生成修复记录。中间记录损坏或结构无效会报错。 [归档实现](../../../src/corsi/substrate/storage/archive.py) · [归档恢复测试](../../../tests/unit_tests/substrate/test_archive.py)
 
 ## 用归档核对恢复结果
 

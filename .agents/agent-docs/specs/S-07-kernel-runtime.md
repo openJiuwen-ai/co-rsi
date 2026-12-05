@@ -14,7 +14,7 @@ files:
 - library/algorithms/rrsi/orchestrator.py
 - library/algorithms/rrsi/operators/_rrsi.py
 - src/corsi/kernel/scheduling.py
-- tests/integration/recovery/test_durable_concurrency.py
+- tests/unit_tests/kernel/test_durable_concurrency_recovery.py
 ---
 
 
@@ -198,7 +198,7 @@ YAML 和 Python 配置通过 [S-11](S-11-recipe-assembly.md) 的公共装配连�
 - 恢复保留原截止时间及所有已知开销，停机期间越过截止时间时不启动新调用。
 - 同一身份不同输入被拒绝；配置不匹配、保存失败和执行状态不确定不会被当成成功继续推进。
 
-验证入口：[test_kernel_runtime.py](../../../tests/integration/recovery/test_kernel_runtime.py)、[test_evaluation_resume.py](../../../tests/integration/recovery/test_evaluation_resume.py)。
+验证入口：[test_kernel_runtime.py](../../../tests/system_tests/kernel/recovery/test_kernel_runtime.py)、[test_evaluation_resume.py](../../../tests/unit_tests/substrate/test_evaluation_resume.py)。
 
 ## 可选 RRSI 轮次
 
@@ -210,13 +210,15 @@ YAML 和 Python 配置通过 [S-11](S-11-recipe-assembly.md) 的公共装配连�
 
 RRSI 在提案前冻结噪声标定，只有基座及轮次胜者更新历史最高地板。组件探索、剪枝和新颖性只使用实际测量与验证的编辑证据。显式 feedback_scope=val_aggregates 授权 Worker 获得汇总反馈，Validation 是自适应复用的选择集；题面、标签、逐题结果、私有路径与 Test 不投递。
 
+校准评分期间触发停止条件且复测报告不完整时，运行按停止原因结束并保留根快照。不完整评分留在评测归档中，校准记录保持为空。最后一次评分完整且恰好耗尽预算时，编排仍保存校准记录，在派发候选前结束。
+
 正常 screening 拒绝保留已声明编辑及通过身份、摘要、内容校验的公开拒绝回执，并随轮决议持久化。恢复后投递相同拒绝反馈，不重发模型请求。拒绝反馈的分数和成本增量为缺失，不能当零收益或已探索组件；自由格式的 Gate / 异常正文不进入该投影。回执字段见 S-01，实际修复与证据见 B_20261112_1526_rrsi-rejection-and-positive-cost。
 
 全部候选裁定完成后，先保存唯一轮决议，再投影标准 attempt 终态；最多一个 promoted。合格但未胜出记录 rejected_gate / round_rank_not_selected。恢复优先补齐已提交决议的投影，不重复模型、评测或晋升。未提交轮次中途耗尽预算不晋升。
 
 启用通用 experience 时，RRSI 仅按已提交轮决议投影已存在的终态经验；父本 Validation 使用冻结轮计划引用的评测并核对快照身份。下轮候选可获得上一轮的经验，同一轮候选不因中断恢复而提前获得未决议的 sibling 经验。恢复幂等补齐经验与只读投影；摘要执行沿用运行截止时间与取消状态，停止后不启动新摘要，以事实回退保存记录。内置 rrsi_patch 只投递最近 40 条的身份、状态及 Validation 汇总，不投递任务输入、自由文本摘要、证据路径或 Test；未启用经验时提案保持原有输入。
 
-RRSI 最终 selected_version 为最后 incumbent；search.best_version 与 best_score 仅作观察。未选择 RRSI 的运行继续使用对应编排器的规则，不注入 RRSI 配置。实现入口为 library/algorithms/rrsi/orchestrator.py 与 library/algorithms/rrsi/operators/_rrsi.py，验证入口为 tests/integration/pipelines/test_rrsi_runtime.py。
+RRSI 最终 selected_version 为最后 incumbent；search.best_version 与 best_score 仅作观察。未选择 RRSI 的运行继续使用对应编排器的规则，不注入 RRSI 配置。实现入口为 library/algorithms/rrsi/orchestrator.py 与 library/algorithms/rrsi/operators/_rrsi.py，验证入口为 tests/system_tests/library/algorithms/rrsi/test_rrsi_runtime.py。
 ## 7. 单协调者并发调度
 
 新运行保存 runtime_schema_version=1；旧运行的已保存 config 缺少该字段时沿用原调用结果恢复语义，不自动升级。新运行的 loop.concurrency 配置包含 max_operator_calls 与 max_active_workers，均为正整数，默认分别为 1；前者限制算子调用，后者限制正在工作的 Worker。非默认值纳入运行身份，续跑不能改变；批次覆盖只能降低 max_operator_calls 上限。配置与编排入口由 S-21 维护。
@@ -233,7 +235,7 @@ Coordinator 在同一个线程推进状态。Kernel._stage_steps 先保存身份
 
 运行入口创建所属 run 的 RunEvents，并交给 Journal、评估/计量记录器与执行器；运行结束统一刷新关闭。正式提交和 Worker 接收不依赖日志作用域，事件存储不触发统计计算。
 
-Rollout 已退出、逐题评估仍进行时中断，恢复先确认旧执行结束，再按冻结批次和原逻辑 key 读取 [S-04 的提交证据](S-04-version-records.md#73-完整调用终态)。调用终态存在则复用；只有已提交算子结果时继续后处理，评估按 [S-05](S-05-evaluation-engine.md#7-并发调用中的评估隔离) 复用已存任务输出与判分。缺少可信结束证明时保持不确定，只有满足重试安全、剩余次数和原截止时间的未提交步骤才重派。恢复不重新采样或重算已结算用量。 [并发恢复测试](../../../tests/integration/recovery/test_durable_concurrency.py)
+Rollout 已退出、逐题评估仍进行时中断，恢复先确认旧执行结束，再按冻结批次和原逻辑 key 读取 [S-04 的提交证据](S-04-version-records.md#73-完整调用终态)。调用终态存在则复用；只有已提交算子结果时继续后处理，评估按 [S-05](S-05-evaluation-engine.md#7-并发调用中的评估隔离) 复用已存任务输出与判分。缺少可信结束证明时保持不确定，只有满足重试安全、剩余次数和原截止时间的未提交步骤才重派。恢复不重新采样或重算已结算用量。 [并发恢复测试](../../../tests/unit_tests/kernel/test_durable_concurrency_recovery.py)
 
 ## 通用演化树与轮次提交
 

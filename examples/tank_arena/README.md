@@ -70,7 +70,7 @@ RSI Lab 的产物任务列表提供“坦克竞技场 · 四方向群体优化�
 规则回归和真实离线对局测试：
 
 ```sh
-uv run python -m pytest tests/integration/test_tank_arena.py tests/integration/pipelines/test_artifact_group.py
+uv run python -m pytest tests/system_tests/examples/tank_arena/test_tank_arena.py tests/system_tests/library/common/orchestrators/test_artifact_group.py
 ```
 
 测试覆盖基础物理、观察隔离、策略故障、正式群体评测与评分后中断恢复。真实模型优化收益、AGX线上兼容性和跨平台资源上限一致性需要独立验证。

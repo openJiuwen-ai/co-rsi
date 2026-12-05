@@ -129,4 +129,4 @@ OS 文件访问隔离待实现。当前 Scope 保证接口访问和候选提交�
 | 规则非空但已有受管文件全部不可见 | 准备视图时提示可见文件数为零 |
 | 向算子返回违规反馈 | 包含定位信息，不包含 NoAccess 文件内容 |
 
-验证入口：[test_scope_guard.py](../../../tests/substrate/test_scope_guard.py)、[test_snapshot_store.py](../../../tests/substrate/test_snapshot_store.py)。
+验证入口：[test_scope_guard.py](../../../tests/unit_tests/substrate/test_scope_guard.py)、[test_snapshot_store.py](../../../tests/unit_tests/substrate/test_snapshot_store.py)。

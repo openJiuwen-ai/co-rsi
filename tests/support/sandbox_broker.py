@@ -10,12 +10,28 @@ import threading
 import time
 from contextlib import contextmanager
 from http.server import ThreadingHTTPServer
+from urllib.parse import quote
 
 from corsi.substrate.sandbox.broker import Broker
 from corsi.substrate.sandbox.docker_api import DockerError
 from corsi.substrate.sandbox.service import handler
 
 SECRET = "test-broker-secret-" * 3
+
+
+def assert_worker_runtime_identity(broker, image, result, backend, release, executable_digests):
+    image_id = broker.engine.json("GET", f"/images/{quote(image, safe='')}/json")["Id"]
+    record, = result["records"]
+    trace = record["trace_events"]
+    runtime, = [step for step in trace if step["type"] == "runtime_identity"]
+    container, = [step for step in trace if step["type"] == "task_container"]
+    assert runtime["agent_id"] == backend
+    assert runtime["release"] == release
+    for key in executable_digests:
+        assert bytes.fromhex(runtime[key]).hex() == runtime[key]
+        assert len(runtime[key]) == 64
+    assert container["image_id"] == image_id
+    assert container["removed"] is True
 
 
 def request():

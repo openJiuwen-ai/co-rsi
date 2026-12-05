@@ -4982,6 +4982,7 @@ def create_experiment(root: Path, payload: dict[str, Any]) -> dict[str, Any]:
                 selection["reason"],
             )
     if method:
+        requested_attempts = max_attempts
         if not unified_scope:
             raise LabError("SCOPE_QUERY", "当前 CO-RSI 项目未提供实验范围查询")
         if max_attempts is None:
@@ -4989,7 +4990,9 @@ def create_experiment(root: Path, payload: dict[str, Any]) -> dict[str, Any]:
         if max_attempts < 1:
             raise LabError("METHOD_ATTEMPTS", "方法模板需要至少 1 次尝试")
         policy = selection["policy"]
-        algorithm = selection["orchestrator_config"]
+        algorithm = dict(selection["orchestrator_config"])
+        if method == "gepa" and requested_attempts is not None:
+            algorithm["max_iterations"] = requested_attempts
         fixed = selection["fixed_operator_stages"]
         configured = {
             stage: binding

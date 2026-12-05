@@ -147,7 +147,7 @@ run/preflight 时限、max_turns、max_tokens 与环境变量名列表。模型�
 原生超时且协议未提供可验证会话身份时，仅在每次 ProcessRun 都明确 process_exited/scope_assigned/scope_closed=true 且 cleanup_error=null 后，才将当前运行持有且设备号/inode 未变化的 native 目录原子移入同级 failed-turns/ 留存。失败回执声明 reset_session=true 与 safe_to_resume=true；SessionManager 复核停止证据后清除原生会话 ID，保留失败 attempt 并递增序号，使下一新 attempt 从当前父版本建立新原生会话。归档失败、目录替换或停止未确认仍 blocked。此路径不重放同一 attempt，不接纳失败候选，不删训练/历史证据，也不自动修补旧 blocked 状态。
 
 
-通用 Agent 诊断的临时工作区须预建空 `.diagnosis/REPORT.md` 并将其列为唯一可编辑输出，使只允许修改已有文件的 Worker 能完成交付。父产物及任务上下文保持只读；报告不进入父快照。父快照含保留目录仍拒绝，空报告仍是交付失败。[仅能编辑已有文件的 Worker 写入预建报告的回归](../../../tests/library/common/test_generic_artifact_operators.py)见 `test_diagnosis_report_is_writable_with_existing_file_only_tools`。
+通用 Agent 诊断的临时工作区须预建空 `.diagnosis/REPORT.md` 并将其列为唯一可编辑输出，使只允许修改已有文件的 Worker 能完成交付。父产物及任务上下文保持只读；报告不进入父快照。父快照含保留目录仍拒绝，空报告仍是交付失败。[仅能编辑已有文件的 Worker 写入预建报告的回归](../../../tests/unit_tests/library/common/test_generic_artifact_operators.py)见 `test_diagnosis_report_is_writable_with_existing_file_only_tools`。
 
 
 ## 可信任务会话服务

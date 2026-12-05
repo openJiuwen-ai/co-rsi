@@ -494,10 +494,18 @@ class Gateway:
             phase = "response_json"
             if status != 200:
                 try:
-                    observed = json.loads(raw).get("usage")
-                except (ValueError, AttributeError):
-                    observed = None
+                    failure = json.loads(raw)
+                except ValueError:
+                    failure = {}
+                if not isinstance(failure, dict):
+                    failure = {}
+                observed = failure.get("usage")
                 record["usage"] = observed if valid_usage(observed) else None
+                details = failure.get("error")
+                if isinstance(details, dict) and details.get("code") in (
+                    "content_filter", "content_policy_violation",
+                ):
+                    record["error_code"] = details["code"]
                 record.update(
                     error="Model HTTP " + str(status),
                     elapsed_ms=round((time.monotonic() - started) * 1000, 3),

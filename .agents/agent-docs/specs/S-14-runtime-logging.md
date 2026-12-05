@@ -18,7 +18,7 @@ files:
 - src/corsi/kernel/execution/worker_model.py
 - src/corsi/kernel/runtime.py
 - src/corsi/kernel/execution/worker_events.py
-- tests/kernel/test_worker_events.py
+- tests/unit_tests/kernel/test_worker_events.py
 ---
 
 
@@ -80,7 +80,7 @@ CLI 与 Python 公共装配入口使用相同的运行日志能力。运行身�
 
 旧运行没有新日志或补充关联字段时仍可读取，恢复只记录新发生的过程，不补造过去的执行事实。受管输出按行保存，单条超过 65,536 个解码字符 的无换行内容标注省略并继续排空，后续行继续收集；这不删除已保存日志。当前执行器的 POSIX 支持范围保持不变。本主题不增加日志删除、集中检索服务或自动迁移组件日志的功能。
 
-验收场景在[设计第 8 节（当前设计）](../designs/D-20261105-observability/design.md)定义，包括重试、恢复、宿主配置隔离、SDK 路径、脱敏和日志失败。行为入口包括 [日志单测](../../../tests/substrate/test_runtime_logging.py)、[真实进程日志测试](../../../tests/kernel/test_execution_logging.py) 和 [运行日志接线](../../../tests/integration/runtime/test_runtime_logging.py) 和 [恢复后的日志接续](../../../tests/integration/recovery/test_runtime_logging.py)，实际执行证据在实施记录中维护。
+验收场景在[设计第 8 节（当前设计）](../designs/D-20261105-observability/design.md)定义，包括重试、恢复、宿主配置隔离、SDK 路径、脱敏和日志失败。行为入口包括 [日志单测](../../../tests/unit_tests/substrate/test_runtime_logging.py)、[真实进程日志测试](../../../tests/unit_tests/kernel/test_execution_logging.py) 和 [运行日志接线](../../../tests/system_tests/substrate/test_runtime_logging.py) 和 [恢复后的日志接续](../../../tests/system_tests/substrate/test_runtime_logging_recovery.py)，实际执行证据在实施记录中维护。
 
 ## 6. 事件基础链路
 

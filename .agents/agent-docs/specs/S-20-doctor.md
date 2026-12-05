@@ -11,9 +11,9 @@ files:
 - src/corsi/doctor_probes.py
 - src/corsi/run/native_methods.py
 - src/corsi/kernel/execution/preflight.py
-- tests/doctor/test_probes.py
-- tests/integration/cli/test_doctor.py
-- tests/integration/assembly/test_input_resources.py
+- tests/unit_tests/doctor/test_probes.py
+- tests/system_tests/cli/test_doctor.py
+- tests/unit_tests/kernel/test_recipe_input_resources.py
 ---
 
 

@@ -8,7 +8,7 @@ modules:
 - operator-library
 files:
 - src/corsi/adapters/benchmarks/cannbench/operator_probe.py
-- tests/adapters/benchmarks/cannbench/test_public_validation.py
+- tests/unit_tests/adapters/benchmarks/cannbench/test_public_validation.py
 status: frozen
 sources:
 - id: B_20261126_1002_compaction-empty-delivery

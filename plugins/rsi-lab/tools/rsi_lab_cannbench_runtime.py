@@ -91,8 +91,13 @@ def _evaluation(row):
         for key, value in row["metrics"].items()
         if key in _METRICS and type(value) in (int, float) and math.isfinite(value)
     }
+    snapshot = row.get("snapshot_id")
+    snapshot_id = (
+        snapshot if isinstance(snapshot, str) and re.fullmatch(r"[0-9a-f]{64}", snapshot) else None
+    )
     return dict(
         _fields(row, ("evaluation_id", "split", "at", "attempt_id", "call_id")),
+        snapshot_id=snapshot_id,
         metrics=metrics,
         complete=row.get("complete") is True,
         is_probe=row.get("is_probe") is True,

@@ -11,6 +11,10 @@ class SyntheticDataset(Registration):
     def dataset_provider(self):
         return self
 
+    def resolve_input_paths(self, config, base_dir):
+        provider = super().dataset_provider()
+        provider.resolve_input_paths(config, base_dir)
+
     def validate_sampling(self, config):
         if "counts" not in config:
             super().dataset_provider().validate_sampling(config)

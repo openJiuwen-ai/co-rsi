@@ -20,13 +20,13 @@ Target 交回执行状态、输出和耗时，可附带用量或过程证据。�
 
 框架向算子提供经筛选的 Train 反馈和受限的 Validation 摘要。Test 不向演进算子提供反馈。训练探测使用 Train 任务，独立于 Gate 所用的正式 Validation。
 
-CLI 启用 `--audit-final` 时，符合最终评测条件的运行会用 Test 评测选中版本。重复恢复到已保存完整 Test 的同一运行时，复用已有结果。基线或冻结评估也可以直接评测固定初始版本。 [运行演进和最终 Test](../tutorial/01-first-evolution.md#运行演进并读懂一次候选裁决) · [公开反馈](../../../src/corsi/substrate/evaluation/evaluator.py) · [评测恢复测试](../../../tests/integration/recovery/test_evaluation_resume.py)
+CLI 启用 `--audit-final` 时，符合最终评测条件的运行会用 Test 评测选中版本。重复恢复到已保存完整 Test 的同一运行时，复用已有结果。基线或冻结评估也可以直接评测固定初始版本。 [运行演进和最终 Test](../tutorial/01-first-evolution.md#运行演进并读懂一次候选裁决) · [公开反馈](../../../src/corsi/substrate/evaluation/evaluator.py) · [评测恢复测试](../../../tests/system_tests/kernel/recovery/test_evaluation_recovery.py)
 
 ## 两个版本何时可以比较
 
 先确认任务成员及内容身份一致，再核对评分协议、指标、失败分、重复次数和测量条件。评分规则变化应更新 `grader_id`，会影响结果的运行环境、SDK、并发、计时或硬件变化应反映在 `runtime_id`。运行恢复后仍沿用固定的 Validation 条件。
 
-正式 Gate 入口核对父子快照、完整性与可比条件。父本报告缺失时，默认编排可请求同条件评测。条件不一致时，框架不会把已有分数直接交给 Gate 作改进判断。不同运行的最终 Test 对比还要检查冻结输入与实际答题模型等条件。 [Gate 输入校验](../../../src/corsi/contracts/validation.py) · [跨运行比较](../../../src/corsi/views/comparison.py) · [对照条件测试](../../../tests/reports/test_experiment_pair_conditions.py)
+正式 Gate 入口核对父子快照、完整性与可比条件。父本报告缺失时，默认编排可请求同条件评测。条件不一致时，框架不会把已有分数直接交给 Gate 作改进判断。不同运行的最终 Test 对比还要检查冻结输入与实际答题模型等条件。 [Gate 输入校验](../../../src/corsi/contracts/validation.py) · [跨运行比较](../../../src/corsi/views/comparison.py) · [对照条件测试](../../../tests/unit_tests/reports/test_experiment_pair_conditions.py)
 
 | 结论 | 所需证据 |
 | --- | --- |

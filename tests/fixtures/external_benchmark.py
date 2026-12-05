@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 from types import SimpleNamespace
 
 from corsi.contracts.benchmark import Task, metric, prepared_benchmark
@@ -35,15 +36,19 @@ class LatencyBenchmark:
     @classmethod
     def create(cls, prepared, context):
         reference = context.read_artifact(prepared["conditions"]["grading"]["reference"])
-        benchmark = cls(json.loads(reference)["offset"], context.config["invalid"])
+        benchmark = cls(json.loads(reference)["offset"], context.config["invalid"],
+                        context.directory)
         if context.config["invalid"] == "another_class":
             return SimpleNamespace(grade=benchmark.grade)
         return benchmark
 
-    def __init__(self, offset, invalid):
+    def __init__(self, offset, invalid, directory):
         self.offset, self.invalid = offset, invalid
+        self.directory = directory
 
     def grade(self, task, result, *, timeout):
+        with (self.directory / "external-grade.log").open("a", encoding="utf-8") as log:
+            print(task.task_id, file=log)
         if self.invalid == "missing":
             return dict(scores={}, artifacts=[])
         value = float("nan") if self.invalid == "nan" else result["payload"] - self.offset
@@ -64,11 +69,14 @@ class ProbeTarget:
     def from_runtime(cls, config, runtime):
         assert "private_artifacts" not in runtime and "grading" not in runtime["conditions"]
         assert runtime["public_artifacts"] == []
-        return cls(config["duration"])
+        return cls(config["duration"], Path(runtime["directory"]))
 
-    def __init__(self, duration):
+    def __init__(self, duration, directory):
         self.duration = duration
+        self.directory = directory
 
     def execute(self, snapshot_id, task, *, timeout):
         assert task.public_input == {"operation": "measure"}
+        with (self.directory / "external-execute.log").open("a", encoding="utf-8") as log:
+            print(task.task_id, file=log)
         return dict(status="completed", output=self.duration, elapsed=0.01)

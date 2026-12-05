@@ -50,7 +50,7 @@ files:
 - src/corsi/agents/liteagent/runtime/process.py
 - src/corsi/agents/liteagent/resources/tools/files.py
 - src/corsi/substrate/sandbox/gateways/local.py
-- tests/integration/sandbox/test_task_container.py
+- tests/system_tests/substrate/sandbox/test_task_container.py
 - src/corsi/adapters/targets/harness/agent.py
 - src/corsi/agents/registry.py
 - src/corsi/agents/components.py
@@ -209,7 +209,7 @@ run/preflight 时限、max_turns、max_tokens 与环境变量名列表。模型�
 时限包含源码检查、原生查询、模型/API 等待、进程退出和清理；外层 Optimize/stage/total 时限仍有权提前终止。
 配置示例与各层时限开销见 `examples/jiuwenswarm_harness/continuous_session.yaml` 和 `library/README.md`。
 
-已派发调用的恢复须沿原原生会话与已核对身份；新逻辑尝试仍须通过 Manager 的状态和重复身份检查。后端协议支持重连时，由 Worker 核对回执并在原调用身份下重连。当前 Jiuwen Driver 通过已确认回执复用原生会话处理下一轮；已派发且终态不明的 attempt 保持 blocked。Kernel 的重派许可独立按 S-07 检查。 [会话管理器](../../../src/corsi/adapters/workers/continuous_session/manager.py) · [Driver 测试](../../../tests/adapters/workers/continuous_session/test_continuous_session_driver.py) · [进程恢复测试](../../../tests/integration/recovery/test_continuous_session.py)
+已派发调用的恢复须沿原原生会话与已核对身份；新逻辑尝试仍须通过 Manager 的状态和重复身份检查。后端协议支持重连时，由 Worker 核对回执并在原调用身份下重连。当前 Jiuwen Driver 通过已确认回执复用原生会话处理下一轮；已派发且终态不明的 attempt 保持 blocked。Kernel 的重派许可独立按 S-07 检查。 [会话管理器](../../../src/corsi/adapters/workers/continuous_session/manager.py) · [Driver 测试](../../../tests/unit_tests/adapters/workers/continuous_session/test_continuous_session_driver.py) · [进程恢复测试](../../../tests/unit_tests/library/common/operators/optimize/test_continuous_session_mutator.py)
 
 ## 3. Worker 计量与进程生命周期
 

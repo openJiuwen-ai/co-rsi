@@ -9,13 +9,13 @@ modules:
 files:
 - src/corsi/orchestration/worker_capability.py
 - library/algorithms/opro/operators/diagnose/opro_history_diagnoser.py
-- tests/library/algorithms/opro/operators/diagnose/test_opro_train_projection.py
-- tests/library/common/operators/diagnose/test_worker_diagnosis_contract.py
+- tests/unit_tests/unit_tests/library/algorithms/opro/operators/diagnose/test_opro_train_projection.py
+- tests/unit_tests/unit_tests/library/common/operators/diagnose/test_worker_diagnosis_contract.py
 - library/algorithms/gepa/operators/filter/gepa_minibatch_guard.py
 - library/common/operators/filter/novelty_and_minibatch_guard.py
 - library/common/operators/diagnose/component_rca.py
 - library/common/operators/optimize/component_rca.py
-- tests/integration/experiments/test_component_evolution.py
+- tests/system_tests/run/experiments/test_component_evolution.py
 - library/common/operators/diagnose/resource_evolution.py
 - library/common/operators/optimize/resource_evolution.py
 - library/common/operators/optimize/skill_patch.py
@@ -30,8 +30,8 @@ files:
 - library/common/operators/_shared/file_operations.py
 - library/algorithms/rrsi/operators/optimize/rrsi_patch.py
 - library/algorithms/rrsi/operators/filter/rrsi_critic.py
-- tests/library/algorithms/rrsi/test_rrsi_policy.py
-- tests/integration/pipelines/test_rrsi_runtime.py
+- tests/unit_tests/unit_tests/library/algorithms/rrsi/test_rrsi_policy.py
+- tests/system_tests/unit_tests/library/algorithms/rrsi/test_rrsi_runtime.py
 - library/common/operators/diagnose/agentic_diagnoser.py
 - library/common/operators/optimize/agentic_mutator.py
 - library/common/operators/optimize/continuous_session_mutator.py
@@ -197,7 +197,7 @@ RRSI 的 Optimize/Filter 还须满足提案和筛查证据协议，高阶 target
 
 近似修改使用可见文本增删 token 集，token 带路径、增删方向；精确指纹同时包含路径、变化种类及前后字节。无关父本或不同 Train 条件的历史不会触发去重。syntax_check 开关显式决定是否组合已有 Python 语法检查。
 
-离线完整配方通过 tests/integration/pipelines/test_advanced_operators.py 的公共 Recipe 装配入口验收。算子配置片段位于 library/common/recipe.example.yaml；业务场景须提供实际成本指标、适配器、Worker 和预算，示例阈值不构成策略收益承诺。
+离线完整配方通过 tests/system_tests/library/common/orchestrators/test_advanced_operators.py 的公共 Recipe 装配入口验收。算子配置片段位于 library/common/recipe.example.yaml；业务场景须提供实际成本指标、适配器、Worker 和预算，示例阈值不构成策略收益承诺。
 
 ### 3.8 Benchmark 文本资源策略
 
@@ -217,7 +217,7 @@ Filter 使用同一 Scope 可见视图；自动配置的 ResourceGuard 必需入
 
 工具、代码或配置可编辑时装配 ResourceGuard，并经 Harness 注册表调用所选 Target 的可选 Scope 资源检查。Scope 内提供可见文件和变更路径，完整候选仍由保存及启动入口校验。LiteAgent 在 Scope 内检查可见配置与工具定义，Codex 使用自己的外围资源规则。权限、计量和实际加载条件见 [S-11](S-11-recipe-assembly.md#37-experiment-配置与编译) 和 [S-15](S-15-agent-components.md)。modules 只限制文件范围，不实现 ModularRSI 搜索或模块整合算法。
 
-验证入口包括 Diagnose 的 `tests/library/common/operators/diagnose/test_reflection_merge.py`、Optimize 的 `tests/library/common/operators/optimize/test_resource_evolution.py` 和资源演进集成测试 `tests/integration/experiments/test_resource_evolution.py`。
+验证入口包括 Diagnose 的 `tests/unit_tests/unit_tests/library/common/operators/diagnose/test_reflection_merge.py`、Optimize 的 `tests/unit_tests/unit_tests/library/common/operators/optimize/test_resource_evolution.py` 和资源演进集成测试 `tests/system_tests/run/experiments/test_resource_evolution.py`。
 
 ### 3.9 A 组件策略的原生 Agent 适配
 
@@ -233,7 +233,7 @@ Filter 使用同一 Scope 可见视图；自动配置的 ResourceGuard 必需入
 
 - **用量与原子写回：**原生聚合响应经绑定计量能力调用并完整记录，先验证 error/records/agent_usage.complete，再转为 A 需要的 content 响应；过滤/错误/未知用量不进入 A 解析。A 定向补丁先应用到内存候选代理，检查 edit_budget、真实权限及 agent.yaml 的资源字段，整批成功才经 CandidateWorkspace 写回；非法后续操作不能留下已写入的前缀。ResourceGuard 与严格 AgentGate 继续适用，失败和空修改不等于晋升。
 
-验证入口包括组件诊断 `tests/library/common/operators/diagnose/test_component_diagnosis.py`、候选修改 `tests/library/common/operators/optimize/test_component_evolution.py` 和完整场景 `tests/integration/experiments/test_component_evolution.py`。
+验证入口包括组件诊断 `tests/unit_tests/unit_tests/library/common/operators/diagnose/test_component_diagnosis.py`、候选修改 `tests/unit_tests/unit_tests/library/common/operators/optimize/test_component_evolution.py` 和完整场景 `tests/system_tests/run/experiments/test_component_evolution.py`。
 
 ### 3.10 GEPA 与 Train 小批量快筛
 
@@ -290,7 +290,7 @@ Optimize 使用当前父本可见资源、诊断、历史与 Scope 制定编辑�
 - 零分表示失败的评测缺失项按 0 汇总，全部计划项计入分母；失败原因和实际判分覆盖率保留，完整且可比的结果可以进入 Gate。
 - 含失败计分的基线可以初始化可选父本；阶段恢复沿用原事实，已保存的接受终态不重复晋升。
 
-验证入口：`tests/library/common/operators/` 中的阶段测试及`tests/library/algorithms/` 中的方法测试、[基础算子闭环](../../../tests/integration/pipelines/test_basic_operator_pipeline.py)、[test_kernel_runtime.py](../../../tests/integration/recovery/test_kernel_runtime.py)。
+验证入口：`tests/unit_tests/library/common/operators/` 中的阶段测试及`tests/unit_tests/library/algorithms/` 中的方法测试、[基础算子闭环](../../../tests/system_tests/library/common/orchestrators/test_basic_operator_pipeline.py)、[test_kernel_runtime.py](../../../tests/system_tests/kernel/recovery/test_kernel_runtime.py)。
 
 
 ## 通用产物策略与任务知识
@@ -321,7 +321,7 @@ artifact_single_agent支持可选role_agents映射，键为任务agent_id，值�
 
 `task_function_filter` 与 `task_function_gate` 使用同一函数配置形式。Filter 交接原 `check` 参数，Gate 交接两份正式报告、成对报告及上下文。缺少成对报告时传入 `None`。结果须为 `Decision`，异常进入受管失败路径。任务函数只通过相应入参读取公开材料，候选写入、评分、晋升、计量与归档由各自的受管入口执行。
 
-通用 Agent 诊断临时工作区预建空 .diagnosis/REPORT.md，列为唯一可编辑输出，兼容仅修改已有文件的 Worker。父产物和上下文保持只读，空报告仍拒绝，报告不进入父快照。[仅能编辑已有文件的 Worker 写入预建报告的回归](../../../tests/library/common/test_generic_artifact_operators.py)见 `test_diagnosis_report_is_writable_with_existing_file_only_tools`。
+通用 Agent 诊断临时工作区预建空 .diagnosis/REPORT.md，列为唯一可编辑输出，兼容仅修改已有文件的 Worker。父产物和上下文保持只读，空报告仍拒绝，报告不进入父快照。[仅能编辑已有文件的 Worker 写入预建报告的回归](../../../tests/unit_tests/library/common/test_generic_artifact_operators.py)见 `test_diagnosis_report_is_writable_with_existing_file_only_tools`。
 
 通用群体流程将产物和harness都视为文件候选。候选的执行语义、规则、知识、接口、目标与评分留在任务文件和Target/Benchmark，算子不分支识别狼人杀或俄罗斯方块。native_edit Worker在原生进程结束且清理确认后提供当前文件；普通模型失败和期限结束不等于候选无文件，也不等于质量通过。正式评分和晋升归任务评估及Gate。
 

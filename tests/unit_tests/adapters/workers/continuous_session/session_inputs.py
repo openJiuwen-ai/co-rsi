@@ -1,0 +1,60 @@
+# coding: utf-8
+# Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
+"""Shared test components for continuous session mutator fixtures."""
+
+import dataclasses
+import json
+import os
+
+import pytest
+import yaml
+
+from corsi.contracts.interfaces import OptimizeContext
+from tests.support.paths import PROJECT
+
+
+def config(tmp_path, mode="edit", **session_overrides):
+    session = dict(
+        directory=str(tmp_path / "conversation"),
+        scope_id="0123456789abcdef",
+        backend="offline-test",
+        model="offline-no-model",
+        input_fingerprint="a" * 64,
+        adapter=dict(
+            module="tests.fixtures.continuous_session_driver", name="OfflineSessionDriver"
+        ),
+        driver=dict(mode=mode, env_names=["PYTHONPATH"]),
+    )
+    session.update(session_overrides)
+    return dict(session=session, timeout=20)
+
+
+def context(scope, records, call_id):
+    return OptimizeContext(
+        call_id=call_id,
+        config=dict(scope=json.dumps(dataclasses.asdict(scope))),
+        record=lambda name, value: records.setdefault(name, value),
+    )
+
+
+@pytest.fixture
+def fixture_import_path(monkeypatch):
+    # Custom adapters are trusted host extensions. Their package must be
+    # installed or explicitly importable; the normal dispatcher adds only src.
+    monkeypatch.setenv("PYTHONPATH", os.pathsep.join((str(PROJECT / "src"), str(PROJECT))))
+
+
+def recipe_with_continuous_session(recipe_config, tmp_path):
+    fragment = yaml.safe_load((PROJECT / "examples/jiuwenswarm_harness/continuous_session.yaml").read_text())
+    recipe_config["orchestrator"]["operators"]["optimize"] = fragment["orchestrator"]["operators"][
+        "optimize"
+    ]
+    recipe_config["loop"].update(fragment["loop"])
+    recipe_config["worker"] = None
+    recipe_config["orchestrator"]["operators"]["optimize"]["config"]["session"].update(
+        directory=str(tmp_path / "conversation"),
+        scope_id="0123456789abcdef",
+        model="offline-model",
+        input_fingerprint="a" * 64,
+    )
+    return recipe_config

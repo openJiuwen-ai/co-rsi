@@ -10,8 +10,8 @@ files:
 - examples/kitchen_coop/recipe.yaml
 - examples/tetris_group/recipe.yaml
 - examples/werewolf_arena/task/recipe.yaml
-- tests/integration/test_game_interface.py
-- tests/plugins/rsi_lab/test_game_catalog.py
+- tests/system_tests/examples/games/test_game_interface.py
+- tests/unit_tests/plugins/rsi_lab/test_game_catalog.py
 ---
 
 # 游戏迁移

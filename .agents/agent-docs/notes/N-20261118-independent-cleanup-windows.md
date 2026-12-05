@@ -9,7 +9,7 @@ modules:
 files:
 - src/corsi/kernel/execution/supervisor.py
 - src/corsi/kernel/execution/process_scope.py
-- tests/kernel/test_cleanup_windows.py
+- tests/unit_tests/kernel/test_cleanup_windows.py
 sources:
 - id: B_20261118_1646_execution-cleanup-windows
   author: longyongliu
@@ -51,7 +51,7 @@ flowchart LR
 
 ## 3. 可复现依据与历史范围
 
-[test_cleanup_windows.py](../../../tests/kernel/test_cleanup_windows.py)用受控时钟将接纳或登记读取推进 6 秒，检查进入独立观测窗口后仍完成两次空观测；另有共享旧期限导致零观测、单次观测不能确认、接纳关闭失败不发信号的反例。这些测试证明故障机制，不证明特定平台的实际进程隔离强度。
+[test_cleanup_windows.py](../../../tests/unit_tests/kernel/test_cleanup_windows.py)用受控时钟将接纳或登记读取推进 6 秒，检查进入独立观测窗口后仍完成两次空观测；另有共享旧期限导致零观测、单次观测不能确认、接纳关闭失败不发信号的反例。这些测试证明故障机制，不证明特定平台的实际进程隔离强度。
 
 原 B 中的镜像构建、实验排队、补跑进度和本地收据属于当时现场，仍留在原记录，不复制为当前恢复操作。原验证结论未在本次文档迁移中重放。
 

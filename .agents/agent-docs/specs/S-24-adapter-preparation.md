@@ -63,8 +63,8 @@ files:
 
 | 条款/交接 | 测试入口 | 预期观察 |
 | --- | --- | --- |
-| 注册绑定 | [test_benchmark_binding.py](../../../tests/run/test_benchmark_binding.py) | 同一数据选择下 baseline 与 evolution 保持评分及 Target 条件 |
-| BI-1 与参考答案检查 | [test_private_grading.py](../../../tests/adapters/benchmarks/harness/test_private_grading.py) | 公开题面不含答案；篡改私有答案和重复内容被拒绝 |
-| BI-2 的框架承接 | [test_recipe_preparation.py](../../../tests/integration/recovery/test_recipe_preparation.py) | 准备提交中断后保留可复用的完整结果 |
+| 注册绑定 | [test_benchmark_binding.py](../../../tests/unit_tests/run/test_benchmark_binding.py) | 同一数据选择下 baseline 与 evolution 保持评分及 Target 条件 |
+| BI-1 与参考答案检查 | [test_private_grading.py](../../../tests/unit_tests/adapters/benchmarks/harness/test_private_grading.py) | 公开题面不含答案；篡改私有答案和重复内容被拒绝 |
+| BI-2 的框架承接 | [test_recipe_preparation.py](../../../tests/system_tests/kernel/test_recipe_preparation.py) | 准备提交中断后保留可复用的完整结果 |
 
 这里列出契约的检查入口，不累计历次运行成绩。

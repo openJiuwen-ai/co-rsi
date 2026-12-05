@@ -159,7 +159,7 @@ SnapshotStore 持有完整快照；CandidateDirectory 绑定父本和固定 Scop
 | Editable 文件合法删除或重命名 | 删除不被补回；重命名两条路径分别校验 |
 | 实际 Diff 为空 | 记录无修改，不生成候选快照 |
 
-验证入口：[test_snapshot_store.py](../../../tests/substrate/test_snapshot_store.py)。
+验证入口：[test_snapshot_store.py](../../../tests/unit_tests/substrate/test_snapshot_store.py)。
 
 
 ## 选择性运行目录

@@ -50,4 +50,4 @@ SB-P4 不开放用户任意挂载；例如 [Codex 传输](../../../src/corsi/age
 
 ## 4. 验证入口
 
-[载荷测试](../../../tests/substrate/test_sandbox_payload.py)核对路径与归档约束，[Broker 测试](../../../tests/substrate/test_sandbox_broker.py)核对权限字段、身份及资源配置。真实容器的网络、挂载和凭据隔离需由 [Docker 验收](../../../tests/integration/sandbox/test_sandbox_docker.py)检查；测试替身不能证明宿主上的隔离强度。
+[载荷测试](../../../tests/unit_tests/substrate/test_sandbox_payload.py)核对路径与归档约束，[Broker 测试](../../../tests/unit_tests/substrate/test_sandbox_broker.py)核对权限字段、身份及资源配置。真实容器的网络、挂载和凭据隔离需由 [Docker 验收](../../../tests/system_tests/substrate/sandbox/test_sandbox_docker.py)检查；测试替身不能证明宿主上的隔离强度。

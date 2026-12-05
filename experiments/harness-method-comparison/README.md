@@ -76,6 +76,6 @@ uv run corsi run \
 
 ## 3 比较结果
 
-打开每次运行的 `README.md`，确认 Test 已完成，再比较最终分数、失败数和已知 Token。`changes.md` 展示选中版本改动。用镜像内的 `/opt/corsi-build/tools/verify_experiment_pair.py` 核验基线和候选的配对条件。 [冻结迁移实验](../transfer/README.md)
+打开每次运行的 `README.md`，确认 Test 已完成，再比较最终分数、失败数和已知 Token。`changes.md` 展示选中版本改动。用镜像内的 `python -m corsi.reports.verify_experiment_pair` 核验基线和候选的配对条件。 [冻结迁移实验](../transfer/README.md)
 
 当前 OPRO 条件在相同完整 Train 计划上评估初始文本和候选。最终 Test 比较采用 Train 最佳文本，既往实验仍按其归档中的编排与评测条件解释。

@@ -184,7 +184,7 @@ external 只在结束提供汇总时，仅在任务边界控制后续工作，�
 - requires_usage 为 true/false 时预算层均 WARN，只有 Target 独立契约可以使题目结果失败；SDK 重试启用前具备逐次可见事实。
 - 并发用量汇总正确，最终报告可从正式事实重建；写入重试不会导致模型请求重跑。
 
-验证入口：[test_llm_meter.py](../../../tests/substrate/test_llm_meter.py)、[test_model_client.py](../../../tests/substrate/test_model_client.py)、[test_pricing.py](../../../tests/substrate/test_pricing.py)。
+验证入口：[test_llm_meter.py](../../../tests/unit_tests/substrate/test_llm_meter.py)、[test_model_client.py](../../../tests/unit_tests/substrate/test_model_client.py)、[test_pricing.py](../../../tests/unit_tests/substrate/test_pricing.py)。
 
 ## 7. 并发结束边界与观测消费
 

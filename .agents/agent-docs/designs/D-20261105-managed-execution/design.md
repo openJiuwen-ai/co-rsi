@@ -84,7 +84,7 @@ flowchart TD
 
 ## 5. 验证与来源署名
 
-[执行测试](../../../../tests/kernel/test_execution.py)覆盖公开执行入口，[收尾窗口测试](../../../../tests/kernel/test_cleanup_windows.py)覆盖慢持久化及不足观测反例。真实进程测试和受控时钟分别证明不同范围；没有运行的环境不计为通过。
+[执行测试](../../../../tests/unit_tests/kernel/test_execution.py)覆盖公开执行入口，[收尾窗口测试](../../../../tests/unit_tests/kernel/test_cleanup_windows.py)覆盖慢持久化及不足观测反例。真实进程测试和受控时钟分别证明不同范围；没有运行的环境不计为通过。
 
 本设计主来源作者为 zhangzhongteng（zhangzhongteng1@huawei.com）。收尾故障依据来自 [B_20261118_1646](../../notes/N-20261118-independent-cleanup-windows.md)，其原作者 longyongliu（longyongliu@huawei.com）保留在对应 N 中。
 
