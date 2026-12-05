@@ -39,22 +39,6 @@ def local_component_checks(monkeypatch):
 
 
 @pytest.fixture
-def configuration_checks(monkeypatch, local_component_checks):
-    """Check configuration semantics without rechecking the host process backend.
-
-    Only for pure normalization tests. Runtime/preflight acceptance and the
-    independent registered-recipe oracle must use the real self-check.
-    """
-    from corsi.kernel.execution import preflight
-
-    def skip_host_probe(*, cancelled):
-        if not (not cancelled()):
-            raise AssertionError("Cancellation requires the real preflight")
-
-    monkeypatch.setattr(preflight, "scope_self_check", skip_host_probe)
-
-
-@pytest.fixture
 def direct_evaluation(monkeypatch, local_component_checks):
     """Use Evaluator's real direct-call path for HTTP/retry/scoring rules.
 

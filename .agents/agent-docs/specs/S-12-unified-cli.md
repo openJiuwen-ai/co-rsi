@@ -13,8 +13,8 @@ files:
 - src/corsi/views/publication.py
 - src/corsi/views/catalog.py
 - src/corsi/views/comparison.py
-- tests/integration/experiments/test_experiment_output.py
-- tests/integration/cli/test_cli.py
+- tests/system_tests/run/experiments/test_experiment_output.py
+- tests/system_tests/cli/test_cli.py
 ---
 
 
@@ -177,7 +177,7 @@ Experiment schema、默认值和 benchmark/options 校验由 [S-11 §3.7](S-11-r
 
 配置和准备遵循 [S-11](S-11-recipe-assembly.md)，恢复遵循 [S-07](S-07-kernel-runtime.md)，评估遵循 [S-05](S-05-evaluation-engine.md)，用量遵循 [S-06](S-06-call-metering.md)，停止确认遵循 [S-10](S-10-managed-execution.md)。本规约补充命令入口、手动评估用途和只读报告约束。
 
-验证需覆盖真实命令入口、新建与中断恢复、评估身份冲突、手动 Validation 隔离、报告零写入、尾部不完整、JSON 输出和退出码。验证入口见 [CLI 集成验收](../../../tests/integration/cli/test_cli.py)，实际执行证据见 [CLI 实施记录（当前设计）](../designs/D-20261105-run-entry/design.md)。
+验证需覆盖真实命令入口、新建与中断恢复、评估身份冲突、手动 Validation 隔离、报告零写入、尾部不完整、JSON 输出和退出码。验证入口见 [CLI 集成验收](../../../tests/system_tests/cli/test_cli.py)，实际执行证据见 [CLI 实施记录（当前设计）](../designs/D-20261105-run-entry/design.md)。
 
 验收要求：一次 `run --config` 只执行一次自检、一次组件 import；校验后环境变化由实际资源打开失败处理。仅 `model.prices` 为 warn、其余检查通过时，非 strict 返回 0，strict 返回 1。
 

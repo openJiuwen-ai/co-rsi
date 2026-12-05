@@ -9,8 +9,8 @@ modules:
 files:
 - src/corsi/adapters/workers/agentic/workspace.py
 - src/corsi/adapters/benchmarks/cannbench/operator_probe.py
-- tests/substrate/test_snapshot_projection.py
-- tests/adapters/benchmarks/cannbench/test_public_validation.py
+- tests/unit_tests/substrate/test_snapshot_projection.py
+- tests/unit_tests/adapters/benchmarks/cannbench/test_public_validation.py
 status: frozen
 sources:
 - id: B_20261125_1743_shared-context-probe-validation

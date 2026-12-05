@@ -320,10 +320,16 @@ def run_rrsi(runtime, root, baseline, config):
         else:
             scores, refs = [current["score"]], ["baseline"]
             for index in range(1, config["calibration_repeats"]):
-                if runtime.stop_reason():
-                    return finish(runtime.stop_reason())
+                stop = runtime.stop_reason()
+                if stop:
+                    return finish(stop)
                 eid = f"rrsi:calibration-{index}"
                 report = runtime.evaluate(eid, root, "val")
+                # A complete final grade can consume the remaining budget and still count.
+                if not report["complete"]:
+                    stop = runtime.stop_reason()
+                    if stop:
+                        return finish(stop)
                 if report["conditions"] != baseline["conditions"]:
                     raise InvalidEvaluationResult("Noise calibration conditions changed")
                 scores.append(measurement(report, config, metric, direction)["score"])

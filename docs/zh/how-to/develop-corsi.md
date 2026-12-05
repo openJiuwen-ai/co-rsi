@@ -35,9 +35,10 @@ src/corsi/
 ├── contracts/interfaces.py             # 各阶段接口
 ├── kernel/registry.py                  # Operator 短名注册
 └── orchestration/                      # Recipe 装配和受管阶段调用
-tests/library/
+tests/unit_tests/library/
 ├── common/                             # 通用策略测试
-└── algorithms/gepa/                    # GEPA 策略与编排测试
+└── algorithms/gepa/                    # GEPA 策略测试
+tests/system_tests/library/algorithms/gepa/ # GEPA 演进与恢复
 ```
 
 ### 1.1 先确定策略与流程的分工

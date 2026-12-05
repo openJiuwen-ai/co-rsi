@@ -33,7 +33,7 @@ index 中的错误实验须在导航明示，并使命令返回 1。
 
 实验目录、首页、资源差异、CSV 及配对规则由[运行视图设计](../designs/D-20261109-run-views/design.md)维护。页面从 Archive 派生，不能作为第二份运行事实或 Worker 反馈。
 
-配对核验入口为 [verify_experiment_pair.py](../../../tools/verify_experiment_pair.py)，其输出不改变公共 CLI 的返回契约。
+配对核验入口为 [verify_experiment_pair.py](../../../src/corsi/reports/verify_experiment_pair.py)，其输出不改变公共 CLI 的返回契约。
 
 自动对比按同批次、同benchmark分组，基线必须唯一，分别与同组各演进实验配对；复用experiment_comparison的配对输入检查，核验配置、成员、Task配置、初始资源及归档初始快照。要求正常终态、一次所选版本完整Test、可比执行模式（允许独立零演进基线对完整演进）和账本中唯一且一致的实际Task模型身份；否则只显示不可比原因，不计算差值。通过后显示主指标百分点差值，明确为单次观察，不声称稳定收益。迁移不自动算常规演进收益，保留显式source-run核验工具。批次刷新对每个实验只读取一次公开运行报告，阅读页和比较使用同一已提交前缀；不以派生JSON替代Archive，也不改变summarize/index的CLI返回字段。
 
@@ -41,7 +41,7 @@ index 中的错误实验须在导航明示，并使命令返回 1。
 
 报告刷新按一次已提交归档读取边界重建页面与结果，读取或发布失败时可显式重试刷新，运行记录保持只读。尾部不完整时仅展示已提交前缀；无法读取时返回 `report_error` 并标明暂无可信最终成绩。历史实验的 `reports/summary.md` 链接由刷新保留并指向当前实验首页。人工维护的 README 保留，生成内容写到受管理的 `EXPERIMENT.md`。
 
-Experiment 的 run/evaluate 在 `RunSession` 关闭且最终派生报告发布之后，才写 `logs/last-command.json` 的 `completed`。发布抛错时该阶段标记 `failed`。阶段标记表示命令阶段结束；调用方仍核对退出码、`report_error` 和需要时的 `final_complete` 来判断是否有可用最终成绩。失败或取消后的报告刷新尽力完成，不能替代原失败。 [发布顺序回归](../../../tests/integration/experiments/test_experiment_output.py) · [相关设计](../designs/D-20261109-run-views/design.md)
+Experiment 的 run/evaluate 在 `RunSession` 关闭且最终派生报告发布之后，才写 `logs/last-command.json` 的 `completed`。发布抛错时该阶段标记 `failed`。阶段标记表示命令阶段结束；调用方仍核对退出码、`report_error` 和需要时的 `final_complete` 来判断是否有可用最终成绩。失败或取消后的报告刷新尽力完成，不能替代原失败。 [发布顺序回归](../../../tests/system_tests/run/experiments/test_experiment_output.py) · [相关设计](../designs/D-20261109-run-views/design.md)
 
 ## 运行进度
 

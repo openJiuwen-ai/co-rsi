@@ -10,7 +10,7 @@ modules:
 files:
 - plugins/rsi-lab/tools/rsi_lab_core.py
 - src/corsi/views/records.py
-- tests/plugins/rsi_lab/test_rsi_lab.py
+- tests/unit_tests/plugins/rsi_lab/test_rsi_lab.py
 sources:
 - id: B_20261126_1033_lazy-run-detail
   author: guoyork
@@ -62,7 +62,7 @@ flowchart LR
 | 改后完整首次详情/再次详情 | 7.706 秒 / 0.525 秒 | 首次包含替换旧大镜像，不能直接与单独 summary 耗时比较 |
 | 概览首生成/内存命中/磁盘命中 | 1.1588 / 0.0004 / 0.0191 秒 | 原现场 56 项实验中展示 5 项 |
 
-[当前测试](../../../tests/plugins/rsi_lab/test_rsi_lab.py)可核对 `test_light_detail_skips_inputs_and_caches_unchanged_archive`、`test_call_record_is_lazy_bounded_and_checks_archive_digest`、`test_stale_overview_refreshes_once_and_cannot_restore_deleted_cache` 等行为。它们验证读取量边界、身份和竞态，不替代旧现场的性能重测、浏览器视觉验收或真实 Docker 验收。
+[当前测试](../../../tests/unit_tests/plugins/rsi_lab/test_rsi_lab.py)可核对 `test_light_detail_skips_inputs_and_caches_unchanged_archive`、`test_call_record_is_lazy_bounded_and_checks_archive_digest`、`test_stale_overview_refreshes_once_and_cannot_restore_deleted_cache` 等行为。它们验证读取量边界、身份和竞态，不替代旧现场的性能重测、浏览器视觉验收或真实 Docker 验收。
 
 原容器缺少摘要辅助能力时仍有首次复制兼容路径；后续若变更归档结构或原生用量来源，应同时核对摘要依赖和缓存失效条件。
 

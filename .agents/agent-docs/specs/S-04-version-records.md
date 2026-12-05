@@ -148,7 +148,7 @@ CandidateTree 保留按角色索引的 stages 摘要，并以 call_schema_versio
 | 查询失败历史或过滤基础设施失败 | 原始记录均保留，过滤只影响查询结果 |
 | 尝试无终态记录 | 返回未结束的记录状态，不判断进程或恢复运行 |
 
-验证入口：[test_archive.py](../../../tests/substrate/test_archive.py)。
+验证入口：[test_archive.py](../../../tests/unit_tests/substrate/test_archive.py)。
 
 ## 7. 统一正式事件入口与分页补读
 
@@ -162,7 +162,7 @@ CandidateTree 保留按角色索引的 stages 摘要，并以 call_schema_versio
 
 `Archive.read_after(sequence=0, limit=100)` 返回 sequence 严格大于游标的有界页，按存储顺序排列，只复制该页。`RunEvents.read_events(EventCursor, limit=100)` 返回 `(records, next_cursor)`；游标包含 run_id、stream=archive 和 sequence，不能跨运行或流使用。sequence 为非负整数，limit 为正整数，布尔值无效；空页保留原游标。read_events 可按 call_id、execution_id 过滤，游标仍按扫描的存储位置推进；过滤后的空页不代表流结束。query_events 返回按身份过滤的基础记录，不维护消费进度或统计。
 
-管理查询对旧记录仅在返回副本补充 schema_version=1、source=legacy 和 observed_at=occurred_at。该时间为兼容回退值，不代表历史接收时间已知。此接口不进入算法历史，不改变 Test、手动评估和 Gate 的过滤规则。过程流接收、存储与基础读取契约见 S-14；正式补读不依赖通知。验证入口为 `tests/substrate/test_run_events.py`。
+管理查询对旧记录仅在返回副本补充 schema_version=1、source=legacy 和 observed_at=occurred_at。该时间为兼容回退值，不代表历史接收时间已知。此接口不进入算法历史，不改变 Test、手动评估和 Gate 的过滤规则。过程流接收、存储与基础读取契约见 S-14；正式补读不依赖通知。验证入口为 `tests/unit_tests/substrate/test_run_events.py`。
 
 ### 7.3 完整调用终态
 

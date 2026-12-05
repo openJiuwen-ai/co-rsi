@@ -8,7 +8,7 @@ modules:
 - cannbench
 files:
 - src/corsi/adapters/benchmarks/cannbench/profiling.py
-- tests/integration/pipelines/test_cannbench_product.py
+- tests/system_tests/examples/cannbench_operator/test_cannbench_product.py
 status: frozen
 sources:
 - id: B_20261127_1214_cannbench-probe-summary-python-isolation
@@ -32,7 +32,7 @@ CANNBench 单用例探针运行 `run_evaluation.sh` 后，汇总器用验证端�
 
 ## 验证范围
 
-历史修复通过[探针到交付的集成测试](../../../tests/integration/pipelines/test_cannbench_product.py)中的 `test_generic_loop_accepts_rejects_and_resumes_without_replaying_diagnosis` 复验。该用例执行真实探针和汇总入口，评分脚本使用本地替身，检查最终源码回执、晋升及拒绝、恢复复用诊断。真实 NPU 和远程验证机需要对应环境复验。
+历史修复通过[探针到交付的集成测试](../../../tests/system_tests/examples/cannbench_operator/test_cannbench_product.py)中的 `test_generic_loop_accepts_rejects_and_resumes_without_replaying_diagnosis` 复验。该用例执行真实探针和汇总入口，评分脚本使用本地替身，检查最终源码回执、晋升及拒绝、恢复复用诊断。真实 NPU 和远程验证机需要对应环境复验。
 
 ## 来源与署名
 

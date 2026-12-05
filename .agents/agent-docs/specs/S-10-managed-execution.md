@@ -18,13 +18,13 @@ files:
 - src/corsi/kernel/scheduling.py
 - src/corsi/kernel/execution/process_scope.py
 - src/corsi/kernel/execution/worker_events.py
-- tests/kernel/test_worker_events.py
+- tests/unit_tests/kernel/test_worker_events.py
 - src/corsi/adapters/workers/agentic/cli.py
 - src/corsi/substrate/sandbox/experiment_broker.py
 - src/corsi/adapters/shared/broker_task.py
 - config/broker.yaml
 - src/corsi/substrate/sandbox/local_broker.py
-- tests/integration/sandbox/test_experiment_broker.py
+- tests/system_tests/substrate/sandbox/test_experiment_broker.py
 updated: '2026-12-02'
 ---
 
@@ -86,7 +86,7 @@ ProcessExecutor 管理所属执行及其后台子进程的生命周期，保存�
 
 请求与载荷约束见[沙箱 S-28](S-28-profiles-and-payloads.md)，资源身份及恢复见[沙箱 S-31](S-31-broker-lifecycle.md)。
 
-从源码检出自动准备镜像时，Broker 将 `src/`、`library/`、`adapters/`、`config/` 和 `examples/` 下经过筛选的常规文件复制到临时 Docker 构建上下文，并加入 `pyproject.toml`、`uv.lock`、`LICENSE`、`Third_Party_Open_Source_Software_Notice.txt`、`.dockerignore`、`containers/agents/Dockerfile` 和 `tools/verify_experiment_pair.py`。上下文排除文档、插件、测试、研究实验目录、本地凭据和缓存。必需入口缺失或类型不符时报告相对路径。Broker 按相对路径、文件权限和内容计算摘要，并在构建前核对临时副本；根许可文件变化也改变镜像身份。通过 wheel 安装时使用发布镜像的查找方式。已有运行恢复依据归档的镜像身份。
+从源码检出自动准备镜像时，Broker 将 `src/`、`library/`、`adapters/`、`config/` 和 `examples/` 下经过筛选的常规文件复制到临时 Docker 构建上下文，并加入 `pyproject.toml`、`uv.lock`、`LICENSE`、`Third_Party_Open_Source_Software_Notice.txt`、`.dockerignore` 和 `containers/agents/Dockerfile`。上下文排除文档、插件、测试、研究实验目录、本地凭据和缓存。必需入口缺失或类型不符时报告相对路径。Broker 按相对路径、文件权限和内容计算摘要，并在构建前核对临时副本；根许可文件变化也改变镜像身份。通过 wheel 安装时使用发布镜像的查找方式。已有运行恢复依据归档的镜像身份。
 
 ### 3.5 公共模型网关（目标契约）
 
@@ -157,7 +157,7 @@ Broker 重试与清理/审计交接见[沙箱 S-31](S-31-broker-lifecycle.md)。
 
 技术实现见 [持久化执行与中断恢复方案（当前设计）](../designs/D-20261105-kernel-runtime/design.md)。验证需要真实进程：超时或取消后所属执行结束；主进程退出后后台子进程仍能回收；调度者退出后的完整结果可以查询复用；缺少结束确认时阻止重执行和清理；同身份不同请求被拒绝。
 
-验证入口为 [执行器行为测试](../../../tests/kernel/test_execution.py)、[内核恢复测试](../../../tests/integration/recovery/test_kernel_runtime.py) 与 [test_evaluation_resume.py](../../../tests/integration/recovery/test_evaluation_resume.py)。测试执行记录单独保存。
+验证入口为 [执行器行为测试](../../../tests/unit_tests/kernel/test_execution.py)、[内核恢复测试](../../../tests/system_tests/kernel/recovery/test_kernel_runtime.py) 与 [test_evaluation_resume.py](../../../tests/unit_tests/substrate/test_evaluation_resume.py)。测试执行记录单独保存。
 
 沙箱的载荷、资源归属、网络隔离和真实容器验证入口见[沙箱 S-28](S-28-profiles-and-payloads.md#4-验证入口)及 [S-31](S-31-broker-lifecycle.md#5-验证入口)。旧 SB-01–SB-10 是原设计的验收计划，不能据此声称 restricted 已实现或全部 Task 零挂载。
 
@@ -176,7 +176,7 @@ Rollout 算子实际退出并取得结束证明后释放其执行额度。尚在
 
 新格式请求显式携带 run_id、call_id、execution_id 和适用的 trace_id、span_id、parent_span_id。执行重试沿用逻辑调用与 trace 身份，使用独立 execution_id 和执行 Span。Worker 在自身执行目录保存过程事件；执行器在轮询中持续收集，成功、失败、取消和恢复时共用最后收集；收集不依赖正常结果文件。主进程按已保存请求逐字段核对执行上下文后接收，不接受 Worker 通过过程事件提交正式事实。源文件传输位置在目标写入并刷新成功后推进，重读保留 record_id，身份冲突指出具体 execution_id。模型与工具子操作以其调用身份关联执行，不向算法历史开放管理轨迹。
 
-ProcessExecutor.execute 保留同步接口；iterate 为协调者提供可推进的执行周期。关闭周期会关闭原父存活通道并等待监督者清理，不能用 Future 完成或 Worker PID 消失代替已有结束证明。真实并发和探测入口为 `tests/integration/runtime/test_durable_concurrency.py`，进程退出与续跑入口为 `tests/integration/recovery/test_durable_concurrency.py`。
+ProcessExecutor.execute 保留同步接口；iterate 为协调者提供可推进的执行周期。关闭周期会关闭原父存活通道并等待监督者清理，不能用 Future 完成或 Worker PID 消失代替已有结束证明。真实并发和探测入口为 `tests/unit_tests/kernel/test_durable_concurrency.py`，进程退出与续跑入口为 `tests/unit_tests/kernel/test_durable_concurrency_recovery.py`。
 
 进程组信号与成员退出竞争时，PermissionError 只有在完整观测确认无存活成员后才可跳过该次信号；直接子进程回收和两次空观察仍需完成。信号后仍有活成员时继续核对至原清理期限，未确认不得替代执行。问题与回归证据见 B_20261117_1543_killpg-exit-race。
 

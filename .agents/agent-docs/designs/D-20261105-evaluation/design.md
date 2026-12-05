@@ -55,7 +55,7 @@ Benchmark 的当前接入职责、任务准备与评分绑定已由[Benchmark �
 3. 可重试失败先核对旧执行结束状态，再按对应阶段恢复计数和延迟。grade 重试复用已保存的输出；execute 失败依可重试性决定是否重派。取消、预算、执行不确定和重试耗尽保留各自状态。
 4. 汇总记录计划数、实际覆盖和失败计分，并保留完成性。Diagnose 与 Gate 消费各自的反馈投影。一次评分失败可以生成可解释的报告，只有满足适用的可比性与完成条件才用于准入。
 
-[评估器](../../../../src/corsi/substrate/evaluation/evaluator.py) · [受管评估](../../../../src/corsi/kernel/evaluation/managed.py) · [单题恢复测试](../../../../tests/kernel/evaluation/test_evaluation_recovery.py)
+[评估器](../../../../src/corsi/substrate/evaluation/evaluator.py) · [受管评估](../../../../src/corsi/kernel/evaluation/managed.py) · [单题恢复测试](../../../../tests/unit_tests/kernel/evaluation/test_evaluation_recovery.py)
 
 ## 结果复用、探测与成对比较
 

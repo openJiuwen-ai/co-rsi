@@ -5,7 +5,7 @@ description: 在 CO-RSI 中准备、运行或恢复 baseline/evolution/transfer 
 
 # CO-RSI 实验运行
 
-先辨认请求是新实验、原运行恢复还是只读报告。定位目标仓库 CORSI_ROOT 及其 Python 环境。新建或恢复运行时读取本 Skill 的[配置与执行规则](references/runtime-rules.md)；启动与解释结果时读取[运行检查](references/run-checklist.md)。常规运行所需说明全部位于本目录。新增或修复适配器属于开发任务；环境中可用时交给 corsi-adapter。通过 WorkSwarm 操作 RSI Lab 时使用插件入口，本 Skill 负责仓库中的 CLI 运行。
+先辨认请求是新实验、原运行恢复还是只读报告。使用当前 CO-RSI 仓库（CORSI_ROOT）的 Python 环境。新建或恢复运行时读取本 Skill 的[配置与执行规则](references/runtime-rules.md)；启动与解释结果时读取[运行检查](references/run-checklist.md)。新增或修复适配器时使用 [corsi-adapter](../corsi-adapter/SKILL.md)。通过 WorkSwarm 操作 RSI Lab 时使用插件入口，本 Skill 负责仓库中的 CLI 运行。
 
 ## 工作边界
 

@@ -16,8 +16,8 @@ files:
 - plugins/rsi-lab/frontend/dist/app.js
 - src/corsi/views/records.py
 - src/corsi/run/experiment_run.py
-- tests/plugins/rsi_lab/test_rsi_lab.py
-- tests/plugins/rsi_lab/test_external_run_control.py
+- tests/unit_tests/plugins/rsi_lab/test_rsi_lab.py
+- tests/unit_tests/plugins/rsi_lab/test_external_run_control.py
 ---
 
 # RSI Lab 作业运行与控制规约

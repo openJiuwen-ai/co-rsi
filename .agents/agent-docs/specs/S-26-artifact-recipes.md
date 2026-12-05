@@ -80,7 +80,7 @@ artifact_single 是通用单体产物方法。manifest 可通过 method_operator
 
 Paper 正式 Recipe 绑定 `artifact_diagnoser`、`artifact_patch`、`task_function_filter` 和 `task_function_gate`。选择通用单体 Agent 方法时，诊断和优化使用受管 Agent 协议，继续按同一任务 Filter、Gate 和 Benchmark 验证。生成配置把 `orchestrator.operators.filter.config.parameters.cache_dir` 指向本次运行的缓存，论文预览读取同一配置。已有预览可读取旧配方的平铺缓存字段。 [论文优化与裁决规约](S-23-paper-refinement.md)
 
-目录查询在 Windows 宿主也须能加载 Harness 配置、编排元数据及方法范围；POSIX 锁与运行迁移依赖仅在执行相应能力时导入。配置查询不代表宿主支持 POSIX 受管执行，真实运行仍由 Linux 容器承担。[目录可移植性回归](../../../tests/plugins/rsi_lab/test_catalog_portability.py)中的 `test_harness_templates_and_method_availability_without_fcntl` 检查缺少 POSIX 锁模块时仍可查询模板和方法。
+目录查询在 Windows 宿主也须能加载 Harness 配置、编排元数据及方法范围；POSIX 锁与运行迁移依赖仅在执行相应能力时导入。配置查询不代表宿主支持 POSIX 受管执行，真实运行仍由 Linux 容器承担。[目录可移植性回归](../../../tests/unit_tests/plugins/rsi_lab/test_catalog_portability.py)中的 `test_harness_templates_and_method_availability_without_fcntl` 检查缺少 POSIX 锁模块时仍可查询模板和方法。
 
 ## 同方法与任务运行环境
 

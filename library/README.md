@@ -84,7 +84,7 @@ model_config = {
 
 Benchmark 对零分表示失败的指标声明 `zero_is_failure: true`，缺失判分默认补 0。其他指标显式提供 `failure_scores`，例如耗时指标使用适当的有限惩罚值。失败规则参与评估身份；报告中 `score_source`、`failure_scored`、原始状态与实际判分覆盖率共同说明正式分数的来源。报告完整性不解除预算、取消和固定截止时间限制。
 
-在项目根目录运行 `uv run pytest tests/integration/pipelines/test_basic_operator_pipeline.py tests/library/common/operators/rollout/test_epoch_training.py tests/integration/recovery/test_pipeline_commit.py` 可验证基础策略及离线完整链路。测试使用确定性模型替身和真实 POSIX 受管子进程，包含响应复用、调用计量、失败批次、预算停止和晋升恢复；不证明真实模型的修改质量或真实服务可用性。提示词参考固定版本 [RSIHub A-Evolve](https://github.com/simple-agent-lab/RSIHub/blob/d6554299c58bf0fe2db04ddda0277f9db67ea680/library/operators/mutate/aevolve.py) 的证据组织和工作区边界，本实现采用单次 JSON 文件操作协议，不启动其工具循环。
+在项目根目录运行 `uv run pytest tests/system_tests/library/common/orchestrators/test_basic_operator_pipeline.py tests/unit_tests/library/common/operators/rollout/test_epoch_training.py tests/system_tests/kernel/recovery/test_pipeline_commit.py` 可验证基础策略及离线完整链路。测试使用确定性模型替身和真实 POSIX 受管子进程，包含响应复用、调用计量、失败批次、预算停止和晋升恢复；不证明真实模型的修改质量或真实服务可用性。提示词参考固定版本 [RSIHub A-Evolve](https://github.com/simple-agent-lab/RSIHub/blob/d6554299c58bf0fe2db04ddda0277f9db67ea680/library/operators/mutate/aevolve.py) 的证据组织和工作区边界，本实现采用单次 JSON 文件操作协议，不启动其工具循环。
 
 2026-11-05 的真实模型冒烟验证使用公开要求“返回整数 2”的合成函数：模型将返回值从 1 改为 2，Validation 分数从 0 提升至 1，完成晋升及 Test 审计；重复进入已结束运行未再次调用模型。该次记录 1 次调用、1174 Token，费用估算不完整。它验证模型接入与最小闭环，不验证真实项目优化质量、独立泛化能力或真实请求下的异常恢复。
 
@@ -114,7 +114,7 @@ select = registry.resolve("select", "greedy_best")
 
 快筛在同父本、同 Train 条件下检查重复修改，然后按固定种子选取当前 Rollout 批次中的任务进行父子评估。`syntax_check` 明确控制是否编译检查。Gate 要求主指标增益、保持率和目标成本上限全部满足；同题全部重复测量成功才算已解，父本无已解题时保持率取 1。缺失或失败计分成本会明确失败，不当作零。
 
-离线完整运行和恢复的入口分别为 `tests/integration/pipelines/test_advanced_operators.py` 与 `tests/integration/recovery/test_advanced_pipeline.py`。该测试通过公共 Recipe API、真实受管子进程和确定性模型完成链路，独立核对 Target 执行次数与模型用量；不代表真实模型收益或真实服务验收。
+离线完整运行和恢复的入口分别为 `tests/system_tests/library/common/orchestrators/test_advanced_operators.py` 与 `tests/system_tests/kernel/recovery/test_advanced_pipeline.py`。该测试通过公共 Recipe API、真实受管子进程和确定性模型完成链路，独立核对 Target 执行次数与模型用量；不代表真实模型收益或真实服务验收。
 
 ## 显式连续会话 Optimize
 

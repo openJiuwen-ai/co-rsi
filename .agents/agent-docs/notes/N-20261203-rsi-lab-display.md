@@ -10,7 +10,7 @@ files:
 - plugins/rsi-lab/tools/rsi_lab_core.py
 - src/corsi/views/records.py
 - tests/plugins/rsi_lab/rsi_lab_frontend.cjs
-- tests/plugins/rsi_lab/test_rsi_lab.py
+- tests/unit_tests/plugins/rsi_lab/test_rsi_lab.py
 ---
 
 # 插件展示为何绑定正式轮次和保留版本

@@ -118,7 +118,7 @@ sequenceDiagram
 - [S-31 Broker 生命周期](../../specs/S-31-broker-lifecycle.md)：身份、有限操作、资源清理、审计与流结算。
 - [执行收尾窗口 N](../../notes/N-20261118-independent-cleanup-windows.md)：相邻执行监督器的失败经验，归属 managed-execution，不归入沙箱业务。
 
-本设计沿用[原沙箱设计](design.md)的作者与职责依据，并以当前源码核对机制。[Broker 测试](../../../../tests/substrate/test_sandbox_broker.py)使用 Engine 替身验证协议和归属，[Docker 集成测试](../../../../tests/integration/sandbox/test_sandbox_docker.py)承担真实隔离检查。前者通过不等于后者已验收。
+本设计沿用[原沙箱设计](design.md)的作者与职责依据，并以当前源码核对机制。[Broker 测试](../../../../tests/unit_tests/substrate/test_sandbox_broker.py)使用 Engine 替身验证协议和归属，[Docker 集成测试](../../../../tests/system_tests/substrate/sandbox/test_sandbox_docker.py)承担真实隔离检查。前者通过不等于后者已验收。
 
 ## 行为契约与经验
 

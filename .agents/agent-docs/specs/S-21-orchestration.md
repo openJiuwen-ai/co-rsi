@@ -17,7 +17,7 @@ files:
 - library/algorithms/ace/orchestrator.py
 - library/algorithms/ahe/orchestrator.py
 - library/common/orchestrators/artifact_group.py
-- tests/integration/pipelines/test_artifact_group.py
+- tests/system_tests/library/common/orchestrators/test_artifact_group.py
 - src/corsi/kernel/scheduling.py
 - src/corsi/orchestration/recipe.py
 - src/corsi/run/native_methods.py
@@ -87,7 +87,7 @@ Optimize 通过候选工作区接口写入独立副本。框架按冻结的 `wor
 
 ## 4 验证入口
 
-`tests/integration/runtime/test_kernel_runtime.py` 与 `tests/integration/recovery/test_kernel_runtime.py` 从实际 Kernel 入口检查六步执行、终态复用、进程中断恢复、运行锁、超时、计量和晋升提交。这些用例同时检查 Kernel 到默认编排的接线，具体运行结果维护在实施记录。
+`tests/system_tests/kernel/test_kernel_runtime.py` 与 `tests/system_tests/kernel/recovery/test_kernel_runtime.py` 从实际 Kernel 入口检查六步执行、终态复用、进程中断恢复、运行锁、超时、计量和晋升提交。这些用例同时检查 Kernel 到默认编排的接线，具体运行结果维护在实施记录。
 
 ## 5 受管调用身份与批量结果
 
@@ -95,7 +95,7 @@ OrchestrationRuntime 已提供 call、map、load_state 和 save_state。BoundOpe
 
 call 在执行前检查尝试已开始，并保存调用标识、输入及实现身份。同一标识对应不同输入时报冲突，已提交结果可复用。输入字典的键顺序不影响身份，列表顺序、元组和模型类型仍参与身份比较。map 按冻结计划调度并按输入顺序返回 CallResult（默认并发度为 1）；普通执行或输出错误保存在对应结果中，并记录独立调用的失败事实，预算及运行级异常继续传播。批量长度不匹配、重复标识及保留前缀标识在执行前拒绝。每次 Optimize 按逻辑调用键创建独立工作区，至多返回一个候选；内容相同的候选可以拥有相同快照身份，调用与工作区仍相互独立。
 
-save_state 以独立键保存状态，读取返回反序列化内容；同一键不同内容拒绝。新的进度使用新键，不能覆盖已有推进决定。调用与角色在候选树中的投影见 [S-04](S-04-version-records.md)。行为验证入口为 tests/orchestration/test_call_contracts.py。
+save_state 以独立键保存状态，读取返回反序列化内容；同一键不同内容拒绝。新的进度使用新键，不能覆盖已有推进决定。调用与角色在候选树中的投影见 [S-04](S-04-version-records.md)。行为验证入口为 tests/unit_tests/orchestration/test_call_contracts.py。
 
 
 ## 6 默认流程的验证与采用
@@ -158,7 +158,7 @@ BoundOperator.complete 是逻辑调用的一部分。算子阶段结果已经保
 
 ### 12.2 调度与兼容
 
-map 在完成时立即保存单项结果，其他项继续推进，返回顺序始终与冻结计划一致。新格式 call 和 map 共用 Coordinator 路径；旧运行按保存的格式版本保持串行兼容，不接受新批次参数升级旧计划。真实验收入口为 tests/integration/runtime/test_durable_concurrency.py 与 tests/integration/recovery/test_durable_concurrency.py，覆盖错序完成、两层额度、批次中断、Rollout 后处理、预算、取消、固定 deadline 与结束未知。
+map 在完成时立即保存单项结果，其他项继续推进，返回顺序始终与冻结计划一致。新格式 call 和 map 共用 Coordinator 路径；旧运行按保存的格式版本保持串行兼容，不接受新批次参数升级旧计划。真实验收入口为 tests/unit_tests/kernel/test_durable_concurrency.py 与 tests/unit_tests/kernel/test_durable_concurrency_recovery.py，覆盖错序完成、两层额度、批次中断、Rollout 后处理、预算、取消、固定 deadline 与结束未知。
 
 批次完成后，batch:<batch_key>:result 只保存有序调用 key 与状态，不复制每项业务结果，也不计算或保存批次耗时投影。已有批次结果中的历史时间字段保持原样读取，恢复仅核对 key 与状态。正式调用和执行事实保留原时间；统计口径与展示留待后续设计。
 
@@ -172,7 +172,7 @@ map 在完成时立即保存单项结果，其他项继续推进，返回顺序�
 
 编排器用受管 `runtime.map` 安排角色 Optimize，输入同一个父阵容和各自的角色任务及历史。候选并发度受角色数、`optimization_workers` 及框架并发额度约束。每个返回的候选先校验角色文件范围，再交给 Filter。通过后，只替换本角色并沿用相同的父本对手、种子和座位计划做 Val。评价不完整或存在未评分任务时记录拒绝，跳过 Gate。其余候选交给 Gate 比较两个报告，框架提交每个角色的裁决与评估引用。 [角色输入和 Gate 契约](S-08-basic-operators.md#通用产物策略与任务知识)
 
-失败、无变化、Filter 拒绝或 Gate 未接受的角色保留父本。全部角色取得终态后，编排器请求组合接受的修改并发布本轮保留阵容。该组合是下一轮的唯一父本。正式报告按各角色取其正式对照结果，组合快照本身不产出一个额外的全局评价。恢复沿同一轮键读取冻结计划、已完成调用、评价和正式裁决。已有轮末记录时直接复用发布的阵容。 `loop.max_attempts` 规定最多执行的群体轮数，独立时限与预算仍由框架检查。 [实现](../../../library/common/orchestrators/artifact_group.py) · [同计划评价、独立晋升与中断恢复](../../../tests/integration/pipelines/test_artifact_group.py)
+失败、无变化、Filter 拒绝或 Gate 未接受的角色保留父本。全部角色取得终态后，编排器请求组合接受的修改并发布本轮保留阵容。该组合是下一轮的唯一父本。正式报告按各角色取其正式对照结果，组合快照本身不产出一个额外的全局评价。恢复沿同一轮键读取冻结计划、已完成调用、评价和正式裁决。已有轮末记录时直接复用发布的阵容。 `loop.max_attempts` 规定最多执行的群体轮数，独立时限与预算仍由框架检查。 [实现](../../../library/common/orchestrators/artifact_group.py) · [同计划评价、独立晋升与中断恢复](../../../tests/system_tests/library/common/orchestrators/test_artifact_group.py)
 
 ### 11.2 调度与兼容
 

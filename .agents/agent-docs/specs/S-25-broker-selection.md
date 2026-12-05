@@ -39,4 +39,4 @@ files:
 
 ## 验证入口
 
-[选择与预算测试](../../../tests/run/test_broker_environment.py)覆盖组件启用、策略和外部服务配置；[本地服务测试](../../../tests/substrate/test_local_broker.py)覆盖 Engine、身份、复用和失败。真实 Docker 与各平台仍按实际运行环境验收，测试替身通过不代表真机通过。
+[选择与预算测试](../../../tests/unit_tests/run/test_broker_environment.py)覆盖组件启用、策略和外部服务配置；[本地服务测试](../../../tests/unit_tests/substrate/test_local_broker.py)覆盖 Engine、身份、复用和失败。真实 Docker 与各平台仍按实际运行环境验收，测试替身通过不代表真机通过。

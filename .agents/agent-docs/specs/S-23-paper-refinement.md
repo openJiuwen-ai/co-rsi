@@ -17,8 +17,8 @@ files:
 - adapters/benchmarks/paper/benchmark.py
 - adapters/benchmarks/paper/pairwise_evaluator.py
 - adapters/benchmarks/paper/judge/decision.py
-- tests/integration/pipelines/test_paper_recipe.py
-- tests/examples/paper_refinement/test_admission.py
+- tests/system_tests/examples/paper_refinement/test_paper_recipe.py
+- tests/unit_tests/examples/paper_refinement/test_admission.py
 ---
 
 
@@ -67,7 +67,7 @@ Train 用章节级 General 反馈；Gate 用同条件的父稿和候选正式 L1
 
 已安装 wheel 包含正式配方、`seed/` 中的初稿及公开证据、任务函数和 LaTeX 构建代码。显式旧 Paper 算子引用在新建运行装配时转换为通用绑定。冻结旧绑定的运行可读取归档，继续执行需要原版本。
 
-交付从报告中的 `selected_version` 读取框架提交的选中快照。归档也保留未接受的候选、尝试终态和裁决理由。RSI Lab 通过 [产物模板](S-26-artifact-recipes.md) 启动并导出该版本。验证入口包括 [论文闭环](../../../tests/integration/pipelines/test_paper_recipe.py)、[Gate 原因码](../../../tests/examples/paper_refinement/test_admission.py) 和 [双向比较及缓存](../../../tests/adapters/benchmarks/paper/judge/test_judge_pairwise.py)。
+交付从报告中的 `selected_version` 读取框架提交的选中快照。归档也保留未接受的候选、尝试终态和裁决理由。RSI Lab 通过 [产物模板](S-26-artifact-recipes.md) 启动并导出该版本。验证入口包括 [论文闭环](../../../tests/system_tests/examples/paper_refinement/test_paper_recipe.py)、[Gate 原因码](../../../tests/unit_tests/examples/paper_refinement/test_admission.py) 和 [双向比较及缓存](../../../tests/unit_tests/adapters/benchmarks/paper/judge/test_judge_pairwise.py)。
 
 ## 5. 候选差异与构建产物
 

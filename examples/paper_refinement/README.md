@@ -204,7 +204,7 @@ L2 的五类结果：
 
 ## 7. 实现与验证状态
 
-修改评分协议或 Judge 后，可用 [Paper Benchmark 测试](../../tests/adapters/benchmarks/paper/test_benchmark.py) 核对评分和重评用量，再用 [成对裁判缓存测试](../../tests/adapters/benchmarks/paper/judge/test_judge_pairwise.py) 检查缓存命中和恢复。
+修改评分协议或 Judge 后，可用 [Paper Benchmark 测试](../../tests/unit_tests/adapters/benchmarks/paper/test_benchmark.py) 核对评分和重评用量，再用 [成对裁判缓存测试](../../tests/unit_tests/adapters/benchmarks/paper/judge/test_judge_pairwise.py) 检查缓存命中和恢复。
 
 | 项 | 状态 |
 |---|---|

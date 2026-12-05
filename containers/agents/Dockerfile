@@ -16,7 +16,6 @@ COPY src ./src
 COPY library ./library
 COPY adapters ./adapters
 COPY config ./config
-COPY tools/verify_experiment_pair.py ./tools/verify_experiment_pair.py
 COPY examples/searchqa_harness/*.yaml ./examples/searchqa_harness/
 COPY examples/hello_world ./examples/hello_world/
 RUN --mount=type=bind,source=examples,target=/opt/corsi-build/examples,readonly \

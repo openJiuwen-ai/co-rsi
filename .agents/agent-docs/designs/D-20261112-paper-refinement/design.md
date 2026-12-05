@@ -68,7 +68,7 @@ case-0 的 main.tex、sections/*.tex、refs.bib 和 evidence/ 进入根快照。
 
 **L2 双向盲评裁决。** 配置成对端口且 L1 通过后，Judge 对父稿和候选去标识、交换呈现顺序做两次比较，再映射回版本。双向盲评判断裁判更偏好哪一稿。候选胜出时接受，父稿胜出时记录 `reject:parent_win`，平局按 `accept_tie` 决定。双向比较发生位置冲突或输出无效时，分别记录 `abstain:position_conflict`、`abstain:invalid`。弃权表示裁判无法可靠选择，也会阻止晋升。评分与比较的缓存及用量归评估维护，Gate 消费裁判报告并记录裁决。 [Benchmark](../../../../src/corsi/adapters/benchmarks/paper/benchmark.py) · [成对评估](../../../../src/corsi/adapters/benchmarks/paper/pairwise_evaluator.py) · [裁决](../../../../src/corsi/adapters/benchmarks/paper/judge/decision.py) · [评估设计](../D-20261105-evaluation/design.md)
 
-验收以 case-0 为输入，检查越权或编译失败候选在 L0 停止，L1 未通过时跳过 L2，并核对双向冲突、无效比较和父稿胜出的归档原因各自准确。交付从归档读取 selected_version 和初始、候选快照，可按版本对比文件；产品模板如何生成与启动由 RSI Lab 主设计维护。 [集成测试](../../../../tests/integration/pipelines/test_paper_recipe.py) · [产品入口](../D-20261123-rsi-lab/design.md)
+验收以 case-0 为输入，检查越权或编译失败候选在 L0 停止，L1 未通过时跳过 L2，并核对双向冲突、无效比较和父稿胜出的归档原因各自准确。交付从归档读取 selected_version 和初始、候选快照，可按版本对比文件；产品模板如何生成与启动由 RSI Lab 主设计维护。 [集成测试](../../../../tests/system_tests/examples/paper_refinement/test_paper_recipe.py) · [产品入口](../D-20261123-rsi-lab/design.md)
 
 ## 候选差异与 PDF 来源
 

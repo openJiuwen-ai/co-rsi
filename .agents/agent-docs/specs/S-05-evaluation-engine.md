@@ -13,7 +13,8 @@ files:
 - src/corsi/kernel/evaluation/managed.py
 - src/corsi/kernel/runtime.py
 - library/algorithms/ace/reflection_grading.py
-- tests/integration/recovery/test_evaluation_resume.py
+- tests/unit_tests/substrate/test_evaluation_resume.py
+- tests/unit_tests/kernel/test_durable_concurrency_recovery.py
 ---
 
 # 三分评估引擎规约
@@ -171,13 +172,13 @@ Evaluator 产生任务、评估及恢复事实，内核协调正式保存，持�
 - 产物在临时工作区清理后仍可读取；重试事实与开销完整保留，汇总样本数不因重试增加。
 - 进程中断后沿用原评估身份、计划、恢复计数和截止时间；已完成项不重跑，已有输出只补判分，已终结评估不被覆盖。
 
-验证入口：[test_evaluator.py](../../../tests/substrate/test_evaluator.py)、[test_evaluation_resume.py](../../../tests/integration/recovery/test_evaluation_resume.py)。
+验证入口：[test_evaluator.py](../../../tests/unit_tests/substrate/test_evaluator.py)、[test_evaluation_resume.py](../../../tests/unit_tests/substrate/test_evaluation_resume.py)。
 
 ## 7. 并发调用中的评估隔离
 
 单次 Evaluator 继续按已冻结任务顺序保存逐项结果；多个 Rollout 的后处理可以同时在同一协调者中推进。每个评估分别创建 ManagedEvaluation 和 Evaluator，保留独立的 evaluation_id、最后执行证据与记录器，不能在调用之间共享可变恢复状态。Target/Benchmark 的实际工作使用相同受管执行器，统一受 S-10 的执行额度约束。
 
-Rollout 后处理继续用原 `evaluation_id` 读取同一计划、任务及条件。某一题 execute 输出已提交而 grade 未完成时，确认旧执行已结束并允许继续后，用该输出继续判分；已提交的样本或终报告直接复用。执行输出缺失时按现有 execute 恢复与重试规则处理。是否继续派发受 [S-07](S-07-kernel-runtime.md#72-停止与恢复) 约束；实际执行额度由 [S-10](S-10-managed-execution.md#81-等待子调用时的额度) 管理。 [单题中断与复用测试](../../../tests/integration/recovery/test_evaluation_resume.py)
+Rollout 后处理继续用原 `evaluation_id` 读取同一计划、任务及条件。某一题 execute 输出已提交而 grade 未完成时，确认旧执行已结束并允许继续后，用该输出继续判分；已提交的样本或终报告直接复用。执行输出缺失时按现有 execute 恢复与重试规则处理。是否继续派发受 [S-07](S-07-kernel-runtime.md#72-停止与恢复) 约束；实际执行额度由 [S-10](S-10-managed-execution.md#81-等待子调用时的额度) 管理。 [单题中断与复用测试](../../../tests/unit_tests/kernel/test_durable_concurrency_recovery.py)
 
 Rollout 算子退出并确认结束后释放其执行额度，后处理中的 Target 和判分调用分别申请额度。后处理未结束时逻辑调用仍占 calls 名额，最终调用结果在整个后处理完成后保存，详见 S-21。已有完整样本、目标输出、判分和最终报告按原 evaluation_id 恢复，不因外层批次重建重新抽样或重复计分。
 

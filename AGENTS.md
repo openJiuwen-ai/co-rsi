@@ -66,14 +66,7 @@ CO-RSI 通过配方装配一次演进。Orchestrator 安排步骤，Operator 决
 
 ## 5. 测试与验证
 
-在开源仓根[安装开发依赖](docs/zh/how-to/install.md#从源码安装)，按改动选择行为测试。
-
-| 改动 | 验证入口 | 关键断言 |
-| --- | --- | --- |
-| 算法与编排 | `uv run pytest tests/integration/pipelines/test_basic_operator_pipeline.py tests/library/common/operators/rollout/test_epoch_training.py tests/integration/recovery/test_epoch_training.py` | 相同输入产生预期阶段结果，正式配方的归档记录所选实现和裁决。 |
-| Harness 与 Benchmark | `uv run pytest tests/run/test_harness_selection.py tests/run/test_benchmark_binding.py tests/reports/test_experiment_pair_conditions.py tests/adapters/workers/continuous_session/ tests/library/common/operators/optimize/test_continuous_session_mutator.py` | 所选 Harness 执行指定候选，Benchmark 按声明准备任务和评分，Worker 失败时的副作用符合约定。 |
-| CLI、插件与恢复 | `uv run pytest tests/integration/cli/test_cli.py::test_prepare_resumes_before_recipe_identity_is_published tests/plugins/rsi_lab/test_rsi_lab.py`。前端用 `node --test tests/plugins/rsi_lab/rsi_lab_frontend.cjs`。 | 用户入口选择预期配置。身份写入前中断时可用原 Recipe 继续准备，已提交步骤沿用原调用记录。 |
-| 打包与资源迁移 | `uv build` 后[在仓外安装 wheel](docs/zh/how-to/install.md#使用-pip-安装)。将 `CORSI_INSTALLED_PYTHON` 指向该环境的 Python，从源码根运行 `uv run pytest tests/integration/packaging/test_agent_package.py`。未设置该变量时，用例会跳过。 | 从已安装包加载内置案例配置和运行资源，用本地模型替身执行仓外 Recipe 并恢复。分别记录加载结果与运行终态。 |
+按[全仓测试规范](docs/testing.md)选择验证边界、编写和检视测试。用例位置、环境准备和运行命令见[测试导航](tests/README.md)。
 
 ## 6. 提交规范
 
@@ -84,13 +77,15 @@ CO-RSI 通过配方装配一次演进。Orchestrator 安排步骤，Operator 决
 
 ## AI coding 流程与文档基础设施
 
-本仓库项目级 Skill 维护在 `.agents/skills/`，按当前任务阶段读取：
+编写或修订项目级 Skill 时参考 [Google](https://geminicli.com/docs/cli/skills-best-practices/)、[OpenAI](https://developers.openai.com/blog/rethinking-skills-and-prompts-for-gpt-6-astra) 和 [Claude](https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices) 的编写指南。本地副本位于 `.agents/local/skill-authoring/`。
 
-- [corsi-coding-flow](.agents/skills/corsi-coding-flow/SKILL.md)：编码开发前必须读取的流程入口，负责需求、设计、开发、检视与交付的阶段路由。
-- [corsi-design](.agents/skills/corsi-design/SKILL.md)：分析待决设计与取舍，维护模块 D 文档，形成可交给开发的已确认方案。
-- [corsi-dev](.agents/skills/corsi-dev/SKILL.md)：落实已确认方案和目标明确的修复，执行行为验证，同步受影响的 D、S，并按长期价值维护 N。
-- [corsi-review](.agents/skills/corsi-review/SKILL.md)：只读检视工作区、提交或分支候选，核对职责边界、契约、兼容与回归证据，交接修复与复查。
-- [corsi-testing](.agents/skills/corsi-testing/SKILL.md)：需要独立转测资料时使用，负责测试范围、用例、结果与交接。
+按当前任务选择项目级 Skill。已有契约能确定职责、行为和兼容方式时，可直接开发，包括跨模块修改。 开发计划默认在对话中维护；需跨会话接续时记录在本地任务目录，用户明确要求时再入仓。
+
+- [corsi-design](.agents/skills/corsi-design/SKILL.md) 用于职责、行为契约或兼容方式尚有待决取舍的任务。
+- [corsi-dev](.agents/skills/corsi-dev/SKILL.md) 用于落实已确认的方案或目标明确的修复，验证实际行为并同步受影响的模块文档。
+- [corsi-doc-writing](.agents/skills/corsi-doc-writing/SKILL.md) 用于独立编写或核实文档，也供开发同步使用说明时参考。
+- [corsi-test](.agents/skills/corsi-test/SKILL.md) 用于编写和审查 Python 测试、诊断可靠性或耗时问题，以及按行为和交接边界选择 UT/ST。
+- [corsi-review](.agents/skills/corsi-review/SKILL.md) 用于只读检视工作区、提交或分支。实现偏离契约时交回开发，修复后复查；预期行为仍有待决定时交回设计。
 
 **静态检查与格式化**：检视保持只读。开发时可对受影响的代码运行静态检查和格式检查，格式化或自动修复仅限本次改动；工具无法限定范围时，先检查，再定向修改。
 

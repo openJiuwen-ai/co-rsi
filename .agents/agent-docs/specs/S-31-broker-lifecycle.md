@@ -71,9 +71,9 @@ Task 结束后最多进行 30 秒的有界结算，回收已经派发请求的�
 
 | 检查 | 入口 |
 | --- | --- |
-| 身份冲突、创建中断、提前删除与资源归属 | [test_sandbox_broker.py](../../../tests/substrate/test_sandbox_broker.py) |
-| 清理成功但审计缺失、恢复与未知用量 | [test_sandbox_audit_recovery.py](../../../tests/substrate/test_sandbox_audit_recovery.py) |
-| 幂等操作重试及禁止重发 | [test_control_retry.py](../../../tests/substrate/sandbox/test_control_retry.py) |
-| Experiment 实际传输与结算 | [test_experiment_broker.py](../../../tests/integration/sandbox/test_experiment_broker.py) |
+| 身份冲突、创建中断、提前删除与资源归属 | [test_sandbox_broker.py](../../../tests/unit_tests/substrate/test_sandbox_broker.py) |
+| 清理成功但审计缺失、恢复与未知用量 | [test_sandbox_audit_recovery.py](../../../tests/unit_tests/substrate/test_sandbox_audit_recovery.py) |
+| 幂等操作重试及禁止重发 | [test_control_retry.py](../../../tests/unit_tests/substrate/sandbox/test_control_retry.py) |
+| Experiment 实际传输与结算 | [test_experiment_broker.py](../../../tests/system_tests/substrate/sandbox/test_experiment_broker.py) |
 
 前面三项以协议和故障构造为主；真实 Docker 与模型传输验收须单独注明环境和实际执行范围。
