@@ -62,6 +62,7 @@ async def match(request):
             request.get("development_max_decisions", 16) if request.get("development") else None
         ),
         evaluation_kind=("development" if request.get("development") else "formal"),
+        save_replay=request.get("capture") != "result",
     )
     metrics = {}
     for seat, name in enumerate(order):
@@ -90,7 +91,10 @@ async def match(request):
                 else .5 + .5 * (len(dead & other) / len(other) - len(dead & own) / len(own))
             )
             development_metrics[name + '.development_score'] = score
+    identity = {k: record[k] for k in ('seed', 'products', 'lineup', 'player_calls', 'evaluation_kind')}
     return dict(
+        identity=identity,
+        duration_ticks=len(record['events']),
         metrics=metrics,
         development_metrics=development_metrics,
         evaluation_kind=record["evaluation_kind"],

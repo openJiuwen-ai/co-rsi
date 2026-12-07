@@ -2,6 +2,7 @@
 
 import argparse
 import asyncio
+import gzip
 import json
 import os
 import sys
@@ -17,7 +18,9 @@ CONTEXT = Path(rules.__file__).parent / "context"
 
 
 def render(replay, destination):
-    data = json.loads(Path(replay).read_text(encoding="utf-8"))
+    path = Path(replay)
+    with (gzip.open(path, 'rt', encoding='utf-8') if path.suffix == '.gz' else path.open(encoding='utf-8')) as stream:
+        data = json.load(stream)
     template = (CONTEXT / "viewer.html").read_text(encoding="utf-8")
     destination = Path(destination)
     destination.parent.mkdir(parents=True, exist_ok=True)

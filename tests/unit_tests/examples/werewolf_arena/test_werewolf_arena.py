@@ -59,6 +59,11 @@ class ArenaTests(unittest.TestCase):
             publish(root / 'replay.json', record)
             self.assertEqual(len(reuse_training_history(root / 'replay.json', root / 'history',
                 products)), 1)
+            import gzip
+            compressed = root/'compressed/replay.json.gz'
+            compressed.parent.mkdir()
+            compressed.write_bytes(gzip.compress((root/'replay.json').read_bytes()))
+            self.assertEqual(len(reuse_training_history(compressed.parent, root/'compressed-history',products)),1)
             report = json.loads((root / 'history/report.json').read_text())
             self.assertFalse(report['formal_scores_reused'])
             self.assertEqual(report['kind'], 'reused_training_history')

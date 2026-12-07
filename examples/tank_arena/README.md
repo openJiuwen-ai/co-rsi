@@ -24,10 +24,11 @@ uv run python -m corsi evaluate --output logs/tank-baseline --snapshot <SNAPSHOT
 uv run python -m corsi report --output logs/tank-baseline --format json
 ```
 
-正式评测的 `task-evidence/` 为每次执行保存回放、训练轨迹、结果与进程生命周期。用已有报告定位对应对局，再转换成独立回放页面：
+正式 Validation/Test 的 `task-evidence/` 仅保存结果、身份、诊断与进程生命周期，不保存回放或训练轨迹。需要观战时，独立生成指定快照的展示局，再按返回路径转换为页面：
 
 ```sh
-uv run python -m examples.tank_arena.cli render logs/tank-baseline/task-evidence/<EXECUTION>/replay.json --output logs/tank-baseline/replay.html
+uv run python -m corsi.run.game_showcase --run-dir logs/tank-baseline --snapshot <SNAPSHOT_ID>
+uv run python -m examples.tank_arena.cli render logs/tank-baseline/game-rollouts/<SNAPSHOT_ID>/<EXECUTION>/replay.json.gz --output logs/tank-baseline/replay.html
 ```
 
 ## 群体演进与 RSI Lab

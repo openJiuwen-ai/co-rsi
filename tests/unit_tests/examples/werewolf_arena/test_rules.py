@@ -138,7 +138,8 @@ def test_six_rotations_have_equal_faction_weight(monkeypatch, tmp_path):
     winner = ['wolf']
 
     async def fake_play(plan, *args, **kwargs):
-        return dict(winner=winner[0], reason='fixture', mode='preview',
+        return dict(seed=plan['seed'], products={}, lineup=plan['lineup'], player_calls=0,
+                    winner=winner[0], reason='fixture', mode='preview',
                     evaluation_kind=kwargs['evaluation_kind'], events=[])
     monkeypatch.setattr(entry, 'play', fake_play)
 

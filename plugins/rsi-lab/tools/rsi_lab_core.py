@@ -2355,9 +2355,9 @@ if selected and all(c in '0123456789abcdef' for c in selected):
     manifests.append((p,v))
   except (OSError,ValueError): pass
  if manifests:
-  latest=max(manifests, key=lambda pair:(
-      pair[1].get('purpose')=='showcase', pair[0].stat().st_mtime_ns))[0]
-  names.update(str((latest.parent/n).relative_to(r)) for n in ('manifest.json','replay.html'))
+  latest,value=max(manifests,key=lambda pair:(pair[1].get('purpose')=='showcase',pair[0].stat().st_mtime_ns))
+  replay='replay.json.gz' if value.get('schema_version')==2 else 'replay.html'
+  names.update(str((latest.parent/n).relative_to(r)) for n in ('manifest.json',replay))
 with tarfile.open(fileobj=sys.stdout.buffer,mode='w|') as out:
  for name in sorted(names):
   p=r/name

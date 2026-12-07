@@ -38,7 +38,6 @@ sources:
   git_blob: 3f84137fd5587a013c8d9931326c581bc3cf5da0
 ---
 
-
 # 狼人杀场景设计
 
 狼人杀场景持有游戏状态和评分规则，Harness 玩家通过独立会话提交受校验动作，群体编排负责候选角色的组合与晋升。
@@ -88,3 +87,5 @@ flowchart TD
 | `B_20261125_1124_werewolf-native-startup-readiness` | guoyork | yongkang_guo@pku.edu.cn |
 
 游戏执行与回放迁移见[S-36](../../specs/S-36-games.md)和[迁移记录](../../notes/N-20261203-games-migration.md)。
+
+2026-12-07 的按用途归档保留策略见 [S-36](../../specs/S-36-games.md)，动机、实现取舍与验证范围见[游戏归档精简记录](../../notes/N-20261207-game-storage.md)。

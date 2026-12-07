@@ -1,5 +1,6 @@
 """Supervisor-only frozen opponents; the requesting player sees only its own trace."""
 
+import gzip
 import json
 import os
 import stat
@@ -213,8 +214,8 @@ class GamePracticeService:
             self.ctx.record(
                 f"private-practice-{index}", dict(role=self.role, complete=value.get("complete"))
             )
-            canonical = self.history / f"{self.ctx.call_id.replace(':', '_')}-{index}.json"
-            canonical.write_text(json.dumps(value))
+            canonical = self.history / f"{self.ctx.call_id.replace(':', '_')}-{index}.json.gz"
+            canonical.write_bytes(gzip.compress(json.dumps(value, separators=(',', ':')).encode(), mtime=0))
         return value
 
     def query(self, request, *, deadline):

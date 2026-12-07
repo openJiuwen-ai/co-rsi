@@ -42,6 +42,7 @@ class WerewolfGame(GameInterface):
             raise ValueError('Task requires the declared harness agents')
         payload = dict(
             {k: v for k, v in config.items() if k not in ("resource_directory", "resource_slots")},
+            capture=self.capture(public_input),
             development=public_input.get("evaluation_purpose") == "development",
             group=dict(seed=self.world_seed(public_input), order=order),
             cohort=public_input.get("cohort", 0),
@@ -53,7 +54,7 @@ class WerewolfGame(GameInterface):
         return [sys.executable, str(workspace / "context/tools/match.py")], payload
 
     def finish(self, output, request, evidence):
-        record = json.loads((evidence / "replay.json").read_bytes())
+        record = output.pop("identity", None) or json.loads((evidence / "replay.json").read_bytes())
         from adapters.benchmarks.games.werewolf.context.game.harness import digest
 
         expected = {p["id"]: digest(json.loads(p["source"])) for p in request["roster"]}
@@ -85,7 +86,7 @@ class WerewolfGame(GameInterface):
             output,
             complete=True,
             token_usage=usage,
-            duration_ticks=len(record["events"]),
+            duration_ticks=output.get("duration_ticks", len(record.get("events", []))),
             roster=[
                 dict(id=p["id"], source_sha256=hashlib.sha256(p["source"].encode()).hexdigest())
                 for p in request["roster"]

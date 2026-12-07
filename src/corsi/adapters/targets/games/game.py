@@ -1,9 +1,11 @@
 """A game owns physics; this adapter owns bounded execution and replay identity."""
 
 import asyncio
+import gzip
 import hashlib
 import json
 import os
+import shutil
 import time
 import uuid
 from abc import ABC, abstractmethod
@@ -54,6 +56,10 @@ class Game(ABC):
     @abstractmethod
     def finish(self, raw, request, evidence):
         raise NotImplementedError
+
+    @staticmethod
+    def capture(public_input):
+        return capture_mode(public_input)
 
     def viewer(self):
         return default_viewer()
@@ -118,7 +124,7 @@ def describe(workspace, game_id):
 
 def execution_environment():
     return {k: v for k, v in os.environ.items()
-            if k in ('PATH', 'SystemRoot', 'TEMP', 'TMP', 'HOME', 'LANG', 'CORSI_EXECUTION_SCOPES')}
+            if k.upper() in ('PATH', 'SYSTEMROOT', 'TEMP', 'TMP', 'HOME', 'LANG', 'CORSI_EXECUTION_SCOPES')}
 
 
 def default_viewer():
@@ -179,19 +185,13 @@ def publish_replay(output, evidence, directory, snapshot, task_id, *, workspace=
     replay = json.loads((evidence / 'replay.json').read_bytes())
     if output.get('player_labels'):
         replay['player_labels'] = dict(output['player_labels'])
-    template = (
-        (workspace / viewer_path).read_text(encoding='utf-8')
-        if workspace is not None and viewer_path
-        else (viewer or default_viewer)()
-    )
-    html = template.replace('__REPLAY_DATA__', json.dumps(replay).replace('<', '\\u003c'))
     destination = directory / 'game-rollouts' / snapshot / evidence.name
     destination.mkdir(parents=True)
-    payload = {'replay.json': json.dumps(replay).encode(), 'replay.html': html.encode()}
-    for name, data in payload.items():
-        (destination / name).write_bytes(data)
+    data = gzip.compress(json.dumps(replay, separators=(',', ':')).encode(), mtime=0)
+    payload = {'replay.json.gz': data}
+    (destination / 'replay.json.gz').write_bytes(data)
     manifest = dict(
-        schema_version=1,
+        schema_version=2,
         game_id=output["game_id"],
         snapshot_id=snapshot,
         task_id=task_id,
@@ -206,7 +206,10 @@ def publish_replay(output, evidence, directory, snapshot, task_id, *, workspace=
     )
     # Readers treat the manifest as the commit marker; partial exports stay invisible.
     (destination / 'manifest.json').write_text(json.dumps(manifest), encoding='utf-8')
-    return str(destination.relative_to(directory) / 'manifest.json')
+    output['rollout'] = str(destination.relative_to(directory) / 'manifest.json')
+    output['replay'] = str(destination / 'replay.json.gz')
+    archive_evidence(output, evidence, training=purpose != 'showcase')
+    return output['rollout']
 
 
 def execute_snapshot(directory, snapshot_id, task, *, play, timeout, viewer_path=None):
@@ -217,7 +220,15 @@ def execute_snapshot(directory, snapshot_id, task, *, play, timeout, viewer_path
     evidence = directory / 'task-evidence' / (key + '-' + uuid.uuid4().hex[:12])
     store = SnapshotStore(directory, FileRules(lambda _: True, 'game-task'), create=False)
     with store.materialize(store.load(snapshot_id)) as workspace:
-        output = play(workspace, evidence, task.public_input, timeout=timeout)
+        purpose = task.public_input.get('evaluation_purpose', 'evaluation')
+        capture = ('replay' if purpose == 'showcase' else 'training') if task.split == 'train' else 'result'
+        output = play(workspace, evidence, dict(task.public_input, _game_capture=capture), timeout=timeout)
+        if capture != 'result' and not output.get('invalid'):
+            split = None if purpose == 'showcase' else task.split
+            output['rollout'] = publish_replay(output, evidence, directory, snapshot_id, task.task_id,
+                workspace=workspace, viewer_path=viewer_path, split=split, purpose=purpose)
+        else:
+            archive_evidence(output, evidence, training=False)
         (evidence / "summary.json").write_text(
             json.dumps(
                 dict(
@@ -234,11 +245,28 @@ def execute_snapshot(directory, snapshot_id, task, *, play, timeout, viewer_path
         )
         if output.get('invalid'):
             return dict(status='failed', output=output, elapsed=time.monotonic() - started)
-        purpose = task.public_input.get('evaluation_purpose', 'evaluation')
-        split = None if purpose == 'showcase' else task.split
-        output['rollout'] = publish_replay(output, evidence, directory, snapshot_id, task.task_id,
-            workspace=workspace, viewer_path=viewer_path, split=split, purpose=purpose)
     token_usage = output.get('token_usage') or dict(usage=dict(input_tokens=0, output_tokens=0),
         complete=True, call_count=0, granularity='aggregate')
     return dict(status='completed', output=output, elapsed=time.monotonic() - started,
                 token_usage=token_usage)
+
+
+def capture_mode(public_input):
+    """Capture is execution metadata; scoring rules and task seeds stay frozen."""
+    return public_input.get('_game_capture',
+        'replay' if public_input.get('evaluation_purpose') == 'showcase' else 'training')
+
+
+def archive_evidence(output, evidence, *, training):
+    """Keep one compressed trace, with no references to removed scratch files."""
+    for key, name in [('replay', 'replay.json'), ('training', 'training.jsonl')]:
+        path = evidence / name
+        if key == 'training' and training and path.is_file():
+            packed = path.with_suffix(path.suffix + '.gz')
+            with path.open('rb') as source, gzip.open(packed, 'wb') as target:
+                shutil.copyfileobj(source, target)
+            output[key] = str(packed)
+        elif key != 'replay' or not output.get('rollout'):
+            output.pop(key, None)
+        path.unlink(missing_ok=True)
+

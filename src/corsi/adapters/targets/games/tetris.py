@@ -9,7 +9,7 @@ from pathlib import Path
 
 from adapters.benchmarks.games.tetris.rules import LANES, RULES, standings
 from corsi.adapters.targets.games import Game
-from corsi.adapters.targets.games.game import execute_snapshot, run_match, world_seed
+from corsi.adapters.targets.games.game import capture_mode, execute_snapshot, run_match, world_seed
 from corsi.adapters.targets.games.practice import GamePracticeService
 from corsi.substrate.configuration import fields
 
@@ -29,7 +29,8 @@ def prepare(workspace, evidence, public_input, rules):
     seed = world_seed(public_input)
     request = dict(seed=seed, roster=[dict(id=r,
         source=(workspace / f'agents/{r}/policy.mjs').read_text(encoding='utf-8')) for r in order],
-        training=True, **dict(RULES, **rules))
+        training=capture_mode(public_input) == 'training',
+        capture=capture_mode(public_input), **dict(RULES, **rules))
     return ['node', str(evidence / 'arena.mjs')], request
 
 
@@ -48,7 +49,10 @@ def finish(game, request, evidence):
         if game["invalid"]
         else standings(end, game["eliminations"], record["result"]["winnerId"])
     )
-    (evidence / 'replay.json').write_text(json.dumps(game), encoding='utf-8')
+    if request['capture'] != 'result':
+        (evidence / 'replay.json').write_text(json.dumps(game), encoding='utf-8')
+    for name in ('arena.mjs', 'policy-host.mjs', 'engine.mjs'):
+        (evidence / name).unlink(missing_ok=True)
     return dict(standings=scores, invalid=game['invalid'], replay=str(evidence / 'replay.json'),
         duration_ticks=end, complete=not bool(game['invalid']))
 
