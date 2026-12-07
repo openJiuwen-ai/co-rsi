@@ -10,6 +10,7 @@ files:
 - src/corsi/orchestration/runtime.py
 - src/corsi/orchestration/operators.py
 - library/common/orchestrators/default.py
+- library/common/orchestrators/composite.py
 - library/common/orchestrators/tree_exploration.py
 - library/algorithms/gepa/orchestrator.py
 - library/algorithms/opro/orchestrator.py
@@ -154,3 +155,7 @@ Tetris 以角色排名和存活时间为比较指标，训练方向和比赛评�
 ## 轮间配置修订
 
 运行入口验证算子、Worker 与资源补丁，内核在最外层业务轮次固定修订水位；编排器通过 runtime.rounds 进入该边界。同轮分支和轮内恢复沿用已提交组合，只有变化角色创建新状态目录；累计预算、原开始时间和已派发截止时间保持原语义。当前行为由 [S-21](../../specs/S-21-orchestration.md#16-轮间组件配置修订) 规定，状态身份与迁移取舍见 [N-20261203](../../notes/N-20261203-component-hotfix.md)。
+
+## Composite 的阶段交接
+
+Composite 为每次阶段调用创建 ScopedRuntime。阶段策略继续使用通用算子和评估接口，ScopedRuntime 负责限定可见文件和算子角色，并为调用键加上阶段实例标识。Composite 在阶段结束时选定交接快照，并把可用的 Train 诊断交给下一阶段。内核管理候选提交和恢复。

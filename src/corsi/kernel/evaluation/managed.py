@@ -1,6 +1,7 @@
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Execute Target and grading calls under the same process owner as operators."""
 
+import contextlib
 import importlib
 
 from corsi.adapters.benchmarks.binding import create_instance
@@ -87,12 +88,32 @@ def recipe_bindings(config, prepared, directory, run_id, root_id):
 class ManagedEvaluation:
     # ProcessExecutor enforces the persisted execution deadline and confirms exit.
     enforces_timeout = True
+    _bound_session_spec = None
 
     def __init__(self, executor, target, benchmark, cancelled=lambda: False):
         self.last_execution = None
         self.cancelled = cancelled
         self.executor, self.target_spec, self.benchmark_spec = executor, target, benchmark
         self.target, self.benchmark = construct(target), construct(benchmark)
+
+    @contextlib.contextmanager
+    def bind_snapshot(self, snapshot_id: str, split: str):
+        binder = getattr(self.target, "bind_snapshot", None)
+        if not callable(binder):
+            yield
+            return
+        with binder(snapshot_id, split) as session_info:
+            if isinstance(session_info, dict) and session_info:
+                patched = dict(self.target_spec)
+                patched["runtime"] = dict(
+                    self.target_spec.get("runtime") or {},
+                    bound_session=session_info,
+                )
+                self._bound_session_spec = patched
+            try:
+                yield session_info
+            finally:
+                self._bound_session_spec = None
 
     def _value(self, result):
         self.last_execution = result.get("execution") if result is not None else None
@@ -144,7 +165,8 @@ class ManagedEvaluation:
         previous_failures=None,
     ):
         args = [snapshot_id, task] if stage == "execute" else [task, output]
-        spec = self.target_spec if stage == "execute" else self.benchmark_spec
+        active_target_spec = self._bound_session_spec or self.target_spec
+        spec = active_target_spec if stage == "execute" else self.benchmark_spec
         return self._value(
             self.executor.execute(
                 execution_id,

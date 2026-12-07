@@ -35,6 +35,7 @@ class BoundOperator:
     complete: object = None
     role: str | None = None
     managed_inputs: bool = False
+    scope_spec: dict | None = None
 
 
 def _identity(value):
@@ -98,6 +99,11 @@ class OrchestrationRuntime:
     def run_id(self):
         return self._kernel.archive.run_id
 
+    @property
+    def scope_spec(self):
+        """Return the run Scope from which composite stages derive narrower scopes."""
+        return self._kernel.scope.spec
+
     @event_operation
     def call(self, operator, *, stage_input, key, adapt_inputs=None):
         """Execute a bound operator with the stage data supplied as ``stage_input``.
@@ -138,6 +144,8 @@ class OrchestrationRuntime:
             implementation=self._kernel.config["operators"][role],
             **self._kernel.round_configuration.call_identity(role),
         )
+        if operator.scope_spec is not None:
+            identity["scope"] = _identity(operator.scope_spec)
         if adapt_inputs is not None:
             if prepared is not None:
                 raise ValueError("Input adapters require managed inputs")
@@ -193,6 +201,7 @@ class OrchestrationRuntime:
                 parent=parent,
                 call_key=key,
                 role=role,
+                scope_spec=operator.scope_spec,
             )
             if operator.complete is not None:
                 value = operator.complete(value, call_input, key)
@@ -654,11 +663,10 @@ class OrchestrationRuntime:
                 self.require_recorded_report(report)
             saved = self._kernel.journal.get(f"{attempt}:gate")
             identity = self._kernel.journal.get(f"call:{attempt}:gate:identity")
-            decision_error = "Learning update requires its recorded evaluation decision"
-            if saved is None or decode(saved["value"]) != decision or not decision.accepted:
-                raise ValueError(decision_error)
-            if identity is None or identity.get("role") != "gate" or len(reports) != 2:
-                raise ValueError(decision_error)
+            if saved is None or decode(saved["value"]) != decision:
+                raise ValueError("Learning update requires its recorded evaluation decision")
+            if not decision.accepted or not _is_formal_gate_identity(identity) or len(reports) != 2:
+                raise ValueError("Learning update requires its recorded evaluation decision")
             original = decode(identity["input"])
             evidence_error = "Learning update evidence differs from the recorded Train decision"
             if (
@@ -695,7 +703,7 @@ class OrchestrationRuntime:
     ):
         saved = self._kernel.journal.get(f"{attempt}:gate")
         identity = self._kernel.journal.get(f"call:{attempt}:gate:identity")
-        if identity is None or identity.get("role") != "gate":
+        if not _is_formal_gate_identity(identity):
             raise ValueError("Version decision requires formal Gate evidence")
         if saved is None or decode(saved["value"]) != decision:
             raise ValueError("Version decision requires recorded Gate evidence")
@@ -1190,3 +1198,335 @@ class OrchestrationRuntime:
         return composed
 
 
+def _is_formal_gate_identity(identity: dict | None) -> bool:
+    if identity is None or identity.get("stage") != "gate":
+        return False
+    role = identity.get("role")
+    return role == "gate" or (
+        isinstance(role, str) and role.startswith("stage.") and role.endswith(".gate")
+    )
+
+
+class ScopedRuntime:
+    """Stage-isolated runtime view with narrowed Scope, stage OperatorBindings and namespaced keys."""
+
+    def __init__(
+        self,
+        base_runtime: OrchestrationRuntime,
+        *,
+        stage_id: str,
+        cycle_index: int,
+        phase: str,
+        base_attempt: int,
+        stage_max_attempts: int,
+        global_remaining_attempts: int | None = None,
+        early_stop_stall: int | None = None,
+        role_map: dict[str, str] | None = None,
+        scope_spec=None,
+        initial_run_root: str | None = None,
+        coevolution_handoff: dict | None = None,
+        step_index: int | None = None,
+    ):
+        from .operators import OperatorBindings
+
+        self._base = base_runtime
+        self._kernel = base_runtime._kernel
+        self.stage_id = stage_id
+        self.cycle_index = cycle_index
+        self.phase = phase
+        self._base_attempt = base_attempt
+        self._stage_max_attempts = stage_max_attempts
+        self._global_remaining = global_remaining_attempts
+        self._early_stop_stall = early_stop_stall
+        self._initial_run_root = initial_run_root
+        self._coevolution_handoff = dict(coevolution_handoff) if coevolution_handoff else None
+        self.step_index = step_index
+        self._prefix = (
+            f"s{step_index}:c{cycle_index}:{stage_id}"
+            if step_index is not None
+            else f"c{cycle_index}:{stage_id}"
+        )
+        self._attempt_tag = f"-c{cycle_index}-{stage_id}"
+        self.operators = OperatorBindings(self._kernel, role_map=role_map, scope_spec=scope_spec)
+
+        self._observed_attempts: set[str] = set()
+        self.executed_attempts = 0
+        self.promoted_count = 0
+        self.stall_rounds = 0
+        self.filter_reject_count = 0
+        self.gate_reject_count = 0
+        self.qualified_attempts: list[str] = []
+        self.last_diagnosis = None
+        self.last_rollout_report = None
+
+    @property
+    def run_id(self):
+        return self._base.run_id
+
+    @property
+    def config(self):
+        return self._base.config
+
+    @property
+    def tasks(self):
+        return self._base.tasks
+
+    @property
+    def max_attempts(self) -> int:
+        if self._global_remaining is None:
+            return self._stage_max_attempts
+        return min(self._stage_max_attempts, max(0, self._global_remaining))
+
+    def rounds(self, method, start=0, *, divisor=1, limit="run"):
+        # Each sub-orchestrator owns its local iteration budget.
+        ceiling = self.max_attempts // divisor
+        if isinstance(limit, int):
+            ceiling = min(ceiling, limit)
+        yield from range(start, ceiling)
+
+
+    def _qualify_attempt(self, attempt: str) -> str:
+        if not isinstance(attempt, str) or not attempt.startswith("attempt-"):
+            return attempt
+        if attempt.endswith(self._attempt_tag):
+            return attempt
+        parts = attempt.split("-", 2)
+        local_idx = int(parts[1])
+        suffix = f"-{parts[2]}" if len(parts) > 2 else ""
+        return f"attempt-{self._base_attempt + local_idx}{suffix}{self._attempt_tag}"
+
+    def _qualify_key(self, key: str) -> str:
+        if key.startswith("attempt-") and ":" in key:
+            att, rest = key.split(":", 1)
+            return f"{self._qualify_attempt(att)}:{rest}"
+        if key.startswith(f"{self._prefix}:"):
+            return key
+        return f"{self._prefix}:{key}"
+
+    def _qualify_input(self, item: dict) -> dict:
+        out = dict(item)
+        if "attempt" in out and isinstance(out["attempt"], str):
+            out["attempt"] = self._qualify_attempt(out["attempt"])
+        if "evaluation_attempt" in out and isinstance(out["evaluation_attempt"], str):
+            out["evaluation_attempt"] = self._qualify_attempt(out["evaluation_attempt"])
+        if "artifacts" in out and isinstance(out["artifacts"], dict):
+            qualified_refs = {}
+            for name, ref in out["artifacts"].items():
+                if isinstance(ref, ArtifactRef):
+                    qualified_refs[name] = ArtifactRef(self._qualify_key(ref.call_key), ref.name)
+                else:
+                    qualified_refs[name] = ref
+            out["artifacts"] = qualified_refs
+        return out
+
+    def _observe_terminal(self, qualified_attempt: str, status: str) -> None:
+        if qualified_attempt in self._observed_attempts:
+            return
+        self._observed_attempts.add(qualified_attempt)
+        self.qualified_attempts.append(qualified_attempt)
+        self.executed_attempts += 1
+        if status in ("promoted", "admitted", "updated"):
+            self.promoted_count += 1
+            self.stall_rounds = 0
+        else:
+            self.stall_rounds += 1
+            if status == "rejected_filter":
+                self.filter_reject_count += 1
+            elif status == "rejected_gate":
+                self.gate_reject_count += 1
+
+    def evaluate(self, key, snapshot_id, split, attempt=None, task_ids=None, **options):
+        q_att = self._qualify_attempt(attempt) if isinstance(attempt, str) else attempt
+        if key == "baseline":
+            if self._initial_run_root is not None and snapshot_id == self._initial_run_root:
+                return self._base.evaluate(
+                    "baseline", snapshot_id, split, attempt=q_att, task_ids=task_ids, **options
+                )
+            return self._base.evaluate(
+                f"{self._prefix}:baseline",
+                snapshot_id,
+                split,
+                attempt=q_att,
+                task_ids=task_ids,
+                **options,
+            )
+        return self._base.evaluate(
+            self._qualify_key(key), snapshot_id, split, attempt=q_att, task_ids=task_ids, **options
+        )
+
+    def terminal(self, attempt):
+        q_att = self._qualify_attempt(attempt)
+        event = self._base.terminal(q_att)
+        if event is not None:
+            self._observe_terminal(q_att, event["status"])
+        return event
+
+    def started(self, attempt):
+        return self._base.started(self._qualify_attempt(attempt))
+
+    def start(self, attempt, *, parent=None):
+        return self._base.start(self._qualify_attempt(attempt), parent=parent)
+
+    def parent(self, attempt):
+        return self._base.parent(self._qualify_attempt(attempt))
+
+    def register_parent(self, attempt, parent):
+        return self._base.register_parent(self._qualify_attempt(attempt), parent)
+
+    def stop_reason(self):
+        global_stop = self._base.stop_reason()
+        if global_stop:
+            return global_stop
+        if self._early_stop_stall is not None and self.stall_rounds >= self._early_stop_stall:
+            return "stage_stall"
+        return None
+
+    def context(self, attempt):
+        base_ctx = self._base.context(self._qualify_attempt(attempt))
+        extra_inputs = dict(
+            base_ctx.inputs,
+            composite_phase=self.phase,
+            composite_stage=self.stage_id,
+            composite_cycle=self.cycle_index,
+        )
+        if self._coevolution_handoff:
+            extra_inputs["coevolution_handoff"] = dict(self._coevolution_handoff)
+        return replace(base_ctx, inputs=extra_inputs)
+
+    def versions(self, ids):
+        return self._base.versions(ids)
+
+    def rollout_input(self, attempt, parent, ctx, *, key=None):
+        q_key = self._qualify_key(key) if key is not None else None
+        return self._base.rollout_input(self._qualify_attempt(attempt), parent, ctx, key=q_key)
+
+    def call(self, operator, *, stage_input, key, adapt_inputs=None):
+        res = self._base.call(
+            operator,
+            stage_input=self._qualify_input(stage_input),
+            key=self._qualify_key(key),
+            adapt_inputs=adapt_inputs,
+        )
+        if operator.stage == "diagnose":
+            self.last_diagnosis = res
+        elif operator.stage == "rollout":
+            self.last_rollout_report = res
+        return res
+
+    def map(self, operator, *, inputs, keys, batch_key=None, max_concurrency=None):
+        q_inputs = [self._qualify_input(item) for item in inputs]
+        q_keys = [self._qualify_key(k) for k in keys]
+        q_batch = self._qualify_key(batch_key) if batch_key is not None else None
+        return self._base.map(
+            operator,
+            inputs=q_inputs,
+            keys=q_keys,
+            batch_key=q_batch,
+            max_concurrency=max_concurrency,
+        )
+
+    def record_candidate(self, attempt, parent, mutation, report):
+        return self._base.record_candidate(self._qualify_attempt(attempt), parent, mutation, report)
+
+    def gate_reports(self, attempt, parent, candidate, **kwargs):
+        return self._base.gate_reports(self._qualify_attempt(attempt), parent, candidate, **kwargs)
+
+    def conclude_gate(
+        self, attempt, parent, candidate, decision, reports, *, accept, admission=False
+    ):
+        q_att = self._qualify_attempt(attempt)
+        res = self._base.conclude_gate(
+            q_att, parent, candidate, decision, reports, accept=accept, admission=admission
+        )
+        self._observe_terminal(q_att, ("admitted" if admission else "promoted") if accept else "rejected_gate")
+        return res
+
+    def finish_attempt(self, attempt, status, reason, **fields):
+        q_att = self._qualify_attempt(attempt)
+        res = self._base.finish_attempt(q_att, status, reason, **fields)
+        self._observe_terminal(q_att, status)
+        return res
+
+    def retain_update(self, attempt, parent, candidate, reason, *, reports=(), decision=None):
+        q_att = self._qualify_attempt(attempt)
+        res = self._base.retain_update(
+            q_att, parent, candidate, reason, reports=reports, decision=decision
+        )
+        self._observe_terminal(q_att, "updated")
+        return res
+
+    def fail(self, attempt, reason):
+        q_att = self._qualify_attempt(attempt)
+        self._base.fail(q_att, reason)
+        self._observe_terminal(q_att, "failed")
+
+    def record_experience(self, event, **kwargs):
+        return self._base.record_experience(event, **kwargs)
+
+    def load_state(self, key):
+        return self._base.load_state(f"{self._prefix}:{key}")
+
+    def save_state(self, *, key, value):
+        return self._base.save_state(key=f"{self._prefix}:{key}", value=value)
+
+    def record(self, key, value):
+        return self._base.record(self._qualify_key(key), value)
+
+    def load_record(self, key):
+        return self._base.load_record(self._qualify_key(key))
+
+    def result(self, key):
+        return self._base.result(self._qualify_key(key))
+
+    @staticmethod
+    def commit_round(method, index, state, snapshots, *, baseline="baseline"):
+        return None
+
+    @staticmethod
+    def import_round(method, *, rescore=None):
+        return 0, None
+
+    def view(self, snapshot_id):
+        return self._kernel.snapshots.view(
+            self._base.snapshot(snapshot_id), self.operators.scope_guard
+        )
+
+    def select_handoff_version(self, versions: list[str]) -> str:
+        if not versions:
+            raise ValueError("Stage versions cannot be empty")
+        if self.config["primary_metric"] is not None:
+            report = self._base.evaluation_report("baseline")
+            direction = report["conditions"]["metrics"][self.config["primary_metric"]]["direction"]
+            sign = -1 if direction == "maximize" else 1
+            scored = [v for v in self._base.versions(versions) if v.val_score is not None]
+            if scored:
+                return min(
+                    scored,
+                    key=lambda v: (sign * v.val_score, -v.accepted_order, v.snapshot_id),
+                ).snapshot_id
+        return versions[-1]
+
+    def finish(self, reason, versions):
+        selected = self.select_handoff_version(versions) if versions else None
+        return self.finish_selected(reason, versions, selected)
+
+    def finish_selected(self, reason, versions, selected, **fields):
+        return dict(
+            status="stage_finished",
+            reason=reason,
+            versions=list(versions),
+            selected_version=selected,
+            stage_id=self.stage_id,
+            cycle=self.cycle_index,
+            phase=self.phase,
+            executed_attempts=self.executed_attempts,
+            promoted_count=self.promoted_count,
+            stall_rounds=self.stall_rounds,
+            filter_reject_count=self.filter_reject_count,
+            gate_reject_count=self.gate_reject_count,
+            qualified_attempts=list(self.qualified_attempts),
+            **fields,
+        )
+
+    def __getattr__(self, name):
+        return getattr(self._base, name)

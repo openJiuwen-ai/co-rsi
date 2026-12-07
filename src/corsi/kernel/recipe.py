@@ -38,6 +38,7 @@ METHODS = dict(
     target="execute",
     benchmark="grade",
     client="invoke",
+    trainer="train",
     experience="summarize",
     pairwise="compare",
 )
@@ -213,12 +214,17 @@ class ComponentCheck:
                 target=2,
                 benchmark=2,
                 client=0,
+                trainer=0,
                 experience=2,
                 pairwise=2,
             )[kind]
             keywords = {"timeout": 1} if kind in ("target", "benchmark") else {}
             if kind == "client":
                 keywords = {"messages": []}
+            if kind == "trainer":
+                keywords = dict(
+                    parent_ref=None, records=[], recipe_config=None, output_model_id=""
+                )
             if kind == "pairwise":
                 keywords = {"context": {}}
             if kind != "benchmark":
@@ -227,7 +233,7 @@ class ComponentCheck:
             config = resolve_config(reference["config"], base_dir=Path(base_dir))
             config = json_copy(config)
             _no_secrets(config)
-            if kind in ("target", "pairwise"):
+            if kind in ("target", "pairwise", "trainer"):
                 inspect.signature(cls.from_runtime).bind(config, {})
             elif kind != "benchmark":
                 inspect.signature(cls).bind(**config)
@@ -335,6 +341,7 @@ def _normalize_components(
     components: bool = True,
     cancelled=lambda: False,
     required_operators,
+    operator_kinds=None,
 ) -> ResolvedRecipe:
     if registry is None:
         registry = builtin_registry()
@@ -354,7 +361,7 @@ def _normalize_components(
         value = json_copy(dict(mapping) if isinstance(mapping, Mapping) else mapping)
         return fields(
             value,
-            {"worker": None, "loop": {}, "experience": None, "observability": {}},
+            {"worker": None, "trainer": None, "loop": {}, "experience": None, "observability": {}},
             ("schema_version", "name", "target", "scope", "operators", "evaluation"),
         )
 
@@ -432,6 +439,7 @@ def _normalize_components(
             dict(
                 token_limit=None,
                 cost_limit=None,
+                gpu_hours_limit=None,
                 currency="USD",
                 cost_basis="estimate",
                 price_file=None,
@@ -439,6 +447,11 @@ def _normalize_components(
         )
         if b["token_limit"] is not None:
             integer(b["token_limit"], "budget.token_limit", 0)
+        if b["gpu_hours_limit"] is not None:
+            number(b["gpu_hours_limit"], "budget.gpu_hours_limit", inclusive=True)
+            b["gpu_hours_limit"] = float(b["gpu_hours_limit"])
+        else:
+            b.pop("gpu_hours_limit", None)
         if b["cost_limit"] is not None:
             try:
                 cost = Decimal(str(b["cost_limit"]))
@@ -519,6 +532,12 @@ def _normalize_components(
         return w
 
     worker = checked("worker", worker_fields)
+    trainer = checked(
+        "trainer",
+        lambda: None if config["trainer"] is None else _reference(config["trainer"]),
+    )
+    if trainer is not None:
+        config["trainer"] = trainer
 
     def experience_fields():
         if config["experience"] is None:
@@ -539,9 +558,11 @@ def _normalize_components(
             references.append(("evaluation.pairwise", evaluation, "pairwise", "pairwise"))
     if worker:
         references.append(("worker.client", worker, "client", "client"))
+    if trainer:
+        references.append(("trainer", config, "trainer", "trainer"))
     if operators:
         references.extend(
-            (f"operators.{k}", operators, k, k) for k in operators
+            (f"operators.{k}", operators, k, (operator_kinds or {}).get(k, k)) for k in operators
         )
     if experience:
         references.append(("experience.operator", experience, "operator", "experience"))
@@ -581,6 +602,10 @@ def _normalize_components(
             operators=operators,
             worker=worker,
         )
+        if trainer is None:
+            config.pop("trainer", None)
+        else:
+            config["trainer"] = trainer
         if experience is None:
             config.pop("experience", None)
         else:
@@ -628,6 +653,10 @@ def _normalize_components(
             )
             if kind == "filter":
                 supported.add("probe")
+            if kind == "optimize" and trainer is not None:
+                supported.add("trainer")
+            if kind in ("optimize", "diagnose") and trainer is not None:
+                supported.add("model_catalog")
             if kind == "optimize" and "edit" in implementations.get("worker.client", {}).get(
                 "worker_operations", ()
             ):
@@ -700,6 +729,8 @@ def _normalize_components(
         operators=operators,
         worker=worker,
     )
+    if trainer is None:
+        config.pop("trainer", None)
     if experience is None:
         config.pop("experience", None)
     else:

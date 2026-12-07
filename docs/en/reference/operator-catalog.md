@@ -26,6 +26,7 @@ Look up the name bound by a recipe under each stage.
 | gate | `group_lexicographic` | [GroupLexicographic](../../../library/common/operators/gate/group_lexicographic.py) |
 | gate | `population_admission_gate` | [PopulationAdmissionGate](../../../library/algorithms/gepa/operators/gate/population_admission_gate.py) |
 | gate | `retention_cost_gate` | [RetentionCostGate](../../../library/common/operators/gate/retention_cost_gate.py) |
+| gate | `model_rsi_retention_cost_gate` | [RetentionCostGate](../../../library/algorithms/model_harness_rsi/operators/gate/retention_cost_gate.py) |
 | gate | `rrsi_gate` | [RRSIGate](../../../library/algorithms/rrsi/operators/gate/rrsi_gate.py) |
 | gate | `simple_hillclimb_gate` | [SimpleHillclimbGate](../../../library/common/operators/gate/simple_hillclimb_gate.py) |
 | gate | `task_function_gate` | [TaskFunctionGate](../../../library/common/operators/gate/task_function.py) |

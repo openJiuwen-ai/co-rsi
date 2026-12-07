@@ -99,6 +99,7 @@ class Kernel:
         evaluation_options=None,
         meter=None,
         model=None,
+        trainer=None,
         experience=None,
         primary_metric=None,
         run_seed=0,
@@ -126,8 +127,14 @@ class Kernel:
         )
         configurable, fixed = operator_slots(flow["use"])
         required_roles = (set(configurable) & {stage.value for stage in Stage}) | set(fixed)
-        if set(operators) != required_roles:
-            raise ValueError(f"{flow['use']} requires operator bindings {sorted(required_roles)}")
+        from corsi.orchestration.assembly import load as load_orchestrator
+
+        entry = load_orchestrator(flow["use"])
+        extract_extra = getattr(entry, "extract_stage_operators", None)
+        extra_roles = set(extract_extra(flow.get("config", {}))[0]) if extract_extra else set()
+        expected_roles = required_roles | extra_roles
+        if set(operators) != expected_roles:
+            raise ValueError(f"{flow['use']} requires operator bindings {sorted(expected_roles)}")
         if fixed:
             from corsi.kernel.registry import builtin_registry
 
@@ -153,15 +160,20 @@ class Kernel:
             raise ValueError("run_seed must be an integer")
         if not isinstance(candidate_train, bool):
             raise ValueError("candidate_train must be a boolean")
-        requires_meter = model is not None or (experience and experience.get("model"))
-        if requires_meter and meter is None:
+        uses_model = model is not None or trainer is not None or (experience and experience.get("model"))
+        if uses_model and meter is None:
             meter = UsageMeter(archive.run_id, UsageRecorder(archive))
         self.model = copy.deepcopy(model)
+        self.trainer = copy.deepcopy(trainer)
         self.experience = copy.deepcopy(experience)
         operators, target, benchmark, tasks = copy.deepcopy((operators, target, benchmark, tasks))
         self.archive, self.snapshots, self.operators = archive, snapshots, operators
         self.target, self.benchmark, self.tasks = target, benchmark, tasks
         self.scope = ScopeGuard(scope)
+        if validate_candidate is None and self.trainer is not None:
+            from corsi.substrate.storage.blob_store import validate_lightweight_model_workspace
+
+            validate_candidate = validate_lightweight_model_workspace
         self.validate_candidate = validate_candidate
         self.meter, self.cancelled, self.checkpoint = meter, cancelled, checkpoint
         if events is not None and events.archive is not archive:
@@ -169,6 +181,23 @@ class Kernel:
         self.events = events if events is not None else for_archive(archive)
         self.journal = Journal(archive)
         self.executor = ProcessExecutor(archive.directory / "executions", events=self.events)
+        budget_cfg = (
+            None
+            if meter is None
+            else dict(
+                token_limit=meter.token_limit,
+                cost_limit=str(meter.cost_limit) if meter.cost_limit is not None else None,
+                currency=meter.currency,
+                cost_basis=meter.cost_basis,
+                price_file=str(meter.prices.path),
+                cost_limit_ignored_reason=meter.cost_limit_ignored_reason,
+                **(
+                    {"gpu_hours_limit": meter.gpu_hours_limit}
+                    if meter.gpu_hours_limit is not None
+                    else {}
+                ),
+            )
+        )
         self.config = dict(
             implementation_id=implementation_id,
             primary_metric=primary_metric,
@@ -186,7 +215,7 @@ class Kernel:
                         optimize="optimize",
                         filter="check",
                         gate="decide",
-                    )[k],
+                    )[k.rsplit(".", 1)[-1] if k.startswith("stage.") else k],
                 )
                 for k, v in operators.items()
             },
@@ -199,17 +228,10 @@ class Kernel:
             stage_timeout=stage_timeout,
             total_timeout=total_timeout,
             evaluation_options=encode(evaluation_options or {}),
-            budget=None
-            if meter is None
-            else dict(
-                token_limit=meter.token_limit,
-                cost_limit=str(meter.cost_limit) if meter.cost_limit is not None else None,
-                currency=meter.currency,
-                cost_basis=meter.cost_basis,
-                price_file=str(meter.prices.path),
-                cost_limit_ignored_reason=meter.cost_limit_ignored_reason,
-            ),
+            budget=budget_cfg,
         )
+        if self.trainer is not None:
+            self.config["trainer"] = implementation(self.trainer, "train")
         if overrides:
             self.config["stage_overrides"] = overrides
         if candidate_train:
@@ -297,18 +319,31 @@ class Kernel:
         return self.coordinator.run_calls([lambda: self._stage_steps(*args, **kwargs)])[0]
 
     def operator_steps(
-        self, attempt, stage, args, validate, *, parent=None, call_key=None, role=None
+        self, attempt, stage, args, validate, *, parent=None, call_key=None, role=None, scope_spec=None
     ):
         """Drive one bound operator through the managed stage scheduler."""
         return self._stage_steps(
-            attempt, stage, args, validate, parent=parent, call_key=call_key, role=role
+            attempt, stage, args, validate, parent=parent, call_key=call_key, role=role, scope_spec=scope_spec
         )
 
     def _stage_steps(
-        self, attempt, stage, args, validate, *, parent=None, call_key=None, role=None
+        self,
+        attempt,
+        stage,
+        args,
+        validate,
+        *,
+        parent=None,
+        call_key=None,
+        role=None,
+        scope_spec=None,
     ):
         self.active_stage = stage
         role = role or stage
+        effective_scope_guard = (
+            ScopeGuard(ScopeSpec(**scope_spec)) if scope_spec is not None else self.scope
+        )
+        effective_scope_dict = scope_spec if scope_spec is not None else self.config["scope"]
         key = call_key or f"{attempt}:{stage}"
         committed = self.journal.get(key)
         if committed is not None:
@@ -418,10 +453,10 @@ class Kernel:
                     path.parent.mkdir(exist_ok=True)
                     if path.exists():
                         shutil.rmtree(path)
-                    with self.snapshots.edit(parent, self.scope) as source:
+                    with self.snapshots.edit(parent, effective_scope_guard) as source:
                         shutil.copytree(source.path, path)
                     workspace = dict(
-                        path=str(path), parent_id=parent.snapshot_id, scope=self.config["scope"]
+                        path=str(path), parent_id=parent.snapshot_id, scope=effective_scope_dict
                     )
                     if self.operators[role].get("workspace") is not None:
                         workspace["policy"] = self.operators[role]["workspace"]
@@ -499,6 +534,15 @@ class Kernel:
                                     attempt, stage, parent, execution_id, role=role
                                 ),
                                 **({"environment": environment} if environment else {}),
+                                **(
+                                    {
+                                        "trainer": self._trainer_configuration(
+                                            attempt, stage, parent, execution_id
+                                        )
+                                    }
+                                    if self.trainer is not None and stage in ("diagnose", "optimize")
+                                    else {}
+                                ),
                                 cancelled=self.cancelled,
                             ),
                         )
@@ -581,12 +625,34 @@ class Kernel:
                 path = Path(workspace["path"])
                 try:
                     validate_optimize_result(value)
+
+                    def _validate_all(files):
+                        if scope_spec is not None:
+                            from corsi.substrate.storage.snapshot_store import actual_diff
+
+                            before_vis = {
+                                p: parent.files[p]
+                                for p in self.scope.visible_paths(parent.files, warn=False)
+                            }
+                            after_vis = {
+                                p: files[p] for p in self.scope.visible_paths(files, warn=False)
+                            }
+                            root_violations = self.scope.violations(
+                                actual_diff(before_vis, after_vis)
+                            )
+                            if root_violations:
+                                raise ScopeViolation(
+                                    tuple(v.path for v in root_violations),
+                                    violations=root_violations,
+                                    unmanaged_paths=(),
+                                )
+                        if self.validate_candidate:
+                            self._validate_candidate_resources(files)
+
                     candidate = self.snapshots.create_candidate(
                         parent,
-                        CandidateDirectory(path, parent.snapshot_id, self.scope),
-                        validate=self._validate_candidate_resources
-                        if self.validate_candidate
-                        else None,
+                        CandidateDirectory(path, parent.snapshot_id, effective_scope_guard),
+                        validate=_validate_all if (scope_spec is not None or self.validate_candidate) else None,
                     )
                 except (InvalidOperatorOutput, ScopeViolation):
                     if workspace.get("policy"):
@@ -605,6 +671,8 @@ class Kernel:
                         if name.startswith("benchmark-tool-") and name.endswith("-result.json"):
                             tool_artifacts.append(ref)
                     value["benchmark_tool_artifacts"] = tool_artifacts
+                if self.trainer is not None and candidate.snapshot is not None:
+                    self._bind_candidate_model_snapshot(attempt, candidate.snapshot)
             else:
                 value = validate(value)
             self.journal.put(key, dict(value=encode(value)))
@@ -623,7 +691,8 @@ class Kernel:
         # Preserve the native method execution policy for external Worker calls.
         # A lost Worker receipt does not establish that the call can be issued again.
         model = self.round_configuration.worker(role)
-        if role in ("diagnose", "optimize") and model is not None:
+        stage_kind = role.rsplit(".", 1)[-1] if role.startswith("stage.") else role
+        if stage_kind in ("diagnose", "optimize") and model is not None:
             if getattr(operator_class(binding), "train_only_context", False):
                 worker = operator_class(model["client"])
                 return getattr(worker, "usage_protocol", None) != "corsi.external-agent.v1"
@@ -645,8 +714,16 @@ class Kernel:
             "configured and implemented."
         )
         paired = self.config.get("pairwise")
-        if stage == "gate" and role == "gate" and paired is not None:
-            return paired["gate_method"]
+        if stage == "gate" and paired is not None:
+            if role == "gate":
+                return paired["gate_method"]
+            if role.startswith("stage.") and role.endswith(".gate"):
+                gate_cls = operator_class(self.operators[role])
+                return (
+                    "decide_paired"
+                    if callable(getattr(gate_cls, "decide_paired", None))
+                    else "decide"
+                )
         return None
 
     def pairwise(self, attempt, parent_id, candidate_id, *, gates=None):
@@ -988,6 +1065,8 @@ class Kernel:
         self.executor.reconcile()
         collect_usage(self.executor, self.archive, self.meter)
         self.snapshots.save(root)
+        if self.trainer is not None:
+            self._ensure_model_catalog_seed(root)
         return self.orchestrator.run(runtime, root.snapshot_id)
 
     @event_operation
@@ -1172,11 +1251,98 @@ class Kernel:
                     ),
                 )
             )
+        if self.trainer is not None:
+            self._sync_promoted_models(results)
         return tuple(results)
 
     def cached_rollouts(self, parent_id, baseline):
         """Return reusable Train reports for the recorded parent and baseline."""
         return self._cached_rollouts(parent_id, baseline)
+
+    def _model_catalog(self):
+        from corsi.substrate.storage.blob_store import BlobStore, ModelCatalog
+
+        trainer_cfg = (self.trainer or {}).get("config") or {}
+        blob_dir = trainer_cfg.get("blob_store_dir") or str(self.archive.directory / "shared_blobs")
+        catalog_path = (
+            ((self.trainer or {}).get("runtime") or {}).get("model_catalog_path")
+            or str(self.archive.directory / "model_catalog.json")
+        )
+        return ModelCatalog(catalog_path, blob_store=BlobStore(blob_dir))
+
+    def _ensure_model_catalog_seed(self, root):
+        from corsi.contracts.model_rsi import ModelRef
+
+        if "model/checkpoint_ref.json" in root.files:
+            ref = ModelRef.from_bytes(root.files["model/checkpoint_ref.json"].content)
+            self._model_catalog().register(
+                ref, snapshot_id=root.snapshot_id, promoted=True
+            )
+
+    def _bind_candidate_model_snapshot(self, attempt, snapshot):
+        from corsi.contracts.model_rsi import ModelRef
+
+        if "model/checkpoint_ref.json" in snapshot.files:
+            ref = ModelRef.from_bytes(snapshot.files["model/checkpoint_ref.json"].content)
+            catalog = self._model_catalog()
+            catalog.register(ref, snapshot_id=snapshot.snapshot_id, attempt_id=attempt)
+
+    def _sync_promoted_models(self, version_summaries):
+        catalog = self._model_catalog()
+        for summary in version_summaries:
+            catalog.mark_promoted(summary.snapshot_id, dict(summary.metrics or {}))
+
+    def _trainer_configuration(self, attempt, stage, parent, execution_id):
+        if self.trainer is None or stage not in ("diagnose", "optimize"):
+            return None
+        if self.meter is not None:
+            self.meter.check_budget()
+        trainer_spec = copy.deepcopy(self.trainer)
+        runtime_cfg = dict(trainer_spec.get("runtime") or {})
+        decontam_path = runtime_cfg.get("decontamination_index")
+        if not decontam_path or not Path(decontam_path).is_file():
+            from corsi.substrate.storage.decontaminate import DecontaminationGuard
+
+            fallback_path = self.archive.directory / "preparation" / "decontamination.json"
+            if not fallback_path.is_file():
+                DecontaminationGuard.from_tasks(self.tasks).save(fallback_path)
+            decontam_path = str(fallback_path)
+            runtime_cfg["decontamination_index"] = decontam_path
+        runtime_cfg.setdefault("directory", str(self.archive.directory))
+        runtime_cfg.setdefault("run_id", self.archive.run_id)
+        runtime_cfg.setdefault(
+            "checkpoint_root", str(self.archive.directory / "trainer_checkpoints")
+        )
+        runtime_cfg.setdefault(
+            "model_catalog_path", str(self.archive.directory / "model_catalog.json")
+        )
+        trainer_spec["runtime"] = runtime_cfg
+        sealed_task_id_hashes = sorted(
+            hashlib.sha256(t.task_id.encode("utf-8")).hexdigest()[:24]
+            for t in self.tasks
+            if t.split in ("val", "test")
+        )
+        budget = dict(self.config["budget"]) if self.config.get("budget") else {}
+        return dict(
+            stage=stage,
+            receipt_root=str(self.archive.directory / "trainer_receipts"),
+            trainer=trainer_spec,
+            catalog_path=runtime_cfg["model_catalog_path"],
+            blob_store_dir=(trainer_spec.get("config") or {}).get("blob_store_dir")
+            or str(self.archive.directory / "shared_blobs"),
+            decontamination_index=decontam_path,
+            sealed_task_id_hashes=sealed_task_id_hashes,
+            meter=budget,
+            facts=UsageRecorder(self.archive).facts() if self.meter is not None else [],
+            context=dict(
+                run_id=self.archive.run_id,
+                purpose="training_compute",
+                stage="optimize",
+                attempt_id=attempt,
+                snapshot_id=parent.snapshot_id if parent is not None else None,
+                scope_id=execution_id.rsplit(":", 1)[0],
+            ),
+        )
 
     def _cached_rollouts(self, parent_id, baseline):
         expected = {key: value for key, value in baseline["conditions"].items() if key != "tasks"}

@@ -23,6 +23,7 @@ Benchmark 负责准备任务和评分。选择时确认数据格式、评分协�
 | --- | --- | --- | --- |
 | Hello World（`hello_world`） | 去除首尾空白后严格匹配 | 内置一道 Test 题 | [后端自检](../../../examples/hello_world/README.md) |
 | SearchQA（`searchqa`） | `skillopt-hard-f1` 或 `text-em-f1` | `skillopt2000` 或符合格式的 JSONL | [SearchQA 案例](../../../examples/searchqa_harness/README.md) |
+| `jev`（HarnessJevBench 和 DataJevBench） | 选择准确率、概率距离、接口有效率及延迟 | JEV choice 清单与对应模型 | [JEV Recipe](../../../examples/jev_model_rsi/README.md) |
 | AIME（`aime`） | 数学题整数答案评分 | 固定 AIME 题池或对应缓存 | [研究配置](../../../experiments/harness-method-comparison/liteagent-aime-component.yaml) |
 | HotpotQA（`hotpotqa`） | 多跳问答，答案 EM/F1 | HotpotQA JSONL | [实验配置](experiment-config.md) |
 | MuSiQue（`musique`） | MuSiQue-Ans，答案别名最大 EM/F1 | MuSiQue-Ans JSONL | [实验配置](experiment-config.md) |
@@ -55,6 +56,7 @@ Benchmark 负责准备任务和评分。选择时确认数据格式、评分协�
 | `evaluation` | 执行评估 |
 | `artifact_group` | 组织群体产物的协同优化 |
 | `tree_exploration` | 组织多父本的树形探索 |
+| `composite` | 按 sequence、DAG 或 agent router 组织多个阶段，并应用各阶段 Scope |
 
 可选阶段策略见[算子目录](operator-catalog.md)，编排参数见[编排器目录](orchestrator-catalog.md)。
 
@@ -64,6 +66,7 @@ Benchmark 负责准备任务和评分。选择时确认数据格式、评分协�
 
 | 案例或集成 | 用途 | 主要运行条件 | 使用入口 |
 | --- | --- | --- | --- |
+| JEV 模型演进 | 在 CPU 上验证模型训练、权重谱系和准入 | Python、回环网络 | [JEV 案例](../../../examples/jev_model_rsi/README.md) |
 | SearchQA Harness | 评测并演进 Harness | LiteAgent、模型服务、题库和 Docker | [SearchQA](../../../examples/searchqa_harness/README.md) |
 | 论文修订 | 根据证据修订论文并评审 | LaTeX 初稿、证据目录、TeX 容器、编辑模型和模型裁判 | [论文修订](../../../examples/paper_refinement/README.md) |
 | CANNBench 算子 | 评测或演进 Ascend C 工程 | 算子工程、验证数据、Ascend 验证机及支持的编译环境；SSH 送评需相应依赖 | [CANNBench](../../../examples/cannbench_operator/README.md) |
@@ -78,3 +81,6 @@ Benchmark 负责准备任务和评分。选择时确认数据格式、评分协�
 ## 轮间配置热修复
 
 正式支持通过 `corsi hotfix` 调整运行中的算子、共享或按角色 Worker、轮次和资源上限。当前轮固定配置，下一轮应用修订；终态运行需另开运行。适用 default、multi_candidate、tree_exploration、artifact_group、GEPA、ACE、AHE、RRSI 和 OPRO，算法自身停止条件继续有效。详见[使用指南](../how-to/hotfix-run.md)。
+
+
+模型 Recipe 可使用 `JevBatchServingTarget`、`HybridJevAgentTarget` 或 `LocalCausalChatTarget`。Trainer 通过模块和类名选择。便携 JEV 路径可在 CPU 上运行。LLaMA-Factory、verl 和真实模型的运行条件取决于训练器环境、基础权重和 GPU。 [模型演进入口](../../../examples/jev_model_rsi/README.md)

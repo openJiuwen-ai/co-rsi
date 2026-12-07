@@ -48,6 +48,7 @@ class Context:
     delegation_id: str | None = None
     turn: int = 0
     state: dict = field(default_factory=dict)
+    tool_history: list = field(default_factory=list)
 
     @property
     def identity(self):
@@ -146,8 +147,11 @@ class LiteAgent(BaseAgent):
             if not isinstance(arguments, dict):
                 raise ValueError("Tool arguments must be a JSON object")
             executed_args = deepcopy(arguments)
-            invocation = ToolInvocation(self, ctx, original_id, allowed)
-            value = await allowed[name].call(arguments, invocation)
+            if "_jev_skip_tool_result" in ctx.state:
+                value = ctx.state.pop("_jev_skip_tool_result")
+            else:
+                invocation = ToolInvocation(self, ctx, original_id, allowed)
+                value = await allowed[name].call(arguments, invocation)
             content = str(getattr(value, "content", value) if value is not None else "")
             metadata = dict(getattr(value, "metadata", {}) or {})
         except Exception as exc:
@@ -159,6 +163,7 @@ class LiteAgent(BaseAgent):
         await callbacks.fire(Event.AFTER_TOOL_CALL)
         finish = callbacks.consume_force_finish()
         output = event.tool_msg.content
+        ctx.tool_history.append(dict(tool=name, args=executed_args, result=output))
         ctx.trace.event("tool_call", **ctx.identity, turn=ctx.turn, tool=requested,
                         executed_name=name, tool_call_id=original_id, args=executed_args,
                         result=content, model_result=output, result_metadata=metadata)
@@ -218,6 +223,13 @@ class LiteAgent(BaseAgent):
                 return "", f"llm_error: {exc}"
             ctx.trace.event("assistant", **ctx.identity, turn=ctx.turn, content=content)
             if not calls:
+                feedback = ctx.state.pop("_jev_continue_feedback", None)
+                if feedback and ctx.turn < ctx.max_turns and ctx.budget.remaining:
+                    messages.extend([
+                        {"role": "assistant", "content": content},
+                        {"role": "user", "content": feedback},
+                    ])
+                    continue
                 answer = content.strip()
                 if answer and not re.search(r"<｜｜DSML｜｜\s*(?:tool_calls|calls)>", answer):
                     messages.append({"role": "assistant", "content": answer})

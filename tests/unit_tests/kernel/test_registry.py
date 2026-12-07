@@ -21,6 +21,10 @@ def test_builtin_discovery_without_imports(monkeypatch):
         entries = registry.list()
         selected = registry.resolve("select", "greedy_best")
     assert [(e.stage, e.name) for e in entries] == sorted([
+        ("diagnose", "jev_slice_diagnoser"),
+        ("optimize", "model_recipe_optimizer"),
+        ("filter", "jev_prob_guard"),
+        ("filter", "jev_hook_live_guard"),
         ("diagnose", "ace_playbook_reflector"),
         ("diagnose", "ace_reflection"),
         ("diagnose", "ahe_debugger"),
@@ -36,6 +40,7 @@ def test_builtin_discovery_without_imports(monkeypatch):
         ("gate", "ahe_attribution_gate"),
         ("gate", "population_admission_gate"),
         ("gate", "retention_cost_gate"),
+        ("gate", "model_rsi_retention_cost_gate"),
         ("gate", "rrsi_gate"),
         ("gate", "simple_hillclimb_gate"),
         ("gate", "task_function_gate"),

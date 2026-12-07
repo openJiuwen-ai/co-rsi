@@ -23,7 +23,7 @@ from pathlib import Path
 
 from filelock import FileLock, lock_descriptor
 
-from corsi.contracts import interfaces, models
+from corsi.contracts import interfaces, model_rsi, models
 from corsi.kernel.execution.output_capture import OutputCapture
 from corsi.kernel.execution.process_scope import (
     ProcessProbe,
@@ -137,7 +137,11 @@ def _decode(value, buffers, cache):
     if "$tuple" in value:
         return tuple(_decode(v, buffers, cache) for v in value["$tuple"])
     if "$type" in value:
-        cls = getattr(models, value["$type"], None) or getattr(interfaces, value["$type"], None)
+        cls = (
+            getattr(models, value["$type"], None)
+            or getattr(interfaces, value["$type"], None)
+            or getattr(model_rsi, value["$type"], None)
+        )
         if value["$type"] in ("Task", "Recovery"):
             from corsi.contracts.benchmark import Task
             from corsi.substrate.evaluation.evaluator import Recovery
@@ -437,6 +441,16 @@ def _work(directory):
             args[-1] = dataclasses.replace(
                 args[-1], history=WorkerHistory(directory, request["deadline"])
             )
+        if request.get("trainer") is not None:
+            from corsi.kernel.execution.worker_model import build_trainer_capabilities
+
+            catalog_view, bound_trainer = build_trainer_capabilities(
+                directory, request["trainer"]
+            )
+            if hasattr(args[-1], "model_catalog"):
+                args[-1] = dataclasses.replace(args[-1], model_catalog=catalog_view)
+            if bound_trainer is not None and hasattr(args[-1], "trainer"):
+                args[-1] = dataclasses.replace(args[-1], trainer=bound_trainer)
         method = getattr(operator, request["method"])
         initialized = True
         value = method(*args, **kwargs)
@@ -513,6 +527,7 @@ class ProcessExecutor:
         deadline=None,
         workspace=None,
         model=None,
+        trainer=None,
         kwargs=None,
         probe_service=None,
         history_service=None,
@@ -537,6 +552,8 @@ class ProcessExecutor:
             model=model,
             probe=probe_service is not None,
         )
+        if trainer is not None:
+            logical["trainer"] = trainer
         capture_context = event_context is None and self.run_id
         if capture_context and (
             not request_path.exists() or read(request_path).get("event_context")

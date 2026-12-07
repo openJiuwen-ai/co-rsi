@@ -138,11 +138,16 @@ class ExperimentBroker(Broker):
                 return resolve(selected.artifact_mounts)(task.get("source_artifact"))
         return super().task_mounts(request)
 
+    def capabilities(self):
+        if os.environ.get("CORSI_BROKER_JEV_HOST"):
+            return [*CAPABILITIES, "liteagent_jev_service"]
+        return list(CAPABILITIES)
+
     def health(self):
         self.engine.json("GET", "/version")
         return dict(
             transport=TRANSPORT,
-            capabilities=list(CAPABILITIES),
+            capabilities=self.capabilities(),
             gateway_max_calls={name: policy["max_calls"] for name, policy in self.gateways.items()},
             gateway_worker_max_calls={
                 name: policy.get("worker_max_calls", policy["max_calls"])
@@ -218,13 +223,33 @@ class ExperimentBroker(Broker):
                 gateway["llm"]["model_name"] = options["model_name"].removeprefix("openai/")
                 gateway["role"] = "primary"
                 gateway["retry_upstream_timeout"] = True
-                if web and not worker:
+                if not worker:
                     urls = {key: web[key] for key in ("fetch_url", "search_url") if key in web}
                     routes = service_routes(urls)
-                    services = dict(urls, ports={key: route[0] for key, route in routes.items()})
-                    if urls and web.get("api_key"):
-                        services["api_key"] = web["api_key"]
-                    gateway["service_routes"] = list(routes.values())
+                    if routes:
+                        services = dict(urls, ports={key: route[0] for key, route in routes.items()})
+                        if web.get("api_key"):
+                            services["api_key"] = web["api_key"]
+                    jev = task.get("jev_service")
+                    if jev is not None:
+                        host = os.environ.get("CORSI_BROKER_JEV_HOST")
+                        if not host or not isinstance(jev, dict) or jev.keys() != {
+                            "port", "token", "model_id",
+                        }:
+                            raise ValueError("Broker JEV service requires a configured host")
+                        if type(jev["port"]) is not int or not 1024 <= jev["port"] < 65536:
+                            raise ValueError("Invalid JEV service port")
+                        if not all(isinstance(jev[key], str) and 0 < len(jev[key]) <= 256
+                                   for key in ("token", "model_id")):
+                            raise ValueError("Invalid JEV service identity")
+                        port = 18080 + len(routes)
+                        routes["jev"] = (port, host, jev["port"])
+                        services["jev"] = dict(
+                            endpoint=f"http://model-egress:{port}/predict",
+                            model_id=jev["model_id"], token=jev["token"],
+                        )
+                    if routes:
+                        gateway["service_routes"] = list(routes.values())
             if selected.chat_sse_capability:
                 gateway["downstream_sse"] = True
             gateway["llm"]["max_tokens"] = options["max_tokens"]
@@ -234,7 +259,7 @@ class ExperimentBroker(Broker):
             return dict(
                 super().create(request),
                 corsi_transport=TRANSPORT,
-                corsi_capabilities=list(CAPABILITIES),
+                corsi_capabilities=self.capabilities(),
             )
         finally:
             _services.reset(services_token)

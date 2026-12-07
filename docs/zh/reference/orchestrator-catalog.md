@@ -1,6 +1,7 @@
 # 内置编排器
 
 - `evaluation` · [library.common.orchestrators.evaluation](../../../library/common/orchestrators/evaluation.py)
+- `composite` · [library.common.orchestrators.composite](../../../library/common/orchestrators/composite.py)
 - `default` · [library.common.orchestrators.default](../../../library/common/orchestrators/default.py)
 - `artifact_group` · [library.common.orchestrators.artifact_group](../../../library/common/orchestrators/artifact_group.py)
 - `multi_candidate` · [library.common.orchestrators.multi_candidate](../../../library/common/orchestrators/multi_candidate.py)

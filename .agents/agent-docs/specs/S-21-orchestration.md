@@ -9,6 +9,7 @@ modules:
 files:
 - src/corsi/orchestration/configuration.py
 - library/common/orchestrators/default.py
+- library/common/orchestrators/composite.py
 - src/corsi/orchestration/runtime.py
 - src/corsi/orchestration/operators.py
 - library/algorithms/gepa/orchestrator.py
@@ -217,3 +218,9 @@ loop 开放 max_attempts、stage_timeout、stage_overrides、max_retries、total
 
 
 轮间资源修订只有确实扩大初始 max_attempts 时才允许 epoch 采样超出原容量；普通运行、降低或恢复原上限继续执行 num_epochs 校验。GEPA 显式 limit=None 保持无上限，仍受已声明的评测预算约束。Worker 修订继承 connection 的 offline 策略；外置 Broker 在能力和预算校验后继续使用，已固定本地 Broker 的角色与外部连接冲突时拒绝，不能由缓存跳过来源检查。
+
+## Composite 阶段编排
+
+`composite` 支持 `sequence`、`dag` 和 `agent_router`。每个阶段拥有独立的算子绑定、尝试预算和可选 Scope。阶段 Scope 只能收窄根 Scope，候选提交时同时核对两者。
+
+Recipe 冻结阶段算子的实现身份。阶段计划和完成记录使用稳定的步骤编号。恢复使用已保存的计划和阶段结果，沿用当时的输入快照、已执行尝试和交接版本。

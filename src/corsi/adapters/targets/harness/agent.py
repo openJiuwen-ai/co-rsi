@@ -160,6 +160,13 @@ class AgentTarget:
             and usage_is_complete(collect_usage(successful))
         )
 
+    def _task_context(self, task, snapshot_id):
+        return dict(
+            run_id=self.run_id, task_id=task.task_id,
+            execution_id=os.environ.get("CORSI_EXECUTION_ID"),
+            deadline=float(os.environ.get("CORSI_EXECUTION_DEADLINE", "inf")),
+        )
+
     def _execute(self, adapter, store, snapshot, archive, task, prompt, llm):
         snapshot_id = snapshot.snapshot_id
         started = time.monotonic()
@@ -173,12 +180,7 @@ class AgentTarget:
                     resources,
                     prompt,
                     working,
-                    ctx=dict(
-                        run_id=self.run_id,
-                        task_id=task.task_id,
-                        execution_id=os.environ.get("CORSI_EXECUTION_ID"),
-                        deadline=float(os.environ.get("CORSI_EXECUTION_DEADLINE", "inf")),
-                    ),
+                    ctx=self._task_context(task, snapshot_id),
                 )
             except asyncio.CancelledError as exc:
                 cancelled = exc

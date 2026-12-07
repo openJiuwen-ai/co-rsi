@@ -393,3 +393,7 @@ Experiment YAML 同样接受 `loop.concurrency`，通过同一 concurrency_optio
 ## 可选 tree_exploration 配方
 
 orchestrator.use=tree_exploration；配置 parents_per_round=4、optimization_workers=4、evaluation_workers=1，均为正整数。Select 必须声明 multiple_parents 并与父本数量一致，loop.concurrency 两项容量至少覆盖实际并行分支与 evaluation_workers。max_attempts 在此模式表示轮数。旧 default 及已冻结配方不改写。CANN 的 prepare_seed/build_recipe 与 CLI 显式选择同名模式，前端模板暂不切换。并行任务文件随已有 task 目录进入 wheel，开发指南作为 wheel 资源声明。
+
+## 模型 Trainer 装配
+
+Recipe 可通过 `trainer` 绑定训练后端。装配时冻结其实现身份，并从 Val 和 Test 任务生成内容哈希索引。Diagnose 可读取模型目录，Optimize 可用 Trainer 提交数据和训练配方。框架在派发训练前过滤数据，并持久化训练回执。恢复时，同一逻辑训练调用复用已保存的回执并校验对应的权重内容。 [模型参数演进规约](S-37-model-rsi.md)
