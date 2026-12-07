@@ -148,6 +148,16 @@ def test_failed_probe_summary_carries_filtered_log_through_platform(tmp_path, ru
     assert result["failure_log"]["stage"] == ("runtime" if runtime else "correctness")
     assert ("launch failed" if runtime else "MARE(0.2)") in result["failure_log"]["text"]
     assert "123456" not in json.dumps(result) and "/work/user" not in json.dumps(result)
+    if device_log:
+        assert result.get("runtime_diagnostics") == dict(
+            kernel="exp_kernel",
+            core_error=32,
+            message="vector MTE failure",
+            sub_error="0x800000",
+        )
+        assert "vector MTE failure" in result["failure_log"]["text"]
+    else:
+        assert "runtime_diagnostics" not in result
 
 
 def test_failure_log_reports_truncation_and_keeps_recent_failure():

@@ -84,11 +84,12 @@ class AsyncManagedBackendTests(unittest.IsolatedAsyncioTestCase):
             with (
                 patch(
                     "corsi.agents.jiuwenswarm.environment.check_environment", side_effect=preflight
-                ),
+                ) as check_environment,
                 patch.dict(os.environ, OPENAI_API_KEY=""),
             ):
                 with self.assertRaisesRegex(ValueError, "api_key_env"):
                     await client.invoke(instruction="no model call")
+            check_environment.assert_called_once_with(client.config["environment"])
 
 
 if __name__ == "__main__":

@@ -6,6 +6,7 @@ import base64
 from pathlib import Path
 
 import pytest
+import yaml
 
 from corsi.adapters.shared import backends
 from corsi.adapters.shared.task_entry import prepare_task
@@ -83,17 +84,19 @@ def test_task_uses_trusted_template_not_candidate_agent(tmp_path, monkeypatch):
 
     observed = []
 
-    class Worker:
-        def __init__(self, model, **options):
-            self.records = [dict(steps=[], usage=UsageStats(), error=None)]
+    async def run_task(adapter, harness, prompt, stage):
+        observed.append(Path(stage))
+        assert harness != stage
+        assert yaml.safe_load((harness / "agent.yaml").read_text()) == {
+            "mode": "agent.work.normal",
+            "tools": ["read_file", "write_file"],
+            "skills": [],
+        }
+        assert (stage / "agent.yaml").read_bytes() == b"untrusted candidate config"
+        (stage / "new.txt").write_text("edited")
+        return "done", [], UsageStats(), None
 
-        async def invoke_task(self, prompt, stage):
-            observed.append(Path(stage))
-            assert (stage / "agent.yaml").read_bytes() == b"untrusted candidate config"
-            (stage / "new.txt").write_text("edited")
-            return "done"
-
-    monkeypatch.setattr(native, "JiuwenSwarmWorker", Worker)
+    monkeypatch.setattr(native.JiuwenSwarmAdapter, "arun_task", run_task)
     payload = dict(config=llm(), worker_operation="edit", question="change", max_turns=3,
                    files={"agent.yaml": base64.b64encode(b"untrusted candidate config").decode()})
     with prepare_task(payload, export_root=tmp_path, temporary_root=tmp_path) as task:

@@ -24,13 +24,20 @@ def request(code):
 
 
 def test_process_result_reused_and_payload_conflict_rejected(tmp_path):
-    payload = request("print('done')")
+    dispatches = tmp_path / "dispatches.txt"
+    payload = request(
+        "from pathlib import Path\n"
+        f"with Path({str(dispatches)!r}).open('a', encoding='utf-8') as stream:\n"
+        "    stream.write('run\\n')\n"
+        "print('done')"
+    )
     result = execute(payload, directory=tmp_path)
     assert result["status"] == "completed" and result["cleanup_confirmed"]
     assert base64.b64decode(result["result"]["stdout"]) == b"done\n"
     assert execute(payload, directory=tmp_path)["result"] == result["result"]
     with pytest.raises(ExecutionUncertain):
         execute(dict(payload, argv=[sys.executable, "-c", "print('other')"]), directory=tmp_path)
+    assert dispatches.read_text(encoding="utf-8").splitlines() == ["run"]
 
 
 def test_expired_process_never_starts(tmp_path):

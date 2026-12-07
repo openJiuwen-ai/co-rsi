@@ -70,6 +70,8 @@ def test_gate_rejects_bad_inputs_and_config(tmp_path):
     del bad["metrics"]["l1_valid"]
     with pytest.raises(OperatorConfigurationError):
         gate.decide_paired(bad, summary(), win, None)
+    with pytest.raises(OperatorConfigurationError, match="metrics must contain finite"):
+        gate.decide_paired(summary(l1_composite=float("nan")), summary(), win, None)
     with pytest.raises(OperatorConfigurationError):
         gate.decide_paired(summary(l1_composite=6.0), summary(), {"outcome": "win"}, None)
     with pytest.raises(OperatorConfigurationError):

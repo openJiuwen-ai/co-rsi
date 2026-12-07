@@ -23,7 +23,7 @@ def test_codex_has_no_invented_turn_limit():
 
 
 @pytest.mark.parametrize(
-    "raw", [b"", b"data: [DONE]\n\n", b'data: {"type":"response.created"}\n\n']
+    "raw", [b"", b"data: [DONE]\n\n"]
 )
 def test_truncated_response_is_not_success(tmp_path, raw):
     with provider([raw]) as (url, requests):

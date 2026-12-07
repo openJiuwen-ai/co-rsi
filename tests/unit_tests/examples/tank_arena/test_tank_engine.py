@@ -221,3 +221,22 @@ def test_maps_are_reproducible_symmetric_and_have_connected_goals():
         for y in range(a.size):
             for x in range(a.size):
                 assert a.grid[y][x] == a.grid[x][a.size-1-y]
+
+        middle = a.size // 2
+        goals = set(a.spawns) | {
+            (middle, middle),
+            (middle - 3, middle),
+            (middle + 3, middle),
+            (middle, middle - 3),
+            (middle, middle + 3),
+        }
+        reachable = {a.spawns[0]}
+        frontier = [a.spawns[0]]
+        while frontier:
+            x, y = frontier.pop()
+            neighbors = ((x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1))
+            for cell in neighbors:
+                if cell not in reachable and a.passable(*cell):
+                    reachable.add(cell)
+                    frontier.append(cell)
+        assert goals <= reachable, f"seed {seed} has unreachable goals {goals - reachable}"

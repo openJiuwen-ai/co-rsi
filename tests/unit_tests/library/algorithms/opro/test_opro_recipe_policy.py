@@ -10,6 +10,7 @@ from tests.unit_tests.run.experiment_configurations import write_config as _writ
 write_config = partial(_write_config, legacy=True)
 
 
+@pytest.mark.usefixtures("local_component_checks")
 @pytest.mark.parametrize("limit", [0, -1, False])
 def test_opro_invalid_history_limit_is_rejected_before_preparation(recipe_config, tmp_path, limit):
     from corsi.kernel.recipe import RecipeError, normalize_recipe

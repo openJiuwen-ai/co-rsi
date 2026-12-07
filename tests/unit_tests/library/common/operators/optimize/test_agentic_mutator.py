@@ -158,7 +158,7 @@ def test_task_file_includes_only_available_context(tmp_path, script, with_servic
     assert ("Previous mechanism failed" in prompt) is with_service
 
 
-@pytest.mark.parametrize("mode", ["readonly", "forbidden", "symlink", "exit"])
+@pytest.mark.parametrize("mode", ["readonly", "forbidden", "symlink"])
 @pytest.mark.skipif(os.name != "posix", reason="Managed executor requires POSIX")
 def test_invalid_delivery_never_partially_imports(tmp_path, script, mode):
     store, parent, guard, scope = candidate(tmp_path)
@@ -184,12 +184,13 @@ def test_failed_delivery_cleans_staging_before_retry(tmp_path, script):
     diagnosis = DiagnosisReport(parent.snapshot_id, "fix")
     failed_records, retry_records = {}, {}
     with store.edit(parent, guard) as view:
-        with pytest.raises(InvalidOperatorOutput):
+        with pytest.raises(InvalidOperatorOutput, match="Agent reported failed delivery"):
             CapturingMutator(**config(script, mode="exit")).optimize(
                 view, diagnosis, context(scope, failed_records)
             )
         assert not any(path.exists() for path in staged[0])
         assert view.read_bytes("main.py") == parent.files["main.py"].content
+        assert view.read_bytes("old.py") == b"old"
 
         CapturingMutator(**config(script)).optimize(
             view, diagnosis, context(scope, retry_records)

@@ -10,10 +10,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from corsi.contracts.benchmark import Task
 from corsi.contracts.interfaces import DiagnoseContext, OptimizeContext
 from corsi.contracts.models import DiagnosisReport, ScopeView
-from corsi.substrate.evaluation.evaluator import Evaluator
 from library.common.operators.diagnose.artifact import ArtifactAgentDiagnoser, ArtifactDiagnoser
 from library.common.operators.optimize.artifact import ArtifactAgent, ArtifactPatch
 from library.common.operators.optimize.artifact_single import (
@@ -22,8 +20,6 @@ from library.common.operators.optimize.artifact_single import (
     ArtifactSingleSession,
 )
 from tests.unit_tests.adapters.workers.continuous_session.session_inputs import config as session_config
-from tests.support.benchmark import evaluation_prepared
-from tests.support.evaluation import Benchmark, Target
 from tests.support.paths import PROJECT
 
 
@@ -59,7 +55,7 @@ class Candidate:
         ("kernel.cpp", "Preserve kernel input/output interfaces."),
     ],
 )
-def test_same_diagnosis_patch_and_evaluator_use_task_owned_context(path, knowledge):
+def test_diagnosis_and_patch_use_task_owned_context(path, knowledge):
     candidate = Candidate(
         {
             path: b"old",
@@ -92,20 +88,11 @@ def test_same_diagnosis_patch_and_evaluator_use_task_owned_context(path, knowled
         OptimizeContext(call_id="optimize", model=model, record=records.__setitem__),
     )
     assert candidate.files[path] == b"improved"
+    assert len(seen) == 2
     assert all(
         data["knowledge"] == knowledge and data["task"]["objective"] == "Improve this task"
         for data in seen
     )
-    benchmark, target, events = Benchmark(), Target(), []
-    tasks = (Task("one", "one", "train", {}),)
-    evaluator = Evaluator(
-        tasks, target, benchmark, events.append, prepared=evaluation_prepared(benchmark, tasks)
-    )
-    result = evaluator.evaluate(
-        run_id="run", evaluation_id="eval", snapshot_id="candidate", split="train"
-    )
-    assert target.calls == ["one"] and benchmark.calls == 1
-    assert result["metrics"] == {"score": 0}
 
 
 def test_agent_count_mismatch_is_rejected_before_model_execution():

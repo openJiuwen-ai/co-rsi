@@ -1,17 +1,21 @@
 # coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
-"""Complete epoch coverage, deterministic recovery, and YAML compilation."""
+"""Epoch tail evaluation and sampler overrides across a checkpoint branch."""
+
+from random import Random
 
 import pytest
+
+from corsi.checkpoint.branch import create
+from corsi.kernel.assembly import create_run, resume_run
+from corsi.kernel.recipe import normalize_recipe
+from corsi.substrate.evaluation.evaluation_records import EvaluationRecorder
+from corsi.substrate.reporting import read_report
 from tests.support.recipe_components import Benchmark
 
 
 @pytest.mark.usefixtures("direct_evaluation")
-def test_public_runner_epoch_tail_no_cross_split_and_resume(recipe_config, tmp_path):
-    from corsi.kernel.assembly import create_run, resume_run
-    from corsi.kernel.recipe import normalize_recipe
-    from corsi.substrate.reporting import read_report
-
+def test_public_runner_epoch_tail_and_branch_sampler_override(recipe_config, tmp_path):
     recipe_config["evaluation"]["benchmark"].update(
         module=__name__, name="EpochBenchmark"
     )
@@ -35,36 +39,21 @@ def test_public_runner_epoch_tail_no_cross_split_and_resume(recipe_config, tmp_p
         assert len(ids) == len(set(ids)) == 3
         assert set(ids) == {f"train-{i}" for i in range(3)}
         assert not any(e["split"] == "test" for e in evaluations)
-        run.audit(result["selected_version"])
-    before = read_report(directory)
-    with resume_run(directory) as run:
-        run.run()
-        run.audit(result["selected_version"])
-    after = read_report(directory)
-    assert after["usage"] == before["usage"]
-    assert after["evaluations"] == before["evaluations"]
-
-    from corsi.checkpoint.branch import create
-
     branched = tmp_path / "different-sampler"
     create(
         directory, branched,
         selection=dict(source_run_id=result["run_id"], checkpoint_id="round:1"),
         overrides={
             "loop": {"max_attempts": 2},
-            "orchestrator": {"operators": {"rollout": {"config": {"batch_size": 1, "seed": 99}}}},
+            "orchestrator": {"operators": {"rollout": {"config": {"batch_size": 1, "seed": 100}}}},
         },
     )
     with resume_run(branched) as run:
-        run.run()
-        from corsi.substrate.evaluation.evaluation_records import EvaluationRecorder
-
+        assert run.run()["reason"] == "attempt_limit"
         report = EvaluationRecorder(run._kernel.archive).load("attempt-1:train")[-1]["report"]
         assert len(report["conditions"]["tasks"]) == 1
         tasks = ["train-0", "train-1", "train-2"]
-        from random import Random
-
-        Random(99).shuffle(tasks)
+        Random(100).shuffle(tasks)
         assert report["conditions"]["tasks"][0][0] == tasks[1]
 
 

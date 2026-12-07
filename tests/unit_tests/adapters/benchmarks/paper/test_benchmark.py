@@ -344,9 +344,8 @@ def test_pairwise_skipped_when_l1_already_rejects(run, cand, parent, reason):
     decision = admit(candidate_val, parent_val, pairwise=r, ctx=None)
     assert not decision.accepted and decision.reason.startswith(reason)
     assert '"l2": "skipped"' in decision.reason
-    assert pc.prompts == [] and not list(
-        (run["dir"] / "grading").rglob("pairwise-*")
-    )  # no Judge call, no report
+    assert pc.prompts == []
+    assert not list(run["dir"].glob(f"{report_prefix('pairwise')}*"))
 
 
 def test_pairwise_runs_when_l1_passes_or_skip_disabled(run):

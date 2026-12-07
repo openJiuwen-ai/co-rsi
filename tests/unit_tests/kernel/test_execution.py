@@ -99,24 +99,16 @@ def test_legacy_completion_rechecked_without_rewriting_history(tmp_path):
     assert proof["confirmed"] and proof["historical"] is False
 
 
-def test_invalid_new_proof_is_not_treated_as_legacy(tmp_path):
+def test_invalid_new_proof_is_not_treated_as_legacy(current_execution_copy):
     import json
 
-    executor = ProcessExecutor(tmp_path / "executions")
-    executor.execute(
-        "proof",
-        spec("Operators", tmp_path / "pids"),
-        "background",
-        [],
-        timeout=2,
-        kwargs={"delay": 0},
-    )
-    finished = next((tmp_path / "executions").glob("*/finished.json"))
+    executor, directory = current_execution_copy
+    finished = directory / "finished.json"
     value = json.loads(finished.read_text())
     value["termination"]["empty_observations"] = 1
     finished.write_text(json.dumps(value))
     with pytest.raises(ExecutionUncertain, match="proof is incomplete"):
-        executor.recover("proof")
+        executor.recover("current")
     assert not (finished.parent / "termination-recheck.json").exists()
 
 

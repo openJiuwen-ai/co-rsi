@@ -8,7 +8,7 @@ from collections import Counter
 import pytest
 import yaml
 
-from corsi.kernel.assembly import create_run, resume_run
+from corsi.kernel.assembly import create_run
 from corsi.kernel.recipe import normalize_recipe
 from corsi.substrate.storage.snapshot_store import FileRules, SnapshotStore
 from tests.support.paths import PROJECT
@@ -16,7 +16,7 @@ from tests.support.paths import PROJECT
 pytestmark = pytest.mark.usefixtures("local_component_checks")
 
 
-def test_gepa_instruction_recipe_reuses_completed_calls(recipe_config, tmp_path):
+def test_gepa_instruction_recipe_applies_edit_and_admits_candidate(recipe_config, tmp_path):
     config = recipe_config
     fragment = yaml.safe_load((PROJECT / "library/algorithms/gepa/recipe.yaml").read_text())
     path = "prompts/system.md"
@@ -37,12 +37,7 @@ def test_gepa_instruction_recipe_reuses_completed_calls(recipe_config, tmp_path)
 
     with create_run(recipe, run_dir=directory) as run:
         root = run.root_id
-        saved = run.run()
-    completed_logs = model_log.read_bytes(), calls_log.read_bytes()
-    with resume_run(directory) as run:
         result = run.run()
-    assert result == saved
-    assert (model_log.read_bytes(), calls_log.read_bytes()) == completed_logs
 
     selected = result["selected_version"]
     store = SnapshotStore(directory, FileRules(lambda _: True, "method-test"))

@@ -8,6 +8,7 @@ import pytest
 
 from corsi.checkpoint import branch, catalog
 from corsi.kernel.assembly import create_run, resume_run
+from corsi.kernel.execution.supervisor import decode
 from corsi.orchestration.runtime import OrchestrationRuntime
 from corsi.substrate.evaluation.evaluation_records import EvaluationRecorder
 from tests.unit_tests.cli.commands import contents
@@ -97,7 +98,7 @@ def evaluation_calls(reports):
     )
 
 
-@pytest.mark.usefixtures("direct_evaluation")
+@pytest.mark.usefixtures("local_component_checks")
 def test_branch_candidate_count_override_and_inherited_validation(recipe_config, tmp_path):
     source = build_batch_source(
         recipe_config, tmp_path, rounds=1, candidates=2, workspace_edit=True,
@@ -121,7 +122,7 @@ def test_branch_candidate_count_override_and_inherited_validation(recipe_config,
     created = branch.create(source, output, selection=point, overrides=overrides)
     assert {key: created[key] for key in preview} == preview
     assert contents(source) == before
-    assert created["rebuild"] == ["benchmark"]
+    assert preview["rebuild"] == ["benchmark"]
     assert set(created["reevaluate"]) == pool
     assert {score["snapshot_id"] for score in created["previous_scores"]} == pool
     moved = source.rename(tmp_path / "offline")
@@ -151,8 +152,15 @@ def test_branch_candidate_count_override_and_inherited_validation(recipe_config,
                                                      for stage in ("execute", "grade")})
         assert Counter(report["snapshot_id"] for report in reports.values()) == Counter(pool)
         assert all(report["split"] == "val" for report in reports.values())
+        selected = decode(kernel.journal.get(f"call:{starts[0]}:select:identity")["input"])
+        assert {version.snapshot_id: version.val_score for version in selected["versions"]} == {
+            snapshot_id: 11 for snapshot_id in pool
+        }
+        assert [attempt.attempt_id for attempt in selected["history"]] == [
+            "attempt-0-candidate-0", "attempt-0-candidate-1",
+        ]
         assert all(not event["metadata"].get("imported_from") for event in events)
-        assert run._kernel.journal.get("branch:import")["previous_scores"] == created["previous_scores"]
+        assert run._kernel.journal.get("branch:import")["previous_scores"] == preview["previous_scores"]
     assert len(prepare_log.read_text().splitlines()) == 1
     assert contents(moved) == before
 

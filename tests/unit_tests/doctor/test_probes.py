@@ -124,6 +124,7 @@ def test_missing_model_price_warns_and_allows_cost_policy_downgrade(tmp_path, ca
     capsys.readouterr()
     with create_run(load_recipe(path), run_dir=tmp_path / "run") as run:
         assert run.directory.exists()
+        assert run._kernel.meter.token_limit == token_limit
     from tests.support.recipe import journal
 
     policy = journal(tmp_path / "run", run.run_id).get("recipe:cost-policy")

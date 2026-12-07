@@ -83,21 +83,6 @@ def test_game_run_and_practice_use_same_public_contract(tmp_path, game_id):
 
 
 
-def test_werewolf_preview_publishes_standard_game_artifact(tmp_path):
-    from corsi.adapters.targets.games.werewolf import WerewolfGame
-    workspace = game_workspace(tmp_path, 'werewolf', 'examples/werewolf_arena/task')
-    game=WerewolfGame()
-    result=game.run(workspace,tmp_path/'evidence',dict(seed=99),
-                    dict(mode='preview',decision_seconds=2,game_seconds=30))
-    assert result['complete'] and result['mode']=='preview'
-    assert result['token_usage']['complete'] and result['token_usage']['call_count']==0
-    assert result['lifecycle']['scope_closed'] and len(result['roster'])==6
-    manifest=game.publish(result,tmp_path/'evidence',tmp_path/'run','a'*64,'preview-showcase',workspace=workspace,purpose='showcase')
-    value=json.loads((tmp_path/'run'/manifest).read_text())
-    assert value['game_id']=='werewolf' and value['seed']==99
-    assert value['purpose']=='showcase'
-
-
 def test_werewolf_development_is_ineligible_for_formal_scoring(tmp_path):
     from adapters.benchmarks.games.werewolf.benchmark import Benchmark, DevelopmentBenchmark
     from corsi.adapters.targets.games.werewolf import WerewolfGame
@@ -110,6 +95,8 @@ def test_werewolf_development_is_ineligible_for_formal_scoring(tmp_path):
     development_input = dict(seed=99, evaluation_purpose='development')
     formal = game.run(workspace, tmp_path / 'formal', formal_input, rules)
     development = game.run(workspace, tmp_path / 'development', development_input, rules)
+    assert formal['complete'] and formal['mode'] == 'preview'
+    assert formal['lifecycle']['scope_closed'] and len(formal['roster']) == 6
     assert formal['evaluation_kind'] == 'formal'
     assert development['evaluation_kind'] == 'development'
     formal_replay = json.loads((tmp_path / 'formal/replay.json').read_bytes())
@@ -126,6 +113,13 @@ def test_werewolf_development_is_ineligible_for_formal_scoring(tmp_path):
         Benchmark().grade(task, dict(payload=development), timeout=1)
     with pytest.raises(AdapterError, match="bounded self-tests"):
         DevelopmentBenchmark().grade(task, dict(payload=formal), timeout=1)
+    manifest = game.publish(
+        formal, tmp_path / 'formal', tmp_path / 'run', 'a' * 64, 'preview-showcase',
+        workspace=workspace, purpose='showcase',
+    )
+    published = json.loads((tmp_path / 'run' / manifest).read_text())
+    assert published['game_id'] == 'werewolf' and published['seed'] == 99
+    assert published['purpose'] == 'showcase'
 
 
 

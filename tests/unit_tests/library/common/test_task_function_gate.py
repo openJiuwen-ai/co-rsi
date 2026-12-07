@@ -1,52 +1,10 @@
 # coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
-"""Task function ports publish Paper decisions and reports."""
+"""The task function filter publishes the Paper artifact decision."""
 
 from types import SimpleNamespace
 
 import pytest
-
-from corsi.contracts.validation import OperatorConfigurationError
-from library.common.operators.gate.task_function import TaskFunctionGate
-
-
-@pytest.mark.parametrize(
-    "score,valid,dispersion,outcome,reason",
-    [
-        (4.0, 1.0, 0.0, "candidate_win", "accept;"),
-        (3.0, 1.0, 0.0, "candidate_win", "reject:composite"),
-        (4.0, 0.0, 0.0, "candidate_win", "abstain:l1_invalid"),
-        (4.0, 1.0, 1.0, "candidate_win", "reject:dispersion"),
-        (4.0, 1.0, 0.0, "tie", "reject:tie"),
-        (4.0, 1.0, 0.0, "parent_win", "reject:parent_win"),
-        (4.0, 1.0, 0.0, "position_conflict", "abstain:position_conflict"),
-        (4.0, 1.0, 0.0, "invalid", "abstain:invalid"),
-        (4.0, 1.0, 0.0, "skipped", "abstain:l2_skipped"),
-        (float("nan"), 1.0, 0.0, "candidate_win", "invalid metric"),
-    ],
-)
-def test_paper_gate_reports_admission_reason(score, valid, dispersion, outcome, reason):
-    parent = dict(
-        split="val",
-        complete=True,
-        metrics=dict(l1_composite=3.0, l1_valid=1.0, l1_dispersion_flag=0.0),
-    )
-    child = dict(
-        split="val",
-        complete=True,
-        metrics=dict(l1_composite=score, l1_valid=valid, l1_dispersion_flag=dispersion),
-    )
-    ctx = SimpleNamespace(config={})
-    paired = dict(outcome=outcome)
-    gate = TaskFunctionGate(dict(module="examples.paper_refinement.gate", name="admit"))
-    if score != score:
-        with pytest.raises(OperatorConfigurationError):
-            gate.decide_paired(child, parent, paired, ctx)
-    else:
-        decision = gate.decide_paired(child, parent, paired, ctx)
-        assert decision.accepted is (reason == "accept;")
-        assert decision.reason.startswith(reason)
-        assert f'"l2": "{outcome}"' in decision.reason
 
 
 @pytest.mark.parametrize("change_bibliography", [False, True])

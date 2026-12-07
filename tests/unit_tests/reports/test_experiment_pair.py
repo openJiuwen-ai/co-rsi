@@ -5,7 +5,7 @@ import pytest
 
 from corsi.views.publication import metadata
 from tests.unit_tests.reports.pair_archive import pair as pair_fixture
-from tests.unit_tests.reports.pair_conditions import commit_preparation, prepared
+from tests.unit_tests.reports.pair_conditions import commit_preparation, config, prepared
 from corsi.reports.verify_experiment_pair import verify
 
 __all__ = ["pair_fixture"]
@@ -53,13 +53,14 @@ def test_prepared_pair_uses_public_inputs_without_models(pair):
 
 
 @pytest.mark.parametrize("method", ["gepa", "ace", "opro", "ahe"])
-def test_common_baseline_pairs_with_every_method(pair, tmp_path, method):
-    baseline, _ = pair
+def test_common_baseline_pairs_with_every_method(tmp_path, method):
+    resources = {"skills/main/SKILL.md": b"Fixed skill"}
+    baseline = prepared(tmp_path / "baseline", config(name="baseline"), resources=resources)
     frozen = metadata(baseline)["experiment"]["config"]
     frozen["loop"]["max_attempts"] = 1
     frozen["evolution"] = {"strategy": method}
     candidate = prepared(
-        tmp_path / method, frozen, resources={"skills/main/SKILL.md": b"Fixed skill"},
+        tmp_path / method, frozen, resources=resources,
         change="ace" if method == "ace" else None,
     )
     proof = verify(baseline, candidate)

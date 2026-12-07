@@ -125,13 +125,14 @@ test("disconnect and timeout fail once without replaying a mutation", async t =>
 
 
 test("unknown actions are rejected before connecting", async () => {
+  const args = ["--root", "/project", "--name", "demo"];
   for (const action of ["toString", "constructor", "unknown"]) {
-    const args = ["--root", "/project", "--name", "demo", action];
-    assert.throws(() => request(args), /需要指定 start/);
-    const result = await run(args);
-    assert.equal(result.code, 1);
-    assert.match(result.payload.error, /需要指定 start/);
+    assert.throws(() => request([...args, action]), /需要指定 start/);
   }
+  // The entry point reports all parser failures through the same catch block.
+  const result = await run([...args, "constructor"]);
+  assert.equal(result.code, 1);
+  assert.match(result.payload.error, /需要指定 start/);
 });
 
 test("timeout is bounded by the representable Node timer range", () => {
