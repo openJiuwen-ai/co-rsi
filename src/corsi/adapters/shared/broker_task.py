@@ -242,14 +242,23 @@ async def run_task(
         entry = selected.container_worker_entry
     entry_module, entry_function = entry.split(":")
     entry_code = f"from {entry_module} import {entry_function} as main"
-    if selected.archived_container_entries and entry == selected.container_entry:
-        entries = (entry, *selected.archived_container_entries)
+    archived_entries = selected.archived_container_entries if entry == selected.container_entry else ()
+    if entry.startswith(("adapters.targets.", "adapters.workers.")):
+        archived_entries = ("corsi." + entry, *archived_entries)
+    if archived_entries:
+        entries = (entry, *archived_entries)
         candidates = [tuple(value.split(":")) for value in entries]
         entry_code = (
             "from importlib import import_module\n"
             "from importlib.util import find_spec\n"
             f"for module, function in {candidates!r}:\n"
-            "    if find_spec(module) is not None:\n"
+            "    try:\n"
+            "        spec = find_spec(module)\n"
+            "    except ModuleNotFoundError as error:\n"
+            "        if not module.startswith(error.name + '.'):\n"
+            "            raise\n"
+            "        continue\n"
+            "    if spec is not None:\n"
             "        main = getattr(import_module(module), function, None)\n"
             "        if main is not None:\n"
             "            break\n"

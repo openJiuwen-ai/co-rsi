@@ -3,8 +3,8 @@
 
 import json
 
+from adapters.workers.liteagent import LiteAgentWorker
 from corsi.adapters.targets.harness.legacy import SnapshotHarness
-from corsi.adapters.workers.liteagent import LiteAgentWorker
 from corsi.adapters.workers.workspace.candidate_bridge import edit_candidate
 from corsi.agents.liteagent import materialize
 from corsi.contracts.models import ScopeSpec

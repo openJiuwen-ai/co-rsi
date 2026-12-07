@@ -8,7 +8,7 @@ from adapters.benchmarks.games.werewolf.context.game.conversation import Convers
 
 
 def test_jiuwen_native_config_stays_fixed_while_turn_deadlines_change(tmp_path, monkeypatch):
-    from corsi.adapters.workers.continuous_session.drivers.jiuwenswarm import (
+    from adapters.workers.continuous_session.drivers.jiuwenswarm import (
         JiuwenSwarmSessionDriver,
     )
     calls = []

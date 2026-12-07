@@ -34,6 +34,6 @@ def materialize_task(destination):
     (destination/'context/task.json').write_text(json.dumps(dict(mode='joint',objective=objective)),encoding='utf-8')
     path = destination/'context/game.json'
     descriptor = json.loads(path.read_text())
-    descriptor['implementation'] = 'corsi.adapters.targets.games.kitchen:SelfPlayGame'
+    descriptor['implementation'] = 'adapters.targets.games.kitchen:SelfPlayGame'
     descriptor['players'] = [dict(id=role,policy=POLICY) for role in ROLES]
     path.write_text(json.dumps(descriptor,ensure_ascii=False,indent=2),encoding='utf-8')

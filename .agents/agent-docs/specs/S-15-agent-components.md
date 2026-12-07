@@ -10,7 +10,7 @@ files:
 - src/corsi/agents/jiuwenswarm/source/build.py
 - src/corsi/agents/jiuwenswarm/source/task.py
 - src/corsi/agents/jiuwenswarm/runner.py
-- src/corsi/adapters/workers/jiuwenswarm.py
+- adapters/workers/jiuwenswarm.py
 - src/corsi/agents/codex/runner.py
 - src/corsi/agents/codex/source/build.py
 - src/corsi/agents/dsh/runner.py
@@ -21,7 +21,7 @@ files:
 - src/corsi/agents/node_source.py
 - src/corsi/agents/source_artifact.py
 - src/corsi/substrate/sandbox/gateways/messages.py
-- src/corsi/adapters/workers/codex.py
+- adapters/workers/codex.py
 - src/corsi/substrate/sandbox/gateways/responses.py
 - library/common/operators/filter/resource_guard.py
 - src/corsi/agents/jiuwenswarm/runtime/run_agent.py
@@ -37,13 +37,13 @@ files:
 - config/legacy/harness/components-liteagent.yaml
 - src/corsi/adapters/shared/task_entry.py
 - src/corsi/adapters/targets/harness/dispatch.py
-- src/corsi/adapters/targets/harness/codex.py
-- src/corsi/adapters/targets/harness/jiuwenswarm.py
-- src/corsi/adapters/targets/harness/dsh.py
-- src/corsi/adapters/targets/harness/pi.py
-- src/corsi/adapters/targets/harness/claude.py
-- src/corsi/adapters/targets/harness/liteagent.py
-- src/corsi/adapters/workers/liteagent.py
+- adapters/targets/harness/codex.py
+- adapters/targets/harness/jiuwenswarm.py
+- adapters/targets/harness/dsh.py
+- adapters/targets/harness/pi.py
+- adapters/targets/harness/claude.py
+- adapters/targets/harness/liteagent.py
+- adapters/workers/liteagent.py
 - src/corsi/agents/codex/runtime/run_agent.py
 - src/corsi/agents/liteagent/runtime/run_agent.py
 - src/corsi/substrate/sandbox/gateways/chat.py
@@ -76,7 +76,7 @@ files:
 - src/corsi/adapters/workers/continuous_session/dispatch.py
 - src/corsi/adapters/workers/continuous_session/drivers/base.py
 - src/corsi/adapters/workers/continuous_session/drivers/registry.py
-- src/corsi/adapters/workers/continuous_session/drivers/jiuwenswarm.py
+- adapters/workers/continuous_session/drivers/jiuwenswarm.py
 - src/corsi/agents/project_source.py
 ---
 
@@ -85,6 +85,8 @@ files:
 实施决策、验证及遗留见 [usage-budgets（当前设计）](../designs/D-20261105-metering/design.md)、[broker-sandbox（当前设计）](../designs/D-20261114-sandbox/design.md)、[Jiuwen Benchmark接入（当前设计）](../designs/D-20261125-harness-integration/design.md)；本规约不以测试记录代替契约，也不重复维护开发进度。
 
 Harness 注册负责选择候选资源和后端。框架通过 `corsi experiment prepare` 装配 Recipe，交由公共 Target 或 Worker 执行。Benchmark 独立提供公开任务与评分。
+
+具体 Harness 的 Task 与 Worker 从 `adapters.targets.harness` 和 `adapters.workers` 加载。具体 Target 和内置连续会话 Driver 保留旧模块引用。直接引用六个具体 Worker 模块的配置和 Python 导入须改用 `adapters.workers.<后端>`。Broker 在镜像中优先选择当前入口，按顺序尝试历史入口。控制端保留迁移前冻结的 JiuwenSwarm 运行身份和源码环境收据。执行冻结的 Task 时，镜像内容须与所记录的运行身份一致。
 
 ## 官方 Harness 的角色与候选范围
 

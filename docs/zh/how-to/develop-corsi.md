@@ -254,11 +254,18 @@ src/corsi/
 └── adapters/
     ├── targets/harness/
     │   ├── agent.py                    # 公共 AgentTarget
-    │   └── jiuwenswarm.py              # JiuwenSwarm 容器任务入口
-    └── workers/jiuwenswarm.py           # Worker 调用与编辑回执
+    │   └── dispatch.py                 # 宿主与容器派发
+    └── workers/                        # 公共执行、工作区与会话管理
+adapters/
+├── targets/harness/jiuwenswarm.py       # JiuwenSwarm 容器任务入口
+└── workers/
+    ├── jiuwenswarm.py                   # Worker 调用与编辑回执
+    └── continuous_session/drivers/jiuwenswarm.py
 tests/
-├── agents/jiuwenswarm/                  # 资源加载、环境和后端运行
-└── adapters/workers/jiuwenswarm/        # 编辑、Broker 和回执行为
+├── unit_tests/
+│   ├── agents/jiuwenswarm/              # 资源加载、环境和后端运行
+│   └── adapters/workers/jiuwenswarm/    # 编辑、Broker 和回执行为
+└── system_tests/agents/jiuwenswarm/     # 正式装配、实际后端调用和恢复
 ```
 
 ### 3.1 确定 Target 与 Worker 角色
@@ -296,7 +303,7 @@ JiuwenSwarm 的 `materialize_benchmark` 准备初始目录，`resources.yaml` �
 
 ### 3.4 接入编辑能力
 
-JiuwenSwarm 的 [Worker 适配器](../../../src/corsi/adapters/workers/jiuwenswarm.py) 提供编辑调用和回执处理；其 Broker Worker 通过容器任务执行。Worker 接收允许编辑的工作区和任务，返回实际修改及执行记录。算法 Optimize 决定修改目标和要求，Worker 负责后端调用与工作区交接。
+JiuwenSwarm 的 [Worker 适配器](../../../adapters/workers/jiuwenswarm.py) 提供编辑调用和回执处理；其 Broker Worker 通过容器任务执行。Worker 接收允许编辑的工作区和任务，返回实际修改及执行记录。算法 Optimize 决定修改目标和要求，Worker 负责后端调用与工作区交接。
 
 新增 Worker 时，复用现有暂存、受管执行和回执机制，按契约写回允许路径内的改动并返回执行状态。真实后端需要的依赖锁、镜像入口及来源说明随实现交付。Target 与 Worker 可以使用不同后端，角色选择示例见 [JiuwenSwarm 配置](../../../experiments/harness-method-comparison/jiuwenswarm-searchqa-component-prompt.yaml)。
 

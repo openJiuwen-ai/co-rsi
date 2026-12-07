@@ -857,6 +857,11 @@ def main() -> None:
         "--pool-path",
         default="/root/projects/Co-RSI/benchmarks/jev_fast_val/datasets/train_pool.jsonl",
     )
+    parser.add_argument(
+        "--hotpotqa-splits-dir", type=Path,
+        help="Directory containing the selected HotpotQA train.jsonl, val.jsonl and test.jsonl "
+             "(default: <cache-root>/hotpotqa).",
+    )
     parser.add_argument("--cache-root", default="/root/.cache/corsi")
     parser.add_argument("--offline", action="store_true")
     parser.add_argument("--mock-datasets-for-validation", action="store_true")
@@ -950,6 +955,7 @@ def main() -> None:
     if args.benchmark == "local_corpus_hotpotqa":
         primary_manifest = prepare_local_corpus_hotpotqa(
             work_dir / "datasets" / "local_corpus_hotpotqa",
+            splits_dir=args.hotpotqa_splits_dir,
             cache_root=cache_root,
             counts={"train": 32, "val": val_count, "test": test_count},
             seed=args.seed,

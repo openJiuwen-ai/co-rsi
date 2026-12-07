@@ -9,7 +9,7 @@ import pytest
 
 from adapters.benchmarks.games.tank.benchmark import Benchmark
 from adapters.benchmarks.games.tank.context.engine import Arena, parse_packet
-from corsi.adapters.targets.games.tank import ROLES, Target
+from adapters.targets.games.tank import ROLES, Target
 from tests.unit_tests.adapters.workers.continuous_session.session_inputs import (
     fixture_import_path as fixture_import_path,
 )

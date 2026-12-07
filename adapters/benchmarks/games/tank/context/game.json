@@ -6,7 +6,7 @@
   "returns": {
     "action": "game-specific action object"
   },
-  "implementation": "corsi.adapters.targets.games.tank:TankGame",
+  "implementation": "adapters.targets.games.tank:TankGame",
   "players": [
     {
       "id": "hunter",

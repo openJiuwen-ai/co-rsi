@@ -29,7 +29,7 @@ def test_composed_entry_and_old_defaults():
 
     assert harness("liteagent").wire_api == "chat_completions"
     assert harness("jiuwenswarm").wire_api == "chat_completions"
-    assert harness("codex").worker == "corsi.adapters.workers.codex:CodexWorker"
+    assert harness("codex").worker == "adapters.workers.codex:CodexWorker"
     assert harness("codex").target == "corsi.adapters.targets.harness.agent:AgentTarget"
 
 

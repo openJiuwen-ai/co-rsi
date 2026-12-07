@@ -9,7 +9,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from corsi.adapters.workers.jiuwenswarm import JiuwenSwarmWorker
+from adapters.workers.jiuwenswarm import JiuwenSwarmWorker
 from corsi.adapters.workers.workspace.staging import ScopeSpec
 
 
@@ -39,7 +39,7 @@ class WorkerStagingTests(unittest.TestCase):
 
         worker = JiuwenSwarmWorker({}, source_dir=Path.cwd())
         with patch(
-            "corsi.adapters.workers.jiuwenswarm.JiuwenSwarmAdapter.arun_task",
+            "adapters.workers.jiuwenswarm.JiuwenSwarmAdapter.arun_task",
             new=interrupted,
         ):
             with self.assertRaises(asyncio.CancelledError):
@@ -124,7 +124,7 @@ class WorkerAuditTests(unittest.TestCase):
             raise OSError("synthetic test-secret")
 
         worker = JiuwenSwarmWorker({"api_key": "test-secret"}, source_dir=Path.cwd())
-        with patch("corsi.adapters.workers.jiuwenswarm.JiuwenSwarmAdapter.arun_task", fail):
+        with patch("adapters.workers.jiuwenswarm.JiuwenSwarmAdapter.arun_task", fail):
             with self.assertRaises(RuntimeError) as caught:
                 asyncio.run(worker.aask("q"))
         self.assertNotIn("test-secret", str(caught.exception))
@@ -163,7 +163,7 @@ class WorkerAuditTests(unittest.TestCase):
             worker = JiuwenSwarmWorker({"api_key": "test-secret"}, source_dir=root)
             with (
                 patch(
-                    "corsi.adapters.workers.jiuwenswarm.JiuwenSwarmAdapter.arun_task",
+                    "adapters.workers.jiuwenswarm.JiuwenSwarmAdapter.arun_task",
                     backend,
                 ),
                 patch.object(Path, "write_bytes", injected_write),

@@ -33,7 +33,7 @@ from adapters.benchmarks.paper.judge.client import (
     billed_usage,
     token_usage,
 )
-from corsi.adapters.targets.paper import load_files
+from adapters.targets.paper import load_files
 from corsi.contracts.benchmark import AdapterError, Task, metric, prepared_benchmark
 from corsi.substrate.configuration import fields, integer, number, text
 

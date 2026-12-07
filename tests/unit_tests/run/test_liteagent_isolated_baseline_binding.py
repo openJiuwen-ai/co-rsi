@@ -4,7 +4,7 @@
 import pytest
 import yaml
 
-from corsi.adapters.shared.native_options import native_llm, normalize_native
+from corsi.adapters.shared.harness_options import native_llm, normalize_native
 from corsi.run.experiment import ExperimentError
 from corsi.run.experiment import load_legacy_experiment as load_experiment
 from tests.support.paths import PROJECT

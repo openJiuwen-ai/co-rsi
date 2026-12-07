@@ -8,18 +8,29 @@ import json
 import sys
 from pathlib import Path
 
-# The upstream command backend deliberately does not propagate PYTHONPATH.
-# Bind this distribution by file location, independent of the editable workspace.
-if __package__ in (None, ""):
-    package_dir = Path(__file__).resolve().parents[3]
+
+def _load_package(directory):
     spec = importlib.util.spec_from_file_location(
-        "corsi", package_dir / "__init__.py", submodule_search_locations=[str(package_dir)]
+        directory.name, directory / "__init__.py", submodule_search_locations=[str(directory)]
     )
     if spec is None or spec.loader is None:
-        raise ImportError(f"Cannot load corsi from {package_dir}")
+        raise ImportError(f"Cannot load package from {directory}")
     package = importlib.util.module_from_spec(spec)
-    sys.modules["corsi"] = package
+    sys.modules[directory.name] = package
     spec.loader.exec_module(package)
+
+
+# The command backend omits PYTHONPATH. Bind built-ins to this installation;
+# other configured driver modules keep normal import precedence.
+if __package__ in (None, ""):
+    package_dir = Path(__file__).resolve().parents[3]
+    distribution = package_dir.parent
+    if distribution.name == "src":
+        distribution = distribution.parent
+    _load_package(package_dir)
+    _load_package(distribution / "adapters")
+    if str(distribution) not in sys.path:
+        sys.path.append(str(distribution))
 
 from corsi.adapters.workers.continuous_session.drivers.registry import resolve_driver
 from corsi.adapters.workers.continuous_session.manager import read_json

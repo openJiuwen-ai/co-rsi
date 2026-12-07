@@ -4,7 +4,7 @@
 
 import pytest
 
-from corsi.adapters.shared.native_options import native_llm, native_options, normalize_native
+from corsi.adapters.shared.harness_options import native_llm, native_options, normalize_native
 from corsi.adapters.targets.harness.legacy import SnapshotHarness
 from tests.unit_tests.adapters.jiuwenswarm_options import native
 

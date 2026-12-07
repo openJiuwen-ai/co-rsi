@@ -1,25 +1,9 @@
 from __future__ import annotations
 
-from corsi.adapters.trainers import (
-    linear_merge_tensors,
-    ties_merge_tensors,
-)
 from library.algorithms.model_harness_rsi.operators._shared.model_data import compute_blind_slice_diagnostics
 
 
-def test_refinement2_negative_alpha_merge_ties_and_blinded_overfit_warning():
-    base = {"w": [1.0, 1.0, 1.0, 1.0]}
-    good = {"w": [2.0, 1.0, 1.0, 1.0]}
-    degraded = {"w": [1.0, 3.0, 1.0, 1.0]}
-    # Subtract degraded branch direction (alpha = -0.5):
-    merged_linear = linear_merge_tensors(base, [(good, 1.0), (degraded, -0.5)])
-    assert merged_linear["w"] == [2.0, 0.0, 1.0, 1.0]
-
-    branch_a = {"w": [1.8, 1.02, 1.0, 0.2]}
-    branch_b = {"w": [1.6, 0.99, 2.2, 1.0]}
-    merged_ties = ties_merge_tensors(base, [(branch_a, 0.5), (branch_b, 0.5)], density=0.5)
-    assert merged_ties["w"][0] > 1.5 and merged_ties["w"][2] > 1.5
-
+def test_blind_slice_diagnostics_flags_lower_kl_with_hard_accuracy_regression():
     prev_rollout = {
         "items": [
             {

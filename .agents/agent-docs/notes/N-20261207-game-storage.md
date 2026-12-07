@@ -10,14 +10,14 @@ modules:
 - operator-library
 - run-entry
 files:
-- src/corsi/adapters/targets/games/game.py
-- src/corsi/adapters/targets/games/practice.py
-- src/corsi/adapters/targets/games/client.py
+- adapters/targets/games/game.py
+- adapters/targets/games/practice.py
+- adapters/targets/games/client.py
 - library/common/operators/optimize/private_artifact.py
-- src/corsi/adapters/targets/games/tetris.py
-- src/corsi/adapters/targets/games/tank.py
-- src/corsi/adapters/targets/games/kitchen.py
-- src/corsi/adapters/targets/games/werewolf.py
+- adapters/targets/games/tetris.py
+- adapters/targets/games/tank.py
+- adapters/targets/games/kitchen.py
+- adapters/targets/games/werewolf.py
 - examples/werewolf_arena/optimize.py
 - examples/tank_arena/cli.py
 - adapters/benchmarks/games/tank/context/match.py

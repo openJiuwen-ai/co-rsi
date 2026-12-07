@@ -48,29 +48,43 @@ def test_broker_worker_returns_actual_scoped_edit(tmp_path, monkeypatch):
     import json
     import struct
 
+    from adapters.workers import liteagent
     from corsi.adapters.shared import broker_task, task_entry
-    from corsi.adapters.workers import liteagent
     from corsi.adapters.workers.client import AgentClient
     from corsi.substrate.sandbox.gateways.local import run_chat_task
     from corsi.substrate.sandbox.payload import decode_files
 
     class Broker:
         def execute(self, request, *, cancelled):
-            command = request["argv"][-1]
-            assert "from corsi.adapters.workers.liteagent import run_task_entry as main" in command
             assert request["result_paths"] == ["workspace"]
             payload = json.loads(decode_files(request["files"])["corsi-task-request.json"])
-            with task_entry.prepare_task(payload, export_root=tmp_path) as task:
-                options, question, _, workspace, _, _ = task
-                assert not (workspace / "hidden.txt").exists()
-                receipt = asyncio.run(liteagent.run_container_worker(
-                    options, question, workspace, lambda event: None,
-                ))
-                assert (workspace / "readonly.txt").read_bytes() == b"fixed"
-                exported = {
-                    f"workspace/{item.name}": base64.b64encode(item.read_bytes()).decode()
-                    for item in workspace.iterdir()
-                }
+            receipts = []
+
+            def run_locally(execute):
+                with task_entry.prepare_task(payload, export_root=tmp_path) as task:
+                    options, question, source, workspace, _, _ = task
+                    assert {path.name for path in workspace.iterdir()} == {
+                        "editable.txt", "readonly.txt",
+                    }
+                    receipts.append(execute(options, question, source, workspace, lambda _: None))
+                    assert (workspace / "readonly.txt").read_bytes() == b"fixed"
+
+            # Let the generated command resolve and invoke the Worker entry.
+            # The local Broker supplies task staging and receipt I/O.
+            prefix = broker_task.TASK_BOOTSTRAP + "Path('/tmp/task/workspace').mkdir(exist_ok=True)\n"
+            command = request["argv"][-1]
+            assert command.startswith(prefix)
+            current = "('adapters.workers.liteagent', 'run_task_entry')"
+            archived = "('corsi.adapters.workers.liteagent', 'run_task_entry')"
+            assert command.index(current) < command.index(archived)
+            with monkeypatch.context() as local_task:
+                local_task.setattr(task_entry, "run_event_task", run_locally)
+                exec(command.removeprefix(prefix), {})
+            (receipt,) = receipts
+            exported = {
+                f"workspace/{item.name}": base64.b64encode(item.read_bytes()).decode()
+                for item in (tmp_path / "workspace").iterdir()
+            }
             message = json.dumps(receipt).encode()
             return dict(
                 **{key: request[key] for key in ("run_id", "task_id", "execution_id")},
@@ -85,7 +99,19 @@ def test_broker_worker_returns_actual_scoped_edit(tmp_path, monkeypatch):
                 ),
             )
 
-    with provider(editing=True) as (llm, requests):
+    def attempt_readonly_edit(response):
+        message = response["choices"][0]["message"]
+        if "tool_calls" in message:
+            message["tool_calls"].insert(0, {
+                "id": "denied-edit",
+                "type": "function",
+                "function": {
+                    "name": "write_file",
+                    "arguments": json.dumps({"path": "readonly.txt", "content": "deny-me"}),
+                },
+            })
+
+    with provider(editing=True, transform=attempt_readonly_edit) as (llm, requests):
         async def via_local_model(execute, source, prompt, workspace, config, *, broker_owned,
             **options):
             assert broker_owned
@@ -107,6 +133,12 @@ def test_broker_worker_returns_actual_scoped_edit(tmp_path, monkeypatch):
     assert result["files"] == {"editable.txt": b"updated", "readonly.txt": b"fixed"}
     assert result["records"][0]["written_paths"] == ["editable.txt"]
     assert len(requests) == 2
+    [denied] = [
+        message["content"]
+        for message in requests[-1]["messages"]
+        if message.get("tool_call_id") == "denied-edit"
+    ]
+    assert "Task file access denied by scope" in denied
 
 
 if __name__ == "__main__":

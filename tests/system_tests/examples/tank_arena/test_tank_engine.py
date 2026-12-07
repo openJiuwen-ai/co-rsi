@@ -13,6 +13,9 @@ from adapters.benchmarks.games.tank.context import engine
 from tests.support.paths import PROJECT
 
 
+requires_node = pytest.mark.skipif(shutil.which("node") is None, reason="Game execution requires Node.js")
+
+
 @pytest.mark.skipif(not shutil.which("node"), reason="Node >=22 required")
 def test_isolated_policy_hosts_timeout_imports_and_no_host_objects(monkeypatch):
     monkeypatch.setitem(sys.modules, "engine", engine)
@@ -38,6 +41,7 @@ def test_isolated_policy_hosts_timeout_imports_and_no_host_objects(monkeypatch):
         host.close()
 
 
+@requires_node
 @pytest.mark.parametrize("game", ["tank", "tetris"])
 def test_practice_native_and_python_share_frozen_role_and_budget(tmp_path, monkeypatch, game):
     import importlib
@@ -46,7 +50,7 @@ def test_practice_native_and_python_share_frozen_role_and_budget(tmp_path, monke
     from concurrent.futures import ThreadPoolExecutor
     from threading import Event
 
-    from corsi.adapters.targets.games.client import practice
+    from adapters.targets.games.client import practice
     from corsi.adapters.workers.agentic.benchmark_tools import ToolSession
     from corsi.contracts.benchmark_tools import ToolContext
     from corsi.kernel.assembly import _source_snapshot
@@ -59,7 +63,7 @@ def test_practice_native_and_python_share_frozen_role_and_budget(tmp_path, monke
     files = {path: entry.content for path, entry in snapshot.files.items()}
     assert "context/task.json" in files
     assert any(path.endswith("learning.py") for path in files)
-    cls = importlib.import_module(f"corsi.adapters.targets.games.{game}").PracticeService
+    cls = importlib.import_module(f"adapters.targets.games.{game}").PracticeService
     benchmark = importlib.import_module(f"adapters.benchmarks.games.{game}.benchmark").Benchmark
     role = cls.roles[0]
     workspace, state = tmp_path / "workspace", tmp_path / "state"

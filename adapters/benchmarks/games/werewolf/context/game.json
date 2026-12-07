@@ -2,7 +2,7 @@
   "schema_version": 1,
   "game_id": "werewolf",
   "protocol": "corsi-game/1",
-  "implementation": "corsi.adapters.targets.games.werewolf:WerewolfGame",
+  "implementation": "adapters.targets.games.werewolf:WerewolfGame",
   "entrypoint": "native Harness decision(observation)",
   "players": [
     {

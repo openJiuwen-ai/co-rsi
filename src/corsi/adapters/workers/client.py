@@ -7,10 +7,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from corsi.adapters.shared.backends import create_worker
-from corsi.adapters.shared.native_options import native_llm, native_options, normalize_native
+from corsi.adapters.shared.harness_options import native_llm, native_options, normalize_native
 from corsi.adapters.shared.worker_options import (
-    JIUWEN_WORKER_IMAGE,
-    jiuwen_worker_execution,
     normalize_worker,
     operation_config,
 )
@@ -38,25 +36,9 @@ class AgentClient:
         selected = harness(backend)
         broker_worker = bool(config.get("container_image")) and selected.broker_worker
         if backend == "jiuwenswarm":
-            declared = config.get("worker_execution")
-            execution = jiuwen_worker_execution(
-                declared,
-                local=not config.get("container_image") and any(
-                    config.get(key) is not None
-                    for key in ("environment", "source_dir", "python_executable")
-                ),
-            )
-            config = dict(config, worker_execution=execution)
-            broker_worker = execution == "broker"
-            if broker_worker and declared is None:
-                if config.get("container_image") is None:
-                    config["container_image"] = JIUWEN_WORKER_IMAGE
-            if broker_worker and not config.get("container_image"):
-                raise ValueError("JiuwenSwarm Broker Worker requires a container_image")
-            if broker_worker and config.get("prompt_profile") not in (None, "native"):
-                raise ValueError("JiuwenSwarm Worker requires its trusted native profile")
-            if broker_worker and "prompt_profile_identity" in config:
-                raise ValueError("Target prompt_profile_identity is not a Worker option")
+            from adapters.workers.jiuwenswarm import normalize_worker_execution
+
+            config, broker_worker = normalize_worker_execution(config)
         if broker_worker:
             host_paths = ("environment", "source_dir", "python_executable")
             if any(config.get(key) is not None for key in host_paths):

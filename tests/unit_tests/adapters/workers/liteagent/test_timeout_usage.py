@@ -6,7 +6,7 @@ from threading import Event
 
 import pytest
 
-from corsi.adapters.workers.liteagent import LiteAgentWorker
+from adapters.workers.liteagent import LiteAgentWorker
 from corsi.adapters.workers.workspace.staging import ScopeSpec
 from tests.support.liteagent_http import provider
 

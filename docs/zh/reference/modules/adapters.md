@@ -140,7 +140,7 @@ max_turns: 1
 
 LiteAgent 配方使用 `rails/<name>.py`、`sub_agents/<name>.md` 和 `skills/<name>/SKILL.md`。Skill 元数据中的 `name` 与目录一致，并提供 `description`。可编辑路径和筛选条件直接引用这些资源。
 
-## [src/corsi/adapters/workers/liteagent.py](../../../../src/corsi/adapters/workers/liteagent.py)
+## [adapters/workers/liteagent.py](../../../../adapters/workers/liteagent.py)
 
 ### LiteAgentWorker
 

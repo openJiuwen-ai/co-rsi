@@ -133,7 +133,7 @@ def recipe(
             context=str(CONTEXT),
             include=["agents/**", "context/**"],
             adapter=dict(
-                module="corsi.adapters.targets.games.werewolf",
+                module="adapters.targets.games.werewolf",
                 name="Target",
                 config=dict(
                     mode=mode,

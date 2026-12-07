@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from corsi.contracts.interfaces import GateContext
 from library.algorithms.model_harness_rsi.operators.gate.agent_gate import AgentGate
 
 
@@ -87,3 +88,28 @@ def test_agent_gate_leap_retention_allows_one_regression_on_cold_start() -> None
     small_gain_miss = _val_report([1, 1, 0] + [1] * 2 + [0] * 27, 45000.0)
     assert gate.decide(small_gain_miss, parent, None).accepted is False
 
+
+
+
+def test_gate_m_to_h_pareto_tie_requires_handoff_retention_and_token_cut() -> None:
+    gate = AgentGate(
+        require_strict_improvement=True,
+        minimum_retention=0.95,
+        maximum_token_ratio=1.5,
+        pareto_tie_token_ratio=0.85,
+        pareto_tie_minimum_retention=1.0,
+        pareto_tie_only_after_model_promotion=True,
+    )
+    parent = _val_report([1, 0], 1000)
+    qualifying = _val_report([1, 0], 800)
+    inactive = GateContext(call_id="gate")
+    active = GateContext(
+        call_id="gate", inputs={"coevolution_handoff": {"m_to_h_pruning_active": True}}
+    )
+
+    assert gate.decide(qualifying, parent, inactive).accepted is False
+    assert gate.decide(_val_report([1, 0], 900), parent, active).accepted is False
+    assert gate.decide(_val_report([0, 1], 800), parent, active).accepted is False
+    decision = gate.decide(qualifying, parent, active)
+    assert decision.accepted is True
+    assert "mode=m_to_h_pareto_tie" in decision.reason

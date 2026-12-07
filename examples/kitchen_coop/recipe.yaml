@@ -8,7 +8,7 @@ target:
   - agents/**
   - context/**
   adapter:
-    module: corsi.adapters.targets.games.kitchen
+    module: adapters.targets.games.kitchen
     name: Target
 scope:
   editable:

@@ -21,9 +21,12 @@ def release_identity():
         path.relative_to(root).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
         for path in files
     }
-    worker = root.parent.parent / "adapters/workers/jiuwenswarm.py"
+    from adapters import __file__ as adapters_file
+
+    adapter_root = Path(adapters_file).parent
+    worker = adapter_root / "workers/jiuwenswarm.py"
     runtime_files["workers/jiuwenswarm.py"] = hashlib.sha256(worker.read_bytes()).hexdigest()
-    container_entry = root.parent.parent / "adapters/targets/harness/jiuwenswarm.py"
+    container_entry = adapter_root / "targets/harness/jiuwenswarm.py"
     entry_digest = hashlib.sha256(container_entry.read_bytes()).hexdigest()
     runtime_files["targets/harness/jiuwenswarm.py"] = entry_digest
     task_entry = root.parent.parent / "adapters/shared/task_entry.py"
@@ -121,6 +124,19 @@ def pre_codecheck_runtime_identity():
     }
 
 
+
+def pre_relocation_runtime_identity():
+    """Exact release frozen by JiuwenSwarm Task images at 9acbe2d6."""
+    identity = pre_codecheck_runtime_identity()
+    identity["runtime_files"].update({
+        "runner.py": "f45c58b1c13d4368df0eb3fd8e471d2fe9a1c67dd7e307edc14cf4cb60e7e80b",
+        "source/build.py": "85b1343d0a46841d5de4c62831eda40da76123fdf0e96a7e527a4627e6bbfcf9",
+        "targets/harness/jiuwenswarm.py": "46a59dbde245137924f2f6efa99bae119ff4d4a85128e9d1cb11046d3d2f8c87",
+        "harness/task_entry.py": "ed3490683aa3c5ef019cd0ba8eb5b49e60f23a974f8b72f17de88da0648894c5",
+    })
+    return identity
+
+
 def benchmark_files(profile):
     from corsi.agents.components import resource_files
 
@@ -130,6 +146,21 @@ def benchmark_files(profile):
         paths.add("components.yaml")
         paths.update(f"skills/{path}" for path in resource_files(SMOKE / "skills"))
     return sorted(paths)
+
+
+def execution_options(config):
+    from corsi.adapters.shared.harness_options import default_execution_options
+
+    options = default_execution_options(config)
+    if "prompt_profile" in config:
+        profile = options["prompt_profile"] = config["prompt_profile"]
+        if profile in ("qa_text_v1", "qa_skill_v1"):
+            from corsi.agents.jiuwenswarm.runner import prompt_profile_identity
+
+            if config.get("prompt_profile_identity") != prompt_profile_identity(profile):
+                raise ValueError("Jiuwen prompt profile runtime identity changed before execution")
+            options["allowed_tools"] = ("read_file",) if profile == "qa_skill_v1" else ()
+    return options
 
 
 def normalize_options(config, *, base_dir=None):
@@ -213,7 +244,7 @@ def normalize_options(config, *, base_dir=None):
 
         identity = bridge.get("runtime_identity", expected)
         if identity not in (
-            expected, pre_codecheck_runtime_identity(),
+            expected, pre_relocation_runtime_identity(), pre_codecheck_runtime_identity(),
             pre_rename_runtime_identity(), baseline_runtime_identity(),
             project_runtime_identity(),
         ):

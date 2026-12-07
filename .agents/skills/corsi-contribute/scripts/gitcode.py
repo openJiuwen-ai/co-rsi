@@ -104,6 +104,35 @@ def check_pr_comments(body, template):
             raise ValueError(f"{path.name} 第 {line} 行的注释未按原文及顺序出现：{preview}。请检查注释顺序和编辑器是否清除了行尾空格。")
 
 
+def check_issue_section(body, issues):
+    visible = re.sub(r"<!--.*?-->", "", body, flags=re.S)
+    heading = "**Which issue(s) this PR fixes**:"
+    sections = [i for i, line in enumerate(visible.splitlines()) if line.strip() == heading]
+    if len(sections) != 1:
+        raise ValueError(f"PR 正文需要一个 {heading} 栏目")
+    refs = []
+    for line in visible.splitlines()[sections[0] + 1:]:
+        line = line.strip()
+        if line == "---" or line.startswith(("**What scenarios were tested", "**Code review checklist")):
+            break
+        if not line:
+            continue
+        match = re.fullmatch(r"(?:Fixes|Refs) #([1-9][0-9]*)", line)
+        if not match:
+            raise ValueError("Issue 栏每行填写 Fixes #编号（修复）或 Refs #编号（仅关联）")
+        refs.append(match.group(1))
+    if len(set(refs)) != len(refs) or sorted(refs) != sorted(issues):
+        raise ValueError("Issue 栏编号须与所有 --issue 一一对应")
+
+
+def check_message_language(message):
+    subject = message.splitlines()[0].partition(":")[2]
+    if not re.search(r"[A-Za-z]", subject) or any(
+        char.isalpha() and not char.isascii() for char in message
+    ):
+        raise ValueError("squash message 标题和正文请使用英文")
+
+
 def prepare(args):
     message = args.message_file.read_text(encoding="utf-8").strip()
     footer = message.split("\n\n")[-1].splitlines()
@@ -117,7 +146,9 @@ def prepare(args):
                 refs.append(match.group(1))
     if not refs or sorted(refs) != sorted(args.issue) or not message.split("\n\n")[:-1]:
         raise ValueError("squash message 末段的 Refs: #编号 须与所有 --issue 一一对应")
+    check_message_language(message)
     body = args.body_file.read_text(encoding="utf-8").strip()
+    check_issue_section(body, args.issue)
     check_pr_comments(body, args.template)
     if not body or not args.title.strip() or not re.fullmatch("[a-fA-F0-9]{40}", args.sha):
         raise ValueError("需要标题、正文和完整的源提交 SHA")

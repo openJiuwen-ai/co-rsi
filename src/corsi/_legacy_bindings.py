@@ -1,6 +1,22 @@
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Interpret historical component bindings outside Benchmark selection."""
 
+# Accept the pre-relocation session only for a known, fully hashed successor.
+# Checked before reuse so a later driver or framework change still fails closed.
+_SESSION_DIGEST = "5f2ea218e01b003921f03e15624410fb6c8a43b908e5cdcd99a00fcbc956ceab"
+_BEFORE_FORMATTING = "e315cbb338589abacbd89427f18ddd4a6efb028e1fb4034db3b82e0f3c476648"
+_DRIVER = "adapters.workers.continuous_session.drivers.jiuwenswarm"
+_PREVIOUS_DIGEST = "8725c1d787f4481902fc02d54d566ca73485f74c93370a270dd506b09f640671"
+SESSION_RELOCATION_DIGESTS = {
+    (_SESSION_DIGEST, _DRIVER, "JiuwenSwarmSessionDriver"): (_PREVIOUS_DIGEST, _BEFORE_FORMATTING),
+    (_SESSION_DIGEST, "corsi." + _DRIVER, "JiuwenSwarmSessionDriver"): (
+        _PREVIOUS_DIGEST,
+        _BEFORE_FORMATTING,
+        "f54de572270d36b816966059b6cf0f252db2999893b3c56db8f0831d32fd7822",
+    ),
+}
+
+
 _LAYOUT_MODULES = {
     "library.ace.playbook": "library.algorithms.ace.operators._shared.ace.playbook",
     "library.operators._ace_playbook_format": (

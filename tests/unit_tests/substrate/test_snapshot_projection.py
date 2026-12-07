@@ -32,7 +32,7 @@ def test_cann_target_uses_project_projection(tmp_path, monkeypatch):
     from types import SimpleNamespace
     import io
     import tarfile
-    from corsi.adapters.targets.cannbench.product import CannBenchProduct
+    from adapters.targets.cannbench.product import CannBenchProduct
     store = SnapshotStore(tmp_path, FileRules(lambda _: True, "test"))
     snapshot = store.save(build_snapshot({'context/knowledge/doc': FileState(b'private knowledge', False),
         'project/build.sh': FileState(b'echo ok', True)}))

@@ -25,7 +25,7 @@ from adapters.benchmarks.paper.document import assemble
 from adapters.benchmarks.paper.judge import pairwise
 from adapters.benchmarks.paper.judge.blind import blind
 from adapters.benchmarks.paper.judge.decision import SKIPPED, l1_verdict
-from corsi.adapters.targets.paper import load_files
+from adapters.targets.paper import load_files
 from corsi.substrate.configuration import ConfigurationError, fields
 from corsi.substrate.preparation import ScoringContext
 

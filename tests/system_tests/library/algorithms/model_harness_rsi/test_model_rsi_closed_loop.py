@@ -12,7 +12,17 @@ from corsi.adapters.benchmarks.jevbench.harness_jev import HarnessAndDataJevBenc
 from corsi.kernel.assembly import create_run, resume_run
 from corsi.kernel.recipe import load_recipe
 from corsi.substrate.storage.blob_store import BlobStore, ModelCatalog
+from corsi.views.records import artifact
 from examples.jev_model_rsi.prepare import prepare_example
+from library.algorithms.model_harness_rsi.operators.diagnose.jev_slice_diagnoser import (
+    JevSliceDiagnoser,
+)
+
+
+class PhaseRecordingDiagnoser(JevSliceDiagnoser):
+    def diagnose(self, parent, rollout, ctx):
+        ctx.record("scheduled-phase", {"phase": ctx.inputs["composite_phase"]})
+        return super().diagnose(parent, rollout, ctx)
 
 
 def test_l2_full_model_rsi_closed_loop_trains_decontaminates_merges_and_audits(tmp_path: Path):
@@ -77,6 +87,13 @@ def test_composite_orchestrator_alternates_harness_and_model_phases(tmp_path: Pa
     data = yaml.safe_load(recipe_path.read_text(encoding="utf-8"))
     data["orchestrator"]["use"] = "composite"
     data["orchestrator"]["config"] = {"phase_schedule": ["harness", "model"]}
+    diagnose = data["orchestrator"]["operators"]["diagnose"]
+    diagnose.pop("use")
+    diagnose.update(
+        module="tests.system_tests.library.algorithms.model_harness_rsi.test_model_rsi_closed_loop",
+        name="PhaseRecordingDiagnoser",
+    )
+    data["loop"]["max_attempts"] = 2
     recipe_path.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
 
     resolved = load_recipe(recipe_path, validation_timeout=15)
@@ -86,7 +103,15 @@ def test_composite_orchestrator_alternates_harness_and_model_phases(tmp_path: Pa
         result = prepared.run()
         assert result["status"] == "stopped"
         assert len(result["versions"]) >= 2
-
+        phases = []
+        for index in range(2):
+            record = prepared._kernel.archive.get(f"attempt-{index}:diagnose:artifacts:0")
+            ref = next(
+                ref for ref in record["event"]["artifacts"]
+                if Path(ref["path"]).name == "scheduled-phase.json"
+            )
+            phases.append(artifact(run_dir, ref)["phase"])
+        assert phases == ["harness", "model"]
 
 
 def test_resume_reuses_training_completed_before_candidate_commit(tmp_path: Path):

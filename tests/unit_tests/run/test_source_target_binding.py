@@ -3,7 +3,7 @@
 
 from copy import deepcopy
 import pytest
-from corsi.adapters.shared.native_options import normalize_native
+from corsi.adapters.shared.harness_options import normalize_native
 from corsi.run.experiment import load_experiment, plan_experiment
 from corsi.run.harness import target_configuration
 from tests.unit_tests.run.experiment_configurations import write_config

@@ -96,20 +96,14 @@ def native_llm(config):
     return llm
 
 
-def liteagent_web(config):
-    options = {}
-    for field in ("fetch_url", "search_url", "api_key"):
-        reference = f"web_{field}_env"
-        env_name = config.get(reference)
-        if env_name is not None:
-            options[field] = text(os.environ.get(env_name), reference)
-    return options
-
-
 def native_options(config):
     selected = harness(config["backend"])
     if selected.execution_options:
         return resolve(selected.execution_options)(config)
+    return default_execution_options(config)
+
+
+def default_execution_options(config):
     options = dict(max_turns=config["max_turns"], timeout=config["timeout"])
     execution_fields = (
         "container_image", "enable_file_tools", "model_only_network", "trusted_model_gateway",
@@ -127,20 +121,6 @@ def native_options(config):
         options.update(
             source_dir=config["source_dir"], python_executable=config["python_executable"]
         )
-        if "prompt_profile" in config:
-            options["prompt_profile"] = config["prompt_profile"]
-            if config["prompt_profile"] in ("qa_text_v1", "qa_skill_v1"):
-                from corsi.agents.jiuwenswarm.runner import prompt_profile_identity
-
-                if config.get("prompt_profile_identity") != prompt_profile_identity(
-                    config["prompt_profile"]
-                ):
-                    raise ValueError(
-                        "Jiuwen prompt profile runtime identity changed before execution"
-                    )
-                options["allowed_tools"] = (
-                    ("read_file",) if config["prompt_profile"] == "qa_skill_v1" else ()
-                )
         if config.get("container_image"):
             options.update(
                 max_calls=config.get("max_calls", config["max_turns"]),

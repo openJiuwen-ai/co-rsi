@@ -12,7 +12,7 @@ target:
   - agents/codex-planning/harness.json
   - context/**
   adapter:
-    module: corsi.adapters.targets.games.werewolf
+    module: adapters.targets.games.werewolf
     name: Target
     config:
       mode: native

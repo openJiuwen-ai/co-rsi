@@ -21,6 +21,48 @@ from corsi.substrate.telemetry.log_redaction import redact
 __all__ = ["JiuwenSwarmWorker", "JiuwenSwarmBrokerWorker", "ScopeSpec"]
 
 
+JIUWEN_WORKER_IMAGE = "corsi-jiuwenswarm:latest"
+
+
+def jiuwen_worker_execution(execution, *, local=False):
+    if execution not in (None, "process", "broker", "container"):
+        raise ValueError("JiuwenSwarm Worker execution must be broker or process")
+    if execution is None:
+        return "process" if local else "broker"
+    return "broker" if execution == "container" else execution
+
+
+def worker_reference(default, execution):
+    """Select the process Worker when requested by the caller."""
+    if jiuwen_worker_execution(execution) == "process":
+        return "adapters.workers.jiuwenswarm:JiuwenSwarmWorker"
+    return default
+
+
+def normalize_worker_execution(config):
+    """Apply the backend’s default execution mode, image and Worker profile."""
+    declared = config.get("worker_execution")
+    execution = jiuwen_worker_execution(
+        declared,
+        local=not config.get("container_image") and any(
+            config.get(key) is not None
+            for key in ("environment", "source_dir", "python_executable")
+        ),
+    )
+    config = dict(config, worker_execution=execution)
+    broker_worker = execution == "broker"
+    if broker_worker and declared is None:
+        if config.get("container_image") is None:
+            config["container_image"] = JIUWEN_WORKER_IMAGE
+    if broker_worker and not config.get("container_image"):
+        raise ValueError("JiuwenSwarm Broker Worker requires a container_image")
+    if broker_worker and config.get("prompt_profile") not in (None, "native"):
+        raise ValueError("JiuwenSwarm Worker requires its trusted native profile")
+    if broker_worker and "prompt_profile_identity" in config:
+        raise ValueError("Target prompt_profile_identity is not a Worker option")
+    return config, broker_worker
+
+
 class JiuwenSwarmWorker:
     """ask/edit prototype. Staging is not a substitute for A's ScopeGuard or OS isolation."""
 

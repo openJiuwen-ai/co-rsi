@@ -11,6 +11,7 @@ import sys
 from contextlib import nullcontext
 from pathlib import Path
 
+from corsi._legacy_bindings import SESSION_RELOCATION_DIGESTS
 from corsi.adapters.workers.continuous_session import dispatch
 from corsi.adapters.workers.continuous_session.container import (
     ContainerSession,
@@ -98,9 +99,13 @@ def normalize_session(value, *, base_dir):
     result.setdefault("history_policy", "best_effort")
     driver.capabilities.validate_policy(result["history_policy"])
     actual = implementation_digest(driver)
-    if result.get("bundle_digest") and result["bundle_digest"] != actual:
-        raise ValueError("Session operator implementation changed; start a new run")
-    result["bundle_digest"] = actual
+    frozen = result.get("bundle_digest")
+    if frozen and frozen != actual:
+        binding = result["adapter"]
+        previous = SESSION_RELOCATION_DIGESTS.get((actual, binding["module"], binding["name"]), ())
+        if frozen not in previous:
+            raise ValueError("Session operator implementation changed; start a new run")
+    result["bundle_digest"] = frozen or actual
     return result
 
 

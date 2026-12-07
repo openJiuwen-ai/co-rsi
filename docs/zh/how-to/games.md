@@ -43,7 +43,7 @@ evaluation:
 
 ## 优化练习
 
-Tank 和 Tetris 官方优化配方在私有 JiuwenSwarm Worker 中授权 `benchmark_practice`。模型直接调用该工具，传入策略源码、种子、座位和最大 tick。训练脚本通过 `corsi.adapters.targets.games.client.practice` 请求同一宿主服务。每个角色每轮默认合计 32 次，服务在接收请求时扣减预算。练习使用冻结的父本对手，返回该角色的观察、动作和单局结果。原生工具直接返回摘要及少量样本，完整轨迹可从工具返回的私有文件读取。正式评分使用另外的受管评估。
+Tank 和 Tetris 官方优化配方在私有 JiuwenSwarm Worker 中授权 `benchmark_practice`。模型直接调用该工具，传入策略源码、种子、座位和最大 tick。训练脚本通过 `adapters.targets.games.client.practice` 请求同一宿主服务。每个角色每轮默认合计 32 次，服务在接收请求时扣减预算。练习使用冻结的父本对手，返回该角色的观察、动作和单局结果。原生工具直接返回摘要及少量样本，完整轨迹可从工具返回的私有文件读取。正式评分使用另外的受管评估。
 
 导出的工作目录可用 `python context/probe.py --describe` 查看游戏协议，也可指定公开种子和策略手动试跑。优化目标、训练辅助和 Worker 配置随案例保存。准备运行时，案例资源与正式只读资源一同捕获，恢复从归档读取这份快照。狼人杀继续通过案例的 `context/worker.json` 进入短局开发试跑，正式评估使用完整规则和六席轮换。
 

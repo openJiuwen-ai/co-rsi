@@ -400,13 +400,14 @@ class JiuwenSwarmAdapter(HarnessTaskRunner):
             from corsi.agents.jiuwenswarm import (
                 baseline_runtime_identity,
                 pre_codecheck_runtime_identity,
+                pre_relocation_runtime_identity,
                 pre_rename_runtime_identity,
                 release_identity,
             )
             from corsi.agents.jiuwenswarm.source import project_runtime_identity
 
             if runtime_identity not in (
-                release_identity(), pre_codecheck_runtime_identity(),
+                release_identity(), pre_relocation_runtime_identity(), pre_codecheck_runtime_identity(),
                 pre_rename_runtime_identity(), baseline_runtime_identity(),
                 project_runtime_identity(),
             ):

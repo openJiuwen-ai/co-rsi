@@ -212,7 +212,11 @@ class HybridJevAgentTarget(AgentTarget):
         host = self.jev_config["jev_bind_host"]
         server = ThreadingHTTPServer((host, 0), _HybridJevHandler)
         port = server.server_address[1]
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        # Every evaluation closes its listener before returning. Bound the
+        # idle wait so shutdown does not spend up to half a second per split.
+        thread = threading.Thread(
+            target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True,
+        )
         thread.start()
         try:
             yield dict(

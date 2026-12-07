@@ -8,11 +8,11 @@ from pathlib import Path
 import pytest
 import yaml
 
+from adapters.workers.jiuwenswarm import JiuwenSwarmBrokerWorker
 from corsi.adapters.shared import backends
 from corsi.adapters.shared.task_entry import prepare_task
-from corsi.adapters.workers import jiuwenswarm as container_entry
+from adapters.workers import jiuwenswarm as container_entry
 from corsi.adapters.workers.client import AgentClient
-from corsi.adapters.workers.jiuwenswarm import JiuwenSwarmBrokerWorker
 from corsi.adapters.workers.workspace.staging import ScopeSpec
 from corsi.substrate.metering.external_usage import UsageStats
 from tests.unit_tests.agents.jiuwenswarm.broker_payload import llm
@@ -30,9 +30,9 @@ def test_factory_defaults_to_container_and_honors_explicit_process(monkeypatch):
         result = backends.create_worker(llm(), "jiuwenswarm", worker_execution=execution)
         assert "worker_execution" not in result
     assert references == [
-        "corsi.adapters.workers.jiuwenswarm:JiuwenSwarmBrokerWorker",
-        "corsi.adapters.workers.jiuwenswarm:JiuwenSwarmWorker",
-        "corsi.adapters.workers.jiuwenswarm:JiuwenSwarmBrokerWorker",
+        "adapters.workers.jiuwenswarm:JiuwenSwarmBrokerWorker",
+        "adapters.workers.jiuwenswarm:JiuwenSwarmWorker",
+        "adapters.workers.jiuwenswarm:JiuwenSwarmBrokerWorker",
     ]
 
 
@@ -80,7 +80,7 @@ def test_broker_edits_verify_scope_before_writeback(tmp_path, monkeypatch, outsi
 
 
 def test_task_uses_trusted_template_not_candidate_agent(tmp_path, monkeypatch):
-    from corsi.adapters.workers import jiuwenswarm as native
+    from adapters.workers import jiuwenswarm as native
 
     observed = []
 

@@ -14,7 +14,7 @@ RSIagent 的 `cannforge` 提供算子 agent，平台只负责固定输入、切�
 
 | 角色 | 实现 | 说明 |
 | --- | --- | --- |
-| 目标 | `corsi.adapters.targets.cannbench.cannforge.CannforgeAgent` | 每个算子调一次 `cannforge`，把产出的算子目录打包成运行产物 |
+| 目标 | `adapters.targets.cannbench.cannforge.CannforgeAgent` | 每个算子调一次 `cannforge`，把产出的算子目录打包成运行产物 |
 | 基准 | `use: cannbench`、`variant: operator-split` | 扫描 `tasks/levelN/<算子>`，按 seed 切分 Train/Validation/Test，用官方脚本判分 |
 | 可编辑面 | `brief.md` | 追加给算子 agent 的环境与依赖说明，是唯一的演化面 |
 | 命令入口 | `python -m examples.cannbench_operator.cannbench` | `init` / `run` 的薄封装，可配合 `corsi prepare/run` |

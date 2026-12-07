@@ -10,7 +10,7 @@ def build():
     templates = {'werewolf': root / 'adapters/benchmarks/games/werewolf/context/viewer.html',
                  'tank': root / 'adapters/benchmarks/games/tank/context/viewer.html',
                  'kitchen': root / 'adapters/benchmarks/games/kitchen/context/viewer.html',
-                 'tetris': root / 'src/corsi/adapters/targets/games/viewer.html'}
+                 'tetris': root / 'adapters/targets/games/viewer.html'}
     output = plugin / 'frontend/dist/games'
     output.mkdir(parents=True, exist_ok=True)
     for game, path in templates.items():

@@ -5,7 +5,9 @@ from pathlib import Path
 
 
 def test_harness_jev_benchmark_parses_official_harness_and_data_records(tmp_path: Path):
-    from corsi.adapters.benchmarks.jevbench.harness_jev import HarnessAndDataJevBenchmark
+    from adapters.benchmarks.jevbench.benchmark import HarnessAndDataJevBenchmark
+    from corsi.substrate.evaluation.evaluator import Task
+    from corsi.substrate.preparation import PreparationContext, ScoringContext
 
     dev_pool = tmp_path / "dev.jsonl"
     dev_pool.write_text(
@@ -48,13 +50,7 @@ def test_harness_jev_benchmark_parses_official_harness_and_data_records(tmp_path
         encoding="utf-8",
     )
 
-    artifacts = {}
-
-    class _PrepCtx:
-        def write_json(self, rel_path: str, data: object):
-            artifacts[rel_path] = data
-            return {"path": rel_path}
-
+    run = tmp_path / "run"
     prepared = HarnessAndDataJevBenchmark.prepare(
         {
             "dev_pool_manifest": str(dev_pool),
@@ -62,19 +58,35 @@ def test_harness_jev_benchmark_parses_official_harness_and_data_records(tmp_path
             "official_data_jev_root": str(tmp_path / "DataJevBench"),
             "prob_sum_tolerance": 0.005,
         },
-        _PrepCtx(),
+        PreparationContext(run, "run-id", "prepare-id", None),
     )
     tasks_by_id = {t["task_id"]: t for t in prepared["tasks"]}
     assert set(tasks_by_id) == {"d-1", "d-2", "hjb-1", "djb-1"}
     assert tasks_by_id["hjb-1"]["split"] == "test"
-    assert "state" in tasks_by_id["hjb-1"]["public_input"]
+    assert tasks_by_id["hjb-1"]["public_input"]["state"] == {
+        "messages": [{"role": "user", "content": "check"}]
+    }
     assert tasks_by_id["djb-1"]["public_input"]["category"] == "D1"
-    priv = artifacts["private/jevbench/private_answers.json"]
-    assert priv["hjb-1"]["gold_index"] == 1
-    assert priv["djb-1"]["gold_index"] == 1
+    assert {task_id: task["split"] for task_id, task in tasks_by_id.items()} == {
+        "d-1": "train", "d-2": "val", "hjb-1": "test", "djb-1": "test",
+    }
+    assert prepared["public_artifacts"] == []
+    context = ScoringContext(prepared, {}, directory=run, run_id="run-id", root_id="root")
+    private_ref, = prepared["private_artifacts"]
+    assert private_ref["path"] == "preparation/private/jevbench/private_answers.json"
+    answers = json.loads(context.read_artifact(private_ref))
+    scorer = HarnessAndDataJevBenchmark.create(prepared, context)
+    for task_id in ("hjb-1", "djb-1"):
+        assert answers[task_id]["gold_index"] == 1
+        row = tasks_by_id[task_id]
+        assert {"gold_index", "target_probs"}.isdisjoint(row["public_input"])
+        task = Task(task_id, row["content_id"], row["split"], row["public_input"])
+        scores = scorer.grade(task, {"payload": {"probabilities": [0.0, 1.0]}}, timeout=1)["scores"]
+        assert scores["hard_accuracy"] == 1.0
+        assert scores["interface_valid"] == 1.0
 
     # Re-normalizing an already-canonicalized record with state+question must preserve split & target_probs.
-    from corsi.adapters.benchmarks.jevbench.harness_jev import _normalize_official_record
+    from adapters.benchmarks.jevbench.benchmark import _normalize_official_record
 
     normed = _normalize_official_record(
         json.loads((hjb_dir / "records.jsonl").read_text(encoding="utf-8").strip()),

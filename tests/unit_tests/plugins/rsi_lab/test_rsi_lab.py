@@ -1475,7 +1475,7 @@ def test_lab_scope_preview_save_and_recipe_share_the_selected_skill(scope_projec
 
 
 def _record_frozen_transfer_source(root):
-    from corsi.adapters.shared.native_options import normalize_native
+    from corsi.adapters.shared.harness_options import normalize_native
     from corsi.agents.components import backend_rules
     from corsi.agents.registry import harness
     from corsi.contracts.models import FileState

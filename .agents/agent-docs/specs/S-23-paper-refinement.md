@@ -13,7 +13,7 @@ files:
 - examples/paper_refinement/_paper_latex.py
 - plugins/rsi-lab/tools/rsi_lab_core.py
 - examples/paper_refinement/gate.py
-- src/corsi/adapters/targets/paper.py
+- adapters/targets/paper.py
 - adapters/benchmarks/paper/benchmark.py
 - adapters/benchmarks/paper/pairwise_evaluator.py
 - adapters/benchmarks/paper/judge/decision.py

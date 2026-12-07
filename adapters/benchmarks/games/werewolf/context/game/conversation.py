@@ -92,7 +92,7 @@ class Conversation:
                 raise
 
     async def _jiuwen(self, prompt, timeout, state):
-        from corsi.adapters.workers.continuous_session.drivers.jiuwenswarm import (
+        from adapters.workers.continuous_session.drivers.jiuwenswarm import (
             JiuwenSwarmSessionDriver,
         )
         from corsi.adapters.workers.continuous_session.manager import read_json

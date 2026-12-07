@@ -10,7 +10,7 @@ files:
 - adapters/benchmarks/cannbench/benchmark.py
 - adapters/benchmarks/cannbench/tools.py
 - adapters/benchmarks/cannbench/feedback.py
-- src/corsi/adapters/targets/cannbench/product.py
+- adapters/targets/cannbench/product.py
 - src/corsi/kernel/state/history.py
 - library/common/operators/optimize/agentic_mutator.py
 - examples/cannbench_operator/knowledge/build_bundle.py

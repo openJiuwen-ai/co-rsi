@@ -106,7 +106,7 @@ def _prepare(name, raw, data, tmp_path, monkeypatch):
         "corsi.agents.jiuwenswarm.runner.JiuwenSwarmAdapter.run_task", unexpected_call
     )
     monkeypatch.setattr(
-        "corsi.adapters.workers.jiuwenswarm.JiuwenSwarmWorker.aask", unexpected_call
+        "adapters.workers.jiuwenswarm.JiuwenSwarmWorker.aask", unexpected_call
     )
 
     destination = tmp_path / "prepared"

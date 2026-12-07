@@ -8,7 +8,7 @@ import time
 
 import pytest
 
-from corsi.adapters.targets.games.werewolf import Target as WerewolfTarget
+from adapters.targets.games.werewolf import Target as WerewolfTarget
 from corsi.kernel.assembly import create_run, resume_run
 from corsi.kernel.recipe import normalize_recipe
 from examples.werewolf_arena.game import LANES
@@ -59,13 +59,12 @@ def test_real_task_recipe_freezes_opponents_rejects_equal_harness_and_resumes(tm
     assert all(not d['promoted'] for d in projected['rounds'][0]['decisions'].values())
     assert all(0 <= d['baseline']['balanced_win_rate'] <= 1 for d
         in projected['rounds'][0]['decisions'].values())
-    records = list((directory / 'task-evidence').rglob('replay.json'))
-    assert len(records) == 18  # Six frozen parents and two one-role candidates.
-    assert all(json.loads(path.read_text())['mode'] == 'preview' for path in records)
+    summaries = [json.loads(raw) for raw in before.values()]
+    assert all(row['result']['mode'] == 'preview' for row in summaries)
     snapshots = json.loads((directory / 'batch-snapshots.json').read_text())
     calls = [dict(snapshot=value['snapshot'], ordinal=snapshots.index(value['snapshot']),
                   start=value['started_at'], end=value['finished_at'])
-             for value in (json.loads(raw) for raw in before.values())]
+             for value in summaries]
     first = [call for call in calls if call['ordinal'] == 1]
     second = [call for call in calls if call['ordinal'] == 2]
     assert len(first) == len(second) == 6

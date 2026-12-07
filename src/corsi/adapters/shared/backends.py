@@ -20,10 +20,9 @@ def create_worker(llm_config, backend=None, **options):
     worker = harness(backend).worker
     execution = options.pop("worker_execution", None)
     if backend == "jiuwenswarm":
-        from corsi.adapters.shared.worker_options import jiuwen_worker_execution
+        from adapters.workers.jiuwenswarm import worker_reference
 
-        if jiuwen_worker_execution(execution) == "process":
-            worker = "corsi.adapters.workers.jiuwenswarm:JiuwenSwarmWorker"
+        worker = worker_reference(worker, execution)
     elif execution is not None:
         raise ValueError("worker_execution is only supported by JiuwenSwarm")
     if worker is None:

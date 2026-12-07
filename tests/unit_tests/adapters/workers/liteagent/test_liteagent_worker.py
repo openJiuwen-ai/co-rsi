@@ -7,7 +7,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from corsi.adapters.workers.liteagent import LiteAgentWorker
+from adapters.workers.liteagent import LiteAgentWorker
 from corsi.adapters.workers.workspace.staging import ScopeSpec
 
 

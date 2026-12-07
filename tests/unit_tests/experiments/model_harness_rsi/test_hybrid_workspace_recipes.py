@@ -31,10 +31,14 @@ def test_prepare_hybrid_workspace_isolates_group_blob_stores(tmp_path) -> None:
         strategy="p2",
     )
     meta = json.loads((tmp_path / "work" / "ablation_manifest.json").read_text(encoding="utf-8"))
-    assert len(set(meta["blob_stores"].values())) == len(recipes)
-    g2_cfg = yaml.safe_load(recipes["G2"].read_text(encoding="utf-8"))
-    g3_cfg = yaml.safe_load(recipes["G3"].read_text(encoding="utf-8"))
-    assert g2_cfg["target"]["adapter"]["config"]["blob_store_dir"] != g3_cfg["target"]["adapter"]["config"]["blob_store_dir"]
-    assert g2_cfg["trainer"]["config"]["blob_store_dir"] == g2_cfg["target"]["adapter"]["config"]["blob_store_dir"]
-    assert g3_cfg["orchestrator"]["config"]["stages"][0]["operators"]["filter"]["config"]["require_all_hooks_enabled"] is True
-
+    stores = meta["blob_stores"]
+    assert stores.keys() == recipes.keys()
+    assert len(set(stores.values())) == len(recipes)
+    for group, recipe in recipes.items():
+        cfg = yaml.safe_load(recipe.read_bytes())
+        assert cfg["target"]["adapter"]["config"]["blob_store_dir"] == stores[group]
+        if "trainer" in cfg:
+            assert cfg["trainer"]["config"]["blob_store_dir"] == stores[group]
+        if group == "G3":
+            filter_cfg = cfg["orchestrator"]["config"]["stages"][0]["operators"]["filter"]["config"]
+            assert filter_cfg["require_all_hooks_enabled"] is True

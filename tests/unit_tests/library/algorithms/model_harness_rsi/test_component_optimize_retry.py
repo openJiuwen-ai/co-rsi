@@ -13,8 +13,8 @@ from tests.unit_tests.library.common.operators.resource_responses import Model, 
 
 def test_component_optimize_retries_once_on_file_operation_error_with_clean_rollback(tmp_path) -> None:
     store, root, scope = workspace(tmp_path)
-    # First batch partially touches prompts/system.md then fails on nonexistent old_text in runtime/agent.py;
-    # second batch should see a clean rolled-back workspace and succeed cleanly.
+    # First batch stages a write then fails on nonexistent old_text in the same file.
+    # The retry must see the original file for its exact replacement to match.
     bad_batch = json.dumps(
         {
             "operations": [
@@ -39,16 +39,18 @@ def test_component_optimize_retries_once_on_file_operation_error_with_clean_roll
             candidate, DiagnosisReport(root.snapshot_id, "Train diag", (finding,)), ctx
         )
         assert candidate.read_bytes("runtime/agent.py") == b"answer = 'fixed'\n"
-    assert "component-patch-retry" in recorded
-    assert "component-patch-retry-succeeded" in recorded
+    assert len(model.requests) == 2
+    assert "old_text must match exactly once" in recorded["component-patch-retry"]["reason"]
+    assert recorded["component-patch-retry-succeeded"]["attempt"] == 2
     assert "Patch Retry Correction" in model.requests[1]["messages"][0]["content"]
 
     # If second retry also fails with FileOperationError, error propagates without corrupting workspace.
     model2 = Model([bad_batch, bad_batch])
     with store.edit(root, scope) as candidate:
-        with pytest.raises(FileOperationError):
+        with pytest.raises(FileOperationError, match="runtime/agent.py: old_text must match exactly once"):
             ComponentOptimize(**config(edit_budget=4)).optimize(
                 candidate, DiagnosisReport(root.snapshot_id, "Train diag", (finding,)), context(model2, {})
             )
         assert candidate.read_bytes("runtime/agent.py") == b"answer = 'old'\n"
 
+    assert len(model2.requests) == 2

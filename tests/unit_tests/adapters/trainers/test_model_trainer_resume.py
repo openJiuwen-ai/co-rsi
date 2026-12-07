@@ -13,7 +13,7 @@ from corsi.contracts.model_rsi import ModelRef, TrainRecipeConfig
 from corsi.kernel.execution.supervisor import RecoverableExecutionError
 
 
-def test_rule3_and_refinement1_trainer_fail_fast_and_checkpoint_resume(tmp_path: Path):
+def test_llamafactory_rejects_unsupported_recipe_before_training(tmp_path: Path):
     lf_trainer = LLaMAFactoryTrainerAdapter(blob_store_dir=str(tmp_path / "blobs"))
     with pytest.raises(UnsupportedTrainingKnobError, match="does not support method"):
         lf_trainer.validate_recipe_capabilities(TrainRecipeConfig(method="jev_candidate_rl"))
@@ -26,6 +26,8 @@ def test_rule3_and_refinement1_trainer_fail_fast_and_checkpoint_resume(tmp_path:
             TrainRecipeConfig(method="causal_sft", extra_knobs={"silent_tinker_knob": 123})
         )
 
+
+def test_mock_trainer_resumes_at_last_committed_checkpoint(tmp_path: Path):
     mock_trainer = MockTrainerAdapter(
         blob_store_dir=str(tmp_path / "blobs"),
         checkpoint_root=str(tmp_path / "ckpts"),

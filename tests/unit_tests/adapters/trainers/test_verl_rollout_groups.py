@@ -47,7 +47,8 @@ def test_agent_lightning_rollout_level_grouping_and_loss_weights():
     ]
     prepared = prepare_prefix_faithful_rollout_groups(records)
     assert len(prepared) == 3
-    # Symmetric +/- advantage around 0.5:
+    # Under the rollout-level baseline, both rewards are one standard deviation from the mean.
+    assert prepared[0]["advantage"] == pytest.approx(1.0, rel=1e-5)
     assert prepared[0]["advantage"] == pytest.approx(-prepared[2]["advantage"], rel=1e-5)
     assert prepared[0]["advantage"] == pytest.approx(prepared[1]["advantage"], rel=1e-5)
     # Rollout-level token-mean weight sums to 1.0 across each rollout's segments:

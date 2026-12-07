@@ -14,7 +14,7 @@ target:
   - context/viewer.html
   - context/probe.py
   adapter:
-    module: corsi.adapters.targets.games.tank
+    module: adapters.targets.games.tank
     name: Target
 scope:
   editable: [agents/**]
