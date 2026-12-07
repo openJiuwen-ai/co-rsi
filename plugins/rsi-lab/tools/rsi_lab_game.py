@@ -1,5 +1,6 @@
 """Read committed game rollouts for the selected snapshot; never run a game on GET."""
 
+import gzip
 import hashlib
 import json
 from pathlib import Path
@@ -23,7 +24,7 @@ def find(run_dir, snapshot):
                 continue
             value = json.loads(path.read_bytes())
             if (value.get('snapshot_id') == snapshot and value.get('complete') is True
-                and value.get('schema_version') == 1):
+                and value.get('schema_version') in (1, 2)):
                 matches.append((path, value))
         except (OSError, ValueError):
             continue
@@ -55,13 +56,27 @@ def replay(core, root, name, expected_snapshot):
     if not match:
         raise core.LabError('GAME_REPLAY_PENDING', '回放正在更新，请稍后重试')
     manifest, value = match
-    path = manifest.parent / 'replay.html'
+    name = 'replay.json.gz' if value['schema_version'] == 2 else 'replay.html'
+    path = manifest.parent / name
     if path.is_symlink() or not path.resolve().is_relative_to(Path(detail['run_dir']).resolve()):
         raise core.LabError('GAME_REPLAY_INVALID', '回放路径无效')
-    expected = value['files']['replay.html']
+    expected = value['files'][name]
     if path.stat().st_size > 32 * 1024 * 1024:
         raise core.LabError('GAME_REPLAY_INVALID', '回放超过展示大小上限')
     data = path.read_bytes()
     if len(data) != expected['bytes'] or hashlib.sha256(data).hexdigest() != expected['sha256']:
         raise core.LabError('GAME_REPLAY_INVALID', '回放内容校验失败')
-    return dict(success=True, **metadata, html=data.decode('utf-8'))
+    if value['schema_version'] == 2:
+        import io
+        try:
+            with gzip.GzipFile(fileobj=io.BytesIO(data)) as stream:
+                raw = stream.read(32 * 1024 * 1024 + 1)
+            if len(raw) > 32 * 1024 * 1024:
+                raise ValueError('Replay exceeds display limit')
+            payload = json.dumps(json.loads(raw)).replace('<', '\\u003c')
+            html = '<script id="data" type="application/json">' + payload + '</script>'
+        except (OSError, EOFError, ValueError) as error:
+            raise core.LabError('GAME_REPLAY_INVALID', '回放压缩数据无效') from error
+    else:
+        html = data.decode('utf-8')
+    return dict(success=True, **metadata, html=html)

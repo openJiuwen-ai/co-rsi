@@ -11,7 +11,7 @@ from .players import Player
 
 async def play(plan, products, *, mode='preview', decision_seconds=120, game_seconds=3600,
                max_days=10, work=None, on_update=None, pace=0, gate=None, stop=None,
-               decision_limit=None, evaluation_kind='formal'):
+               decision_limit=None, evaluation_kind='formal', save_replay=True):
     work = Path(work or '.')
     game = Game(
         plan["seed"],
@@ -73,7 +73,8 @@ async def play(plan, products, *, mode='preview', decision_seconds=120, game_sec
     record['evaluation_kind'] = evaluation_kind
     record['decision_limit'] = decision_limit
     record['max_days'] = max_days
-    publish(work / 'replay.json', record)
+    if save_replay:
+        publish(work / 'replay.json', record)
     if on_update:
         on_update(game)
     return record

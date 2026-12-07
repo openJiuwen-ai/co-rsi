@@ -24,6 +24,10 @@ def practice(source, seed, seat=0, max_ticks=300, *, timeout=180):
             raise TimeoutError('Private game practice response timed out')
         time.sleep(.1)
     value = json.loads(response.read_bytes())
+    # Remove the request first: a supervisor poll cannot execute it again after
+    # the response disappears. The compressed supervisor history is durable.
+    request.unlink(missing_ok=True)
+    response.unlink(missing_ok=True)
     if not value.get('complete'):
         raise RuntimeError(value.get('error', 'Incomplete game practice'))
     return value

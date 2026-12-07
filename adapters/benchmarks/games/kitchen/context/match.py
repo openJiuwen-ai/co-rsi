@@ -102,7 +102,10 @@ def run_match(request):
     arena = Kitchen(request["seed"])
     output = Path(request["output"])
     output.mkdir(parents=True, exist_ok=True)
-    controllers, frames = [], [arena.frame()]
+    capture = request.get('capture', 'training')
+    recording = capture != 'result'
+    training = capture == 'training'
+    controllers, frames = [], [arena.frame()] if recording else []
     events = list(arena.events)
     trace = output / "training.jsonl"
     action_schema = json.loads(Path(__file__).with_name("action.schema.json").read_bytes())
@@ -119,7 +122,7 @@ def run_match(request):
             ))
             if reply.get("ready") is not True:
                 arena.lock(seat, reply.get("error", "initialization_failed"))
-        with trace.open("w", encoding="utf-8", buffering=1024 * 1024) as log:
+        with (trace if training else Path(os.devnull)).open("w", encoding="utf-8", buffering=1024 * 1024) as log:
             header = json.dumps(dict(type="metadata", rules_version=RULES_VERSION,
                                      seed=arena.seed, roster=[p["id"] for p in roster])) + "\n"
             log.write(header)
@@ -146,18 +149,19 @@ def run_match(request):
                     actions[seat] = {} if error else reply.get("action", {})
                     # Reuse the exact observation sent to this seat. Keeping all
                     # records does not require re-encoding the world per seat.
-                    fields = json.dumps(dict(action=None if error else actions[seat],
-                        applied_action=actions[seat], fault=error), ensure_ascii=True, separators=(',', ':'))
-                    line = ('{"type":"decision","tick":' + str(arena.tick) + ',"seat":' + str(seat) +
-                            ',"observation":' + observation + ',' + fields[1:] + '\n')
-                    log.write(line)
-                    trace_bytes += len(line)
+                    if training:
+                        fields = json.dumps(dict(action=None if error else actions[seat],
+                            applied_action=actions[seat], fault=error), ensure_ascii=True, separators=(',', ':'))
+                        line = ('{"type":"decision","tick":' + str(arena.tick) + ',"seat":' + str(seat) +
+                                ',"observation":' + observation + ',' + fields[1:] + '\n')
+                        log.write(line)
+                    trace_bytes += len(line) if training else 0
                     count += 1
                     if count > 25200 or trace_bytes > 1024**3:
                         raise RuntimeError("Whole-match trace budget exceeded")
                 arena.advance(actions)
                 events.extend(arena.events)
-                if arena.tick % 5 == 0 or arena.reason:
+                if recording and (arena.tick % 5 == 0 or arena.reason):
                     frames.append(arena.frame())
             log.write(json.dumps(dict(type="outcome", standings=arena.standings(), reason=arena.reason)) + "\n")
             log.write(json.dumps(dict(type="export_complete", decisions=count)) + "\n")
@@ -167,7 +171,8 @@ def run_match(request):
                       duration_ticks=arena.tick, roster=[dict(id=p["id"],
                       source_sha256=hashlib.sha256(p["source"].encode()).hexdigest()) for p in roster],
                       standings=standings, frames=frames, events=events, practice_ticks=request.get("practice_ticks"))
-        (output / "replay.json").write_text(json.dumps(result), encoding="utf-8")
+        if recording:
+            (output / "replay.json").write_text(json.dumps(result), encoding="utf-8")
         return {k: v for k, v in result.items() if k not in ("frames", "events")}
     finally:
         for host in controllers:

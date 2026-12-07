@@ -106,7 +106,10 @@ def run_match(request):
     arena = Arena(request["seed"], **request.get("rules", {}))
     output = Path(request["output"])
     output.mkdir(parents=True, exist_ok=True)
-    controllers, frames = [], [arena.frame()]
+    capture = request.get('capture', 'training')
+    recording = capture != 'result'
+    training = capture == 'training'
+    controllers, frames = [], [arena.frame()] if recording else []
     trace = output / "training.jsonl"
     try:
         for seat, player in enumerate(roster):
@@ -123,7 +126,7 @@ def run_match(request):
             )
             if reply.get("ready") is not True:
                 arena.lock(seat, reply.get("error", "initialization_failed"))
-        with trace.open("w", encoding="utf-8") as log:
+        with (trace if training else Path(os.devnull)).open("w", encoding="utf-8") as log:
             log.write(json.dumps(dict(type="metadata", rules_version=RULES_VERSION,
                                      seed=arena.seed, roster=[p["id"] for p in roster])) + "\n")
             count = 0
@@ -137,22 +140,23 @@ def run_match(request):
                         arena.lock(seat, error)
                         controllers[seat].close()
                     actions[seat] = reply.get("action", {})
-                    log.write(
-                        json.dumps(
-                            dict(
-                                type="decision",
-                                tick=arena.tick,
-                                seat=seat,
-                                observation=observation,
-                                action=actions[seat],
-                                fault=error,
+                    if training:
+                        log.write(
+                            json.dumps(
+                                dict(
+                                    type="decision",
+                                    tick=arena.tick,
+                                    seat=seat,
+                                    observation=observation,
+                                    action=actions[seat],
+                                    fault=error,
+                                )
                             )
+                            + "\n"
                         )
-                        + "\n"
-                    )
                     count += 1
                 arena.advance(actions)
-                if arena.tick % 2 == 0 or arena.reason:
+                if recording and (arena.tick % 2 == 0 or arena.reason):
                     frames.append(arena.frame())
             log.write(
                 json.dumps(dict(type="outcome", standings=arena.standings(), reason=arena.reason))
@@ -177,7 +181,8 @@ def run_match(request):
             frames=frames,
             events=arena.events,
         )
-        (output / "replay.json").write_text(json.dumps(result), encoding="utf-8")
+        if recording:
+            (output / "replay.json").write_text(json.dumps(result), encoding="utf-8")
         return {k: v for k, v in result.items() if k not in ("frames", "events")}
     finally:
         for host in controllers:

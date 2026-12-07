@@ -27,6 +27,7 @@ class TankGame(Game):
         request = dict(
             seed=self.world_seed(public_input),
             rules=rules,
+            capture=self.capture(public_input),
             output=str(evidence.resolve()),
             roster=[
                 dict(id=r, source=(workspace / f"agents/{r}/policy.js").read_text(encoding="utf-8"))

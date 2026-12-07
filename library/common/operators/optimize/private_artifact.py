@@ -2,6 +2,7 @@
 
 import copy
 import dataclasses
+import gzip
 import json
 import shutil
 from pathlib import Path
@@ -100,24 +101,62 @@ class PrivateArtifactAgent(AgenticMutator):
             uid=self.private_uid,
         )
 
+    history_attempts = 3
+    history_practices = 3
+
     def history_prompt(self, ctx, state):
         index = self.role_history / 'index.json'
-        prior = (
-            json.loads(index.read_text())
-            if index.exists()
-            else dict(role=self.role["id"], attempts=[])
-        )
+        prior = json.loads(index.read_text()) if index.exists() else dict(role=self.role['id'], attempts=[])
         prior['latest_feedback'] = self.feedback
         index.write_text(json.dumps(prior, ensure_ascii=False))
         target = state.parent / "history"
         target.mkdir(mode=0o755)
-        if self.role_history.exists():
-            shutil.copytree(self.role_history, target, dirs_exist_ok=True)
+        # Bound each fresh worker view; the complete canonical history stays
+        # supervisor-owned. Never link files: chmod must not alter the archive.
+        directories = sorted((p for p in self.role_history.iterdir()
+            if p.is_dir() and not p.is_symlink() and p.name != 'practice'),
+            key=lambda p: (p.stat().st_mtime_ns, p.name))
+        recent = directories[-self.history_attempts:]
+        view = dict(prior, visible_attempts=[p.name for p in recent],
+            history_policy=dict(attempts=self.history_attempts, practices=self.history_practices),
+            summary=[])
+        for directory in directories:
+            entry = dict(attempt=directory.name)
+            for name in ('delivery-status.json', 'failure.json'):
+                path = directory / name
+                if self.state_file(path, state):
+                    try:
+                        value = json.loads(path.read_bytes())
+                        if not isinstance(value, dict):
+                            raise ValueError("History status must be an object")
+                    except (OSError, ValueError):
+                        # Interrupted optional evidence must not poison every
+                        # later worker. Preserve the original file for diagnosis.
+                        entry[name] = dict(unreadable=True)
+                        continue
+                    entry[name] = {k: value[k] for k in ('status', 'error', 'feedback') if k in value}
+            view['summary'].append(entry)
+        for directory in recent:
+            for path in directory.rglob('*'):
+                if self.state_file(path, state):
+                    destination = target / path.relative_to(self.role_history)
+                    destination.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(path, destination)
+        practice = self.role_history / 'practice'
+        if practice.is_dir() and not practice.is_symlink():
+            paths = sorted((p for p in practice.iterdir() if self.state_file(p, state)),
+                key=lambda p: (p.stat().st_mtime_ns, p.name))[-self.history_practices:]
+            for path in paths:
+                destination = target / 'practice' / path.name
+                destination.parent.mkdir(exist_ok=True)
+                shutil.copyfile(path, destination)
+        (target / 'index.json').write_text(json.dumps(view, ensure_ascii=False))
         for path in target.rglob("*"):
             path.chmod(0o555 if path.is_dir() else 0o444)
         target.chmod(0o555)
         return (
-            f"YOUR OWN READONLY HISTORY: {target}. Read index.json and relevant attempts. "
+            f"YOUR OWN READONLY HISTORY: {target}. Read index.json for all attempt outcomes and "
+            "the latest complete attempts/practices. Use Python gzip to read .gz files. "
             + json.dumps([dataclasses.asdict(h) for h in ctx.history], ensure_ascii=False)
         )
 
@@ -153,13 +192,13 @@ class PrivateArtifactAgent(AgenticMutator):
                     redact_text(path.read_text(), secrets_from()), encoding="utf-8"
                 )
         if self.state_file(log, state):
-            (attempt / "agent.log").write_text(
-                redact_text(log.read_text(errors="replace"), secrets_from()), encoding="utf-8")
+            (attempt / "agent.log.gz").write_bytes(gzip.compress(
+                redact_text(log.read_text(errors="replace"), secrets_from()).encode(), mtime=0))
         for index, path in enumerate(sorted((state / 'fresh-conversation').rglob('history.jsonl'))):
             if not self.state_file(path, state):
                 continue
-            (attempt / f'conversation-{index}.jsonl').write_text(
-                redact_text(path.read_text(errors='replace'), secrets_from()), encoding='utf-8')
+            (attempt / f'conversation-{index}.jsonl.gz').write_bytes(gzip.compress(
+                redact_text(path.read_text(errors='replace'), secrets_from()).encode(), mtime=0))
         (self.role_history / "index.json").write_text(
             json.dumps(
                 dict(

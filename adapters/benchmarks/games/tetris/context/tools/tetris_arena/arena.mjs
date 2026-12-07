@@ -84,6 +84,12 @@ const game = new BattleGame({
   targetMode: TARGET_MODES.RANDOM, bedrockIntervalMs: bedrockMs,
 }).start();
 const slots = roster.map(() => ({host: controller(), piece: -1, queue: [], wait: 0, cooldown: 0}));
+// Recording never participates in physics or action selection.
+const recording = request.capture !== 'result';
+if (!recording) {
+  game.takeSnapshot = () => {};
+  game.snapshots = [];
+}
 const decisions = [];
 const invalid = {};
 try {
@@ -119,7 +125,7 @@ try {
       })());
     }
     for (const decision of await Promise.all(pending)) {
-      decisions.push(decision);
+      if (recording) decisions.push(decision);
       // A timeout has already produced an empty action queue. Keep the
       // engine running and preserve the reason in the replay.
       if (decision.error && decision.error !== 'policy_timeout') {
@@ -137,6 +143,10 @@ try {
       game[slot.queue.shift()](player.id);
     }
     if (!game.finished) game.step();
+    if (!recording) {
+      game.actions = [];
+      game.events = [];
+    }
   }
 } finally {
   await Promise.all(slots.map(slot => slot.host.stop()));

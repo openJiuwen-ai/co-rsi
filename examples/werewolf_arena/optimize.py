@@ -1,6 +1,7 @@
 # coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Compatibility entry: evolution is owned by the generic managed group pipeline."""
+import gzip
 import json
 import hashlib
 from pathlib import Path
@@ -12,7 +13,7 @@ from .managed import evolve
 def reuse_training_history(source, output, products):
     """Reuse completed native training data only, after replaying the current judge."""
     source, output = Path(source), Path(output)
-    paths = [source] if source.is_file() else sorted(source.rglob('replay.json'))
+    paths = [source] if source.is_file() else sorted([*source.rglob('replay.json'), *source.rglob('replay.json.gz')])
     if not 1 <= len(paths) <= 32:
         raise ValueError('Training history must contain 1..32 completed replay files')
     records, origins = [], []
@@ -21,7 +22,14 @@ def reuse_training_history(source, output, products):
         if not path.is_file() or path.stat().st_size > 16 * 1024 * 1024:
             raise ValueError('Invalid training replay')
         raw = path.read_bytes()
-        record = json.loads(raw)
+        if path.name.endswith('.gz'):
+            with gzip.open(path, 'rb') as stream:
+                decoded = stream.read(16 * 1024 * 1024 + 1)
+            if len(decoded) > 16 * 1024 * 1024:
+                raise ValueError('Training replay exceeds size limit')
+        else:
+            decoded = raw
+        record = json.loads(decoded)
         if record.get('mode') != 'native' or record.get('products') != expected:
             raise ValueError('Training history must use native players and the initial product identities')
         if any(event['kind'] == 'fault' for event in record['events']):

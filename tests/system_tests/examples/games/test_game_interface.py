@@ -31,6 +31,7 @@ def game_workspace(tmp_path, game_id, source):
 
 
 @pytest.mark.parametrize('game_id', ['tank', 'tetris', 'kitchen'])
+@pytest.mark.skipif(not shutil.which("node"), reason="Node.js required for real game system test")
 def test_game_run_and_practice_use_same_public_contract(tmp_path, game_id):
     from corsi.adapters.targets.games.kitchen import KitchenGame
     from corsi.adapters.targets.games.tank import TankGame
@@ -64,9 +65,12 @@ def test_game_run_and_practice_use_same_public_contract(tmp_path, game_id):
     )
     exported = json.loads((tmp_path / 'run' / manifest).read_bytes())
     assert exported['snapshot_id'] == 'a' * 64 and exported['game_id'] == game_id
-    html = (tmp_path / 'run' / manifest).with_name('replay.html').read_text(encoding='utf-8')
-    assert '__REPLAY_DATA__' not in html
-    assert 'requestAnimationFrame' in html
+    import gzip
+    folder = (tmp_path/'run'/manifest).parent
+    assert exported['schema_version'] == 2
+    assert json.loads(gzip.decompress((folder/'replay.json.gz').read_bytes()))
+    assert not (folder/'replay.html').exists()
+    assert not (tmp_path/'evidence/replay.json').exists()
 
 
 
@@ -139,6 +143,7 @@ def test_werewolf_development_is_ineligible_for_formal_scoring(tmp_path):
 
 
 
+@pytest.mark.skipif(not shutil.which("node"), reason="Node.js required for real game system test")
 def test_game_target_executes_frozen_snapshot_scores_and_publishes(tmp_path):
     from adapters.benchmarks.games.tank.benchmark import Benchmark
     from corsi.adapters.targets.games.tank import Target
@@ -177,9 +182,10 @@ def test_game_target_executes_frozen_snapshot_scores_and_publishes(tmp_path):
     scores = grader.grade(task, dict(status=result["status"], payload=result["output"]),
                           timeout=10)["scores"]
     assert scores and all(value >= 0 for value in scores.values())
-    manifest = json.loads((run / result['output']['rollout']).read_bytes())
-    assert manifest['complete'] and manifest['snapshot_id'] == snapshot.snapshot_id
-    assert manifest['seed'] == 101 and manifest['split'] == 'val'
+    assert 'rollout' not in result['output']
+    assert not (run/'game-rollouts').exists()
+    assert not list((run/'task-evidence').rglob('replay*'))
+    assert not list((run/'task-evidence').rglob('training*'))
     assert result['output']['lifecycle']['scope_closed']
 
 
@@ -240,9 +246,8 @@ def test_tetris_terminal_ranking_distinguishes_winner_survivors_and_ties():
         standings(100, {"eliminated": 80}, "eliminated")
 
 
+@pytest.mark.skipif(not shutil.which("node"), reason="Node.js required for real game system test")
 def test_tetris_formal_target_composes_execution_without_practice(tmp_path, monkeypatch):
-    import hashlib
-
     from adapters.benchmarks.games.tetris.benchmark import Benchmark
     from corsi.adapters.targets.games import Game, tetris
     from corsi.contracts.benchmark import Task
@@ -269,13 +274,7 @@ def test_tetris_formal_target_composes_execution_without_practice(tmp_path, monk
     scores = Benchmark.create(prepared, None).grade(
         task, dict(status=result['status'], payload=result['output']), timeout=10)
     assert 1 <= scores['scores']['expectimax.rank'] <= 6
-    path = tmp_path / result['output']['rollout']
-    manifest = json.loads(path.read_bytes())
-    assert (
-        manifest["game_id"],
-        manifest["snapshot_id"],
-        manifest["task_id"],
-        manifest["split"],
-    ) == ("tetris", snapshot.snapshot_id, task.task_id, "val")
-    for name, identity in manifest['files'].items():
-        assert hashlib.sha256((path.parent / name).read_bytes()).hexdigest() == identity['sha256']
+    assert 'rollout' not in result['output']
+    assert not (tmp_path/'game-rollouts').exists()
+    assert not list((tmp_path/'task-evidence').rglob('replay*'))
+    assert not list((tmp_path/'task-evidence').rglob('training*'))

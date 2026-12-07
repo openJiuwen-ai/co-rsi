@@ -37,6 +37,18 @@ PrivateArtifactAgent 仅给 Worker 本人可编辑策略、公共 context 和本
 
 交付完成后允许记录停止状态的本人源码与日志；此留证钩子不改变候选，后续仍执行 Scope 导入、Filter 与 Gate。Agent 放置的证据符号链接不能由监督端跟随读取。
 
+## 归档保留策略
+
+最近一次修订日期：2026-12-07。
+
+execute_snapshot 依据任务 split 强制设置内部 `_game_capture`：val/test 为 result，train 为 training，train 且 evaluation_purpose=showcase 为 replay。公开输入不能覆盖此决策；capture 不进入评分规则和种子身份。各游戏 prepare 通过 Game.capture/capture_mode 将模式交给引擎，私有练习默认 training，独立展示默认 replay。四种当前游戏均遵循该策略。
+
+Validation/Test 不发布 rollout，也不保留 replay.json 或 training.jsonl，仅保存结果、身份、生命周期、诊断和必要计量；新引擎不写这些文件，旧冻结引擎产生的临时文件在终局验证后按相同策略收尾。训练局保留一份 gzip 回放与一份必要的 gzip 训练轨迹，展示局只保留回放。狼人杀原生调用审计仍供 usage 和故障归因使用，不当作回放删除。
+
+schema 2 manifest 最后提交，仅引用 replay.json.gz，摘要及大小针对压缩字节。提交后删除本次执行的重复原始回放，HTML 不落盘。插件兼容 schema 1 的 replay.html 与 schema 2 的压缩 JSON；后者按需生成数据载体，限制解压后大小并继续交给可信播放器。摘要同步依版本选择实际文件。旧归档不批量迁移，已提交报告仍按原恢复键复用。
+
+PrivateArtifactAgent 集中保留完整本人历史，每轮只复制最近 3 次尝试和最近 3 次练习；index 保留全部尝试状态及最新反馈。日志和对话副本 gzip 压缩，保留角色隔离、脱敏和只读权限，不用硬链接污染集中归档。私有练习监督端保存压缩记录，客户端先删请求再删响应，服务在响应发布前删除请求以保持单次消费。
+
 ## 回放
 
 Run 层安排展示赛并持有展示种子。游戏 Target 执行对局，播放器读取已提交的回放。

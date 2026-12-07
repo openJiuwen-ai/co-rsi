@@ -49,6 +49,7 @@ class KitchenGame(Game):
         request = dict(
             seed=self.world_seed(public_input),
             rules=rules,
+            capture=self.capture(public_input),
             output=str(evidence.resolve()),
             roster=[dict(id=role, source=policies[role].read_text(encoding="utf-8"))
                     for role in order],

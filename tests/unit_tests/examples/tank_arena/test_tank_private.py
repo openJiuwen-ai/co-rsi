@@ -136,7 +136,8 @@ def test_failed_worker_delivery_still_archives_own_source_and_log(tmp_path):
     )
     attempt = operator.role_history / 'round-0'
     assert (attempt / 'source/agents/hunter/policy.js').read_text() == 'failed draft'
-    assert (attempt / 'agent.log').read_text() == 'actual failed attempt'
+    import gzip
+    assert gzip.decompress((attempt/'agent.log.gz').read_bytes()).decode() == 'actual failed attempt'
     assert json.loads((attempt / 'delivery-status.json').read_text()) == result
 
 
@@ -221,3 +222,22 @@ def test_privileged_state_write_replaces_symlink_without_touching_victim(tmp_pat
     assert victim.read_text() == 'foreign history'
     assert not target.is_symlink()
     assert target.read_text() == 'own receipt'
+
+
+@pytest.mark.parametrize('damaged', ['', '{', '[]', 'null'])
+def test_damaged_private_history_does_not_block_next_worker(tmp_path, damaged):
+    from library.common.operators.optimize.private_artifact import PrivateArtifactAgent
+    agent = PrivateArtifactAgent.__new__(PrivateArtifactAgent)
+    agent.role_history = tmp_path/'canonical'
+    agent.role = dict(id='hunter')
+    agent.feedback = None
+    attempt = agent.role_history/'round-0'
+    attempt.mkdir(parents=True)
+    path = attempt/'delivery-status.json'
+    path.write_text(damaged)
+    state = tmp_path/'execution/state'
+    state.mkdir(parents=True)
+    agent.history_prompt(SimpleNamespace(history=[]), state)
+    view = json.loads((state.parent/'history/index.json').read_bytes())
+    assert view['summary'] == [dict(attempt='round-0', **{'delivery-status.json':dict(unreadable=True)})]
+    assert path.read_text() == damaged
