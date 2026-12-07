@@ -1,5 +1,3 @@
-"""Shared local-game execution and agent-facing protocol."""
+"""Compatibility exports for the relocated game adapters."""
 
-from .game import Game
-
-__all__ = ['Game']
+from adapters.targets.games import Game as Game

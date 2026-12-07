@@ -19,7 +19,7 @@ from corsi.adapters.benchmarks.binding import (
     resolve_type,
     verify_dataset_inputs,
 )
-from corsi.adapters.shared.native_options import normalize_native
+from corsi.adapters.shared.harness_options import normalize_native
 from corsi.agents.registry import harness, load_managed_environment
 from corsi.run.profiles import profile_path
 from corsi.substrate.configuration import integer, number

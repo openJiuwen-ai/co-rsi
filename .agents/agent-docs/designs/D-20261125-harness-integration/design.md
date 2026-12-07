@@ -149,9 +149,11 @@ src/corsi/
 ├── run/harness.py                准备实验资源与 Recipe
 └── adapters/
     ├── targets/harness/dispatch.py  选择宿主或容器执行路径
-    ├── targets/harness/             容器 Target 任务包装与角色解释
-    ├── workers/                     容器 Worker 任务包装与角色解释
+    ├── workers/                     公共容器执行、会话和工作区管理
     └── shared/task_entry.py         容器内接收框架任务并准备输入
+adapters/
+├── targets/harness/codex.py         Codex Task 入口与角色解释
+└── workers/codex.py                 Codex Worker 入口
 ```
 
 例如评估修改过的 Codex 指令时，准备阶段用 `seed/AGENTS.md` 创建初始候选；评估阶段由框架展开选定快照，runner 从该快照装配 `AGENTS.md`。其他模块通过 runner 使用后端；`runtime/run_agent.py` 只负责 Codex 的 SDK 子进程。可选的 process 模块负责父进程的启动与监督。直接调用 SDK 或 CLI 的后端按自身启动方式组织文件。容器适配器解释 Target 与 Worker 操作，把候选资源、工作目录、工具限制及已核验的源码产物交给 runner。框架任务包及角色字段在适配器内消费，后端按收到的执行输入装配上游。[Harness 接入规范](../../../../src/corsi/agents/AGENTS.md)

@@ -24,7 +24,7 @@ from tests.support.paths import PROJECT
 
 def test_production_recipe_and_plugin_declare_private_roles():
     from adapters.benchmarks.games.tank.benchmark import Benchmark
-    from corsi.adapters.targets.games.tank import ROLES, Target
+    from adapters.targets.games.tank import ROLES, Target
 
     case = PROJECT / "examples/tank_arena"
     catalog = json.loads((PROJECT / "config/official_cases.json").read_text())
@@ -70,7 +70,7 @@ def test_private_view_omits_opponents_and_preserves_supervisor_lineup():
 
 @pytest.mark.skipif(os.name != 'posix', reason='Directory-capability mailbox requires Linux')
 def test_practice_service_holds_opponents_outside_player_workspace(tmp_path, monkeypatch):
-    from corsi.adapters.targets.games.tank import ROLES, PracticeService
+    from adapters.targets.games.tank import ROLES, PracticeService
     workspace, state = tmp_path / "workspace", tmp_path / "state"
     workspace.mkdir()
     state.mkdir()
@@ -100,7 +100,7 @@ def test_practice_service_holds_opponents_outside_player_workspace(tmp_path, mon
         service(None)
         assert not json.loads(response.read_text())["complete"]
 
-    from corsi.adapters.targets.games.practice import PracticeTool
+    from adapters.targets.games.practice import PracticeTool
     from corsi.substrate.evaluation.evaluator import ExecutionUncertain
 
     def uncertain(*args, **kwargs):
@@ -145,7 +145,7 @@ def test_failed_worker_delivery_still_archives_own_source_and_log(tmp_path):
 def test_private_mailbox_cannot_be_redirected_to_another_role(tmp_path):
     import json
 
-    from corsi.adapters.targets.games.tank import ROLES, PracticeService
+    from adapters.targets.games.tank import ROLES, PracticeService
     workspace, state = tmp_path / 'workspace', tmp_path / 'state'
     workspace.mkdir()
     state.mkdir()

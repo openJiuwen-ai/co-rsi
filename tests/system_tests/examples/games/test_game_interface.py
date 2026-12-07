@@ -30,12 +30,15 @@ def game_workspace(tmp_path, game_id, source):
 
 
 
+requires_node = pytest.mark.skipif(shutil.which("node") is None, reason="Game execution requires Node.js")
+
+
+@requires_node
 @pytest.mark.parametrize('game_id', ['tank', 'tetris', 'kitchen'])
-@pytest.mark.skipif(not shutil.which("node"), reason="Node.js required for real game system test")
 def test_game_run_and_practice_use_same_public_contract(tmp_path, game_id):
-    from corsi.adapters.targets.games.kitchen import KitchenGame
-    from corsi.adapters.targets.games.tank import TankGame
-    from corsi.adapters.targets.games.tetris import TetrisGame
+    from adapters.targets.games.kitchen import KitchenGame
+    from adapters.targets.games.tank import TankGame
+    from adapters.targets.games.tetris import TetrisGame
     game = {'tank':TankGame, 'tetris':TetrisGame, 'kitchen':KitchenGame}[game_id]()
     sources = {
         "tank": "examples/tank_arena/task",
@@ -85,7 +88,7 @@ def test_game_run_and_practice_use_same_public_contract(tmp_path, game_id):
 
 def test_werewolf_development_is_ineligible_for_formal_scoring(tmp_path):
     from adapters.benchmarks.games.werewolf.benchmark import Benchmark, DevelopmentBenchmark
-    from corsi.adapters.targets.games.werewolf import WerewolfGame
+    from adapters.targets.games.werewolf import WerewolfGame
     from corsi.contracts.benchmark import AdapterError
 
     workspace = game_workspace(tmp_path, 'werewolf', 'examples/werewolf_arena/task')
@@ -137,10 +140,10 @@ def test_werewolf_development_is_ineligible_for_formal_scoring(tmp_path):
 
 
 
-@pytest.mark.skipif(not shutil.which("node"), reason="Node.js required for real game system test")
+@requires_node
 def test_game_target_executes_frozen_snapshot_scores_and_publishes(tmp_path):
     from adapters.benchmarks.games.tank.benchmark import Benchmark
-    from corsi.adapters.targets.games.tank import Target
+    from adapters.targets.games.tank import Target
     from corsi.kernel.assembly import _source_snapshot
     from corsi.substrate.storage.snapshot_store import FileRules, SnapshotStore
     config = load_recipe(ROOT / "examples/tank_arena/baseline.yaml").config
@@ -240,10 +243,10 @@ def test_tetris_terminal_ranking_distinguishes_winner_survivors_and_ties():
         standings(100, {"eliminated": 80}, "eliminated")
 
 
-@pytest.mark.skipif(not shutil.which("node"), reason="Node.js required for real game system test")
+@requires_node
 def test_tetris_formal_target_composes_execution_without_practice(tmp_path, monkeypatch):
     from adapters.benchmarks.games.tetris.benchmark import Benchmark
-    from corsi.adapters.targets.games import Game, tetris
+    from adapters.targets.games import Game, tetris
     from corsi.contracts.benchmark import Task
     from corsi.kernel.assembly import _source_snapshot
     from corsi.substrate.storage.snapshot_store import FileRules, SnapshotStore

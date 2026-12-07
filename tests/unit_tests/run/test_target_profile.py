@@ -8,7 +8,7 @@ import pytest
 @pytest.mark.parametrize("selected", [None, "native", "qa_text_v1"])
 def test_public_target_config_chain_selects_only_qa_empty_tool_policy(selected):
     from corsi.adapters.shared.backends import create_target
-    from corsi.adapters.shared.native_options import native_options
+    from corsi.adapters.shared.harness_options import native_options
     from corsi.adapters.targets.harness.legacy import SnapshotHarness
 
     options = dict(

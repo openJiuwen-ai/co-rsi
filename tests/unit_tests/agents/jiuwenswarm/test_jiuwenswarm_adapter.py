@@ -23,7 +23,7 @@ from corsi.agents.jiuwenswarm.runner import (
 
 class ResourceTests(unittest.TestCase):
     def test_unsupported_model_options_are_rejected_instead_of_ignored(self):
-        from corsi.adapters.workers.jiuwenswarm import JiuwenSwarmWorker
+        from adapters.workers.jiuwenswarm import JiuwenSwarmWorker
 
         for cls in (JiuwenSwarmAdapter, JiuwenSwarmWorker):
             for option, value in (

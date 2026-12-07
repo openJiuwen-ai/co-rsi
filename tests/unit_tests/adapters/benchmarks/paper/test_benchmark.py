@@ -9,7 +9,7 @@ import pytest
 from adapters.benchmarks.paper.benchmark import PaperJudgeBenchmark
 from adapters.benchmarks.paper.judge import pairwise, rubric
 from adapters.benchmarks.paper.pairwise_evaluator import PaperPairwiseEvaluator
-from corsi.adapters.targets.paper import PaperSnapshotTarget
+from adapters.targets.paper import PaperSnapshotTarget
 from corsi.contracts.benchmark import AdapterError, aggregate_scores, validate_metrics
 from corsi.substrate.configuration import ConfigurationError
 from corsi.substrate.evaluation.evaluator import _execution_result

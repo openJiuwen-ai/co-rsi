@@ -7,7 +7,7 @@ target:
   - agents/**
   - context/**
   adapter:
-    module: corsi.adapters.targets.games.tank
+    module: adapters.targets.games.tank
     name: Target
 scope:
   editable:
@@ -41,7 +41,7 @@ orchestrator:
         uid_base: 21000
         benchmark_tools: [practice]
         session_service:
-          module: corsi.adapters.targets.games.tank
+          module: adapters.targets.games.tank
           name: PracticeService
           config:
             max_calls: 32

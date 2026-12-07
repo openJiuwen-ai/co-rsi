@@ -64,7 +64,7 @@ def normalize_options(config, *, base_dir=None):
 
 
 def execution_options(config):
-    from corsi.adapters.shared.native_options import native_options
+    from corsi.adapters.shared.harness_options import native_options
 
     fixed = dict(config, backend="jiuwenswarm")
     result = native_options(fixed)

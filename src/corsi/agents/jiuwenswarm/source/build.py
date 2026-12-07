@@ -69,11 +69,13 @@ def load_environment(directory):
         from .. import (
             baseline_runtime_identity,
             pre_codecheck_runtime_identity,
+            pre_relocation_runtime_identity,
             pre_rename_runtime_identity,
         )
         from . import project_runtime_identity
 
         supported_releases = (
+            pre_relocation_runtime_identity(),
             pre_codecheck_runtime_identity(),
             project_runtime_identity(),
             pre_rename_runtime_identity(),

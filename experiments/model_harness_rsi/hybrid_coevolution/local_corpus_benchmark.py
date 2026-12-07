@@ -13,6 +13,7 @@ import hashlib
 import json
 import re
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from adapters.benchmarks.hotpotqa.benchmark import HotpotQA, _answer_metrics
 from examples.jev_model_rsi.hybrid_support import OfflineSearchQABenchmark
@@ -111,12 +112,21 @@ def prepare_local_corpus_hotpotqa(
     seed: int = 42,
     offline: bool = False,
     mock: bool = False,
+    splits_dir: Path | None = None,
 ) -> Path:
     """Materialize deduplicated Wikipedia corpus files + clean split JSONL files."""
     out_dir = Path(out_dir).resolve()
     manifest_path = out_dir / "manifest.json"
     if manifest_path.is_file():
         return manifest_path
+
+    raw_hp_dir = out_dir / "_raw_hotpotqa"
+    raw_manifest = raw_hp_dir / "manifest.json"
+    if not mock and raw_hp_dir.is_dir() and not raw_manifest.is_file() and any(raw_hp_dir.iterdir()):
+        raise FileExistsError(
+            f"HotpotQA directory {raw_hp_dir} is nonempty and missing manifest.json. "
+            "Move the directory aside before retrying."
+        )
 
     corpus_dir = out_dir / "corpus"
     corpus_dir.mkdir(parents=True, exist_ok=True)
@@ -177,21 +187,23 @@ def prepare_local_corpus_hotpotqa(
         manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
         return manifest_path
 
-    raw_hp_dir = out_dir / "_raw_hotpotqa"
-    if not (raw_hp_dir / "manifest.json").is_file():
-        registration("hotpotqa").dataset_provider().prepare(
-            raw_hp_dir,
-            cache_root / "hotpotqa",
-            {
-                "counts": counts,
-                "seed": seed,
-                "scoring": "hotpot_answer_em_f1",
-                "duplicate_questions": "exclude",
-                "overlapping_families": "exclude",
-            },
-            offline=offline,
-            cancelled=lambda: False,
-        )
+    if not raw_manifest.is_file():
+        inputs = splits_dir if splits_dir is not None else cache_root / "hotpotqa"
+        splits = {name: str(inputs / f"{name}.jsonl") for name in ("train", "val", "test")}
+        for file in splits.values():
+            if not Path(file).is_file():
+                raise FileNotFoundError(
+                    f"Missing HotpotQA split {file}. Supply train.jsonl, val.jsonl and "
+                    "test.jsonl with --hotpotqa-splits-dir."
+                )
+        provider = registration("hotpotqa").dataset_provider()
+        config = dict(source="local", splits=splits, counts=counts, seed=seed)
+        context = dict(benchmark="hotpotqa", cancelled=lambda: False, offline=offline)
+        plan = provider.plan_dataset(config, context)
+        with TemporaryDirectory(dir=out_dir) as temporary:
+            root = Path(temporary)
+            provider.materialize_dataset(plan, dict(context, root=root))
+            (root / "dataset").replace(raw_hp_dir)
 
     paragraphs: dict[str, tuple[str, str]] = {}
     split_rows: dict[str, list[dict]] = {}

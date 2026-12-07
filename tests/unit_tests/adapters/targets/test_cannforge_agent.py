@@ -7,8 +7,8 @@ import os
 import pytest
 
 from adapters.benchmarks.cannbench.benchmark import CannBench
+from adapters.targets.cannbench.cannforge import CannforgeAgent, _project_directory, _slug
 from corsi.adapters.shared.project_bundle import digest
-from corsi.adapters.targets.cannbench.cannforge import CannforgeAgent, _project_directory, _slug
 from corsi.contracts.benchmark import Task
 from corsi.contracts.models import FileState
 from corsi.substrate.configuration import ConfigurationError

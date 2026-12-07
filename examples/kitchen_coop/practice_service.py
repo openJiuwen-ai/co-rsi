@@ -3,8 +3,8 @@ import dataclasses
 
 from adapters.benchmarks.games.kitchen.benchmark import Benchmark
 from adapters.benchmarks.games.kitchen.rules import ROLES, SHIFT_TICKS
-from corsi.adapters.targets.games.kitchen import KitchenGame, SelfPlayGame
-from corsi.adapters.targets.games.practice import GamePracticeService
+from adapters.targets.games.kitchen import KitchenGame, SelfPlayGame
+from adapters.targets.games.practice import GamePracticeService
 from library.common.operators.optimize.artifact import ArtifactAgent
 
 HELDOUT = (*Benchmark.validation_seeds, *Benchmark.test_seeds)

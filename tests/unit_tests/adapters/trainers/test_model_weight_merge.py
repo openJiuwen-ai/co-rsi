@@ -7,6 +7,8 @@ import pytest
 
 from corsi.adapters.trainers import (
     JevDecisionTrainerAdapter,
+    linear_merge_tensors,
+    ties_merge_tensors,
 )
 from corsi.contracts.model_rsi import ModelRef, TrainRecipeConfig
 from corsi.substrate.storage.blob_store import (
@@ -103,3 +105,20 @@ def test_safetensors_streaming_linear_and_ties_merge_and_zero_base_lora(tmp_path
     lin_w = safetensors_torch.load_file(str(lin_slot / "model.safetensors"))["w"].tolist()
     assert lin_w == pytest.approx([2.0, 0.0, 1.0, 1.0], abs=1e-5)
 
+
+
+
+def test_portable_linear_merge_subtracts_degraded_direction():
+    base = {"w": [1.0, 1.0, 1.0, 1.0]}
+    good = {"w": [2.0, 1.0, 1.0, 1.0]}
+    degraded = {"w": [1.0, 3.0, 1.0, 1.0]}
+    merged = linear_merge_tensors(base, [(good, 1.0), (degraded, -0.5)])
+    assert merged["w"] == [2.0, 0.0, 1.0, 1.0]
+
+
+def test_portable_ties_merge_keeps_top_deltas_per_branch():
+    base = {"w": [1.0, 1.0, 1.0, 1.0]}
+    branch_a = {"w": [1.8, 1.02, 1.0, 0.2]}
+    branch_b = {"w": [1.6, 0.99, 2.2, 1.0]}
+    merged = ties_merge_tensors(base, [(branch_a, 0.5), (branch_b, 0.5)], density=0.5)
+    assert merged["w"] == pytest.approx([1.7, 1.0, 2.2, 0.2])

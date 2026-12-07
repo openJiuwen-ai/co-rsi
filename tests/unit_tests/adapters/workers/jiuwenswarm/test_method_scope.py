@@ -27,7 +27,7 @@ def test_jiuwen_worker_rejects_the_other_harness_type_selector(tmp_path, kind):
 def test_untyped_liteagent_worker_preserves_jiuwen_existing_file_scope(tmp_path, operation):
     import asyncio
 
-    from corsi.adapters.workers.liteagent import LiteAgentWorker
+    from adapters.workers.liteagent import LiteAgentWorker
     from corsi.adapters.workers.workspace.staging import ScopeSpec
 
     root = tmp_path / "files"

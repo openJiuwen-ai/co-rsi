@@ -7,7 +7,7 @@ from contextlib import contextmanager
 
 import pytest
 
-from corsi.adapters.shared.native_options import native_options
+from corsi.adapters.shared.harness_options import native_options
 from corsi.adapters.workers.client import AgentClient
 from tests.unit_tests.adapters.jiuwenswarm_options import native
 

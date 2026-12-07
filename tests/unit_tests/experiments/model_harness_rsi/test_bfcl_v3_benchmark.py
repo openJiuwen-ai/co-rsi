@@ -5,25 +5,11 @@ import subprocess
 import sys
 from pathlib import Path
 
+from corsi.substrate.preparation import PreparationContext
 from experiments.model_harness_rsi.hybrid_coevolution.bfcl_v3_benchmark import (
     BfclV3MultiTurnBenchmark,
     prepare_bfcl_v3_multi_turn,
 )
-
-
-class _DummyContext:
-    def __init__(self, root: Path) -> None:
-        self.root = root
-
-    def write_json(self, rel: str, obj: object) -> dict:
-        target = self.root / rel
-        target.parent.mkdir(parents=True, exist_ok=True)
-        raw = json.dumps(obj, sort_keys=True).encode("utf-8")
-        target.write_bytes(raw)
-        import hashlib
-
-        return {"path": rel, "sha256": hashlib.sha256(raw).hexdigest()}
-
 
 
 def test_bfcl_v3_mock_prepare_and_score_answer(tmp_path: Path) -> None:
@@ -37,7 +23,7 @@ def test_bfcl_v3_mock_prepare_and_score_answer(tmp_path: Path) -> None:
     assert manifest_path.is_file()
 
     norm = BfclV3MultiTurnBenchmark.resolve_config({"manifest": str(manifest_path)}, base_dir=tmp_path)
-    ctx = _DummyContext(tmp_path / "runtime")
+    ctx = PreparationContext(tmp_path / "runtime", "run-id", "prepare-id", None)
     prepared = BfclV3MultiTurnBenchmark.prepare(norm, ctx)
     assert len(prepared["tasks"]) == 3
     for task in prepared["tasks"]:
@@ -98,9 +84,9 @@ def test_bfcl_cli_session_isolation_and_error_filtering(tmp_path: Path) -> None:
     work = tmp_path / "agent_cwd"
     work.mkdir()
 
-    def run_cli(*args: str) -> dict:
+    def run_cli(*args: str, task: str = "bfcl-mock-train-0") -> dict:
         proc = subprocess.run(
-            [sys.executable, str(cli), "--task", "bfcl-mock-train-0", *args],
+            [sys.executable, str(cli), "--task", task, *args],
             cwd=work,
             capture_output=True,
             text=True,
@@ -136,8 +122,13 @@ def test_bfcl_cli_session_isolation_and_error_filtering(tmp_path: Path) -> None:
         "echo(content='hello', file_name='a.txt')",
     ]
 
+    other_task = "bfcl-mock-val-0"
+    assert run_cli("--history", task=other_task)["calls"] == []
+    other_call = "mkdir(dir_name='separate')"
+    assert run_cli("--call", other_call, task=other_task)["calls_so_far"] == [other_call]
     run_cli("--reset")
     assert run_cli("--history")["calls"] == []
+    assert run_cli("--history", task=other_task)["calls"] == [other_call]
 
 
 
@@ -204,7 +195,7 @@ def test_bfcl_v3_offline_cached_base_plus_long_context_preserves_prefix(tmp_path
     _write_split("BFCL_v3_multi_turn_long_context.json", "lc", 4)
 
     out_small = tmp_path / "out_small"
-    m_small = prepare_bfcl_v3_multi_turn(
+    prepare_bfcl_v3_multi_turn(
         out_small,
         counts={"train": 1, "val": 1, "test": 2},
         seed=42,
@@ -212,18 +203,23 @@ def test_bfcl_v3_offline_cached_base_plus_long_context_preserves_prefix(tmp_path
         cache_root=cache_root,
     )
     out_large = tmp_path / "out_large"
-    m_large = prepare_bfcl_v3_multi_turn(
+    prepare_bfcl_v3_multi_turn(
         out_large,
         counts={"train": 1, "val": 1, "test": 6},
         seed=42,
         offline=True,
         cache_root=cache_root,
     )
-    read_ids = lambda p: [json.loads(ln)["task_id"] for ln in Path(p).read_text(encoding="utf-8").splitlines() if ln.strip()]
+    def read_ids(path: Path) -> list[str]:
+        lines = path.read_text(encoding="utf-8").splitlines()
+        return [json.loads(line)["task_id"] for line in lines if line.strip()]
+
     assert read_ids(out_small / "train.jsonl") == read_ids(out_large / "train.jsonl")
     assert read_ids(out_small / "val.jsonl") == read_ids(out_large / "val.jsonl")
     small_test = read_ids(out_small / "test.jsonl")
     large_test = read_ids(out_large / "test.jsonl")
-    assert large_test[: len(small_test)] == small_test
+    assert len(small_test) == 2
+    assert len(large_test) == 6
+    assert large_test[:2] == small_test
     assert all(tid.startswith("lc_") for tid in large_test[len(small_test) :])
 

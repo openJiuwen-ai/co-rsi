@@ -7,8 +7,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import AsyncMock, patch
 
-from corsi.adapters.workers.jiuwenswarm import JiuwenSwarmWorker
-from corsi.adapters.workers.liteagent import LiteAgentWorker
+from adapters.workers.jiuwenswarm import JiuwenSwarmWorker
+from adapters.workers.liteagent import LiteAgentWorker
 from corsi.adapters.workers.workspace.staging import ScopeSpec
 from corsi.agents.jiuwenswarm.runner import load_agent_resources
 

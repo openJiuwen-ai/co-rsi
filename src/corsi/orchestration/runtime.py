@@ -1335,23 +1335,60 @@ class ScopedRuntime:
             elif status == "rejected_gate":
                 self.gate_reject_count += 1
 
+    def _prior_validation(self, key, snapshot_id):
+        """Reuse only the run baseline or the child evidence of a committed promotion."""
+        from corsi.substrate.evaluation.evaluation_records import EvaluationRecorder
+
+        reference_key = f"{key}-reference"
+        saved = self._base.load_record(reference_key)
+        baseline = self._base.evaluation_report("baseline")
+        if saved is not None:
+            report = self._base.evaluation_report(saved["evaluation_id"])
+        else:
+            # Resume an older independent evaluation, even if only its plan was written.
+            if EvaluationRecorder(self._kernel.archive).load(key):
+                return None
+            report = self._promotion_report(snapshot_id, baseline)
+        if report is None:
+            return None
+        if (report["snapshot_id"], report["split"], report["complete"], report["conditions"]) != (
+            snapshot_id, "val", True, baseline["conditions"],
+        ):
+            if saved is not None:
+                raise ValueError("Evaluation identity conflicts with its persisted reference")
+            return None
+        self._base.record(reference_key, dict(evaluation_id=report["evaluation_id"]))
+        return report
+
+    def _promotion_report(self, snapshot_id, baseline):
+        if snapshot_id == baseline["snapshot_id"]:
+            return baseline
+        snapshot = self._kernel.snapshot_reference(snapshot_id)
+        promotions = self._kernel.archive.query(
+            kind="attempt_finished", status="promoted", snapshot=snapshot,
+        )
+        for row in promotions:
+            event = row["event"]
+            refs = event.get("evaluation_refs", ())
+            if event.get("candidate") == snapshot and len(refs) == 2:
+                return self._base.evaluation_report(refs[1]["evaluation_id"])
+        return None
+
     def evaluate(self, key, snapshot_id, split, attempt=None, task_ids=None, **options):
         q_att = self._qualify_attempt(attempt) if isinstance(attempt, str) else attempt
-        if key == "baseline":
-            if self._initial_run_root is not None and snapshot_id == self._initial_run_root:
-                return self._base.evaluate(
-                    "baseline", snapshot_id, split, attempt=q_att, task_ids=task_ids, **options
-                )
+        if key == "baseline" and snapshot_id == self._initial_run_root:
             return self._base.evaluate(
-                f"{self._prefix}:baseline",
-                snapshot_id,
-                split,
-                attempt=q_att,
-                task_ids=task_ids,
-                **options,
+                "baseline", snapshot_id, split, attempt=q_att, task_ids=task_ids, **options
             )
+        qualified = self._qualify_key(key)
+        if key == "baseline" and (split, attempt, task_ids, options) == ("val", None, None, {}):
+            report = self._prior_validation(qualified, snapshot_id)
+            if report is not None:
+                return report
+        elif key == "baseline" and self._base.load_record(f"{qualified}-reference") is not None:
+            raise ValueError("Evaluation identity conflicts with its persisted reference")
         return self._base.evaluate(
-            self._qualify_key(key), snapshot_id, split, attempt=q_att, task_ids=task_ids, **options
+            qualified, snapshot_id, split, attempt=q_att, task_ids=task_ids, **options
         )
 
     def terminal(self, attempt):
@@ -1429,7 +1466,10 @@ class ScopedRuntime:
         return self._base.record_candidate(self._qualify_attempt(attempt), parent, mutation, report)
 
     def gate_reports(self, attempt, parent, candidate, **kwargs):
-        return self._base.gate_reports(self._qualify_attempt(attempt), parent, candidate, **kwargs)
+        qualified = self._qualify_attempt(attempt)
+        if kwargs.get("parent_report") is None:
+            kwargs["parent_report"] = self._prior_validation(f"{qualified}:parent-val", parent)
+        return self._base.gate_reports(qualified, parent, candidate, **kwargs)
 
     def conclude_gate(
         self, attempt, parent, candidate, decision, reports, *, accept, admission=False

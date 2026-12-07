@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from corsi.adapters.workers.jiuwenswarm import JiuwenSwarmBrokerWorker
+from adapters.workers.jiuwenswarm import JiuwenSwarmBrokerWorker
 from corsi.adapters.workers.workspace.staging import ScopeSpec
 from corsi.agents.jiuwenswarm import release_identity
 from corsi.agents.jiuwenswarm.runner import JiuwenSwarmSourceAdapter

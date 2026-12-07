@@ -12,11 +12,11 @@ import pytest
 from tests.support.paths import PROJECT as ROOT
 from tests.system_tests.examples.games.test_game_interface import game_workspace
 CASES = [
-    ('tank', 'corsi.adapters.targets.games.tank', 'examples/tank_arena/task',
+    ('tank', 'adapters.targets.games.tank', 'examples/tank_arena/task',
      dict(map_size=21, max_ticks=300, lives=3)),
-    ('tetris', 'corsi.adapters.targets.games.tetris',
+    ('tetris', 'adapters.targets.games.tetris',
      'examples/artifact_optimization/tasks/tetris_legacy_six', dict(maxTicks=300)),
-    ('werewolf', 'corsi.adapters.targets.games.werewolf', 'examples/werewolf_arena/task',
+    ('werewolf', 'adapters.targets.games.werewolf', 'examples/werewolf_arena/task',
      dict(mode='preview', decision_seconds=2, game_seconds=30)),
 ]
 
@@ -127,7 +127,7 @@ def test_bounded_history_keeps_full_canonical_history(tmp_path):
 def test_consumed_practice_transport_is_removed_without_repeating_request(tmp_path, monkeypatch):
     import threading
     import time
-    from corsi.adapters.targets.games.client import practice
+    from adapters.targets.games.client import practice
     monkeypatch.setenv('CORSI_GAME_PROBE_MAILBOX',str(tmp_path))
     def respond():
         deadline = time.monotonic()+3
@@ -147,7 +147,7 @@ def test_compressed_replay_integrity_and_summary_transport(tmp_path):
     import subprocess
     import sys
     import tarfile
-    from corsi.adapters.targets.games.tank import TankGame
+    from adapters.targets.games.tank import TankGame
     plugin = reader()
     evidence = tmp_path/'evidence'
     evidence.mkdir()
@@ -190,7 +190,7 @@ def test_compressed_replay_integrity_and_summary_transport(tmp_path):
     assert error.value.code == 'GAME_REPLAY_INVALID'
 
 def test_werewolf_practice_keeps_only_own_and_public_events(tmp_path,monkeypatch):
-    from corsi.adapters.targets.games.werewolf import WerewolfGame, LANES
+    from adapters.targets.games.werewolf import WerewolfGame, LANES
     game=WerewolfGame()
     order=[p['id'] for p in LANES]
     def run(workspace,evidence,*args,**kwargs):
@@ -205,7 +205,7 @@ def test_werewolf_practice_keeps_only_own_and_public_events(tmp_path,monkeypatch
     assert [e['kind'] for e in value['decisions']] == ['public','own']
 
 def test_game_environment_retains_windows_systemroot_without_model_secrets(monkeypatch):
-    from corsi.adapters.targets.games.tank import TankGame
+    from adapters.targets.games.tank import TankGame
     monkeypatch.setenv('SYSTEMROOT','test-windows')
     monkeypatch.setenv('MODEL_API_KEY','test-secret')
     env=TankGame().execution_environment()
@@ -216,8 +216,8 @@ def test_game_environment_retains_windows_systemroot_without_model_secrets(monke
 
 @pytest.mark.skipif(not shutil.which("node"), reason="Node.js required for real game system test")
 def test_kitchen_capture_modes_and_formal_fragment_guard(tmp_path):
-    from corsi.adapters.targets.games.game import archive_evidence
-    from corsi.adapters.targets.games.kitchen import KitchenGame, Target
+    from adapters.targets.games.game import archive_evidence
+    from adapters.targets.games.kitchen import KitchenGame, Target
     from adapters.benchmarks.games.kitchen.benchmark import Benchmark
     workspace=game_workspace(tmp_path,'kitchen','examples/kitchen_coop/task')
     descriptor=json.loads((workspace/'context/game.json').read_bytes())

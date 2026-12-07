@@ -1,7 +1,7 @@
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Jiuwen transport capabilities and gateway receipts stay separate from native options."""
 
-from corsi.adapters.shared.native_options import native_options, normalize_native
+from corsi.adapters.shared.harness_options import native_options, normalize_native
 from corsi.adapters.workers.client import AgentClient
 
 

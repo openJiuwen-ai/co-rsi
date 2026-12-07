@@ -428,9 +428,9 @@ def configuration(path):
         ("model_name", "model_env"),
     )
     llm = {key: os.environ[model[env]] for key, env in environment_fields}
-    from corsi.adapters.shared.native_options import liteagent_web
+    from adapters.targets.harness.liteagent import web_options
 
-    web = liteagent_web(model)
+    web = web_options(model)
     llm.update(max_tokens=model["max_tokens"], reasoning_effort=model["reasoning_effort"])
     return value["images"], {
         llm["model_name"]: dict(llm=llm, max_calls=model["max_calls"], timeout=model["timeout"],

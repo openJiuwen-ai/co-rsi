@@ -44,5 +44,5 @@
 正式比赛均跑满 6300 拍。正式任务和赛果都须显式声明与所选变体一致的阵容。此次迁移移除了旧案例导入路径，使用旧路径的运行需要按当前配方重新准备。
 
 两套优化配方均向隔离 JiuwenSwarm Worker 开放 `benchmark_practice`。训练脚本可调用
-`corsi.adapters.targets.games.client.practice`，两条入口共用宿主预算、留出种子限制和席位反馈规则。
+`adapters.targets.games.client.practice`，两条入口共用宿主预算、留出种子限制和席位反馈规则。
 `context/probe.py` 也可在包含完整阵容的导出工作区中手动试跑。

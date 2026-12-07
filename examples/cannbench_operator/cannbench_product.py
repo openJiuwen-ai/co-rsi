@@ -253,7 +253,7 @@ def build_recipe(
             source=str(Path(seed_dir).resolve()),
             include=["project/**", "context/**", "delivery.json"],
             adapter=impl(
-                "corsi.adapters.targets.cannbench.product", "CannBenchProduct", operator=operator
+                "adapters.targets.cannbench.product", "CannBenchProduct", operator=operator
             ),
         ),
         scope=dict(

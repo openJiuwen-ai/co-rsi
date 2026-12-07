@@ -50,7 +50,7 @@ sources:
 adapters/benchmarks/games/werewolf/
 ├── benchmark.py   # 固定任务和正式、开发评分
 └── context/       # 优化目标与 Worker 设置，正式资源由游戏库维护
-src/corsi/adapters/targets/games/werewolf.py  # 运行快照中的单局
+adapters/targets/games/werewolf.py  # 运行快照中的单局
 examples/werewolf_arena/                    # 初始 Harness、配方与独立场景入口
 ```
 

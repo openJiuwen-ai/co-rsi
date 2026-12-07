@@ -116,7 +116,7 @@ def build_recipe(
             source=str(seed_dir),
             include=["brief.md"],
             adapter=implementation(
-                "corsi.adapters.targets.cannbench.cannforge",
+                "adapters.targets.cannbench.cannforge",
                 "CannforgeAgent",
                 dataset_root=str(dataset_root),
                 rsi_root=str(Path(rsi_root).resolve()) if str(rsi_root).strip() else "",

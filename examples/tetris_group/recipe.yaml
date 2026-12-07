@@ -24,7 +24,7 @@ orchestrator:
         uid_base: 21000
         benchmark_tools: [practice]
         session_service:
-          module: corsi.adapters.targets.games.tetris
+          module: adapters.targets.games.tetris
           name: PracticeService
           config:
             max_calls: 32
@@ -77,7 +77,7 @@ target:
   - context/probe.py
   - context/GAME_API.md
   adapter:
-    module: corsi.adapters.targets.games.tetris
+    module: adapters.targets.games.tetris
     name: Target
 scope:
   editable:

@@ -409,7 +409,7 @@ def test_run_round_uses_official_variant_and_writes_plan(
 @pytest.mark.parametrize("self_play", [False, True])
 def test_official_target_rejects_missing_or_mismatched_lineup(tmp_path, self_play):
     from corsi.adapters.benchmarks.binding import resolve_type
-    from corsi.adapters.targets.games.kitchen import SelfPlayTarget, Target
+    from adapters.targets.games.kitchen import SelfPlayTarget, Target
     from corsi.contracts.benchmark import Task
     from corsi.kernel.assembly import _source_snapshot
     from corsi.kernel.recipe import load_recipe

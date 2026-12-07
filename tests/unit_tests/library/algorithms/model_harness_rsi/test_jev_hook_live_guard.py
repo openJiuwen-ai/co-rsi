@@ -34,14 +34,18 @@ def test_jev_hook_live_guard_require_all_hooks_enabled_blocks_disabling() -> Non
     bad_at["middleware/jev_gate_config.yaml"] = (
         b"enable_tool_gate: true\nenable_after_tool_gate: false\nmax_continues: 1\n"
     )
-    assert guard.check(parent, ScopeView("c1", bad_at), (), {}, None).accepted is False
+    decision = guard.check(parent, ScopeView("c1", bad_at), (), {}, None)
+    assert decision.accepted is False
+    assert 'enable_after_tool_gate' in decision.reason
 
     # Disabling before_final via max_continues: 0 is rejected
     bad_bf = dict(base_files)
     bad_bf["middleware/jev_gate_config.yaml"] = (
         b"enable_tool_gate: true\nenable_after_tool_gate: true\nmax_continues: 0\n"
     )
-    assert guard.check(parent, ScopeView("c2", bad_bf), (), {}, None).accepted is False
+    decision = guard.check(parent, ScopeView("c2", bad_bf), (), {}, None)
+    assert decision.accepted is False
+    assert 'max_continues' in decision.reason
 
     # Removing after_tool function from jev_gate.py is rejected
     bad_py = dict(base_files)
@@ -49,15 +53,25 @@ def test_jev_hook_live_guard_require_all_hooks_enabled_blocks_disabling() -> Non
         b"async def before_tool(n, a, c): return None\n"
         b"async def before_final(ans, c): return None\n"
     )
-    assert guard.check(parent, ScopeView("c3", bad_py), (), {}, None).accepted is False
+    decision = guard.check(parent, ScopeView("c3", bad_py), (), {}, None)
+    assert decision.accepted is False
+    assert "disabled required JEV hook(s): ['after_tool']" in decision.reason
 
-    # Tightening thresholds into silent no-op (>0.75 / >0.78) is rejected
+    # Reject each threshold independently to exercise both hooks.
     bad_thresh = dict(base_files)
     bad_thresh["middleware/jev_gate_config.yaml"] = (
         b"enable_tool_gate: true\nenable_after_tool_gate: true\nmax_continues: 1\n"
-        b"confidence_threshold: 0.85\nafter_tool_threshold: 0.85\n"
+        b"confidence_threshold: 0.85\n"
     )
-    assert guard.check(parent, ScopeView("c4", bad_thresh), (), {}, None).accepted is False
+    decision = guard.check(parent, ScopeView("c4", bad_thresh), (), {}, None)
+    assert decision.accepted is False
+    assert 'confidence_threshold' in decision.reason
+
+    bad_after_threshold = dict(base_files)
+    bad_after_threshold["middleware/jev_gate_config.yaml"] += b"after_tool_threshold: 0.85\n"
+    decision = guard.check(parent, ScopeView("c-after-threshold", bad_after_threshold), (), {}, None)
+    assert decision.accepted is False
+    assert "after_tool_threshold" in decision.reason
 
     # Stripping non-empty skills during M->H pruning is rejected
     with_skills = dict(base_files)
@@ -67,5 +81,7 @@ def test_jev_hook_live_guard_require_all_hooks_enabled_blocks_disabling() -> Non
     )
     parent_with_skills = ScopeView("p_sk", with_skills)
     stripped_skills = dict(base_files)
-    assert guard.check(parent_with_skills, ScopeView("c5", stripped_skills), (), {}, None).accepted is False
+    decision = guard.check(parent_with_skills, ScopeView("c5", stripped_skills), (), {}, None)
+    assert decision.accepted is False
+    assert "skills must not be stripped" in decision.reason
 

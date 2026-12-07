@@ -122,7 +122,7 @@ strategies in a new experiment rather than rewriting an archived run.
 For the restored historical six-direction experiment (expectimax, Monte Carlo, tactics, adaptive, distillation, self-play), see [tetris_legacy_six](tasks/tetris_legacy_six/README.md). This includes original instruction-source references and first-round parent policies, not a claim of an end-to-end rerun.
 
 
-The legacy task uses the `tetris` Benchmark and the Target in `corsi.adapters.targets.games.tetris`.
+The legacy task uses the `tetris` Benchmark and the Target in `adapters.targets.games.tetris`.
 `run_tetris_round.py` freezes a one-round Recipe in the CPU runtime. Its Filter
 is the existing generic `resource_guard`; the Gate is the configurable generic
 `group_lexicographic`. Learning evidence is collected by

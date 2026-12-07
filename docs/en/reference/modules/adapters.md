@@ -113,7 +113,7 @@ allows_incomplete_usage(evidence)
 classify_failure(error, trace)
 ```
 
-## [src/corsi/adapters/workers/liteagent.py](../../../../src/corsi/adapters/workers/liteagent.py)
+## [adapters/workers/liteagent.py](../../../../adapters/workers/liteagent.py)
 
 ### LiteAgentWorker
 

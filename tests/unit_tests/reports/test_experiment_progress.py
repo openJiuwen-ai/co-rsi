@@ -190,6 +190,10 @@ def test_candidate_reason_labels_keep_details_in_machine_exports():
         decision_reason("quality_ok=False; retention=0.6; token_ratio_ok=True")
         == "未满足候选验收条件"
     )
+    assert (
+        decision_reason("quality_ok=True; retention=1.0; token_ratio_ok=True; mode=m_to_h_pareto_tie")
+        == "满足候选验收条件"
+    )
     assert "&lt;private&gt;" == decision_reason("<private>")
 
 

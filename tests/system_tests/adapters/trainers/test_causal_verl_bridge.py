@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import json
 import sys
-import urllib.error
+import threading
 import urllib.request
+from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
@@ -15,7 +16,9 @@ from corsi.adapters.trainers.verl_agent_rl import (
 )
 from corsi.contracts.model_rsi import ModelRef, TrainRecipeConfig
 from corsi.contracts.models import FileState
+from corsi.substrate.evaluation.evaluator import Task
 from corsi.substrate.sandbox.gateways.chat import Gateway as SharedGateway
+from corsi.substrate.sandbox.gateways.chat import handler
 from corsi.substrate.storage.blob_store import (
     BlobStore,
 )
@@ -29,7 +32,7 @@ from tests.support.liteagent_http import provider
 
 def test_local_causal_target_gateway_capture_and_verl_adapter_bridge(tmp_path: Path):
     blob_dir = tmp_path / "blobs"
-    BlobStore(blob_dir)
+    blob_store = BlobStore(blob_dir)
     snap_store = SnapshotStore(tmp_path, FileRules(lambda _: True, "test"), create=True)
     seed_ref = ModelRef(
         model_id="qwen-causal-mock-seed",
@@ -41,12 +44,6 @@ def test_local_causal_target_gateway_capture_and_verl_adapter_bridge(tmp_path: P
     seed_snap = snap_store.save(
         build_snapshot({"model/checkpoint_ref.json": FileState(seed_ref.to_bytes())})
     )
-
-    class _Task:
-        def __init__(self, tid: str, prompt: str, rep: int = 0) -> None:
-            self.task_id = tid
-            self.public_input = {"prompt": prompt}
-            self.repetition = rep
 
     target = LocalCausalChatTarget.from_runtime(
         dict(
@@ -63,8 +60,10 @@ def test_local_causal_target_gateway_capture_and_verl_adapter_bridge(tmp_path: P
     task_ids = {}
     with target.bind_snapshot(seed_snap.snapshot_id, "train"):
         for rep, r_val in ((0, 1.0), (1, 0.0)):
-            res = target.execute(seed_snap.snapshot_id, _Task("q1", "What is 2+2?", rep=rep), timeout=10.0)
+            task = Task("q1", "addition", "train", {"prompt": "What is 2+2?"}, repetition=rep)
+            res = target.execute(seed_snap.snapshot_id, task, timeout=10.0)
             out = res["output"]
+            assert out["answer"] == "<answer>mock:qwen-causal-mock-seed</answer>"
             sid = out["session_id"]
             rewards[sid] = r_val
             task_ids[sid] = "q1"
@@ -91,6 +90,10 @@ def test_local_causal_target_gateway_capture_and_verl_adapter_bridge(tmp_path: P
                 "assert job['blob_store_dir']",
                 "rows = [json.loads(l) for l in Path(job['rollouts_path']).read_text().splitlines() if l]",
                 "assert len(rows) == 2",
+                "assert {r['group_id'] for r in rows} == {'q1'}",
+                "assert {r['reward'] for r in rows} == {0.0, 1.0}",
+                "assert len({r['session_id'] for r in rows}) == 2",
+                "assert all(r['prompt_token_ids'] and r['completion_token_ids'] for r in rows)",
                 "out = Path(job['output_dir'])",
                 "(out / 'adapter_model.safetensors').write_bytes(b'lora-weights')",
                 "(out / 'train_metrics.json').write_text(json.dumps({'completed_steps': 2, 'train_loss': 0.125, 'peak_vram_mb': 1024.0}))",
@@ -117,14 +120,13 @@ def test_local_causal_target_gateway_capture_and_verl_adapter_bridge(tmp_path: P
         output_model_id="qwen-causal-mock-v1",
     )
     assert result.model_ref.format == "peft_lora"
-    assert result.model_ref.blob_sha256 is not None
+    blob = blob_store.resolve(result.model_ref.blob_sha256, verify=True)
+    assert (blob / "adapter_model.safetensors").read_bytes() == b"lora-weights"
     assert result.completed_steps == 2
     assert result.train_loss == pytest.approx(0.125)
     assert result.compute_usage.peak_vram_mb == pytest.approx(1024.0)
 
-
-
-def test_rule5_gateway_session_routing_tok_prefix_and_verl_guard(tmp_path: Path):
+def test_gateway_tracks_each_session_prefix_and_verl_rejects_prefix_drift(tmp_path: Path):
     turn_counter = {"n": 0}
 
     def transform(response):
@@ -137,10 +139,13 @@ def test_rule5_gateway_session_routing_tok_prefix_and_verl_guard(tmp_path: Path)
             # Valid extension of [10, 11, 12, 20, 21]:
             response["prompt_token_ids"] = [10, 11, 12, 20, 21, 30]
             response["choices"][0]["token_ids"] = [40]
-        else:
+        elif turn_counter["n"] == 3:
             # Tampered / re-tokenized prefix drift!
             response["prompt_token_ids"] = [99, 98, 97]
             response["choices"][0]["token_ids"] = [50]
+        else:
+            response["prompt_token_ids"] = [70, 71]
+            response["choices"][0]["token_ids"] = [80]
 
     def post_json(url: str, payload: dict, headers: dict | None = None) -> dict:
         req = urllib.request.Request(
@@ -163,39 +168,34 @@ def test_rule5_gateway_session_routing_tok_prefix_and_verl_guard(tmp_path: Path)
             ),
             audit_file,
         )
-        import threading
-        from http.server import ThreadingHTTPServer
+        with ThreadingHTTPServer(("127.0.0.1", 0), handler(gw)) as httpd:
+            thread = threading.Thread(target=httpd.serve_forever, kwargs={"poll_interval": 0.01})
+            thread.start()
+            try:
+                base = f"http://127.0.0.1:{httpd.server_port}"
+                alpha = f"{base}/sessions/sess-alpha/v1/chat/completions"
+                beta = f"{base}/sessions/sess-beta/v1/chat/completions"
+                r1 = post_json(alpha, body())
+                assert "prompt_token_ids" not in r1 and "token_ids" not in r1["choices"][0]
+                assert requests[0]["model"] == "qwen3.5-4b-lora-v2"
+                assert requests[0]["return_token_ids"] is True and requests[0]["logprobs"] is True
+                post_json(alpha, body())
+                post_json(alpha, body())
+                post_json(beta, body())
+            finally:
+                httpd.shutdown()
+                thread.join()
 
-        from corsi.substrate.sandbox.gateways.chat import handler
-
-        httpd = ThreadingHTTPServer(("127.0.0.1", 0), handler(gw))
-        port = httpd.server_address[1]
-        thread = threading.Thread(target=httpd.serve_forever, daemon=True)
-        thread.start()
-        try:
-            base = f"http://127.0.0.1:{port}"
-            r1 = post_json(
-                f"{base}/sessions/sess-alpha/v1/chat/completions",
-                body(),
-            )
-            # Engine-private token_ids stripped before returning to harness:
-            assert "prompt_token_ids" not in r1 and "token_ids" not in r1["choices"][0]
-            assert requests[0]["model"] == "qwen3.5-4b-lora-v2"
-            assert requests[0]["return_token_ids"] is True and requests[0]["logprobs"] is True
-
-            post_json(f"{base}/sessions/sess-alpha/v1/chat/completions", body())
-            post_json(f"{base}/sessions/sess-alpha/v1/chat/completions", body())
-
-        finally:
-            httpd.shutdown()
-            httpd.server_close()
-            thread.join(timeout=2)
-
-    trajs = gw.audit["rl_trajectories"]
-    assert len(trajs) == 3
-    assert trajs[0]["prefix_continuity_valid"] is True
-    assert trajs[1]["prefix_continuity_valid"] is True
-    assert trajs[2]["prefix_continuity_valid"] is False
+    trajs = json.loads(audit_file.read_text(encoding="utf-8"))["rl_trajectories"]
+    assert [
+        (row["session_id"], row["turn_index"], row["prefix_continuity_valid"]) for row in trajs
+    ] == [
+        ("sess-alpha", 0, True),
+        ("sess-alpha", 1, True),
+        ("sess-alpha", 2, False),
+        ("sess-beta", 0, True),
+    ]
+    assert trajs[0]["completion_logprobs"] == [-0.1, -0.2]
 
     valid_groups = prepare_prefix_faithful_rollout_groups(
         [dict(trajs[0], task_id="q1", reward=1.0), dict(trajs[1], task_id="q1", reward=0.0)]

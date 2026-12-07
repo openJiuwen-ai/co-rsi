@@ -10,7 +10,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from corsi.adapters.shared.backends import create_target
-from corsi.adapters.shared.native_options import native_llm, native_options, normalize_native
+from corsi.adapters.shared.harness_options import native_llm, native_options, normalize_native
 from corsi.contracts.benchmark import AdapterError
 from corsi.substrate.configuration import number, text
 from corsi.substrate.metering.external_usage import collect_usage, usage_is_complete
@@ -119,9 +119,9 @@ class AgentTarget:
             }
         )
         if self.config["backend"] == "liteagent" and not self.config.get("container_image"):
-            from corsi.adapters.shared.native_options import liteagent_web
+            from adapters.targets.harness.liteagent import web_options
 
-            options["web"] = liteagent_web(self.config)
+            options["web"] = web_options(self.config)
         options["timeout"] = min(timeout, self.execution_timeout)
         return create_target(llm, self.config["backend"], **options)
 

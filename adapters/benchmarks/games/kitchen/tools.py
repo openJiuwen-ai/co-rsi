@@ -2,7 +2,7 @@
 
 from dataclasses import replace
 
-from corsi.adapters.targets.games.practice import PracticeTool
+from adapters.targets.games.practice import PracticeTool
 
 
 class KitchenPracticeTool(PracticeTool):

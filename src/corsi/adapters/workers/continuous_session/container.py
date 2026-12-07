@@ -132,6 +132,14 @@ class ContainerSession:
         payload = {key: value for key, value in turn.items() if key != "receipt_path"}
         for key in ("model", "driver", "adapter", "history_policy"):
             payload[key] = self.session[key]
+        if payload["adapter"] == {
+            "module": "adapters.workers.continuous_session.drivers.jiuwenswarm",
+            "name": "JiuwenSwarmSessionDriver",
+        }:
+            # Published images before the relocation only import the old path.
+            payload["adapter"] = dict(
+                payload["adapter"], module="corsi." + payload["adapter"]["module"]
+            )
         payload["max_product_bytes"] = self.config["max_product_bytes"]
         write_json(state / "broker-session.json", payload)
 

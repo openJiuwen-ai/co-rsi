@@ -11,9 +11,9 @@ description: 为 Co-RSI 起草或修订 Issue、PR 和 squash message，核对 I
 
 从[仓内 GitCode 模板](../../../.gitcode/)选择语言和类型。沿用所选模板的字段、标题前缀及栏目。按本次材料选择下列写作指引。
 
-- **Issue**。先查找同类问题，比较触发条件和期望结果。[缺陷报告](assets/templates/bug-report.md)用实际观察和可复现的操作支撑，[功能建议](assets/templates/feature-request.md)交代受限的工作流和可观察的预期效果。
+- **Issue**。先查找同类问题，比较触发条件和期望结果。常规问题默认按 Bug 提交。只有用户明确指定或同意 Feature 类型时，才创建 Feature Issue；用户仅要求“创建 Issue”时，如判断应提 Feature，先说明理由并等待确认。[缺陷报告](templates/bug-report.md)用实际观察和可复现的操作支撑，[功能建议](templates/feature-request.md)交代受限的工作流和可观察的预期效果。
 - **PR 正文**。确认目标仓与 base、源仓与 head，读取从共同祖先到候选 head 的完整差异。草稿若包含待提交内容，应指出其范围。从所选语言的 GitCode 模板原始 Markdown 起草，按[PR 分栏填写指南](references/pull-request.md)填写正文。核对验证证据和 Issue 的验收范围，分别说明完整解决、部分推进和背景引用。
-- **[Squash message](assets/templates/squash-message.md)**。以最终差异撰写可粘贴的 Conventional Commit。破坏性变化写清旧用法与迁移方式。末段用 `Refs:` 引用实际关联的 Issue，多个编号可写成 `Refs: #123, #456`。单独索要 message 时直接交付文本。
+- **[Squash message](templates/squash-message.md)**。用英文标题和正文，按最终差异撰写可粘贴的 Conventional Commit。破坏性变化写清旧用法与迁移方式。末段用 `Refs:` 引用实际关联的 Issue，多个编号可写成 `Refs: #123, #456`。单独索要 message 时直接交付文本。
 
 ## 发布 Issue 或 PR
 

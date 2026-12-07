@@ -175,9 +175,9 @@ def gateway_policy(selected):
         else:
             current = gateways[model] = entry
         if options.get("backend") == "liteagent" and not options.get("worker"):
-            from corsi.adapters.shared.native_options import liteagent_web
+            from adapters.targets.harness.liteagent import web_options
 
-            web = liteagent_web(options)
+            web = web_options(options)
             if web and current.setdefault("web", web) != web:
                 raise ValueError("One Broker model name cannot select different document services")
         if options.get("worker"):

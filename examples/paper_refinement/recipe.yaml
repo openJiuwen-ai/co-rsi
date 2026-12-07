@@ -10,7 +10,7 @@ target:
   - context/**
   exclude: []
   adapter:
-    module: corsi.adapters.targets.paper
+    module: adapters.targets.paper
     name: PaperSnapshotTarget
     config:
       main: main.tex

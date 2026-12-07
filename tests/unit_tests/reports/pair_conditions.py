@@ -219,7 +219,7 @@ def transfer_fixture(tmp_path, monkeypatch):
     }
     baseline = prepared(tmp_path / "baseline", left, resources=initial_bytes)
     candidate = prepared(tmp_path / "transfer", right, resources=selected_bytes)
-    from corsi.adapters.shared.native_options import normalize_native
+    from corsi.adapters.shared.harness_options import normalize_native
 
     adapter = yaml.safe_load((candidate / "input/recipe.yaml").read_text())["target"]["adapter"]
     adapter["config"] = normalize_native(adapter["config"], candidate / "input")

@@ -7,8 +7,8 @@ import os
 
 import pytest
 
+from adapters.workers.liteagent import LiteAgentWorker
 from corsi.adapters.workers.client import AgentClient
-from corsi.adapters.workers.liteagent import LiteAgentWorker
 from corsi.substrate.process.supervision import ProcessRun, process_alive
 from tests.support.liteagent_http import provider
 

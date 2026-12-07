@@ -12,9 +12,9 @@ CO-RSI 通过配方装配一次演进。Orchestrator 安排步骤，Operator 决
 | 决定阶段顺序、分支、循环和停止条件 | `library/common/orchestrators/` 或 `library/algorithms/<算法>/orchestrator.py` |
 | 使用论文或 CANNBench 等领域知识指导演进 | `library/domains/<领域>/` 或场景目录 |
 | 维护扩展共用接口、数据模型和记录 | `src/corsi/contracts/` |
-| 执行候选 | `src/corsi/adapters/targets/` |
+| 执行候选 | 具体实现放在 `adapters/targets/`，公共快照执行和派发放在 `src/corsi/adapters/targets/` |
 | 准备任务并评分 | `adapters/benchmarks/`，正式名单在 `adapters/benchmarks/registry.py`，通用绑定在 `src/corsi/adapters/benchmarks/` |
-| 调用 Worker 后端 | `src/corsi/adapters/workers/` |
+| 调用 Worker 后端 | 具体实现放在 `adapters/workers/`，公共容器执行、会话管理和工作区交接放在 `src/corsi/adapters/workers/` |
 | 维护 Harness 实现、初始材料和专属环境 | `src/corsi/agents/<后端>/` |
 | 绑定算子、适配输入和发起受管调用 | `src/corsi/orchestration/` |
 | 调度执行，判定已执行步骤能否复用 | `src/corsi/kernel/` |

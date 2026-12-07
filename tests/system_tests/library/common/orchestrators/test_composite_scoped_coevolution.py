@@ -12,7 +12,7 @@ from corsi.kernel.assembly import create_run, resume_run
 from corsi.kernel.recipe import RecipeError, load_recipe, normalize_recipe
 from corsi.substrate.storage.snapshot_store import FileRules, SnapshotStore
 
-HELPER_MOD = "tests.support.composite_coevolution"
+HELPER_MOD = "tests.system_tests.library.common.orchestrators.composite_coevolution"
 
 
 def _seed_workspace(root: Path) -> Path:
@@ -126,6 +126,7 @@ def test_recipe_rejects_stage_scope_exceeding_root_scope_and_invalid_dag_rules(t
         load_recipe(dag_path, validation_timeout=10)
 
 
+@pytest.mark.usefixtures("local_component_checks")
 def test_stage_scope_blocks_cross_layer_writes_at_runtime(tmp_path: Path):
     """Stage-H has `prompts/system.md` editable (narrowed from `prompts/**`); writing `model/checkpoint_ref.json` fails with ScopeViolation."""
     cfg = dict(
@@ -172,7 +173,8 @@ def test_stage_scope_blocks_cross_layer_writes_at_runtime(tmp_path: Path):
         attempts_by_id = {row["attempt_id"]: row["terminal"]["event"] for row in result["attempts"]}
         h_event = attempts_by_id["attempt-0-c0-stage_harness"]
         assert h_event["status"] == "failed"
-        assert "model/checkpoint_ref.json" in h_event["reason"]
+        assert "Candidate contains unauthorized changes: model/checkpoint_ref.json" in h_event["reason"]
+        assert "candidate" not in h_event
 
         m_event = attempts_by_id["attempt-1-c0-stage_model"]
         assert m_event["status"] == "promoted"
@@ -333,48 +335,41 @@ def test_composite_dag_early_cuts_on_stall_and_resumes_idempotently(tmp_path: Pa
         ],
     )
 
-    # First run capped at max_attempts=3 (2 stalled H attempts + 1 promoted M attempt, stopping right before H-align!)
-    recipe_partial = tmp_path / "dag_partial.yaml"
-    recipe_partial.write_text(
-        yaml.safe_dump(_base_recipe_dict(tmp_path, cfg, max_attempts=3), sort_keys=False),
+    recipe_path = tmp_path / "dag.yaml"
+    recipe_path.write_text(
+        yaml.safe_dump(_base_recipe_dict(tmp_path, cfg, max_attempts=10), sort_keys=False),
         encoding="utf-8",
     )
-    resolved_3 = load_recipe(recipe_partial, validation_timeout=15)
+    resolved = load_recipe(recipe_path, validation_timeout=15)
     run_dir = tmp_path / "run_dag"
 
-    with create_run(resolved_3, run_dir=run_dir) as prepared:
-        res1 = prepared.run()
-        # Only 2 stall attempts in stage_harness_stall (NOT 4!) + 1 promoted attempt in stage_model!
-        assert len(res1["versions"]) == 2
-        lines_after_part1 = call_log.read_text(encoding="utf-8").splitlines()
-        assert len(lines_after_part1) == 3
-        assert sum(1 for ln in lines_after_part1 if "harness_opt:stall" in ln) == 2
-        assert sum(1 for ln in lines_after_part1 if "model_opt:" in ln) == 1
+    def interrupt(label):
+        if label == "promotion:committed" and "model_opt:" in call_log.read_text(encoding="utf-8"):
+            raise RuntimeError("interrupted after model promotion")
 
-    # Verify resume_run with original recipe is a zero-work no-op for already committed steps:
-    with resume_run(run_dir, recipe=resolved_3) as resumed:
-        res2 = resumed.run()
-        assert res2["selected_version"] == res1["selected_version"]
-        assert len(call_log.read_text(encoding="utf-8").splitlines()) == 3
+    with create_run(resolved, run_dir=run_dir) as prepared:
+        prepared._kernel.checkpoint = interrupt
+        with pytest.raises(RuntimeError, match="interrupted after model promotion"):
+            prepared.run()
+    initial_calls = call_log.read_text(encoding="utf-8").splitlines()
+    assert len(initial_calls) == 3
+    assert all("harness_opt:stall" in line for line in initial_calls[:2])
+    assert "model_opt:" in initial_calls[2]
 
-    # Also verify full DAG run to `__end__` reaches optimal 1.0 score & 100 tokens in 4 attempts (skipping 2 wasted H attempts + stopping at __end__ before outer_round 2!):
-    recipe_full = tmp_path / "dag_full.yaml"
-    recipe_full.write_text(
-        yaml.safe_dump(_base_recipe_dict(tmp_path / "full_env", cfg, max_attempts=10), sort_keys=False),
-        encoding="utf-8",
-    )
-    call_log.write_text("", encoding="utf-8")
-    resolved_full = load_recipe(recipe_full, validation_timeout=15)
-    run_full_dir = tmp_path / "run_dag_full"
-    with create_run(resolved_full, run_dir=run_full_dir) as prepared_full:
-        res_full = prepared_full.run()
-        assert len(res_full["versions"]) == 3  # root + M1 + H_align
-        lines_full = call_log.read_text(encoding="utf-8").splitlines()
-        # 2 stall + 1 model + 1 align = 4 total calls (even though max_attempts=10 and outer_rounds=2!)
-        assert len(lines_full) == 4
-        audit_rep = prepared_full.audit(res_full["selected_version"])
+    with resume_run(run_dir, recipe=resolved) as resumed:
+        result = resumed.run()
+        assert len(result["versions"]) == 3
+        calls = call_log.read_text(encoding="utf-8").splitlines()
+        assert calls[:3] == initial_calls
+        assert len(calls) == 4
+        assert "harness_opt:align_prune" in calls[3]
+        audit_rep = resumed.audit(result["selected_version"])
         assert audit_rep["metrics"]["score"] == pytest.approx(1.0)
         assert audit_rep["metrics"]["tokens"] == pytest.approx(100.0)
+
+    with resume_run(run_dir, recipe=resolved) as resumed:
+        assert resumed.run()["selected_version"] == result["selected_version"]
+    assert call_log.read_text(encoding="utf-8").splitlines() == calls
 
 
 def test_composite_agent_router_end_to_end_and_resume(tmp_path: Path) -> None:

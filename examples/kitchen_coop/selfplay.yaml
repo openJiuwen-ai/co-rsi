@@ -5,7 +5,7 @@ target:
   context: ../../adapters/benchmarks/games/kitchen/context
   exclude: ["**/__pycache__/**", "**/*.pyc"]
   include: [agents/**, context/**]
-  adapter: {module: corsi.adapters.targets.games.kitchen, name: SelfPlayTarget}
+  adapter: {module: adapters.targets.games.kitchen, name: SelfPlayTarget}
 scope:
   editable: [agents/team/**]
   readonly: [context/**]

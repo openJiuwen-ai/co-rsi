@@ -116,7 +116,7 @@ def relay_stage(args):
 
 async def native_request(args, env):
     """Trusted setup and source checks stay outside the Agent's filesystem view."""
-    from corsi.adapters.workers.continuous_session.drivers.jiuwenswarm import (
+    from adapters.workers.continuous_session.drivers.jiuwenswarm import (
         MODEL_ID,
         TOOLS,
         _config,

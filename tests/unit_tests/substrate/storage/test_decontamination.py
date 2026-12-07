@@ -7,7 +7,7 @@ from corsi.substrate.evaluation.evaluator import Task
 from corsi.substrate.storage.decontaminate import DecontaminationGuard
 
 
-def test_rule4_decontamination_guard_catches_exact_and_13gram_english_and_cjk(tmp_path: Path):
+def test_decontamination_guard_catches_13gram_overlap_in_english_and_cjk(tmp_path: Path):
     tasks = (
         Task(
             "test-001",
@@ -64,8 +64,6 @@ def test_rule4_decontamination_guard_catches_exact_and_13gram_english_and_cjk(tm
 
 
 def test_decontamination_ignores_short_shared_instruction_headers_with_distinct_states():
-    from corsi.substrate.evaluation.evaluator import Task
-
     val_task = Task(
         "val-d4-0",
         "c1",
@@ -95,3 +93,13 @@ def test_decontamination_ignores_short_shared_instruction_headers_with_distinct_
     assert guard.is_contaminated(distinct_train) is False
     assert guard.is_contaminated(leaked_train) is True
 
+
+
+
+def test_decontamination_blocks_an_exact_prompt_shorter_than_the_ngram():
+    sealed = "Stop the task until the audit record is available"
+    guard = DecontaminationGuard.from_tasks(
+        (Task("test-short", "group", "test", {"prompt": sealed}),), ngram_size=13
+    )
+    assert guard.is_contaminated({"prompt": sealed}) is True
+    assert guard.is_contaminated({"prompt": sealed.replace("audit", "inventory")}) is False

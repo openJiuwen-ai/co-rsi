@@ -52,7 +52,7 @@ def freeze(platform, root):
     fragment["orchestrator"]["operators"]["filter"] = dict(use="resource_guard")
 
     def ref(name):
-        return dict(module="corsi.adapters.targets.games.tetris", name=name)
+        return dict(module="adapters.targets.games.tetris", name=name)
 
     recipe = dict(
         schema_version=1,

@@ -7,16 +7,13 @@ from pathlib import Path
 
 import yaml
 
+from adapters.workers.jiuwenswarm import JIUWEN_WORKER_IMAGE, jiuwen_worker_execution
 from corsi.adapters.benchmarks.binding import (
     dataset_provider,
     experiment_name,
     verify_dataset_inputs,
 )
-from corsi.adapters.shared.worker_options import (
-    JIUWEN_WORKER_IMAGE,
-    ahe_edit_budgets,
-    jiuwen_worker_execution,
-)
+from corsi.adapters.shared.worker_options import ahe_edit_budgets
 from corsi.agents.components import backend_rules
 from corsi.agents.registry import component, harness, load_managed_environment, resolve
 

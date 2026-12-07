@@ -6,11 +6,11 @@ author: guoyork
 author_email: yongkang_guo@pku.edu.cn
 modules: [werewolf-arena, rsi-lab, operator-library, run-entry]
 files:
-- src/corsi/adapters/targets/games/game.py
-- src/corsi/adapters/targets/games/kitchen.py
+- adapters/targets/games/game.py
+- adapters/targets/games/kitchen.py
 - adapters/benchmarks/games/kitchen/benchmark.py
 - adapters/benchmarks/games/tasks.py
-- src/corsi/adapters/targets/games/practice.py
+- adapters/targets/games/practice.py
 - src/corsi/adapters/workers/isolated/cli.py
 - library/common/operators/optimize/private_artifact.py
 - library/common/orchestrators/artifact_group.py
@@ -19,7 +19,7 @@ files:
 
 # 统一游戏接口
 
-沿用[狼人杀场景设计](../designs/D-20261123-werewolf-arena/design.md)与[插件设计](../designs/D-20261123-rsi-lab/design.md)的职责，正式资源与评分由 `adapters/benchmarks/games/<游戏>/` 维护，执行由 `corsi.adapters.targets.games` 下的对应 Target 维护，共用执行、练习、归档和读取能力。来源与验证见[迁移记录](../notes/N-20261203-games-migration.md)。
+沿用[狼人杀场景设计](../designs/D-20261123-werewolf-arena/design.md)与[插件设计](../designs/D-20261123-rsi-lab/design.md)的职责，正式资源与评分由 `adapters/benchmarks/games/<游戏>/` 维护，执行由 `adapters.targets.games` 下的对应 Target 维护，共用执行、练习、归档和读取能力。来源与验证见[迁移记录](../notes/N-20261203-games-migration.md)。
 
 ## 执行与评分
 

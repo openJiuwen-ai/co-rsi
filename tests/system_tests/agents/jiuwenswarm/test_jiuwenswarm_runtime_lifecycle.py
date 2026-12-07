@@ -11,7 +11,7 @@ from types import SimpleNamespace
 import pytest
 import yaml
 
-from corsi.adapters.workers.jiuwenswarm import JiuwenSwarmWorker
+from adapters.workers.jiuwenswarm import JiuwenSwarmWorker
 from corsi.adapters.workers.workspace.staging import ScopeSpec, tree
 from corsi.agents.jiuwenswarm import materialize_benchmark, materialize_smoke
 from corsi.agents.jiuwenswarm.environment import check_environment
@@ -409,7 +409,7 @@ def test_legacy_zero_skills_keeps_explicit_selection(native, tmp_path):
 
 
 def test_continuous_session_starts_runtime_and_resumes_history(native, tmp_path, monkeypatch):
-    from corsi.adapters.workers.continuous_session.drivers.jiuwenswarm import (
+    from adapters.workers.continuous_session.drivers.jiuwenswarm import (
         JiuwenSwarmSessionDriver,
     )
     from corsi.adapters.workers.continuous_session.manager import SessionManager

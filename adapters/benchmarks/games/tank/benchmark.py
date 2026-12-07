@@ -38,7 +38,7 @@ class Benchmark(GameBenchmark):
 
     @staticmethod
     def stage_tools(config):
-        from corsi.adapters.targets.games.practice import PracticeTool
+        from adapters.targets.games.practice import PracticeTool
 
         return {"practice": PracticeTool()}
 

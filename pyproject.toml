@@ -107,7 +107,10 @@ exclude = ["/src/corsi/agents/jiuwenswarm/seed", "/src/corsi/agents/jiuwenswarm/
 "pyproject.toml" = "corsi/config/pyproject.toml"
 
 [tool.pytest.ini_options]
-markers = ["unit: fast module and orchestration policy tests"]
+markers = [
+    "unit: fast module and orchestration policy tests",
+    "timeout: per-test deadline for pytest-timeout",
+]
 testpaths = ["tests"]
 pythonpath = ["."]
 addopts = "-ra --junitxml=.cache/validation/pytest.xml"

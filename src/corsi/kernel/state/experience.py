@@ -67,6 +67,10 @@ def evidence_for(kernel, event, *, parent_val_evaluation=None):
                     after_sha256=hashlib.sha256(b).hexdigest(),
                 )
             )
+    if parent_val_evaluation is None:
+        reference = kernel.journal.get(f"{event['attempt_id']}:parent-val-reference")
+        if reference:
+            parent_val_evaluation = reference["evaluation_id"]
     evaluations = []
     # Never copy conditions, grading logs, private diagnostics, answers or Test.
     for suffix in ("train", "parent-val", "candidate-val"):

@@ -5,15 +5,6 @@ from corsi.agents.registry import harness
 from corsi.substrate.configuration import integer, number
 
 OPERATIONS = ("ask", "edit")
-JIUWEN_WORKER_IMAGE = "corsi-jiuwenswarm:latest"
-
-
-def jiuwen_worker_execution(execution, *, local=False):
-    if execution not in (None, "process", "broker", "container"):
-        raise ValueError("JiuwenSwarm Worker execution must be broker or process")
-    if execution is None:
-        return "process" if local else "broker"
-    return "broker" if execution == "container" else execution
 
 
 def ahe_edit_budgets(options):

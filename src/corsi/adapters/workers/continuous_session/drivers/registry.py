@@ -13,7 +13,7 @@ from corsi.adapters.workers.continuous_session.drivers.base import DriverCapabil
 
 BUILTIN_DRIVERS = {
     "jiuwenswarm": {
-        "module": "corsi.adapters.workers.continuous_session.drivers.jiuwenswarm",
+        "module": "adapters.workers.continuous_session.drivers.jiuwenswarm",
         "name": "JiuwenSwarmSessionDriver",
     },
 }

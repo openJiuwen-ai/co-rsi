@@ -48,3 +48,10 @@ PYTHONPATH=src:. .venv/bin/python experiments/model_harness_rsi/hybrid_coevoluti
   --work-dir ./local_runs/hybrid_coevolution_m3 \
   --groups G0 G1 G2 G3 G4
 ```
+
+For a fresh `--benchmark local_corpus_hotpotqa` workspace, pass
+`--hotpotqa-splits-dir DIR` or place the source files in `<cache-root>/hotpotqa/`.
+Supply HotpotQA records in `train.jsonl`, `val.jsonl`, and `test.jsonl` with the
+requested split sizes. Preparation preserves their membership and order and works offline.
+An existing prepared raw dataset or final manifest can be reused without these source files.
+If `_raw_hotpotqa/` contains files but lacks `manifest.json`, move the directory aside before retrying.

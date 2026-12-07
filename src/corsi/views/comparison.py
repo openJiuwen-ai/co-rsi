@@ -170,7 +170,7 @@ def check_actual_models(experiments, *, reader=None):
 def transfer_inputs(candidate, config, *, source_run=None):
     """Revalidate a frozen transfer's source and bytes; stored audits are not authority."""
 
-    from corsi.adapters.shared.native_options import normalize_native
+    from corsi.adapters.shared.harness_options import normalize_native
     from corsi.run.experiment import _target_reference
     from corsi.run.resource_transfer import rebase_source_export, selected_resources
 

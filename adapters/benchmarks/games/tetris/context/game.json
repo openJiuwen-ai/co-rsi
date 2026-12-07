@@ -6,7 +6,7 @@
   "returns": {
     "action": "game-specific action object"
   },
-  "implementation": "corsi.adapters.targets.games.tetris:TetrisGame",
+  "implementation": "adapters.targets.games.tetris:TetrisGame",
   "players": [
     {
       "id": "adaptive",

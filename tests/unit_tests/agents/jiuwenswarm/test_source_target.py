@@ -44,7 +44,7 @@ def test_source_candidate_rejects_extra_files_and_empty_code(tmp_path):
 
 
 def test_source_configuration_freezes_image_and_environment(tmp_path, monkeypatch):
-    from corsi.adapters.shared.native_options import native_options, normalize_native
+    from corsi.adapters.shared.harness_options import native_options, normalize_native
     from corsi.agents.jiuwenswarm import source
 
     monkeypatch.setattr(source, "load_environment", lambda _: dict(files_sha256="fixed-baseline"))
@@ -57,6 +57,7 @@ def test_source_configuration_freezes_image_and_environment(tmp_path, monkeypatc
     from corsi.agents.jiuwenswarm import (
         baseline_runtime_identity,
         pre_codecheck_runtime_identity,
+        pre_relocation_runtime_identity,
         pre_rename_runtime_identity,
     )
     from corsi.agents.jiuwenswarm.runner import JiuwenSwarmSourceAdapter
@@ -66,12 +67,17 @@ def test_source_configuration_freezes_image_and_environment(tmp_path, monkeypatc
     assert "runtime/entry.py" not in frozen["runtime_identity"]["runtime_files"]
     previous = pre_codecheck_runtime_identity()
     assert previous != frozen["runtime_identity"]
+    pre_relocation = pre_relocation_runtime_identity()
+    frozen_record = json.dumps(pre_relocation, sort_keys=True) + "\n"
+    assert hashlib.sha256(frozen_record.encode()).hexdigest() == (
+        "f881754b7589d8d260a2d45d535e24fc53d8afb6bf291b7ff3a1d64b134ef139"
+    )
     archived_identities = (
         source.legacy_runtime_identity(), source.project_runtime_identity(),
-        baseline_runtime_identity(), pre_rename_runtime_identity(), previous,
+        baseline_runtime_identity(), pre_rename_runtime_identity(), previous, pre_relocation,
     )
     for identity in archived_identities:
-        if identity != previous:
+        if identity not in (previous, pre_relocation):
             assert "runtime/entry.py" in identity["runtime_files"]
         archived = dict(frozen, runtime_identity=identity)
         assert normalize_native(archived, tmp_path) == archived
@@ -160,14 +166,15 @@ def source_environment(tmp_path):
     return tmp_path, dict(identity, task_image="fixture:jiuwen")
 
 
-@pytest.mark.parametrize("archived", [None, "pre-codecheck", "pre-rename", "baseline"],
-    ids=["current", "pre-codecheck", "pre-rename", "baseline"])
+@pytest.mark.parametrize("archived", [None, "pre-relocation", "pre-codecheck", "pre-rename", "baseline"],
+    ids=["current", "pre-relocation", "pre-codecheck", "pre-rename", "baseline"])
 def test_source_publication_reuses_and_restores_receipt(source_environment, archived):
     root, identity = source_environment
     if archived:
         from corsi.agents.jiuwenswarm import (
             baseline_runtime_identity,
             pre_codecheck_runtime_identity,
+            pre_relocation_runtime_identity,
             pre_rename_runtime_identity,
         )
 
@@ -175,6 +182,7 @@ def test_source_publication_reuses_and_restores_receipt(source_environment, arch
             "baseline": baseline_runtime_identity,
             "pre-rename": pre_rename_runtime_identity,
             "pre-codecheck": pre_codecheck_runtime_identity,
+            "pre-relocation": pre_relocation_runtime_identity,
         }
         release = releases[archived]()
         identity["definition"] = dict(

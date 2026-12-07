@@ -3,6 +3,8 @@
 
 import base64
 import json
+import subprocess
+import sys
 
 import pytest
 
@@ -11,8 +13,8 @@ from corsi.agents.jiuwenswarm import materialize_smoke
 from corsi.agents.jiuwenswarm import runner as native
 from corsi.substrate.sandbox.client import SandboxError
 from corsi.substrate.sandbox.experiment_broker import ExperimentBroker
-from tests.unit_tests.agents.jiuwenswarm.broker_payload import llm, task_payload
 from tests.support.sandbox_broker import SECRET, Engine, request, service
+from tests.unit_tests.agents.jiuwenswarm.broker_payload import llm, task_payload
 
 
 @pytest.fixture
@@ -42,10 +44,8 @@ def broker(tmp_path, *, cls=ExperimentBroker):
     return cls(tmp_path, SECRET, {"model": gateway}, ["local:test"], engine=Engine())
 
 
-def test_jiuwen_payload_excludes_private_data_and_host_environment(
-    candidate, tmp_path, monkeypatch
-):
-    (tmp_path / "answer.txt").write_text("PRIVATE_ANSWER")
+@pytest.fixture
+def captured_target_request(candidate, tmp_path, monkeypatch):
     captured = []
 
     class Client:
@@ -55,17 +55,19 @@ def test_jiuwen_payload_excludes_private_data_and_host_environment(
             raise RuntimeError("captured")
 
     monkeypatch.setattr(broker_target, "client_from_environment", Client)
+    (tmp_path / "answer.txt").write_text("PRIVATE_ANSWER")
     with pytest.raises(RuntimeError, match="captured"):
         target().run_task(candidate, "PUBLIC_CONTEXT_AND_QUESTION", tmp_path)
-    value = captured[0]
+    (request,) = captured
+    return request
+
+
+def test_jiuwen_payload_excludes_private_data_and_host_environment(captured_target_request):
+    value = captured_target_request
     task = json.loads(base64.b64decode(value["files"]["corsi-task-request.json"]))
     assert task["backend"] == "jiuwenswarm" and task["max_turns"] == 1 and task["max_calls"] == 4
     assert (
         task["question"] == "PUBLIC_CONTEXT_AND_QUESTION" and task["deadline"] == value["deadline"]
-    )
-    command = value["argv"][-1]
-    assert command.index("corsi.adapters.targets.harness.jiuwenswarm") < command.index(
-        "corsi.agents.jiuwenswarm.runner",
     )
     assert task["config"]["api_key"] == "task-local-placeholder"
     assert task["config"]["base_url"] == "http://model-egress:8080/v1"
@@ -79,6 +81,41 @@ def test_jiuwen_payload_excludes_private_data_and_host_environment(
     )
     task_request = json.dumps(value)
     assert all(text not in task_request for text in private_values)
+
+
+@pytest.mark.parametrize(
+    ("entries", "selected"),
+    [
+        (("current", "archived", "runner"), "current"),
+        (("archived", "runner"), "archived"),
+        (("runner",), "runner"),
+    ],
+    ids=["current-image", "pre-relocation-image", "runner-only-image"],
+)
+def test_jiuwen_task_command_runs_first_available_entry(
+    captured_target_request, tmp_path, entries, selected,
+):
+    paths = {
+        "current": "adapters/targets/harness/jiuwenswarm.py",
+        "archived": "corsi/adapters/targets/harness/jiuwenswarm.py",
+        "runner": "corsi/agents/jiuwenswarm/runner.py",
+    }
+    for entry in entries:
+        module = tmp_path / paths[entry]
+        module.parent.mkdir(parents=True, exist_ok=True)
+        module.write_text(f"def main():\n    print({entry!r})\n", encoding="utf-8")
+
+    command = captured_target_request["argv"][-1]
+    # The staging prefix uses absolute container paths. Run the image entry
+    # selection with only the package layout supplied by the test.
+    assert command.startswith(broker_target.TASK_BOOTSTRAP)
+    code = f"import sys\nsys.path.insert(0, {str(tmp_path)!r})\n"
+    code += command.removeprefix(broker_target.TASK_BOOTSTRAP)
+    result = subprocess.run(
+        [sys.executable, "-IS", "-c", code], capture_output=True, text=True, timeout=10,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines() == [selected]
 
 
 def test_gateway_call_cap_is_independent_of_native_turn_cap(tmp_path):

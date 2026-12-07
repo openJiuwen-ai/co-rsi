@@ -26,7 +26,7 @@ def test_normalize_config_accepts_agent_router_and_rejects_transitions() -> None
     assert cfg["router"]["cooldown_steps"] == 2
     assert cfg["router"]["hysteresis_margin"] == 0.1
 
-    with pytest.raises(ConfigurationError):
+    with pytest.raises(ConfigurationError, match="transitions are only supported when mode is 'dag'"):
         normalize_config(
             {
                 "mode": "agent_router",
@@ -49,7 +49,7 @@ def _two_stages() -> list[dict]:
 
 
 def test_adaptive_stage_router_routes_by_bottleneck_and_cooldown() -> None:
-    router = AdaptiveStageRouter(cooldown_steps=1, hysteresis_margin=0.08, min_model_visits=1)
+    router = AdaptiveStageRouter(cooldown_steps=2, hysteresis_margin=0.08, min_model_visits=1)
     stages = _two_stages()
 
     # Step 0: Harness promoted, tool error share dominates -> ride harness streak
@@ -72,23 +72,35 @@ def test_adaptive_stage_router_routes_by_bottleneck_and_cooldown() -> None:
     assert next_id == "stage_harness"
     assert info["harness_demand"] > info["model_demand"]
 
-    # Step 1: Cooldown satisfied (steps_since_switch=1), Model bottleneck dominates -> switch to stage_model
+    model_bottleneck = {
+        "stage_promoted_count": 1,
+        "disagreement_over_gating": 0.65,
+        "calibration_drift": 0.35,
+        "tool_error_or_miss": 0.0,
+        "format_near_miss": 0.05,
+        "timr_rate": 0.0,
+        "mean_tokens_ratio": 1.05,
+    }
+    harness_step = {
+        "stage_id": "stage_harness", "phase": "harness", "metrics": {"stage_promoted_count": 1}
+    }
+    held_stage, held_info = router.select_next_stage(
+        current_stage_id="stage_harness",
+        stages=stages,
+        step_metrics=model_bottleneck,
+        history_steps=[harness_step],
+        model_promoted_total=0,
+        step_index=0,
+    )
+    assert held_info["model_demand"] > held_info["harness_demand"] + 0.08
+    assert held_stage == "stage_harness"
+
+    # The same bottleneck triggers a switch once cooldown is satisfied.
     next_id2, info2 = router.select_next_stage(
         current_stage_id="stage_harness",
         stages=stages,
-        step_metrics={
-            "stage_promoted_count": 1,
-            "disagreement_over_gating": 0.65,
-            "calibration_drift": 0.35,
-            "tool_error_or_miss": 0.0,
-            "format_near_miss": 0.05,
-            "timr_rate": 0.0,
-            "mean_tokens_ratio": 1.05,
-        },
-        history_steps=[
-            {"stage_id": "stage_harness", "phase": "harness", "metrics": {"stage_promoted_count": 1}},
-            {"stage_id": "stage_harness", "phase": "harness", "metrics": {"stage_promoted_count": 1}},
-        ],
+        step_metrics=model_bottleneck,
+        history_steps=[harness_step, harness_step],
         model_promoted_total=0,
         step_index=1,
     )
