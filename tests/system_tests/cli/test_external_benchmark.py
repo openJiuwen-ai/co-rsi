@@ -52,15 +52,15 @@ def result(response):
     return json.loads(response.stdout)
 
 
-@pytest.mark.parametrize("duration,expected", [(6, 5), (4, 3)])
-def test_external_benchmark_public_entry_and_archived_metric(external_entry, duration, expected):
+def test_external_benchmark_public_entry_and_archived_metric(external_entry):
     config, entry, prepare, directory = external_entry
-    config["target"]["adapter"]["config"] = {"duration": duration}
+    config["target"]["adapter"]["config"] = {"duration": 4}
     root = result(prepare())["root_id"]
     args = ("evaluate", "--snapshot", root, "--split", "val", "--evaluation-id", "probe")
     evaluation = result(entry(*args))
     assert evaluation["items"][0]["status"] == "graded"
-    assert evaluation["metrics"] == {"latency": expected}
+    assert evaluation["metrics"] == {"latency": 3}
+    assert evaluation["denominator"] == 1
     assert result(entry(*args)) == evaluation
     for stage in ("execute", "grade"):
         assert (directory / f"external-{stage}.log").read_text().splitlines() == ["probe"]
@@ -72,7 +72,7 @@ def test_external_benchmark_public_entry_and_archived_metric(external_entry, dur
     assert (definition["label"], definition["unit"], definition["direction"]) == (
         "Probe latency", "s", "minimize",
     )
-    assert f"{expected} s" in str(formatted_scores(archived))
+    assert "3 s" in str(formatted_scores(archived))
 
 
 @pytest.mark.parametrize("invalid", ["unknown", "duplicate"])

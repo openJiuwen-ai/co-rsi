@@ -412,13 +412,26 @@ def test_report_summary_cannot_claim_more_than_results(field, value):
     "output", [42, {"document": "artifact:sha256"}, {"answer": "yes", "trajectory": ["tool call"]}]
 )
 def test_output_forms_without_mandatory_trajectory(output):
-    evaluator, target, _, _ = setup()
+    evaluator, target, benchmark, _ = setup()
+    executed = []
+    payloads = []
+    grade = benchmark.grade
 
-    def execute(*args, **kwargs):
+    def execute(snapshot_id, task, *, timeout):
+        executed.append((snapshot_id, task.task_id))
         return dict(output=output, elapsed=0.1, status="completed")
 
+    def record_payload(task, result, *, timeout):
+        payloads.append(result["payload"])
+        return grade(task, result, timeout=timeout)
+
     target.execute = execute
-    assert run(evaluator)["complete"]
+    benchmark.grade = record_payload
+    report = run(evaluator, task_ids=("0",))
+    assert report["complete"] and report["valid"] == 1
+    assert executed == [("snapshot", "0")]
+    assert payloads == [output]
+    assert report["metrics"] == {"score": 0}
 
 
 def test_no_output_candidate_failure_is_graded_without_retry():

@@ -11,6 +11,7 @@ from corsi.kernel.assembly import RunConflict, create_run, resume_run
 from corsi.kernel.recipe import load_recipe, normalize_recipe
 from corsi.kernel.registry import builtin_registry
 from tests.support.recipe import journal
+from tests.unit_tests.cli.commands import contents
 from library.common.operators.rollout.full_or_random_sampler import FullOrRandomSampler
 
 
@@ -47,10 +48,6 @@ def test_custom_yaml_pipeline_resume_and_changed_mapping(recipe_config, tmp_path
         assert restored.audit(result["selected_version"])["metrics"]["score"] == 1
     assert len((tmp_path / "model.jsonl").read_text().splitlines()) == 1
     assert len((tmp_path / "prepare.log").read_text().splitlines()) == 1
-    equivalent = normalize_recipe(recipe.config, base_dir=tmp_path)
-    with resume_run(directory, recipe=equivalent) as restored:
-        assert restored.run() == result
-
     changed_registry = builtin_registry()
     changed_registry.register(
         "rollout",
@@ -61,10 +58,13 @@ def test_custom_yaml_pipeline_resume_and_changed_mapping(recipe_config, tmp_path
     changed = normalize_recipe(
         copy.deepcopy(recipe_config), base_dir=tmp_path, registry=changed_registry
     )
+    before = contents(directory)
     with pytest.raises(RunConflict, match="operators.rollout"):
         with resume_run(directory, recipe=changed):
             pytest.fail("A changed implementation must not resume the run")
-    with resume_run(directory) as restored:
+    assert contents(directory) == before
+    equivalent = normalize_recipe(recipe.config, base_dir=tmp_path)
+    with resume_run(directory, recipe=equivalent) as restored:
         assert restored.run() == result
     assert len((tmp_path / "model.jsonl").read_text().splitlines()) == 1
 

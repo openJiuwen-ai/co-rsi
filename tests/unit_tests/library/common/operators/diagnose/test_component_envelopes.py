@@ -104,53 +104,30 @@ def test_native_diagnosis_envelope_does_not_repair_invalid_references_or_json(tm
 
 
 @pytest.mark.parametrize(
-    ("kind", "error_type", "reason"),
+    "fence",
     [
-        pytest.param("legal", None, None, id="legal"),
-        pytest.param(
-            "readonly",
-            InvalidOperatorOutput,
-            "exceeds selected editable component paths",
-            id="readonly",
-        ),
-        pytest.param("budget", ValueError, "exceeds edit budget", id="budget"),
-        pytest.param(
-            "config", ValueError, r"agent\.yaml permits resource selections only", id="config"
-        ),
+        pytest.param("```json", id="json_fence-legal"),
+        pytest.param("```", id="bare_fence-legal"),
     ],
 )
-@pytest.mark.parametrize("envelope", ["plain", "json_fence", "bare_fence"])
-def test_a_targeted_patch_is_bounded_and_atomic(tmp_path, kind, error_type, reason, envelope):
+def test_a_targeted_patch_is_bounded_and_atomic(tmp_path, fence):
     store, root, scope = workspace(tmp_path)
     operations = [dict(op="write", path="runtime/agent.py", content="answer = 'new'\n")]
-    findings = [finding()]
-    if kind == "readonly":
-        operations.append(dict(op="write", path="prompts/system.md", content="not permitted"))
-    elif kind == "budget":
-        operations.append(dict(op="write", path="runtime/agent.py", content="again"))
-    elif kind == "config":
-        findings.append(finding("config", "agent.yaml"))
-        operations.append(dict(op="write", path="agent.yaml", content="max_turns: 999\n"))
-    reply = json.dumps(dict(operations=operations))
-    if envelope != "plain":
-        reply = ("```json\n" if envelope == "json_fence" else "```\n") + reply + "\n```"
-    model, recorded = Model([reply]), {}
+    body = json.dumps(dict(operations=operations))
+    model, recorded = Model([f"{fence}\n{body}\n```"]), {}
     ctx = context(model, recorded)
     ctx.history = (SimpleNamespace(reason="GATE_PRIVATE_FEEDBACK"),)
     with store.edit(root, scope) as candidate:
-        operator = ComponentOptimize(**config(edit_budget=1 if kind == "budget" else 4))
-        diagnosis = DiagnosisReport(root.snapshot_id, "Train diagnosis", tuple(findings))
-        if kind == "legal":
-            operator.optimize(candidate, diagnosis, ctx)
-            assert candidate.read_bytes("runtime/agent.py") == b"answer = 'new'\n"
-            data = json.loads(model.requests[0]["messages"][1]["content"])
-            assert data["targets"] == ["runtime/agent.py"] and data["history"] == []
-        else:
-            with pytest.raises(error_type, match=reason):
-                operator.optimize(candidate, diagnosis, ctx)
-            assert candidate.read_bytes("runtime/agent.py") == b"answer = 'old'\n"
-        assert "GATE_PRIVATE_FEEDBACK" not in json.dumps(model.requests)
-        assert len(model.requests) == 1
+        diagnosis = DiagnosisReport(root.snapshot_id, "Train diagnosis", (finding(),))
+        ComponentOptimize(**config(edit_budget=4)).optimize(candidate, diagnosis, ctx)
+        assert candidate.read_bytes("runtime/agent.py") == b"answer = 'new'\n"
+
+    request, = model.requests
+    data = json.loads(request["messages"][1]["content"])
+    assert data["targets"] == ["runtime/agent.py"] and data["history"] == []
+    assert "GATE_PRIVATE_FEEDBACK" not in json.dumps(request)
+    assert json.loads(recorded["mutation-response"]["content"]) == {"operations": operations}
+    assert recorded["patch-envelope"] == {"kind": "complete_json_fence"}
 
 
 @pytest.mark.parametrize(

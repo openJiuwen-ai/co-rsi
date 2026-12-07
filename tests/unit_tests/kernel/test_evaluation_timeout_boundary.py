@@ -114,20 +114,12 @@ def test_real_grade_timeout_remains_fatal(tmp_path):
 
 
 @pytest.mark.parametrize("deadline", ["missing", None, True, float("nan")])
-def test_current_execution_cannot_use_legacy_deadline_exception(tmp_path, deadline):
+def test_current_execution_cannot_use_legacy_deadline_exception(
+    current_execution_copy, deadline
+):
     from corsi.kernel.execution.supervisor import ExecutionUncertain
 
-    executor = ProcessExecutor(tmp_path / "executions")
-    result = executor.execute(
-        "current",
-        spec("Operators", tmp_path / "pids"),
-        "background",
-        [],
-        timeout=5,
-        kwargs={"delay": 0},
-    )
-    assert result["status"] == "completed"
-    directory = executor.directory / hashlib.sha256(b"current").hexdigest()
+    executor, directory = current_execution_copy
     path = directory / "request.json"
     request = json.loads(path.read_text())
     if deadline == "missing":

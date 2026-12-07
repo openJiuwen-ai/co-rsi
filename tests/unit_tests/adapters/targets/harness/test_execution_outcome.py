@@ -142,6 +142,10 @@ class FormalAgentComponents(unittest.TestCase):
         self.assertIsInstance(error, AdapterError)
         self.assertTrue(error.cancelled)
         self.assertEqual(error.facts["token_usage"]["usage"]["output_tokens"], 2)
+        artifact, = error.facts["artifacts"]
+        path = self.root / artifact["path"]
+        self.assertTrue(path.is_file(), f"Cancelled target output is missing: {path}")
+        self.assertEqual(json.loads(path.read_bytes()), error.facts["output"])
 
 
 if __name__ == "__main__":

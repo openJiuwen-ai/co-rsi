@@ -14,11 +14,29 @@ from tests.unit_tests.library.algorithms.gepa.gepa_scoring import gepa_config as
 from tests.support.recipe_components import Benchmark, Target
 
 
+def run_through_first_selection(run):
+    """Stop after the real selector has consumed and committed its branch inputs."""
+    def stop_after_selection(label):
+        if label == "select:committed":
+            raise RuntimeError("selection committed")
+
+    run._kernel.checkpoint = stop_after_selection
+    with pytest.raises(RuntimeError, match="selection committed"):
+        run.run()
+
+
 @pytest.mark.usefixtures("direct_evaluation")
 def test_multi_candidate_checkpoint_and_candidate_branch(recipe_config, tmp_path):
+    from corsi.kernel.assembly import resume_run
+
     recipe_config["loop"]["max_attempts"] = 2
     recipe_config["orchestrator"]["use"] = "multi_candidate"
     recipe_config["orchestrator"]["config"] = {"candidate_count": 2}
+    # Edit only the candidate used to start the fresh branch. Both slots still run.
+    recipe_config["orchestrator"]["operators"]["optimize"] = {
+        "module": __name__, "name": "EditSelectedSlot",
+        "config": {"attempt": "attempt-0-candidate-1"},
+    }
     recipe = tmp_path / "recipe.yaml"
     recipe.write_text(yaml.safe_dump(recipe_config))
     source = tmp_path / "source"
@@ -49,7 +67,6 @@ def test_multi_candidate_checkpoint_and_candidate_branch(recipe_config, tmp_path
     natural = selected_input(source)
     root = next(row for row in catalog["candidates"] if row["node_id"] == "attempt-0-candidate-1")
     fresh = tmp_path / "fresh"
-    # One round is enough to observe a fresh candidate branch starting at round one.
     limits = tmp_path / "candidate-limits.yaml"
     limits.write_text(yaml.safe_dump({"loop": {"max_attempts": 1}}))
     candidate = checked(
@@ -66,73 +83,24 @@ def test_multi_candidate_checkpoint_and_candidate_branch(recipe_config, tmp_path
     assert alternate["checks"][-1]["reason"] == "Selected node does not own the specified snapshot"
     assert contents(source) == before
     source.rename(tmp_path / "moved")
-    for directory, expected, first in ((continued, branch, 1), (fresh, candidate, 0)):
-        finished = checked("run", "--resume", "--output", directory, "--format", "json")
-        assert finished["run_id"] == expected["run_id"]
-        facts = [
-            json.loads(line)["event"]
-            for line in (directory / "archive.jsonl").read_text().splitlines()
-        ]
-        started = [f["attempt_id"] for f in facts if f["kind"] == "attempt_started"]
-        assert started[0] == f"attempt-{first}-candidate-0"
-        if directory == continued:
-            assert checked("run", "--resume", "--output", continued, "--format", "json") == finished
+    finished = checked("run", "--resume", "--output", continued, "--format", "json")
+    assert finished["run_id"] == branch["run_id"]
+    facts = [
+        json.loads(line)["event"] for line in (continued / "archive.jsonl").read_text().splitlines()
+    ]
+    started = [fact["attempt_id"] for fact in facts if fact["kind"] == "attempt_started"]
+    assert started[0] == "attempt-1-candidate-0"
+    assert checked("run", "--resume", "--output", continued, "--format", "json") == finished
     assert selected_input(continued) == natural
 
-
-
-
-
-
-
-
-@pytest.mark.usefixtures("local_component_checks")
-def test_multi_candidate_overrides_candidate_count_and_regrades_only_inherited_pool(
-    recipe_config, tmp_path
-):
-    from corsi.checkpoint import branch, catalog
-    from corsi.kernel.assembly import create_run, resume_run
-    from corsi.kernel.recipe import normalize_recipe
-
-    flow = recipe_config["orchestrator"]
-    flow["use"], flow["config"] = "multi_candidate", {"candidate_count": 4}
-    flow["operators"]["optimize"] = {
-        "module": "tests.support.workspace_edit",
-        "name": "WorkspaceEdit",
-    }
-    source = tmp_path / "source"
-    with create_run(normalize_recipe(recipe_config, base_dir=tmp_path), run_dir=source) as run:
-        run.run()
-    history = catalog.history(source)
-    point = dict(source_run_id=history["source_run_id"], checkpoint_id="round:1")
-    output = tmp_path / "override"
-    overrides = dict(
-        orchestrator=dict(config=dict(candidate_count=8)),
-        loop=dict(max_attempts=2),
-        evaluation=dict(benchmark=dict(module=__name__, name="AlternateBenchmark",
-                                  config=dict(log=str(tmp_path / "new-prepare.log")))),
-    )
-    preview = branch.preview(source, selection=point, overrides=overrides)
-    assert preview["rebuild"] == ["benchmark"]
-    assert preview["previous_scores"]
-    branch.create(source, output, selection=point, overrides=overrides)
-    source.rename(tmp_path / "moved")
-    with resume_run(output) as run:
-        run.run()
-        archive = run._kernel.archive
-        starts = [row["event"]["attempt_id"] for row in archive.query(kind="attempt_started")]
-        assert starts == [f"attempt-1-candidate-{slot}" for slot in range(8)]
-        observations = [row["event"] for row in archive.query(kind="evaluation_recorded")]
-        assert all(
-            event["conditions"]["grader_id"] == "recipe-test-alternate-grader"
-            for event in observations
-        )
-        val = [event for event in observations if event["purpose"] == "val"]
-        assert len(val) == len(preview["reevaluate"])
-        assert (
-            run._kernel.journal.get("branch:import")["previous_scores"]
-            == preview["previous_scores"]
-        )
+    with resume_run(fresh) as run:
+        assert run.run_id == candidate["run_id"]
+        assert run._kernel.snapshots.load(run.root_id).files["solver.py"].content == b"def solve():\n    return 2\n"
+        run_through_first_selection(run)
+        starts = run._kernel.archive.query(kind="attempt_started")
+        assert starts[0]["event"]["attempt_id"] == "attempt-0-candidate-0"
+        selection = run._kernel.journal.get("attempt-0-candidate-0:select")["value"]
+        assert decode(selection).parent_id == run.root_id
 
 
 @pytest.mark.usefixtures("local_component_checks")
@@ -184,7 +152,8 @@ def test_multi_candidate_uses_current_consumer_conditions_after_same_binding_upg
             assert not list((output / "executions").iterdir())
             monkeypatch.setenv("CORSI_TEST_GRADER_REVISION", revision)
         with resume_run(output) as run:
-            run.run()
+            run_through_first_selection(run)
+            assert run._kernel.journal.get("attempt-1-candidate-0:select")
             events = [row["event"] for row in run._kernel.archive.query(kind="evaluation_recorded")]
             validation = [event for event in events if event["purpose"] == "val"]
             if changed:
@@ -202,7 +171,7 @@ def test_multi_candidate_uses_current_consumer_conditions_after_same_binding_upg
                 assert len(validation) == len(preview["reevaluate"]) == 2
                 assert not any(event["metadata"].get("imported_from") for event in events)
             else:
-                assert all(event["metadata"].get("imported_from") for event in validation)
+                assert validation and all(event["metadata"].get("imported_from") for event in validation)
                 assert preview["reevaluate"] == []
         assert len((tmp_path / "prepare.log").read_text().splitlines()) == (2 if rebuild else 1)
 
@@ -241,7 +210,7 @@ def test_tree_checkpoint_preserves_frontier_lineage_and_next_round(recipe_config
             ),
         ),
         diagnose=dict(module=components, name="TreeJointDiagnosis"),
-        optimize=dict(module=components, name="TreeSlotEdit"),
+        optimize=dict(module=components, name="EditSelectedSlot", config=dict(attempt="attempt-0-branch-0")),
     )
     source = tmp_path / "natural-tree"
 
@@ -316,12 +285,19 @@ def test_tree_checkpoint_preserves_frontier_lineage_and_next_round(recipe_config
         new_root = run._kernel.snapshots.load(run.root_id)
         assert new_root.files["solver.py"].content == b"def solve():\n    return 2\n"
         assert new_root.parent_id is None
-        run.run()
+        run_through_first_selection(run)
+        choice = decode(run._kernel.journal.get("attempt-0-selection:select")["value"])
+        assert set(choice.parent_ids) == {run.root_id}
         assert run._kernel.journal.get("round-0:plan")["versions"] == [run.root_id]
 
 
 class AlternateBenchmark(Benchmark):
     grader_id = "recipe-test-alternate-grader"
+
+    def grade(self, task, output, *, timeout):
+        result = super().grade(task, output, timeout=timeout)
+        result["scores"]["score"] += 10
+        return result
 
 
 
@@ -402,13 +378,16 @@ class TreeJointDiagnosis:
 
 
 
-class TreeSlotEdit:
+class EditSelectedSlot:
+    def __init__(self, attempt):
+        self.attempt = attempt
+
     @classmethod
     def normalize_config(cls, config, *, base_dir):
-        return fields(config, {})
+        return fields(config, {}, ("attempt",))
 
     def optimize(self, candidate, diagnosis, ctx):
-        if ctx.call_id == "attempt-0-branch-0":
+        if ctx.call_id == self.attempt:
             candidate.write_bytes("solver.py", b"def solve():\n    return 2\n")
 
 

@@ -68,6 +68,9 @@ def test_a_targeted_patch_is_bounded_and_atomic(tmp_path, kind, error_type, reas
                 operator.optimize(candidate, diagnosis, ctx)
             assert candidate.read_bytes("runtime/agent.py") == b"answer = 'old'\n"
         assert "GATE_PRIVATE_FEEDBACK" not in json.dumps(model.requests)
+        assert len(model.requests) == 1
+        assert json.loads(recorded["mutation-response"]["content"]) == {"operations": operations}
+        assert "patch-envelope" not in recorded
 
 
 def test_empty_diagnosis_is_no_change_without_model_call(tmp_path):

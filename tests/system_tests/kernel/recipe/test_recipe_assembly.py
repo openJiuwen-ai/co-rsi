@@ -10,6 +10,7 @@ import yaml
 
 from corsi.kernel import assembly
 from corsi.kernel.assembly import create_run, resume_run
+from corsi.substrate.reporting import read_report
 from tests.support.recipe import journal, resolve
 
 
@@ -26,6 +27,8 @@ def test_full_pipeline_resume_saved_inputs_and_closed_handle(recipe_config, tmp_
         assert "orchestrator_implementation" not in run._kernel.config
         assert not (tmp_path / "model.jsonl").exists()
 
+    (tmp_path / "seed/solver.py").unlink()
+    (tmp_path / "seed").rmdir()
     monkeypatch.setenv("CORSI_MODEL_API_KEY", "rotation-secret-second")
     with resume_run(directory) as run:
         assert run._kernel.journal.get("recipe:identity") == saved
@@ -34,15 +37,18 @@ def test_full_pipeline_resume_saved_inputs_and_closed_handle(recipe_config, tmp_
         assert result["attempts"][0]["terminal"]["event"]["status"] == "promoted"
         assert result["usage"]["known_tokens"] == 30
         assert run.run() == result
+        audit = run.audit(result["selected_version"])
+        assert audit["metrics"]["score"] == 1
     with pytest.raises(RuntimeError, match="closed"):
         run.run()
-    (tmp_path / "seed/solver.py").unlink()
-    (tmp_path / "seed").rmdir()
+    before = read_report(directory)
     with resume_run(directory) as restored:
         assert restored.run_id == run_id and restored.root_id == root
         assert restored.run() == result
-        audit = restored.audit(result["selected_version"])
-        assert audit["metrics"]["score"] == 1
+        assert restored.audit(result["selected_version"]) == audit
+    after = read_report(directory)
+    assert after["usage"] == before["usage"]
+    assert after["evaluations"] == before["evaluations"]
     assert len((tmp_path / "model.jsonl").read_text().splitlines()) == 1
     assert len((tmp_path / "prepare.log").read_text().splitlines()) == 1
     events = [

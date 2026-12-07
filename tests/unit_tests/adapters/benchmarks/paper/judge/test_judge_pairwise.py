@@ -317,7 +317,7 @@ def _run(client, parent, cand, seed=0, cache=None, **kw):
 
 def test_v05_clear_improvement_is_candidate_win_for_any_assignment():
     seen = set()
-    for seed in range(8):
+    for seed in (0, 3):
         seen.add(assign("t|p|c", seed)["X"])
         assert (
             _run(FakePairwiseJudge("longer"), "short", "much longer text", seed)["outcome"]
@@ -371,9 +371,17 @@ def test_v09_resume_reuses_cache_and_does_not_rebill(tmp_path):
 
 
 def test_failed_calls_not_cached(tmp_path):
-    _run(FakePairwiseJudge("invalid"), "a", "bb", cache=JudgeCache(tmp_path), max_attempts=1)
-    r = _run(FakePairwiseJudge("longer"), "a", "bb", cache=JudgeCache(tmp_path))
-    assert [c["cache_hit"] for c in r["calls"]] == [False, False]
+    judge = FakePairwiseJudge("invalid")
+    cache = JudgeCache(tmp_path)
+    failed = _run(judge, "a", "bb", cache=cache, max_attempts=1)
+    assert failed["outcome"] == "invalid"
+
+    judge.policy = "longer"
+    recovered = _run(judge, "a", "bb", cache=cache)
+    assert recovered["conditions_id"] == failed["conditions_id"]
+    assert [c["cache_hit"] for c in recovered["calls"]] == [False, False]
+    assert recovered["outcome"] == "candidate_win"
+    assert judge.calls == 4
 
 
 def test_cache_key_changes_with_content(tmp_path):

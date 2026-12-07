@@ -17,7 +17,7 @@ from corsi.kernel.execution.supervisor import ProcessExecutor, publish
 from corsi.kernel.execution.worker_model import collect_usage
 from corsi.substrate.metering.external_agent_meter import BoundExternalAgent
 from corsi.substrate.metering.llm_meter import CallContext, UsageMeter, UsageRecorder
-from corsi.substrate.process.supervision import ProcessRun
+from corsi.substrate.process.supervision import ProcessRun, process_alive
 from corsi.substrate.storage.archive import Archive
 from corsi.substrate.storage.snapshot_store import FileRules, SnapshotStore
 
@@ -143,8 +143,6 @@ def test_required_target_failure_records_unknown_usage():
 
 
 def test_outer_timeout_reaps_detached_native_agent_group(tmp_path):
-    from pathlib import Path
-
     config = configuration()
     pid_file = tmp_path / "agent.pid"
     config["model"]["client"] = dict(
@@ -166,8 +164,8 @@ def test_outer_timeout_reaps_detached_native_agent_group(tmp_path):
         model=config,
     )
     assert result["status"] != "completed" and pid_file.exists()
-    stat = Path("/proc") / pid_file.read_text() / "stat"
-    assert not stat.exists() or stat.read_text().split(") ", 1)[1].startswith("Z")
+    pid = int(pid_file.read_text())
+    assert not process_alive(pid), f"Detached native agent {pid} survived the outer timeout"
     executor.reconcile()
 
 
