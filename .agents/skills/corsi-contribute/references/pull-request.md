@@ -1,0 +1,45 @@
+# PR 分栏填写指南
+
+新建 PR 草稿时，将[简中版](../../../../.gitcode/PULL_REQUEST_TEMPLATE.zh-CN.md)、[英文版](../../../../.gitcode/PULL_REQUEST_TEMPLATE.en.md)或[默认版](../../../../.gitcode/PULL_REQUEST_TEMPLATE.md)的原始 Markdown 生成正文，保留原栏目与清单。修订已有 PR 时保留作者内容。`pr preview` 和 `pr publish` 按 `--template` 校验原注释，默认使用简中版。
+
+**标题**　`<type>(<scope>): <具体变化>`。scope 可省略。正文依次填入所选模板的栏目。
+
+## What type of PR is this?
+
+```text
+/kind <所选模板列出的类型>
+```
+
+根据实际行为选类型。例如，修复缺陷的提交标题用 `fix`，此处用 `bug`。
+
+## What does this PR do / why do we need it
+
+```text
+此前 <操作或行为> 导致 <具体问题>。本次 <改动>，使 <用户或调用方> 能够 <可观察的结果>。
+```
+
+涉及旧配置、已有归档或公共 API 时，补充对现有用户的影响和迁移办法。
+
+## Which issue(s) this PR fixes
+
+完整解决时，每个已核实的 Issue 各写一行：
+
+```text
+Fixes #<编号>
+```
+
+部分交付时写“关联 #<编号>。本次完成 <范围>，尚余 <工作>”，保持该 Issue 开放。多个关联项分别判断，发布后核对服务端关联。
+
+## 测试场景与结果
+
+在简中版的 Test Plan and Test result 或英文版的 What scenarios were tested 栏填写。默认版将证据放入变更说明。
+
+```text
+在 <环境或输入条件> 下执行 <命令或操作>，观察到 <实际结果>。
+```
+
+一个场景用一行。多组验证可用“条件 / 操作 / 结果”表，分别记录替身与真实后端、通过与跳过。性能比较补上基线、样本和计量口径。重要场景尚未执行时写明原因。
+
+## 自查
+
+保留所选模板的复选框及原文。简中版和英文版按 Self-checklist 核对设计、测试、验证、接口和文档；默认版按 Code review checklist 核对。已有证据的完成项勾选，待评审、尚未验证或不适用的项保留空框并简注原因。

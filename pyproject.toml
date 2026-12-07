@@ -118,3 +118,7 @@ line-length = 120
 
 [tool.ruff.lint]
 select = ["E4", "E7", "E9", "F", "B", "UP", "I"]
+
+[tool.uv]
+# coverage 7.17.1 fails to combine worker data with SQLite < 3.34.
+constraint-dependencies = ["coverage!=7.17.1"]
