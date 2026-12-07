@@ -34,7 +34,7 @@ library/
 
 OPRO 用同一基础快照和同一完整 Train 计划评估初始版本及后续候选。每轮的 `opro_history` 从已归档的可比评分选取前 K 条，按从差到好排列，并附上公开 Train 示例。所有 `opro_text` 调用使用同一轮输入。通过 `resource_guard` 后的完整 Train 成绩进入历史。预算结束时按 Benchmark 指标方向交付 Train 最佳版本，同分保留最早版本。最终报告以 `selected_evaluation` 指向评分证据，独立 Test 在选版之后运行。 [OPRO 配方](algorithms/opro/recipe.yaml)
 
-旧 `batch` Recipe 和冻结运行需使用原 CO-RSI 版本恢复。开启新运行时，通用多候选使用 `multi_candidate`。OPRO 使用独立的 `opro` 入口，并从 Scope 派生编辑集合。历史归档可以继续只读查看。
+旧 `batch` Recipe 和冻结运行需使用原 Co-RSI 版本恢复。开启新运行时，通用多候选使用 `multi_candidate`。OPRO 使用独立的 `opro` 入口，并从 Scope 派生编辑集合。历史归档可以继续只读查看。
 
 ## 策略与配置
 
@@ -120,7 +120,7 @@ select = registry.resolve("select", "greedy_best")
 
 `library.operators.optimize.continuous_session_mutator.ContinuousSessionMutator` 是可选算子，配置片段见
 [continuous_session.yaml](recipes/continuous_session.yaml)。通过完整 `module/name` 引用启用，不增加默认注册项。
-Select、Gate、Scope、内核和通用 `AgenticMutator` 保持原契约。它在每次 Optimize 使用 CO-RSI 当前父本的新工作区，
+Select、Gate、Scope、内核和通用 `AgenticMutator` 保持原契约。它在每次 Optimize 使用 Co-RSI 当前父本的新工作区，
 同时通过 Jiuwen 原生 `session_id` 和持久化目录继续先前对话；历史中的候选可能已被拒绝，不能据此覆盖当前父本。
 Jiuwen 会固定首次绑定的项目路径，因此 Driver 使用会话自有的 `native/workspace`，每轮完整重置为当前父本，
 并把本轮任务中的工作区路径映射到该目录。原生完成且停止经确认后，全部交付文件复制回本轮暂存区，

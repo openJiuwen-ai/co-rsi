@@ -3,7 +3,7 @@
 若要优化**完整算子源码产物**，使用新增的[产物调优入口](PRODUCT_TUNING.md)。
 该入口用通用产物 Agent 按任务文件诊断和交付源码，再由平台自动验证并决定是否接受；下文旧入口仍优化 brief。
 
-本场景把 [CANNBench](https://) 的算子数据集接进 CO-RSI：数据集提供算子规格与官方判分，
+本场景把 [CANNBench](https://) 的算子数据集接进 Co-RSI：数据集提供算子规格与官方判分，
 RSIagent 的 `cannforge` 提供算子 agent，平台只负责固定输入、切分数据集、托管执行、判分与归档。
 
 这里演进的对象是**运行算子 agent 的外层 harness**（`brief.md`），不是 agent 本体。

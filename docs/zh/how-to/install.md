@@ -1,4 +1,4 @@
-# 安装 CO-RSI
+# 安装 Co-RSI
 
 安装完成后，你可以启动 `corsi`，检查 LiteAgent 的本地资源，并展开内置的 SearchQA 配置。
 
@@ -23,7 +23,7 @@ docker info --format '{{.OSType}}'
 
 ## 从源码安装
 
-准备 Git 和 uv，然后克隆 CO-RSI 上游仓库的 `develop` 分支。已有该分支的源码时，进入含 `pyproject.toml` 和 `uv.lock` 的根目录，从 `uv sync --locked` 开始。
+准备 Git 和 uv，然后克隆 Co-RSI 上游仓库的 `develop` 分支。已有该分支的源码时，进入含 `pyproject.toml` 和 `uv.lock` 的根目录，从 `uv sync --locked` 开始。
 
 ```sh
 git clone --branch develop https://gitcode.com/openJiuwen/co-rsi.git co-rsi
@@ -112,7 +112,7 @@ Claude Code Task 镜像通过 `corsi[claude]` 安装官方 Agent SDK `0.2.189` �
 
 ## 内核源码实验
 
-以下步骤用于构建和评测修改过的 Harness 内核。请从 CO-RSI 仓库根目录执行构建命令，并连接配置了对应产物目录的外部 Broker。
+以下步骤用于构建和评测修改过的 Harness 内核。请从 Co-RSI 仓库根目录执行构建命令，并连接配置了对应产物目录的外部 Broker。
 
 ### Codex 内核源码实验
 
@@ -156,7 +156,7 @@ Claude Code 的公开发行物包含 SDK 和 CLI。闭源内核的 `claude-sourc
 
 ### JiuwenSwarm 源码与 Worker
 
-固定内核 Target 沿用已有 JiuwenSwarm 环境和原生资源。JiuwenSwarm Worker 默认通过 Broker Task 镜像执行，控制端只需安装 CO-RSI。可在 `agent.worker` 下覆盖镜像与预算。
+固定内核 Target 沿用已有 JiuwenSwarm 环境和原生资源。JiuwenSwarm Worker 默认通过 Broker Task 镜像执行，控制端只需安装 Co-RSI。可在 `agent.worker` 下覆盖镜像与预算。
 
 ```yaml
 worker:

@@ -16,6 +16,6 @@ corsi report --output runs/transfer --compare runs/baseline
 
 ## 历史对照
 
-历史配方覆盖 SearchQA → MRQA NQ、SearchQA → MRQA TriviaQA、HotpotQA → MuSiQue，使用两种不同的实验输入。固定包给三个目标各提供 75、75、30 道 Test。另一些配方从 FlashRSI 发布题池按自定义切分抽样。两类条件的配置和数据来源可在 `9084a0fa` 的本目录与方法比较记录中核对。恢复既有运行时使用创建该运行的 CO-RSI 版本和输入。
+历史配方覆盖 SearchQA → MRQA NQ、SearchQA → MRQA TriviaQA、HotpotQA → MuSiQue，使用两种不同的实验输入。固定包给三个目标各提供 75、75、30 道 Test。另一些配方从 FlashRSI 发布题池按自定义切分抽样。两类条件的配置和数据来源可在 `9084a0fa` 的本目录与方法比较记录中核对。恢复既有运行时使用创建该运行的 Co-RSI 版本和输入。
 
 [历史方法与固定包来源](../harness-method-comparison/README.md#历史基线与主表对照)

@@ -1,12 +1,12 @@
 ---
-title: CO-RSI 模块地图
+title: Co-RSI 模块地图
 type: reference
 author: zhangzhongteng
 author_email: zhangzhongteng1@huawei.com
 ---
 
 
-# CO-RSI 模块地图
+# Co-RSI 模块地图
 
 按独立职责与维护边界定位模块，从 D 查阅所属 S 和有长期价值的 N。D 说明当前设计；S 按独立逻辑规定当前行为保证；N 保存取舍、隐蔽根因及可复用恢复经验。日常实施和测试流水由 PR、代码、测试及 Git 历史承接。
 
