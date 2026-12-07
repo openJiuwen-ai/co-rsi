@@ -13,7 +13,7 @@
 | 可改 | `main.tex`、`sections/*.tex` |
 | 只读 | `evidence/**`、`refs.bib` |
 | 硬约束 | 不得引入证据之外的数字、引用或结论；必须能编译；结构不变 |
-| 框架约束 | 跑在 CO-RSI v1_mvp 的六步循环上。核心框架只做加法扩展，不改已有接口和测试 |
+| 框架约束 | 跑在 Co-RSI v1_mvp 的六步循环上。核心框架只做加法扩展，不改已有接口和测试 |
 
 本场景的任务是在证据冻结的前提下改进表达与论证，不是从零写论文，这一点与 AI Scientist 不同。
 
@@ -82,7 +82,7 @@ flowchart LR
 
 ### 4.3 旧配置
 
-旧配方中的显式 Paper 算子绑定可用于新建运行，加载时转换至表中的通用算子。用旧算子冻结的运行请使用原 CO-RSI 版本恢复。
+旧配方中的显式 Paper 算子绑定可用于新建运行，加载时转换至表中的通用算子。用旧算子冻结的运行请使用原 Co-RSI 版本恢复。
 
 ### 4.4 运行
 
@@ -111,18 +111,18 @@ uv run --locked corsi report --output local_runs/paper-case-0 --format json
 
 ### 5.1 定位
 
-- **独立模块**：只依赖 Python 标准库和 OpenAI 兼容的 `/chat/completions`，不 import CO-RSI。它可以单独测试，也可以单独跑校准脚本，以后能给其他论文类场景复用。
+- **独立模块**：只依赖 Python 标准库和 OpenAI 兼容的 `/chat/completions`，不 import Co-RSI。它可以单独测试，也可以单独跑校准脚本，以后能给其他论文类场景复用。
 - **三个使用方**：
   - `PaperJudgeBenchmark`（L1 评分）；
   - `PaperPairwiseEvaluator`（L2 比较）；
   - `judge/calibration/`（离线校准）。
-- **职责边界**：只负责“给文本打分或比较”。读快照、存归档、计预算由 CO-RSI 侧的适配器完成；是否晋升由 Gate 判定。
+- **职责边界**：只负责“给文本打分或比较”。读快照、存归档、计预算由 Co-RSI 侧的适配器完成；是否晋升由 Gate 判定。
 
 ### 5.2 子模块
 
 | 文件 | 职责 |
 |---|---|
-| `client.py` | OpenAI 兼容客户端：超时、429 退避、有界重试、截断识别、逐次 token 统计；输出 CO-RSI 的 `token_usage` 结构 |
+| `client.py` | OpenAI 兼容客户端：超时、429 退避、有界重试、截断识别、逐次 token 统计；输出 Co-RSI 的 `token_usage` 结构 |
 | `rubric.py` + `prompts/` | L1 单版本双量表评分与聚合 |
 | `pairwise.py` | L2 双向匿名成对比较，输出五类结果 |
 | `blind.py` | 盲化：去掉快照 ID、文件路径、框架名、注释、作者与致谢、latexdiff 标记 |

@@ -2,15 +2,15 @@
 
 首次使用请按[首页快速上手](../../../README.zh.md#快速上手)启动 SearchQA 实验。本页介绍评测、演进与结果比较。
 
-在 CO-RSI 页面先运行初始 LiteAgent Harness，再运行一次候选演进。最后将两条记录放在一起，确认选中了哪个版本，以及它在相同 Test 条件下的成绩。
+在 Co-RSI 页面先运行初始 LiteAgent Harness，再运行一次候选演进。最后将两条记录放在一起，确认选中了哪个版本，以及它在相同 Test 条件下的成绩。
 
 下面的截图来自当前 RSI Lab 页面。用于演示结果的归档由离线小样本和本地模型替身生成。官方 SearchQA 运行以实际报告中的 Hard 和 F1 为准。
 
-## 打开 CO-RSI 并确认连接
+## 打开 Co-RSI 并确认连接
 
-打开 WorkSwarm，从侧栏进入 **CO-RSI**。看顶部的项目根目录是否指向你准备运行的 CO-RSI 源码检出。「宿主就绪」表示页面已连接 WorkSwarm 宿主。目录若不正确，填入项目根目录的绝对路径并点击「连接」。进入「新建实验」后能选到 SearchQA 官方模板，说明页面已读取该项目的案例清单。 [安装并连接 RSI Lab](../../../plugins/rsi-lab/README.md#安装和连接)
+打开 WorkSwarm，从侧栏进入 **Co-RSI**。看顶部的项目根目录是否指向你准备运行的 Co-RSI 源码检出。「宿主就绪」表示页面已连接 WorkSwarm 宿主。目录若不正确，填入项目根目录的绝对路径并点击「连接」。进入「新建实验」后能选到 SearchQA 官方模板，说明页面已读取该项目的案例清单。 [安装并连接 RSI Lab](../../../plugins/rsi-lab/README.md#安装和连接)
 
-首次使用 SearchQA 模板时，在 CO-RSI 源码根目录构建运行镜像：
+首次使用 SearchQA 模板时，在 Co-RSI 源码根目录构建运行镜像：
 
 ```sh
 docker buildx build --platform linux/amd64 --target framework -f containers/agents/Dockerfile -t corsi-corsi:latest --load .

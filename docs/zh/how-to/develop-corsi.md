@@ -1,6 +1,6 @@
-# 开发 CO-RSI
+# 开发 Co-RSI
 
-CO-RSI 通过 Recipe 组合演进策略、任务评分和执行后端。新增能力时，先确定要改变哪一部分，再在对应模块实现并注册。本文沿仓库中的 GEPA、SearchQA 和 JiuwenSwarm 三个案例，介绍 Operator、Orchestrator、Benchmark 和 Harness 的开发方式。
+Co-RSI 通过 Recipe 组合演进策略、任务评分和执行后端。新增能力时，先确定要改变哪一部分，再在对应模块实现并注册。本文沿仓库中的 GEPA、SearchQA 和 JiuwenSwarm 三个案例，介绍 Operator、Orchestrator、Benchmark 和 Harness 的开发方式。
 
 | 要改变的行为 | 扩展对象 | 案例 |
 | --- | --- | --- |

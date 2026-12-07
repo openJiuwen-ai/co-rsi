@@ -2,7 +2,7 @@
 
 Start a SearchQA experiment using the [README quick start](../../../README.md#quick-start). This guide covers evaluation, evolution and result comparison.
 
-Open CO-RSI in WorkSwarm and connect the source checkout. Save the answering model settings. Select SearchQA, Harness and LiteAgent. Run a baseline with zero attempts, then an evolution with one attempt and the same task splits. Compare the completed Test scores and inspect the selected version.
+Open Co-RSI in WorkSwarm and connect the source checkout. Save the answering model settings. Select SearchQA, Harness and LiteAgent. Run a baseline with zero attempts, then an evolution with one attempt and the same task splits. Compare the completed Test scores and inspect the selected version.
 
 ## Prepare the runtime
 

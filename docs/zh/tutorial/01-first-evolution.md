@@ -114,8 +114,4 @@ MuSiQue 的一条示例记录如下。
 
 评估配置使用 `loop.max_attempts: 0`、`training: null` 和 `orchestrator: {use: evaluation, operators: {}}`。保留所选 Harness 及其他运行参数，再执行 `corsi evaluate --config my-evaluation.yaml --output runs/my-evaluation`。输出的 `input/dataset/manifest.json` 记录输入 SHA-256、切分成员顺序、评分协议和准备后的文件摘要。Target 只接收公开题面。参考答案及别名保存在评分侧私有文件，普通 Train 反馈沿用评分与执行证据。将运行目录按含私有答案的工件管理。
 
-### 从历史 FlashRSI 配方迁移
-
-`flashrsi_fixed_v1` 和 `flashrsi_prepared_v1` 已退役。恢复旧运行需要创建它的 CO-RSI 版本和原输入。当前版本可读取已有归档中的记录与报告。新实验请自行准备 JSONL，选择原题目的身份和顺序，并核对新适配器生成的题面与预期评分。使用新的输出目录保存这次实验。SearchQA 的 `skillopt2000` 保留为独立的正式入口。 自备数据运行也会冻结适配器实现身份。恢复时若提示实现摘要不一致，使用创建该运行的版本。
-
-[历史固定成员和来源](../../../experiments/harness-method-comparison/README.md#历史基线与主表对照) · [历史迁移组合](../../../experiments/transfer/README.md#历史对照)
+恢复自备数据运行时，若提示适配器实现摘要不一致，请使用创建该运行时的 Co-RSI 版本和原始输入。

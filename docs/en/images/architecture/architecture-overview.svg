@@ -16,7 +16,7 @@
 
   <!-- Top-Left openJiuwen Style Header -->
   <rect x="48" y="26" width="8" height="48" rx="4" fill="#2867D6"/>
-  <text x="72" y="64" font-family="Arial, sans-serif" font-size="38" font-weight="700" fill="#1E293B">CO-RSI evolution architecture</text>
+  <text x="72" y="64" font-family="Arial, sans-serif" font-size="38" font-weight="700" fill="#1E293B">Co-RSI evolution architecture</text>
   <text x="610" y="62" font-family="Arial, sans-serif" font-size="22" font-weight="400" fill="#64748B">Three evolution targets, a programmable six-stage loop and a shared execution substrate</text>
 
   <!-- ======================================================================= -->

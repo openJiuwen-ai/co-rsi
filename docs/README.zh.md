@@ -1,4 +1,4 @@
-# CO-RSI 文档
+# Co-RSI 文档
 
 [中文](README.zh.md) | [English](README.md)
 
@@ -8,9 +8,9 @@
 
 ## 操作指南
 
-- [开发 CO-RSI：算法、Benchmark 与 Harness](zh/how-to/develop-corsi.md)
+- [开发 Co-RSI：算法、Benchmark 与 Harness](zh/how-to/develop-corsi.md)
 - [六步并行优化与通用演化树](zh/how-to/tree-exploration.md)
-- [安装 CO-RSI](zh/how-to/install.md)
+- [安装 Co-RSI](zh/how-to/install.md)
 - [查看、恢复和比较已有运行](zh/how-to/manage-runs.md)
 - [使用 Meta Agent 监视实验](zh/how-to/meta-agent.md)
 - [在 WorkSwarm 中完成 SearchQA 实验](zh/how-to/run-in-workswarm.md)
@@ -27,7 +27,7 @@
 
 ## 原理
 
-- [CO-RSI 架构](zh/explanation/architecture.md)
+- [Co-RSI 架构](zh/explanation/architecture.md)
 - [评估、版本比较与结果解释](zh/explanation/evaluation-and-comparison.md)
 - [从配方到选中版本](zh/explanation/evolution-process.md)
 - [受管执行、提交与恢复](zh/explanation/execution-and-recovery.md)

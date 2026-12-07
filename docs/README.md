@@ -1,4 +1,4 @@
-# CO-RSI documentation
+# Co-RSI documentation
 
 [中文](README.zh.md) | [English](README.md)
 
@@ -8,7 +8,7 @@
 
 ## How-to
 
-- [Developing CO-RSI (Chinese)](zh/how-to/develop-corsi.md): algorithms, benchmarks and harnesses
+- [Developing Co-RSI (Chinese)](zh/how-to/develop-corsi.md): algorithms, benchmarks and harnesses
 - [Install](en/how-to/install.md)
 - [Manage existing runs](en/how-to/manage-runs.md)
 - [Run in workswarm](en/how-to/run-in-workswarm.md)

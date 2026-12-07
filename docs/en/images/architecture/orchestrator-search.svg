@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="386" viewBox="0 0 960 386" role="img" aria-labelledby="title"><title id="title">Two search flows using the same operators</title><defs><marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L8 4 L0 8Z" fill="#526778"/></marker></defs><rect width="960" height="386" rx="12" fill="#f7f9fb"/><g font-family="Arial, PingFang SC, Microsoft YaHei, sans-serif">
+<text x="24" y="38" text-anchor="start" font-size="24" font-weight="700" fill="#173448">Two search flows using the same operators</text>
+<rect x="12" y="54" width="936" height="123" rx="9" fill="white" stroke="#d3dee5"/>
+<rect x="12" y="191" width="936" height="176" rx="9" fill="white" stroke="#d3dee5"/>
+<text x="29" y="90" text-anchor="start" font-size="18" font-weight="700" fill="#173448">Default</text>
+<text x="225" y="90" text-anchor="start" font-size="15" font-weight="400" fill="#405969">One candidate per attempt</text>
+<text x="29" y="225" text-anchor="start" font-size="18" font-weight="700" fill="#173448">Multi-candidate</text>
+<text x="225" y="225" text-anchor="start" font-size="15" font-weight="400" fill="#405969">One parent, feedback batch, and diagnosis shared across branches</text>
+<rect x="30" y="118" width="327" height="38" rx="7" fill="#e7eff9" stroke="#aabed6"/>
+<text x="193.5" y="142" text-anchor="middle" font-size="16" font-weight="700" fill="#173448">Select  →  Rollout  →  Diagnose</text>
+<rect x="30" y="275" width="327" height="38" rx="7" fill="#e7eff9" stroke="#aabed6"/>
+<text x="193.5" y="299" text-anchor="middle" font-size="16" font-weight="700" fill="#173448">Select  →  Rollout  →  Diagnose</text>
+<path d="M357 137H412" fill="none" stroke="#526778" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="416" y="118" width="130" height="38" rx="7" fill="#dbefea" stroke="#94bfb4"/>
+<text x="481.0" y="142" text-anchor="middle" font-size="16" font-weight="700" fill="#173448">Optimize</text>
+<rect x="577" y="118" width="84" height="38" rx="7" fill="#ffffff" stroke="#bdcad4"/>
+<text x="619.0" y="142" text-anchor="middle" font-size="16" font-weight="700" fill="#173448">Filter</text>
+<rect x="692" y="118" width="114" height="38" rx="7" fill="#ffffff" stroke="#bdcad4"/>
+<text x="749.0" y="142" text-anchor="middle" font-size="16" font-weight="700" fill="#173448">Validation</text>
+<rect x="837" y="118" width="95" height="38" rx="7" fill="#ffffff" stroke="#bdcad4"/>
+<text x="884.5" y="142" text-anchor="middle" font-size="16" font-weight="700" fill="#173448">Gate</text>
+<path d="M546 137h27" fill="none" stroke="#526778" stroke-width="2" marker-end="url(#arrow)"/>
+<path d="M661 137h27" fill="none" stroke="#526778" stroke-width="2" marker-end="url(#arrow)"/>
+<path d="M806 137h27" fill="none" stroke="#526778" stroke-width="2" marker-end="url(#arrow)"/>
+<path d="M357 294H383 M383 264V331" fill="none" stroke="#526778" stroke-width="2"/>
+<path d="M383 264H412" fill="none" stroke="#526778" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="416" y="245" width="130" height="38" rx="7" fill="#dbefea" stroke="#94bfb4"/>
+<text x="481.0" y="269" text-anchor="middle" font-size="16" font-weight="700" fill="#173448">Optimize A</text>
+<rect x="577" y="245" width="84" height="38" rx="7" fill="#ffffff" stroke="#bdcad4"/>
+<text x="619.0" y="269" text-anchor="middle" font-size="16" font-weight="700" fill="#173448">Filter</text>
+<rect x="692" y="245" width="114" height="38" rx="7" fill="#ffffff" stroke="#bdcad4"/>
+<text x="749.0" y="269" text-anchor="middle" font-size="16" font-weight="700" fill="#173448">Validation</text>
+<rect x="837" y="245" width="95" height="38" rx="7" fill="#ffffff" stroke="#bdcad4"/>
+<text x="884.5" y="269" text-anchor="middle" font-size="16" font-weight="700" fill="#173448">Gate</text>
+<path d="M546 264h27" fill="none" stroke="#526778" stroke-width="2" marker-end="url(#arrow)"/>
+<path d="M661 264h27" fill="none" stroke="#526778" stroke-width="2" marker-end="url(#arrow)"/>
+<path d="M806 264h27" fill="none" stroke="#526778" stroke-width="2" marker-end="url(#arrow)"/>
+<path d="M383 331H412" fill="none" stroke="#526778" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="416" y="312" width="130" height="38" rx="7" fill="#dbefea" stroke="#94bfb4"/>
+<text x="481.0" y="336" text-anchor="middle" font-size="16" font-weight="700" fill="#173448">Optimize B</text>
+<rect x="577" y="312" width="84" height="38" rx="7" fill="#ffffff" stroke="#bdcad4"/>
+<text x="619.0" y="336" text-anchor="middle" font-size="16" font-weight="700" fill="#173448">Filter</text>
+<rect x="692" y="312" width="114" height="38" rx="7" fill="#ffffff" stroke="#bdcad4"/>
+<text x="749.0" y="336" text-anchor="middle" font-size="16" font-weight="700" fill="#173448">Validation</text>
+<rect x="837" y="312" width="95" height="38" rx="7" fill="#ffffff" stroke="#bdcad4"/>
+<text x="884.5" y="336" text-anchor="middle" font-size="16" font-weight="700" fill="#173448">Gate</text>
+<path d="M546 331h27" fill="none" stroke="#526778" stroke-width="2" marker-end="url(#arrow)"/>
+<path d="M661 331h27" fill="none" stroke="#526778" stroke-width="2" marker-end="url(#arrow)"/>
+<path d="M806 331h27" fill="none" stroke="#526778" stroke-width="2" marker-end="url(#arrow)"/>
+</g></svg>

@@ -1,16 +1,16 @@
 # RSI Lab
 
-RSI Lab 是 CO-RSI 的 WorkSwarm 应用插件。它从页面启动 SearchQA Harness 或论文演进，并跟踪归档结果。
+RSI Lab 是 Co-RSI 的 WorkSwarm 应用插件。它从页面启动 SearchQA Harness 或论文演进，并跟踪归档结果。
 
 ## 安装和连接
 
-在 WorkSwarm 所用的实例目录下，将插件安装到 `domain/application_plugins/rsi-lab`。默认实例可从 CO-RSI 仓库根目录执行以下命令。命名实例将 `--destination` 指向该实例实际使用的目录。
+在 WorkSwarm 所用的实例目录下，将插件安装到 `domain/application_plugins/rsi-lab`。默认实例可从 Co-RSI 仓库根目录执行以下命令。命名实例将 `--destination` 指向该实例实际使用的目录。
 
 ```sh
 python3 plugins/rsi-lab/deploy.py
 ```
 
-更新时可加 `--upgrade`，已有版本会自动备份。源码宿主先在 JiuwenClaw 检出内执行 `uv sync --locked --no-dev`，并在 `jiuwenswarm/channels/web/frontend` 执行 `npm ci` 和 `npm run build`。启动 `uv run jiuwenswarm-start all`，命名实例加 `--name <实例名>`。打开启动日志给出的 Web UI，点击侧栏 **CO-RSI**。连接时填 CO-RSI 项目根目录的绝对路径，也可提前设置 Gateway 的 `CO_RSI_ROOT` 或插件 `config.yaml` 的 `platform_root`。
+更新时可加 `--upgrade`，已有版本会自动备份。源码宿主先在 JiuwenClaw 检出内执行 `uv sync --locked --no-dev`，并在 `jiuwenswarm/channels/web/frontend` 执行 `npm ci` 和 `npm run build`。启动 `uv run jiuwenswarm-start all`，命名实例加 `--name <实例名>`。打开启动日志给出的 Web UI，点击侧栏 **Co-RSI**。连接时填 Co-RSI 项目根目录的绝对路径，也可提前设置 Gateway 的 `CO_RSI_ROOT` 或插件 `config.yaml` 的 `platform_root`。
 
 连接成功后，在 WorkSwarm 选择模板、启动运行和读取报告。 [WorkSwarm 用户指南](../../docs/zh/how-to/run-in-workswarm.md)
 
@@ -30,7 +30,7 @@ Gateway 重启后会重新识别已有实验和确定的执行容器。保留 Br
 
 脚本使用 `tools/rsi_lab_cli.cjs` 请求已加载 RSI Lab 的本机 WorkSwarm Gateway，需要 Node.js 22.4 或更新版本。多个脚本可并发访问同一 Gateway；同一运行工作区使用一个 Gateway 写入实例。`.rsi_lab/jobs.json` 是内部实现，外部脚本不得读改写或依赖其字段，也不要直接导入核心函数启动后台线程。
 
-从 CO-RSI 根目录执行，`--root` 填平台在 Gateway 所在机器上的绝对路径。默认端口 19000，可用 `--port` 指定。新实验先预演，再按已确认的模型预算实际执行：
+从 Co-RSI 根目录执行，`--root` 填平台在 Gateway 所在机器上的绝对路径。默认端口 19000，可用 `--port` 指定。新实验先预演，再按已确认的模型预算实际执行：
 
 ```sh
 node plugins/rsi-lab/tools/rsi_lab_cli.cjs --root /absolute/co-rsi start --name demo --experiment examples/searchqa_harness/searchqa.yaml
@@ -39,7 +39,7 @@ node plugins/rsi-lab/tools/rsi_lab_cli.cjs --root /absolute/co-rsi start --name 
 
 可传 `--image IMAGE`、`--env-file PATH`、`--steps prepare,init,run`。实际启动返回表示 Gateway 已接收后台任务；脚本退出后流水线继续，终态通过查询获得。
 
-对已经在插件外启动的容器，显式接管一次。`--run-dir` 是容器内包含 `archive.jsonl` 或正式准备身份的 CO-RSI 运行目录，不是 Experiment 的上级输出目录：
+对已经在插件外启动的容器，显式接管一次。`--run-dir` 是容器内包含 `archive.jsonl` 或正式准备身份的 Co-RSI 运行目录，不是 Experiment 的上级输出目录：
 
 ```sh
 node plugins/rsi-lab/tools/rsi_lab_cli.cjs --root /absolute/co-rsi adopt --name imported-demo --container my-existing-container --run-dir /custom/experiment/run
@@ -69,7 +69,7 @@ node plugins/rsi-lab/tools/rsi_lab_cli.cjs --root /absolute/co-rsi stop --name i
 
 ## 可选运行镜像
 
-SearchQA 的 JiuwenSwarm 模板使用 `corsi-jiuwenswarm-runtime:local`。在 CO-RSI 仓库根目录构建镜像。
+SearchQA 的 JiuwenSwarm 模板使用 `corsi-jiuwenswarm-runtime:local`。在 Co-RSI 仓库根目录构建镜像。
 
 ```sh
 docker build --platform linux/amd64 --target jiuwenswarm -f containers/agents/Dockerfile -t corsi-jiuwenswarm-runtime:local .
@@ -79,7 +79,7 @@ docker build --platform linux/amd64 --target jiuwenswarm -f containers/agents/Do
 
 ### 注册新产物任务
 
-在 CO-RSI 的 `examples/<id>/` 下提供一个可运行的 Recipe，添加 `rsi-lab-artifact.yaml`，并将模板加入 `config/official_cases.json` 的 `artifacts`。Gateway 从 `platform_root` 发现模板，也可通过插件的 `artifact_runtime_root` 指向另一份 CO-RSI checkout。同名模板使用 `platform_root` 下的声明。
+在 Co-RSI 的 `examples/<id>/` 下提供一个可运行的 Recipe，添加 `rsi-lab-artifact.yaml`，并将模板加入 `config/official_cases.json` 的 `artifacts`。Gateway 从 `platform_root` 发现模板，也可通过插件的 `artifact_runtime_root` 指向另一份 Co-RSI checkout。同名模板使用 `platform_root` 下的声明。
 
 | 声明字段 | 含义 |
 | --- | --- |
@@ -94,7 +94,7 @@ docker build --platform linux/amd64 --target jiuwenswarm -f containers/agents/Do
 
 模板内声明 Worker、Target、Scope、评估与算子，核心运行器通过 `corsi prepare/run` 加载。浏览器提交模板标识和配置覆盖，服务器根据注册模板组装 Recipe。产物模板的声明和配方见 [论文修订案例](../../examples/paper_refinement/README.md)。
 
-产物镜像基于已安装的 `corsi-cannbench-runtime:local`。在 CO-RSI 仓库根目录构建。
+产物镜像基于已安装的 `corsi-cannbench-runtime:local`。在 Co-RSI 仓库根目录构建。
 
 ```bash
 docker build -t corsi-artifact-runtime:local -f plugins/rsi-lab/docker/artifact-runtime.Dockerfile .
