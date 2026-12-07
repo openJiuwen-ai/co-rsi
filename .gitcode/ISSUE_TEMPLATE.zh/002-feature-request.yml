@@ -1,0 +1,21 @@
+name: 功能建议
+description: 提出 Co-RSI 的使用需求或改进建议。
+title: '[Feature]: '
+labels:
+- feature
+type: Feature
+body:
+- type: textarea
+  id: background
+  attributes:
+    label: 背景与使用场景
+    description: 你想用 Co-RSI 完成什么任务？目前怎么做，在哪一步遇到了限制？
+  validations:
+    required: true
+- type: textarea
+  id: proposal
+  attributes:
+    label: 建议改进与预期效果
+    description: 你希望 Co-RSI 的哪个行为发生变化？请举例说明，改进后你能完成什么操作，或能看到什么结果。
+  validations:
+    required: true

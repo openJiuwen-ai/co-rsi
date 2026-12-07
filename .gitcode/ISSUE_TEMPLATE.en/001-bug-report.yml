@@ -1,0 +1,24 @@
+name: Bug report
+description: Report a problem you encountered while using Co-RSI.
+title: '[Bug]: '
+labels:
+- bug
+type: Bug-Report
+body:
+- type: textarea
+  id: problem
+  attributes:
+    label: Problem and reproduction
+    description: Describe what you did, what you expected, and what happened. Give the shortest steps
+      to reproduce the problem. You can include a command, an example name, a configuration excerpt, or
+      relevant logs. If the problem is intermittent, describe what you were doing when it occurred. Remove
+      credentials from configuration and logs before sharing them.
+  validations:
+    required: true
+- type: textarea
+  id: environment
+  attributes:
+    label: Version and environment
+    description: Give the OS name and version, Python version, and Co-RSI version or commit for the affected environment. The Node.js version is optional. Include it when the problem involves Node.js. Mark unknown versions as “unknown”. Add relevant dependency, backend, or device details as needed.
+  validations:
+    required: true

@@ -1,0 +1,21 @@
+name: 缺陷报告
+description: 报告 Co-RSI 使用中遇到的问题。
+title: '[Bug]: '
+labels:
+- bug
+type: Bug-Report
+body:
+- type: textarea
+  id: problem
+  attributes:
+    label: 问题与复现
+    description: 请说明你执行了什么操作、预期结果和实际结果，并提供最少的复现步骤。可以附上运行命令、案例名称、相关配置片段或关键日志。若无法稳定复现，请描述问题出现时的操作和现象。粘贴配置或日志前请隐去凭据。
+  validations:
+    required: true
+- type: textarea
+  id: environment
+  attributes:
+    label: 版本与环境
+    description: 请填写发生问题时的 OS 名称和版本、Python 版本，以及 Co-RSI 版本号或 commit。Node.js 版本为可选项，仅在问题涉及 Node.js 时填写。无法确认的版本请注明“未知”。其他信息可按需补充，例如相关依赖、后端或设备。
+  validations:
+    required: true

@@ -1,0 +1,23 @@
+name: Feature request
+description: Suggest an improvement to Co-RSI.
+title: '[Feature]: '
+labels:
+- feature
+type: Feature
+body:
+- type: textarea
+  id: background
+  attributes:
+    label: Background and use case
+    description: What are you trying to do with Co-RSI? How do you do it today, and where do you run into
+      limitations?
+  validations:
+    required: true
+- type: textarea
+  id: proposal
+  attributes:
+    label: Suggested improvement and expected outcome
+    description: What behavior would you like Co-RSI to change? Give an example of what you could do or
+      what result you would see after the improvement.
+  validations:
+    required: true

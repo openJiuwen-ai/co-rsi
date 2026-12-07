@@ -86,6 +86,7 @@ CO-RSI 通过配方装配一次演进。Orchestrator 安排步骤，Operator 决
 - [corsi-doc-writing](.agents/skills/corsi-doc-writing/SKILL.md) 用于独立编写或核实文档，也供开发同步使用说明时参考。
 - [corsi-test](.agents/skills/corsi-test/SKILL.md) 用于编写和审查 Python 测试、诊断可靠性或耗时问题，以及按行为和交接边界选择 UT/ST。
 - [corsi-review](.agents/skills/corsi-review/SKILL.md) 用于只读检视工作区、提交或分支。实现偏离契约时交回开发，修复后复查；预期行为仍有待决定时交回设计。
+- [corsi-contribute](.agents/skills/corsi-contribute/SKILL.md) 用于起草 Issue、PR 和 squash message，处理 GitCode 关联与提交核对。
 
 **静态检查与格式化**：检视保持只读。开发时可对受影响的代码运行静态检查和格式检查，格式化或自动修复仅限本次改动；工具无法限定范围时，先检查，再定向修改。
 
