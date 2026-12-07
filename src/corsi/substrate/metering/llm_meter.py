@@ -33,6 +33,7 @@ class CallContext:
             "target_usage",
             "grading_usage",
             "experience",
+            "training_compute",
         ):
             raise ValueError("Invalid usage context")
 
@@ -159,17 +160,22 @@ class UsageMeter:
         price_file=None,
         token_limit=None,
         cost_limit=None,
+        gpu_hours_limit=None,
         currency="USD",
         cost_basis="estimate",
         cost_limit_ignored_reason=None,
     ):
         if token_limit is not None and (type(token_limit) is not int or token_limit < 0):
             raise ValueError("Invalid token limit")
+        if gpu_hours_limit is not None:
+            if type(gpu_hours_limit) not in (int, float) or not math.isfinite(gpu_hours_limit) or gpu_hours_limit < 0:
+                raise ValueError("Invalid gpu_hours_limit")
         if cost_basis not in ("estimate", "provider"):
             raise ValueError("Invalid cost basis")
         self.cost_limit = Decimal(str(cost_limit)) if cost_limit is not None else None
         if self.cost_limit is not None and (not self.cost_limit.is_finite() or self.cost_limit < 0):
             raise ValueError("Invalid cost limit")
+        self.gpu_hours_limit = float(gpu_hours_limit) if gpu_hours_limit is not None else None
         self.cost_limit_ignored_reason = cost_limit_ignored_reason
         if cost_limit is not None and cost_limit_ignored_reason:
             logging.getLogger(__name__).warning("cost_limit_ignored: %s", cost_limit_ignored_reason)
@@ -184,14 +190,85 @@ class UsageMeter:
             if self._pending:
                 raise MeterPersistenceError("Pending usage must be persisted before new work")
             summary = self.summary()
-            exhausted = "Observed run budget exhausted"
+            message = "Observed run budget exhausted"
             if self.token_limit is not None and summary["known_tokens"] >= self.token_limit:
-                raise BudgetExhausted(exhausted)
-            if self.cost_limit is None or self.cost_limit_ignored_reason:
-                return
-            if Decimal(summary["complete_cost"]) >= self.cost_limit:
-                if summary["complete_cost_records"] > 0 or not self._facts:
-                    raise BudgetExhausted(exhausted)
+                raise BudgetExhausted(message)
+            if self.cost_limit is not None and not self.cost_limit_ignored_reason:
+                if Decimal(summary["complete_cost"]) >= self.cost_limit:
+                    if summary["complete_cost_records"] > 0 or not self._facts:
+                        raise BudgetExhausted(message)
+            if (
+                self.gpu_hours_limit is not None
+                and summary["training_gpu_seconds"] >= self.gpu_hours_limit * 3600.0
+            ):
+                raise BudgetExhausted(message)
+
+    def record_training(
+        self,
+        call_id: str,
+        context: CallContext,
+        compute_usage: dict,
+        *,
+        provider: str = "local_trainer",
+        model: str = "",
+        scope_id: str | None = None,
+        job_fingerprint: str | None = None,
+    ):
+        if context.run_id != self.run_id or not call_id:
+            raise ValueError("Training usage identity does not belong to this run")
+        if context.purpose != "training_compute":
+            raise ValueError("record_training requires CallContext.purpose='training_compute'")
+        gpu_seconds = float(compute_usage.get("gpu_seconds", 0.0))
+        train_steps = int(compute_usage.get("train_steps", 0))
+        peak_vram_mb = float(compute_usage.get("peak_vram_mb", 0.0))
+        device_count = int(compute_usage.get("device_count", 0))
+        valid_gpu_time = math.isfinite(gpu_seconds) and gpu_seconds >= 0
+        valid_peak_vram = math.isfinite(peak_vram_mb) and peak_vram_mb >= 0
+        valid_counts = train_steps >= 0 and device_count >= 0
+        if not valid_gpu_time or not valid_peak_vram or not valid_counts:
+            raise ValueError("Invalid training_compute metrics")
+        fact = dict(
+            call_id=call_id,
+            metering="external",
+            context=asdict(context),
+            usage=dict(
+                input_tokens=0,
+                output_tokens=0,
+                ordinary_input=0,
+                cache_read=0,
+                cache_write=0,
+                reasoning_tokens=0,
+                known_tokens=0,
+                complete=True,
+                diagnostics=[],
+                raw={},
+            ),
+            training_compute=dict(
+                gpu_seconds=gpu_seconds,
+                train_steps=train_steps,
+                peak_vram_mb=peak_vram_mb,
+                device_count=device_count,
+                job_fingerprint=job_fingerprint,
+            ),
+            provider=provider,
+            model=model,
+            elapsed=gpu_seconds,
+            granularity="detail",
+            scope_id=scope_id,
+            call_count=1,
+            estimate=dict(amount="0", complete=True, provider=provider, model=model, currency=self.currency),
+            provider_cost=None,
+            visibility="Managed trainer compute fact",
+        )
+        with self._lock:
+            old = self._facts.get(call_id) or self._pending.get(call_id)
+            if old is not None:
+                if old != fact:
+                    raise ValueError("Conflicting training usage for the same call id")
+                return copy.deepcopy(old)
+            self._pending[call_id] = fact
+            self.retry_pending()
+        return copy.deepcopy(fact)
 
     def record(
         self,
@@ -313,12 +390,35 @@ class UsageMeter:
             facts = [
                 f for f in facts if not (f["granularity"] == "aggregate" and scope(f) in detailed)
             ]
-            if purpose is not None:
-                facts = [fact for fact in facts if fact["context"]["purpose"] == purpose]
-            if snapshot_id is not None:
-                facts = [fact for fact in facts if fact["context"]["snapshot_id"] == snapshot_id]
-            cost, complete_cost, missing_cost, complete_cost_records = Decimal(0), Decimal(0), 0, 0
+            matching_facts = []
             for fact in facts:
+                if purpose is None or fact["context"]["purpose"] == purpose:
+                    if snapshot_id is None or fact["context"]["snapshot_id"] == snapshot_id:
+                        matching_facts.append(fact)
+            facts = matching_facts
+            training_facts = [
+                f for f in facts if f["context"]["purpose"] == "training_compute"
+            ]
+            llm_facts = [
+                f for f in facts if f["context"]["purpose"] != "training_compute"
+            ]
+            training_gpu_seconds = sum(
+                float((f.get("training_compute") or {}).get("gpu_seconds", 0.0))
+                for f in training_facts
+            )
+            training_steps = sum(
+                int((f.get("training_compute") or {}).get("train_steps", 0))
+                for f in training_facts
+            )
+            peak_vram_mb = max(
+                [
+                    float((f.get("training_compute") or {}).get("peak_vram_mb", 0.0))
+                    for f in training_facts
+                ],
+                default=0.0,
+            )
+            cost, complete_cost, missing_cost, complete_cost_records = Decimal(0), Decimal(0), 0, 0
+            for fact in llm_facts:
                 value = fact[self.cost_basis if self.cost_basis == "estimate" else "provider_cost"]
                 if (
                     value is None
@@ -333,11 +433,11 @@ class UsageMeter:
                         complete_cost += Decimal(value["amount"])
                         complete_cost_records += 1
             return dict(
-                known_tokens=sum(f["usage"]["known_tokens"] for f in facts),
-                incomplete_usage=sum(not f["usage"]["complete"] for f in facts),
-                unmetered=sum(f.get("metering") == "none" for f in facts),
-                known_calls=sum(f["call_count"] or 0 for f in facts),
-                unknown_call_counts=sum(f["call_count"] is None for f in facts),
+                known_tokens=sum(f["usage"]["known_tokens"] for f in llm_facts),
+                incomplete_usage=sum(not f["usage"]["complete"] for f in llm_facts),
+                unmetered=sum(f.get("metering") == "none" for f in llm_facts),
+                known_calls=sum(f["call_count"] or 0 for f in llm_facts),
+                unknown_call_counts=sum(f["call_count"] is None for f in llm_facts),
                 known_cost=str(cost),
                 complete_cost=str(complete_cost),
                 complete_cost_records=complete_cost_records,
@@ -352,6 +452,11 @@ class UsageMeter:
                 and bool(self.cost_limit_ignored_reason),
                 cost_unavailable=bool(self.cost_limit_ignored_reason) or missing_cost > 0,
                 cost_limit_ignored_reason=self.cost_limit_ignored_reason,
+                training_gpu_seconds=training_gpu_seconds,
+                training_gpu_hours=training_gpu_seconds / 3600.0,
+                training_steps=training_steps,
+                peak_vram_mb=peak_vram_mb,
+                configured_gpu_hours_limit=self.gpu_hours_limit,
             )
 
 

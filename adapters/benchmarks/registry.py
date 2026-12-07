@@ -37,6 +37,10 @@ BENCHMARKS = {
         )
         for variant in ("operator-split", "fixed-operator")
     },
+    "jev": Registration(
+        "adapters.benchmarks.jevbench.benchmark",
+        "HarnessAndDataJevBenchmark",
+    ),
     "paper": Registration("adapters.benchmarks.paper.benchmark", "PaperJudgeBenchmark"),
     "kitchen": {
         "team": Registration("adapters.benchmarks.games.kitchen.benchmark", "Benchmark"),

@@ -95,6 +95,17 @@ async def execute_candidate(
         "session_id": session_id, "conversation_history": history,
     }
     secrets = _secrets((config, client))
+    if config.get("jev_token"):
+        secrets.append(config["jev_token"])
+    environment = _environment()
+    if config.get("corpus_dir"):
+        environment["CORSI_CORPUS_DIR"] = config["corpus_dir"]
+    if config.get("jev_endpoint"):
+        environment.update(
+            CORSI_JEV_ENDPOINT_URL=config["jev_endpoint"],
+            CORSI_JEV_MODEL_ID=config["jev_model_id"],
+            CORSI_JEV_TOKEN=config["jev_token"],
+        )
     process = ProcessRun()
     started = perf_counter()
     cancelled = None
@@ -106,7 +117,7 @@ async def execute_candidate(
             _, stderr = await process.execute(
                 [sys.executable, "-I", "-B",
                     str(Path(__file__).resolve().with_name("run_agent.py"))],
-                json.dumps(request).encode("utf-8"), cwd=working, env=_environment(),
+                json.dumps(request).encode("utf-8"), cwd=working, env=environment,
                 timeout=timeout, output_limit=4 * 1024 * 1024, fail_on_output_limit=True,
                 on_stdout=events.receive,
             )

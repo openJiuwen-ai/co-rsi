@@ -22,7 +22,7 @@ def runtime():
         rows.append(dict(attempt=attempt, parent="root", candidate=candidate, decision=decision,
             reports=(parent_report, child_report)))
         facts[f"{attempt}:gate"] = dict(value=encode(decision))
-        facts[f"call:{attempt}:gate:identity"] = dict(role="gate",
+        facts[f"call:{attempt}:gate:identity"] = dict(stage="gate", role="gate",
             input=encode(dict(parent_report=parent_report, child_report=child_report)))
         facts[f"{attempt}:optimize"] = dict(value=encode({"snapshot_id": candidate}))
         facts[f"{attempt}:filter"] = dict(value=encode(Decision(True, "valid")))

@@ -49,6 +49,8 @@ class ExperimentClient(BrokerClient):
         selected = harness(backend)
         if backend == "liteagent":
             self.required_capabilities.add("liteagent_task_gateway")
+            if task.get("jev_service"):
+                self.required_capabilities.add("liteagent_jev_service")
         if backend == "jiuwenswarm" and task.get("worker_operation") is not None:
             self.required_capabilities.add("jiuwenswarm_worker")
         if selected.wire_api == "responses":
@@ -205,6 +207,13 @@ async def run_task(
         enable_file_tools=getattr(adapter, "enable_file_tools", False),
         upstream_stream=adapter.upstream_stream,
     )
+    if context.get("jev_port") is not None:
+        if backend != "liteagent" or worker_operation is not None:
+            raise ValueError("Live JEV service requires a LiteAgent Target")
+        payload["jev_service"] = dict(
+            port=context["jev_port"], token=context["jev_token"],
+            model_id=context["jev_model_id"],
+        )
     if getattr(adapter, "runtime_identity", None) is not None:
         payload["runtime_identity"] = adapter.runtime_identity
     if source_artifact is not None:

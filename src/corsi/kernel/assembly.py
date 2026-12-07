@@ -610,6 +610,35 @@ def _assemble(
     grader["retry_safe"] = identity["implementations"]["evaluation.benchmark"]["retry_safe"]
     target_instance = construct(target)
     benchmark_instance = construct(grader)
+    trainer = None
+    if config.get("trainer") is not None:
+        decontam = journal.get("recipe:decontamination")
+        if decontam is None:
+            from corsi.substrate.storage.decontaminate import DecontaminationGuard
+
+            decontam_rel = "preparation/decontamination.json"
+            decontam_tasks = [task for task in tasks if task.split in ("val", "test")]
+            guard = DecontaminationGuard.from_tasks(decontam_tasks)
+            guard_bytes = encode_json(
+                dict(
+                    schema_version=1,
+                    ngram_size=guard.ngram_size,
+                    exact_hashes=sorted(guard.exact_hashes),
+                    ngram_hashes=sorted(guard.ngram_hashes),
+                )
+            )
+            decontam = journal.put(
+                "recipe:decontamination", archive.write_artifact(decontam_rel, guard_bytes)
+            )
+        _check_artifacts(directory, [decontam])
+        trainer_runtime = dict(
+            target["runtime"],
+            decontamination_index=str(directory / decontam["path"]),
+            checkpoint_root=str(directory / "trainer_checkpoints"),
+            model_catalog_path=str(directory / "model_catalog.json"),
+        )
+        trainer = bound(config["trainer"], "trainer", trainer_runtime)
+        construct(trainer)
     policy = journal.get("recipe:cost-policy")
     if policy is None:
         reason = None
@@ -703,6 +732,7 @@ def _assemble(
         experience=experience,
         orchestrator=dict(use=flow["use"], config=flow["config"]),
         **({"pairwise": pairwise} if pairwise is not None else {}),
+        **({"trainer": trainer} if trainer is not None else {}),
         cancelled=cancelled,
         events=events,
         validate_candidate=getattr(target_instance, "validate_candidate", None),

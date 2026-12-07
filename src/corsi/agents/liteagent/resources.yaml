@@ -2,6 +2,7 @@ liteagent:
   code:
     - runtime/**
     - rails/**
+    - middleware/**
     - sub_agents/**
   skill:
     - skills/**

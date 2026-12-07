@@ -4,10 +4,12 @@
 import hashlib
 from pathlib import Path
 
+from filelock import FileLock
+
 from corsi.kernel.evaluation.managed import construct
-from corsi.kernel.execution.supervisor import publish, read
+from corsi.kernel.execution.supervisor import encode, publish, read
 from corsi.substrate.metering.llm_meter import CallContext, UsageMeter, UsageRecorder
-from corsi.substrate.storage._archive_storage import ensure_directory
+from corsi.substrate.storage._archive_storage import encode_json, ensure_directory
 
 
 class ArtifactFailure(RuntimeError):
@@ -60,7 +62,7 @@ def build_model(directory, configuration):
         import dataclasses
         import json
 
-        from corsi.substrate.storage._archive_storage import artifact_digest, encode_json, redact
+        from corsi.substrate.storage._archive_storage import artifact_digest, redact
         from corsi.substrate.telemetry.log_redaction import redact_text, secrets_from
         from corsi.substrate.telemetry.runtime_logging import _emergency, emit
 
@@ -236,3 +238,160 @@ def collect_usage(executor, archive, meter):
         fact = read(path)
         recorder(fact)
         meter.restore([fact])
+
+
+class BoundTrainer:
+    """Managed trainer capability enforcing decontamination, early-stop split isolation, and compute metering."""
+
+    def __init__(
+        self,
+        *,
+        directory: Path,
+        adapter,
+        catalog,
+        guard,
+        sealed_task_id_hashes: frozenset[str],
+        meter: UsageMeter,
+        context: CallContext,
+        receipt_root: Path,
+    ) -> None:
+        self._directory = Path(directory)
+        self._adapter = adapter
+        self._catalog = catalog
+        self._guard = guard
+        self._sealed_hashes = sealed_task_id_hashes
+        self._meter = meter
+        self._context = context
+        self._call_ordinal = 0
+        self._receipt_root = receipt_root
+        ensure_directory(receipt_root)
+
+    def _check_no_sealed_task_ids(self, records: list[dict]) -> None:
+        if not self._sealed_hashes:
+            return
+        for row in records:
+            for key in ("task_id", "sample_id", "id"):
+                val = row.get(key)
+                if isinstance(val, str) and val:
+                    digest = hashlib.sha256(val.encode("utf-8")).hexdigest()[:24]
+                    if digest in self._sealed_hashes:
+                        raise ValueError(
+                            f"Sealed Validation/Test task identifier {val!r} is forbidden inside TrainerAdapter"
+                        )
+
+    def _record_compute(self, result, call_id) -> None:
+        self._meter.record_training(
+            call_id,
+            self._context,
+            result.compute_usage.to_dict(),
+            provider=getattr(self._adapter, "backend_name", type(self._adapter).__name__),
+            model=result.model_ref.model_id,
+            scope_id=self._context.scope_id,
+            job_fingerprint=result.job_fingerprint,
+        )
+        ensure_directory(self._directory / "artifacts")
+        publish(
+            self._directory / "artifacts" / f"trainer-receipt-{self._call_ordinal}.json",
+            result.to_dict(),
+        )
+
+    def _execute_once(self, method, inputs):
+        from corsi.contracts.model_rsi import TrainResult
+
+        self._call_ordinal += 1
+        call_id = f"{self._context.scope_id}:trainer:{self._call_ordinal}"
+        key = hashlib.sha256(call_id.encode()).hexdigest()
+        identity = hashlib.sha256(encode_json(encode((method, inputs)))).hexdigest()
+        path = self._receipt_root / f"{key}.json"
+        intent = path.with_suffix(".dispatch.json")
+        with FileLock(str(path.with_suffix(".lock"))):
+            if path.exists():
+                saved = read(path)
+                if saved["identity"] != identity:
+                    raise ValueError("Trainer inputs changed during recovery")
+                result = TrainResult.from_dict(saved["result"])
+                if result.model_ref.blob_sha256:
+                    self._catalog.blob_store.resolve(result.model_ref.blob_sha256, verify=True)
+            else:
+                if intent.exists():
+                    raise ArtifactFailure(
+                        f"Trainer dispatch outcome is unknown for {call_id}. "
+                        f"Inspect its checkpoint and dispatch record {intent.name}."
+                    )
+                self._meter.check_budget()
+                publish(intent, dict(identity=identity, method=method, call_id=call_id))
+
+                def complete(result):
+                    publish(path, dict(identity=identity, result=result.to_dict()))
+
+                setter = getattr(self._adapter, "set_completion_sink", None)
+                if setter is not None:
+                    setter(complete)
+                try:
+                    result = getattr(self._adapter, method)(**inputs)
+                    if not path.exists():
+                        complete(result)
+                finally:
+                    if setter is not None:
+                        setter(None)
+            self._catalog.register(
+                result.model_ref, attempt_id=self._context.attempt_id, promoted=False,
+            )
+            self._record_compute(result, call_id)
+            return result
+
+    def train(
+        self, *, parent_ref, records, recipe_config, output_model_id, slice_scores_hint=None,
+    ):
+        self._check_no_sealed_task_ids(records)
+        clean_records, receipt = self._guard.filter_records(records)
+        if not clean_records:
+            raise ValueError(
+                f"All {receipt.checked_count} training records were empty or removed by decontamination"
+            )
+        return self._execute_once("train", dict(
+            parent_ref=parent_ref, records=clean_records, recipe_config=recipe_config,
+            output_model_id=output_model_id, decontamination_receipt=receipt,
+            slice_scores_hint=slice_scores_hint,
+        ))
+
+    def merge(self, *, parent_refs, recipe_config, output_model_id, slice_scores_hint=None):
+        return self._execute_once("merge", dict(
+            parent_refs=parent_refs, recipe_config=recipe_config,
+            output_model_id=output_model_id, slice_scores_hint=slice_scores_hint,
+        ))
+
+
+def build_trainer_capabilities(directory, configuration):
+    from corsi.substrate.storage.blob_store import BlobStore, ModelCatalog
+    from corsi.substrate.storage.decontaminate import DecontaminationGuard
+
+    directory = Path(directory)
+    blob_store = BlobStore(configuration["blob_store_dir"])
+    catalog = ModelCatalog(configuration["catalog_path"], blob_store=blob_store)
+    catalog_view = catalog.read_view()
+    if configuration.get("stage") != "optimize":
+        return catalog_view, None
+
+    ensure_directory(directory / "usage")
+
+    def save(fact):
+        token = hashlib.sha256(fact["call_id"].encode()).hexdigest()
+        publish(directory / "usage" / f"{token}.json", fact)
+
+    meter_kwargs = dict(configuration.get("meter") or {})
+    meter = UsageMeter(configuration["context"]["run_id"], save, **meter_kwargs)
+    meter.restore(configuration.get("facts") or [])
+    guard = DecontaminationGuard.load(configuration["decontamination_index"])
+    adapter = construct(configuration["trainer"])
+    bound = BoundTrainer(
+        directory=directory,
+        adapter=adapter,
+        catalog=catalog,
+        guard=guard,
+        sealed_task_id_hashes=frozenset(configuration.get("sealed_task_id_hashes") or ()),
+        meter=meter,
+        context=CallContext(**configuration["context"]),
+        receipt_root=Path(configuration["receipt_root"]),
+    )
+    return catalog_view, bound

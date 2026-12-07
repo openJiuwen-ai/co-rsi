@@ -5,6 +5,7 @@ The save callback durably stores each fact before scheduling can advance. Storag
 errors propagate; callers retry persistence, never restart a completed target.
 """
 
+import contextlib
 import copy
 import hashlib
 import json
@@ -271,6 +272,10 @@ def _prior_item_facts(saved, task_id, repetition):
     return matches
 
 
+def _latest_terminal_item(prior):
+    return next((fact["item"] for fact in reversed(prior) if fact["kind"] == "item"), None)
+
+
 class Evaluator:
     def __init__(
         self,
@@ -528,25 +533,76 @@ class Evaluator:
         failure_scores = conditions["failure_scores"]
         items = []
         stopped = False
-        if self._parallel_mode:
-            parallel_stopped = [False]
+        needs_execution = any(
+            _latest_terminal_item(_prior_item_facts(saved, task.task_id, repetition)) is None
+            for task in tasks
+            for repetition in range(repetitions)
+        )
+        binder = None
+        if needs_execution:
+            binder = getattr(self.call_runner, "bind_snapshot", None) or getattr(
+                self.target, "bind_snapshot", None
+            )
+        session_ctx = (
+            binder(snapshot_id, split) if callable(binder) else contextlib.nullcontext()
+        )
+        with session_ctx:
+            if self._parallel_mode:
+                parallel_stopped = [False]
 
-            def item_steps(task, repetition):
-                item = dict(task_id=task.task_id, repetition=repetition, snapshot_id=snapshot_id,
-                            calls=[], status='not_started')
-                prior = _prior_item_facts(saved, task.task_id, repetition)
-                terminal = next(
-                    (fact["item"] for fact in reversed(prior) if fact["kind"] == "item"), None
-                )
-                if terminal is not None:
-                    return copy.deepcopy(terminal)
+                def item_steps(task, repetition):
+                    item = dict(task_id=task.task_id, repetition=repetition, snapshot_id=snapshot_id,
+                                calls=[], status='not_started')
+                    prior = _prior_item_facts(saved, task.task_id, repetition)
+                    terminal = _latest_terminal_item(prior)
+                    if terminal is not None:
+                        return copy.deepcopy(terminal)
 
-                def cancelled_item():
-                    return cancelled() or parallel_stopped[0]
+                    def cancelled_item():
+                        return cancelled() or parallel_stopped[0]
 
-                try:
-                    if prior or (not cancelled_item() and self.clock() < deadline):
-                        halt = yield from self._item_steps(
+                    try:
+                        if prior or (not cancelled_item() and self.clock() < deadline):
+                            halt = yield from self._item_steps(replace(task, repetition=repetition, seed=seed),
+                                item, plan, recovery, deadline, execution_timeout, grading_timeout,
+                                cancelled_item, prior)
+                            parallel_stopped[0] = parallel_stopped[0] or halt
+                            if halt and self.halt_callback is not None:
+                                self.halt_callback()
+                        if item['status'] == 'graded':
+                            item['score_source'] = 'graded'
+                        else:
+                            item.update(scores=copy.deepcopy(failure_scores), score_source='failure')
+                            item.setdefault('reason', 'Evaluation stopped before this item started')
+                        self.save(dict(kind='item', **plan, item=_json(item)))
+                        return item
+                    except BaseException:
+                        parallel_stopped[0] = True
+                        if self.halt_callback is not None:
+                            self.halt_callback()
+                        raise
+
+                factories = [lambda task=task, repetition=repetition: item_steps(task, repetition)
+                             for task in tasks for repetition in range(repetitions)]
+                items = list((yield factories))
+            for task in (() if self._parallel_mode else tasks):
+                for repetition in range(repetitions):
+                    item = dict(
+                        task_id=task.task_id,
+                        repetition=repetition,
+                        snapshot_id=snapshot_id,
+                        calls=[],
+                        status="not_started",
+                    )
+                    prior = _prior_item_facts(saved, task.task_id, repetition)
+                    terminal = _latest_terminal_item(prior)
+                    if terminal is not None:
+                        items.append(copy.deepcopy(terminal))
+                        continue
+                    if not stopped and not prior:
+                        stopped = cancelled() or self.clock() >= deadline
+                    if not stopped:
+                        stopped = self._item(
                             replace(task, repetition=repetition, seed=seed),
                             item,
                             plan,
@@ -554,63 +610,16 @@ class Evaluator:
                             deadline,
                             execution_timeout,
                             grading_timeout,
-                            cancelled_item,
+                            cancelled,
                             prior,
                         )
-                        parallel_stopped[0] = parallel_stopped[0] or halt
-                        if halt and self.halt_callback is not None:
-                            self.halt_callback()
-                    if item['status'] == 'graded':
-                        item['score_source'] = 'graded'
+                    if item["status"] == "graded":
+                        item["score_source"] = "graded"
                     else:
-                        item.update(scores=copy.deepcopy(failure_scores), score_source='failure')
-                        item.setdefault('reason', 'Evaluation stopped before this item started')
-                    self.save(dict(kind='item', **plan, item=_json(item)))
-                    return item
-                except BaseException:
-                    parallel_stopped[0] = True
-                    if self.halt_callback is not None:
-                        self.halt_callback()
-                    raise
-
-            factories = [lambda task=task, repetition=repetition: item_steps(task, repetition)
-                         for task in tasks for repetition in range(repetitions)]
-            items = list((yield factories))
-        for task in (() if self._parallel_mode else tasks):
-            for repetition in range(repetitions):
-                item = dict(
-                    task_id=task.task_id,
-                    repetition=repetition,
-                    snapshot_id=snapshot_id,
-                    calls=[],
-                    status="not_started",
-                )
-                prior = _prior_item_facts(saved, task.task_id, repetition)
-                terminal = next((f["item"] for f in reversed(prior) if f["kind"] == "item"), None)
-                if terminal is not None:
-                    items.append(copy.deepcopy(terminal))
-                    continue
-                if not stopped and not prior:
-                    stopped = cancelled() or self.clock() >= deadline
-                if not stopped:
-                    stopped = self._item(
-                        replace(task, repetition=repetition, seed=seed),
-                        item,
-                        plan,
-                        recovery,
-                        deadline,
-                        execution_timeout,
-                        grading_timeout,
-                        cancelled,
-                        prior,
-                    )
-                if item["status"] == "graded":
-                    item["score_source"] = "graded"
-                else:
-                    item.update(scores=copy.deepcopy(failure_scores), score_source="failure")
-                    item.setdefault("reason", "Evaluation stopped before this item started")
-                items.append(item)
-                self.save(dict(kind="item", **plan, item=_json(item)))
+                        item.update(scores=copy.deepcopy(failure_scores), score_source="failure")
+                        item.setdefault("reason", "Evaluation stopped before this item started")
+                    items.append(item)
+                    self.save(dict(kind="item", **plan, item=_json(item)))
         statuses = [item.get("status") for item in items]
         if None in statuses:
             raise ValueError("Missing evaluation item status")

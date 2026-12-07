@@ -10,6 +10,7 @@ from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
 from typing import Protocol
 
+from corsi.contracts.model_rsi import ModelCatalogReadPort, TrainerPort
 from corsi.contracts.models import (
     AttemptSummary,
     CachedRollout,
@@ -94,6 +95,7 @@ class DiagnoseContext(OperatorContext):
     model: ModelCalls | None = None
     ask: Callable[[str], str] | None = None
     history: "HistoryQuery | None" = None
+    model_catalog: ModelCatalogReadPort | None = None
 
 
 class HistoryQuery(Protocol):
@@ -113,6 +115,8 @@ class OptimizeContext(OperatorContext):
     record: Callable[[str, object], None] | None = None
     model: ModelCalls | None = None
     ask: Callable[[str], str] | None = None
+    model_catalog: ModelCatalogReadPort | None = None
+    trainer: TrainerPort | None = None
 
 
 @dataclass(frozen=True, kw_only=True)

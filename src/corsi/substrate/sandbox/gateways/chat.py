@@ -227,6 +227,7 @@ class Gateway:
         self.response_sockets = set()
         self.closing = self.finalized = False
         self.audit = dict(records=[], violations=[], stopped=False, max_calls=config["max_calls"])
+        self._session_prefixes = {}
         self.save()
 
     def save(self):
@@ -298,7 +299,62 @@ class Gateway:
             connection.close()
         return self.audit
 
-    def invoke(self, request, *, start_stream=None, observe_chunk=None):
+    def _record_rl_turn(self, session_id: str | None, model_name: str, value: dict) -> dict:
+        """Extract lossless token_ids/logprobs, verify cross-turn tok_prefix, and sanitize response."""
+        sanitized = json.loads(json.dumps(value))
+        prompt_ids = sanitized.pop("prompt_token_ids", None)
+        choices = sanitized.get("choices")
+        comp_ids = None
+        comp_logprobs = None
+        if isinstance(choices, list) and choices and isinstance(choices[0], dict):
+            first = choices[0]
+            if prompt_ids is None:
+                prompt_ids = first.pop("prompt_token_ids", None)
+            else:
+                first.pop("prompt_token_ids", None)
+            comp_ids = first.pop("token_ids", None)
+            raw_lp = first.get("logprobs")
+            if isinstance(raw_lp, dict) and isinstance(raw_lp.get("content"), list):
+                extracted_lp = [
+                    item.get("logprob")
+                    for item in raw_lp["content"]
+                    if isinstance(item, dict) and isinstance(item.get("logprob"), (int, float))
+                ]
+                if extracted_lp:
+                    comp_logprobs = extracted_lp
+            elif isinstance(raw_lp, list):
+                comp_logprobs = [x for x in raw_lp if isinstance(x, (int, float))]
+
+        valid_prompt = isinstance(prompt_ids, list) and all(type(t) is int for t in prompt_ids)
+        valid_comp = isinstance(comp_ids, list) and all(type(t) is int for t in comp_ids)
+        sid = session_id or "default"
+        prev_full = self._session_prefixes.get(sid)
+        prefix_ok = True
+        if valid_prompt and prev_full is not None:
+            prefix_ok = (
+                len(prompt_ids) >= len(prev_full)
+                and prompt_ids[: len(prev_full)] == prev_full
+            )
+        if valid_prompt and valid_comp:
+            self._session_prefixes[sid] = list(prompt_ids) + list(comp_ids)
+
+        trajectories = self.audit.setdefault("rl_trajectories", [])
+        turn_index = sum(1 for row in trajectories if row.get("session_id") == sid)
+        trajectories.append(
+            dict(
+                session_id=sid,
+                turn_index=turn_index,
+                model=model_name,
+                prompt_token_ids=prompt_ids if valid_prompt else None,
+                completion_token_ids=comp_ids if valid_comp else None,
+                completion_logprobs=comp_logprobs,
+                prefix_continuity_valid=prefix_ok,
+                complete_tokens=bool(valid_prompt and valid_comp),
+            )
+        )
+        return sanitized
+
+    def invoke(self, request, *, start_stream=None, observe_chunk=None, session_id=None):
         with self.request_lock:
             with self.lock:
                 if (
@@ -307,9 +363,12 @@ class Gateway:
                     or len(self.audit["records"]) >= self.config["max_calls"]
                 ):
                     raise ValueError("Trusted model request budget exhausted or gateway stopped")
-            return self._invoke(request, start_stream=start_stream, observe_chunk=observe_chunk)
+            options = dict(start_stream=start_stream, observe_chunk=observe_chunk)
+            if session_id is not None:
+                options["session_id"] = session_id
+            return self._invoke(request, **options)
 
-    def _invoke(self, request, *, start_stream, observe_chunk):
+    def _invoke(self, request, *, start_stream, observe_chunk, session_id=None):
         with self.lock:
             if self.closing:
                 raise ValueError("Trusted model request budget exhausted or gateway stopped")
@@ -392,6 +451,11 @@ class Gateway:
                 body.update(stream=True, stream_options=dict(include_usage=True))
             if "reasoning_effort" in self.config["llm"]:
                 body["reasoning_effort"] = self.config["llm"]["reasoning_effort"]
+            capture_rl = self.config.get("capture_rl_trajectories", False)
+            if capture_rl:
+                if downstream or body["stream"]:
+                    raise ValueError("RL trajectory capture requires JSON completions")
+                body.update(return_token_ids=True, logprobs=True)
             observed = request_message_audit(body["messages"], body.get("tools"))
             observed.update(max_tokens=body.get("max_tokens"), stream=body["stream"])
             if "reasoning_effort" in body:
@@ -555,6 +619,11 @@ class Gateway:
                 )
                 if finish in ("stop", "tool_calls") and not consistent:
                     record["error"] = "Model finish reason contradicts completion"
+            if capture_rl and not record["error"]:
+                with self.lock:
+                    if not self.finalized:
+                        value = self._record_rl_turn(session_id, body["model"], value)
+                        raw = json.dumps(value).encode()
             if record["error"]:
                 self.audit["stopped"] = True
             record["elapsed_ms"] = round((time.monotonic() - started) * 1000, 3)
@@ -682,7 +751,16 @@ def handler(gateway, token=None):
                 write(b"data: " + json.dumps(chunk).encode() + b"\n\n")
 
             try:
-                if self.path != gateway.config.get(
+                session_id = None
+                path = self.path
+                if gateway.config.get("capture_rl_trajectories") and path.startswith("/sessions/"):
+                    _, _, session_id, suffix = path.split("/", 3)
+                    if not session_id or len(session_id) > 128 or not all(
+                        char.isascii() and (char.isalnum() or char in "_.-") for char in session_id
+                    ):
+                        raise ValueError("Invalid trajectory session")
+                    path = "/" + suffix
+                if path != gateway.config.get(
                     "request_path", getattr(gateway, "request_path", "/v1/chat/completions")
                 ) or self.headers.get("Transfer-Encoding"):
                     raise ValueError("Only chat completions are permitted")
@@ -699,7 +777,8 @@ def handler(gateway, token=None):
                         data, start_stream=start_stream, observe_chunk=observe_chunk
                     )
                 else:
-                    status, raw = gateway.invoke(data)
+                    status, raw = (gateway.invoke(data, session_id=session_id)
+                                   if session_id is not None else gateway.invoke(data))
             except (ValueError, TypeError):
                 gateway.reject("Invalid request or trusted model budget exhausted")
                 status, raw = (

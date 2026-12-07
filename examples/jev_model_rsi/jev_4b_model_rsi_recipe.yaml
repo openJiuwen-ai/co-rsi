@@ -1,0 +1,169 @@
+# ==============================================================================
+# CO-RSI 模型参数自演进标准配方：Co-RSI-JEV-4B 决策小模型训练与打榜
+# ==============================================================================
+# 目标任务：基于 Qwen/Qwen3.5-4B 基座，由 Co-RSI 自动调整训练数据题型配比、调用训练器
+#           微调或合并模型权重，冲击 HarnessJevBench / DataJevBench 公开榜单。
+# ==============================================================================
+
+schema_version: 1
+name: corsi-jev-4b-model-evolution
+
+# ------------------------------------------------------------------------------
+# 1. 被测模型与批处理推理适配器 (Target)
+# ------------------------------------------------------------------------------
+target:
+  source: ./workspace_seed_jev_4b
+  include:
+    - model/checkpoint_ref.json
+    - recipe/data_mixture.yaml
+    - recipe/synthesis_requests.yaml
+    - recipe/train_stage.yaml
+    - recipe/inference_layout.yaml
+    - data_pool/pool_index_summary.json
+  exclude:
+    - "**/*.safetensors"
+    - "**/*.bin"
+    - "**/*.gguf"
+    - "**/__pycache__/**"
+  adapter:
+    module: corsi.adapters.targets.jev_model
+    name: JevBatchServingTarget
+    config:
+      blob_store_dir: ./shared_blobs
+      backend: piccolo_reference_engine
+      devices: [0]
+      batch_size: 16
+      dtype: bfloat16
+      release_vram_on_exit: true
+      timeout: 60
+
+# ------------------------------------------------------------------------------
+# 2. 诊断/补题大模型通道 (Worker, 可选) 与独立显卡训练器 (Trainer)
+# ------------------------------------------------------------------------------
+worker:
+  provider: OpenAI
+  model_name: deepseek-v4
+  client:
+    module: corsi.substrate.metering.model_client
+    name: AgentCoreClient
+    config:
+      model: deepseek-v4
+      client_provider: OpenAI
+      api_base_env: CORSI_WORKER_BASE_URL
+      api_key_env: CORSI_WORKER_API_KEY
+      timeout: 600
+      max_tokens: 32768
+
+trainer:
+  module: corsi.adapters.trainers.jev_trainer
+  name: JevDecisionTrainerAdapter
+  config:
+    blob_store_dir: ./shared_blobs
+    engine: hf_qwen35_jev
+    data_pool_dir: ./datasets/jev_train_pool_110k
+    decontamination_index: ./benchmarks/decontamination_13gram.idx
+    devices: [0, 1, 2, 3]
+    precision: bf16
+    save_every_steps: 100
+    keep_rejected_blobs_for_merge: 3
+
+# ------------------------------------------------------------------------------
+# 3. 允许修改的文件范围与安全隔离红线 (Scope)
+# ------------------------------------------------------------------------------
+scope:
+  editable:
+    - model/checkpoint_ref.json
+    - recipe/data_mixture.yaml
+    - recipe/synthesis_requests.yaml
+    - recipe/train_stage.yaml
+    - recipe/inference_layout.yaml
+  readonly:
+    - data_pool/pool_index_summary.json
+  no_access:
+    - benchmarks/**
+    - shared_blobs/**
+    - "**/.env"
+
+# ------------------------------------------------------------------------------
+# 4. 演进编排器与六步算子绑定 (Orchestrator & Operators)
+# ------------------------------------------------------------------------------
+orchestrator:
+  use: default
+  config: {}
+  operators:
+    select:
+      use: pareto_selector
+      config:
+        objectives:
+          - { metric: hard_accuracy, direction: maximize }
+          - { metric: soft_tv_distance, direction: minimize }
+    rollout:
+      use: cached_failure_sampler
+      config: {}
+    diagnose:
+      use: jev_slice_diagnoser
+      config:
+        detect_overfit_warning: true
+        min_slice_support: 15
+        history_enabled: false
+        merge_after_promoted_count: 4
+        prefer_merge_method: ties_merge
+    optimize:
+      use: model_recipe_optimizer
+      config:
+        allow_weight_space_merge: true
+        max_synthesized_samples_per_round: 2000
+        max_samples_per_train_run: 60000
+    filter:
+      use: jev_prob_guard
+      config:
+        probe_task_count: 32
+        prob_sum_tolerance: 0.005
+        max_p95_latency_ms: 80.0
+    gate:
+      use: model_rsi_retention_cost_gate
+      config:
+        cost_metric: latency_ms
+        success_threshold: 1.0
+        min_gain: 0.004
+        min_retention: 0.980
+        max_cost: 80.0
+        max_single_slice_drop: 0.015
+
+# ------------------------------------------------------------------------------
+# 5. 评测基准与三级数据隔离声明 (Evaluation & Benchmark)
+# ------------------------------------------------------------------------------
+evaluation:
+  primary_metric: hard_accuracy
+  repetitions: 1
+  execution_timeout: 30
+  grading_timeout: 10
+  total_timeout: 1200
+  benchmark:
+    module: corsi.adapters.benchmarks.jevbench.harness_jev
+    name: HarnessAndDataJevBenchmark
+    config:
+      dev_pool_manifest: ./datasets/jev_dev_pool_v1/manifest.json
+      official_harness_jev_root: ./benchmarks/HarnessJevBench
+      official_data_jev_root: ./benchmarks/DataJevBench
+      splits:
+        train: 1200
+        val: 600
+        test: 825
+
+# ------------------------------------------------------------------------------
+# 6. 超时设置与算力预算上限 (Loop & Budget)
+# ------------------------------------------------------------------------------
+loop:
+  max_attempts: 12
+  run_seed: 20261125
+  stage_timeout: 1800
+  stage_overrides:
+    optimize:
+      timeout: 7200
+  max_retries: 1
+  total_timeout: 172800
+  budget:
+    token_limit: 30000000
+    cost_limit: null
+    gpu_hours_limit: 96.0

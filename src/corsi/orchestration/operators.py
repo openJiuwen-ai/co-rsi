@@ -1,11 +1,12 @@
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Stage bindings: business input adaptation and substrate-owned validation."""
 
+import dataclasses
 import json
 from functools import partial
 
 from corsi.contracts.interfaces import DiagnoseContext, FilterContext, GateContext, OptimizeContext
-from corsi.contracts.models import ScopeView, VersionSummary, screened_versions
+from corsi.contracts.models import ScopeSpec, ScopeView, VersionSummary, screened_versions
 from corsi.contracts.validation import (
     InvalidEvaluationResult,
     validate_decision,
@@ -20,25 +21,66 @@ from corsi.kernel.execution.supervisor import decode
 from corsi.kernel.runtime import operator_class
 from corsi.substrate.evaluation.evaluation_records import EvaluationRecorder
 from corsi.substrate.evaluation.evaluator import operator_feedback, validation_feedback
+from corsi.substrate.storage.scope_guard import ScopeGuard
 
 from .runtime import BoundOperator
 
 
 class OperatorBindings:
-    def __init__(self, kernel):
+    def __init__(
+        self,
+        kernel,
+        *,
+        role_map: dict[str, str] | None = None,
+        scope_spec: ScopeSpec | None = None,
+    ):
         self.kernel = kernel
-        bind = partial(BoundOperator, managed_inputs=True)
-        self.select = bind("select", self._select, self._validate_select)
-        self.rollout = bind("rollout", self._rollout, self._validate_rollout,
-                                     self._complete_rollout)
-        self.diagnose = bind("diagnose", self._diagnose, self._validate_diagnose)
-        self.optimize = bind("optimize", self._optimize, lambda v, i: validate_optimize_result(v))
-        self.filter = bind("filter", self._filter, lambda v, i: validate_decision(v))
-        self.gate = bind("gate", self._gate, lambda v, i: validate_decision(v))
+        self._roles = dict(role_map or {})
+        self._scope_spec = scope_spec
+        self._stage_scope_guard = ScopeGuard(scope_spec) if scope_spec is not None else None
+        raw_scope_override = dataclasses.asdict(scope_spec) if scope_spec is not None else None
+        bind = partial(BoundOperator, managed_inputs=True, scope_spec=raw_scope_override)
+        self.select = bind(
+            "select", self._select, self._validate_select, role=self._roles.get("select")
+        )
+        self.rollout = bind(
+            "rollout",
+            self._rollout,
+            self._validate_rollout,
+            self._complete_rollout,
+            role=self._roles.get("rollout"),
+        )
+        self.diagnose = bind(
+            "diagnose", self._diagnose, self._validate_diagnose, role=self._roles.get("diagnose")
+        )
+        self.optimize = bind(
+            "optimize",
+            self._optimize,
+            lambda v, i: validate_optimize_result(v),
+            role=self._roles.get("optimize"),
+        )
+        self.filter = bind(
+            "filter",
+            self._filter,
+            lambda v, i: validate_decision(v),
+            role=self._roles.get("filter"),
+        )
+        self.mutate = self.optimize
+        self.guardrail = self.filter
+        self.gate = bind(
+            "gate", self._gate, lambda v, i: validate_decision(v), role=self._roles.get("gate")
+        )
+
+    @property
+    def scope_guard(self):
+        return self._stage_scope_guard or self.kernel.scope
+
+    def _role(self, stage: str) -> str:
+        return self._roles.get(stage, stage)
 
     def _select(self, item):
         ctx = item["ctx"]
-        if getattr(operator_class(self.kernel.operators["select"]), "multiple_parents", False):
+        if getattr(operator_class(self.kernel.operators[self._role("select")]), "multiple_parents", False):
             ctx = OptimizeContext(call_id=ctx.call_id, config=ctx.config, inputs=ctx.inputs)
         return item["attempt"], [item["versions"], item["history"], ctx], None
 
@@ -90,20 +132,23 @@ class OperatorBindings:
 
     def _operator_config(self, item, stage):
         config = item["ctx"].config
-        options = self.kernel.operators[stage]["config"]
+        role = self._role(stage)
+        options = self.kernel.operators[role]["config"]
         if options.get("benchmark_measurement", False) or options.get("benchmark_tools"):
             return dict(config, benchmark=json.dumps(self.kernel.benchmark))
         return config
 
     def _diagnose(self, item):
         parent = self.kernel.snapshots.load(item["parent"])
-        view = self.kernel.snapshots.view(parent, self.kernel.scope)
+        view = self.kernel.snapshots.view(parent, self.scope_guard)
         report = item["report"]
         validate_train_feedback(
             report, parent_id=parent.snapshot_id, conditions=report["conditions"]
         )
         limited = getattr(
-            operator_class(self.kernel.operators["diagnose"]), "train_only_context", False
+            operator_class(self.kernel.operators[self._role("diagnose")]),
+            "train_only_context",
+            False,
         )
         inputs = dict(item["ctx"].inputs)
         if "joint_branches" in item:
@@ -115,7 +160,7 @@ class OperatorBindings:
                 )
                 if source.snapshot_id not in indices:
                     indices[source.snapshot_id] = len(views)
-                    views.append(self.kernel.snapshots.view(source, self.kernel.scope))
+                    views.append(self.kernel.snapshots.view(source, self.scope_guard))
                 branches.append(
                     dict(
                         branch_slot=row["branch_slot"],
@@ -159,7 +204,7 @@ class OperatorBindings:
             value,
             parent_id=item["parent"],
             task_ids=tuple(t[0] for t in item["report"]["conditions"]["tasks"]),
-            paths=tuple(self.kernel.snapshots.view(parent, self.kernel.scope).files),
+            paths=tuple(self.kernel.snapshots.view(parent, self.scope_guard).files),
         )
         if "joint_branches" in item:
             validate_joint_diagnosis(result, item["joint_branches"])
@@ -167,13 +212,19 @@ class OperatorBindings:
 
     def _optimize(self, item):
         limited = getattr(
-            operator_class(self.kernel.operators["optimize"]), "train_only_context", False
+            operator_class(self.kernel.operators[self._role("optimize")]),
+            "train_only_context",
+            False,
         )
         ctx = OptimizeContext(
             call_id=item["attempt"],
             config=dict(
                 self._operator_config(item, "optimize"),
-                scope=json.dumps(self.kernel.config["scope"]),
+                scope=json.dumps(
+                    dataclasses.asdict(self._scope_spec)
+                    if self._scope_spec is not None
+                    else self.kernel.config["scope"]
+                ),
             ),
             history=() if limited else item["history"],
             experiences=() if limited else self.kernel.experiences(),
@@ -189,8 +240,8 @@ class OperatorBindings:
         kernel = self.kernel
         parent = kernel.snapshots.load(item["parent"])
         candidate = kernel.snapshots.load(item["mutation"]["snapshot_id"] or item["parent"])
-        parent_view = kernel.snapshots.view(parent, kernel.scope)
-        candidate_view = kernel.snapshots.view(candidate, kernel.scope)
+        parent_view = kernel.snapshots.view(parent, self.scope_guard)
+        candidate_view = kernel.snapshots.view(candidate, self.scope_guard)
         inputs = dict(item["ctx"].inputs)
         if self.compares_candidate_values():
             inputs.update(self._comparison_inputs(item, candidate_view))
@@ -213,7 +264,7 @@ class OperatorBindings:
         return item["attempt"], [parent_view, candidate_view, diff, report, context], parent
 
     def compares_candidate_values(self):
-        binding = self.kernel.operators["filter"]
+        binding = self.kernel.operators[self._role("filter")]
         return getattr(operator_class(binding), "comparison_inputs", False)
 
     def _comparison_inputs(self, item, candidate):
@@ -227,16 +278,16 @@ class OperatorBindings:
                 *screened_versions(item["history"]),
             )
         refs = tuple(dict.fromkeys((*refs, *item.get("screened_siblings", ()))))
-        views = [kernel.snapshots.view(kernel.snapshots.load(ref), kernel.scope) for ref in refs]
+        views = [kernel.snapshots.view(kernel.snapshots.load(ref), self.scope_guard) for ref in refs]
         paths = item.get("comparison_paths")
         obj = (
-            kernel.operators["optimize"].get("config", {}).get("optimization_object", {})
+            kernel.operators[self._role("optimize")].get("config", {}).get("optimization_object", {})
             if paths is None else {}
         )
         paths = obj.get("paths", paths)
         if paths is None:
             paths = set().union(candidate.files, *(view.files for view in views))
-        paths = sorted(path for path in paths if kernel.scope.resolve(path) == "editable")
+        paths = sorted(path for path in paths if self.scope_guard.resolve(path) == "editable")
 
         def values(view):
             result = {}

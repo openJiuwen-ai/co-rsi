@@ -18,7 +18,7 @@ def normalize_recipe(mapping, *, base_dir, validation_timeout=20, registry=None,
         value = canonical_recipe(
             json_copy(dict(mapping) if isinstance(mapping, Mapping) else mapping)
         )
-        value = fields(value, dict(worker=None, loop={}, experience=None, observability={}),
+        value = fields(value, dict(worker=None, trainer=None, loop={}, experience=None, observability={}),
                        ("schema_version", "name", "target", "scope", "orchestrator", "evaluation"))
         flow = fields(value.pop("orchestrator"), dict(use="default", config={}), ("operators",))
         entry = load(flow["use"])
@@ -30,6 +30,11 @@ def normalize_recipe(mapping, *, base_dir, validation_timeout=20, registry=None,
                 except ConfigurationError as exc:
                     path = ".".join(filter(None, ("orchestrator", "operators", stage, exc.path)))
                     raise ConfigurationError(path, exc.reason) from None
+        extra_frozen = {}
+        if frozen and isinstance(operators, dict):
+            extra_frozen = {
+                key: operators.pop(key) for key in tuple(operators) if key.startswith("stage.")
+            }
         frozen_fixed = {}
         if frozen and isinstance(operators, dict):
             _, fixed = operator_slots(flow["use"])
@@ -49,6 +54,17 @@ def normalize_recipe(mapping, *, base_dir, validation_timeout=20, registry=None,
         from corsi.run.harness import configure_recipe_editor
 
         configure_recipe_editor(value, operators)
+        validate_scope = getattr(entry, "validate_scope", None)
+        if validate_scope is not None and isinstance(value.get("scope"), Mapping):
+            validate_scope(options, value["scope"])
+        extra_ops, extra_kinds = {}, {}
+        extract_extra = getattr(entry, "extract_stage_operators", None)
+        if extract_extra is not None:
+            extra_ops, extra_kinds = extract_extra(options)
+            for key, binding in extra_ops.items():
+                operators[key] = extra_frozen.get(key, binding)
+        if extra_frozen.keys() - extra_ops.keys():
+            raise ConfigurationError("orchestrator.operators", "Unknown frozen stage binding")
         value["operators"] = operators
     except (ConfigurationError, TypeError, ValueError) as exc:
         path = getattr(exc, "path", "orchestrator")
@@ -61,7 +77,8 @@ def normalize_recipe(mapping, *, base_dir, validation_timeout=20, registry=None,
         resolved = normalize_components(value, base_dir=base_dir,
             validation_timeout=validation_timeout, registry=registry,
             components=components, cancelled=cancelled,
-            required_operators=(*required, *fixed))
+            operator_kinds={**getattr(entry, "operator_kinds", {}), **extra_kinds},
+            required_operators=(*required, *fixed, *extra_ops))
     except RecipeError as exc:
         raise RecipeError([dict(row, path=location(row["path"])) for row in exc.errors]) from None
     config = resolved.config
@@ -91,6 +108,9 @@ def normalize_recipe(mapping, *, base_dir, validation_timeout=20, registry=None,
                     )
                 ]
             )
+    sync = getattr(entry, "sync_resolved_stage_operators", None)
+    if sync is not None:
+        options = sync(options, operators)
     config["orchestrator"] = dict(use=flow["use"], config=options, operators=operators)
     return ResolvedRecipe(config, {location(k): v for k, v in resolved.implementations.items()},
         base_dir=resolved.base_dir,

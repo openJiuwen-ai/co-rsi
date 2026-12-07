@@ -3,6 +3,7 @@
 """Built-in orchestration entry points; policies live beside their algorithms."""
 
 BUILTINS = {
+    "composite": "library.common.orchestrators.composite",
     "evaluation": "library.common.orchestrators.evaluation",
     "default": "library.common.orchestrators.default",
     "tree_exploration": "library.common.orchestrators.tree_exploration",

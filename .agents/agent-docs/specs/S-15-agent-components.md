@@ -433,3 +433,7 @@ Anthropic 公开 SDK 发行与 CLI 发行物，闭源内核没有受支持的源
 ## 独立文本玩家连续会话
 
 狼人杀 game 持有玩家会话、历史和落盘策略。LiteAgent 接收已有消息并返回本次运行消息。CodexConversation 保有官方 Codex SDK 的独立原生 thread 和私有 CODEX_HOME。Jiuwen连续驱动允许显式instructions与空tools，提供arun_turn和最终answer。未显式声明instructions的已有绑定保持默认配置身份。玩家与Harness编辑Worker使用独立会话、目录与生命周期；关闭或失败后不得自动重建。LiteAgent 显式 `max_tokens: null`不发送输出硬上限，缺省值保留原默认。NativeEdit默认32000不变，任务只读设置文件可用max_tokens正整数或null显式覆盖。Codex普通超时返回非空错误并保留合法原生事件前缀。
+
+## LiteAgent 的 JEV 决策服务
+
+HybridJevAgentTarget 按评估快照加载 JEV 模型。每个服务实例拥有独立端口和令牌。Broker 根据部署配置选择模型宿主地址，将任务的固定端口转发至该实例，并把任务专属地址交给 LiteAgent。JEV Rail 在工具执行前后及最终回答前记录模型决定、概率和延迟。

@@ -327,6 +327,36 @@ def builtin_registry() -> OperatorRegistry:
             "library.algorithms.ahe.operators.gate.ahe_attribution_gate",
             "AHEAttributionGate",
         ),
+        (
+            "gate",
+            "model_rsi_retention_cost_gate",
+            "library.algorithms.model_harness_rsi.operators.gate.retention_cost_gate",
+            "RetentionCostGate",
+        ),
+        (
+            "diagnose",
+            "jev_slice_diagnoser",
+            "library.algorithms.model_harness_rsi.operators.diagnose.jev_slice_diagnoser",
+            "JevSliceDiagnoser",
+        ),
+        (
+            "optimize",
+            "model_recipe_optimizer",
+            "library.algorithms.model_harness_rsi.operators.optimize.model_recipe_optimizer",
+            "ModelRecipeOptimizer",
+        ),
+        (
+            "filter",
+            "jev_prob_guard",
+            "library.algorithms.model_harness_rsi.operators.filter.jev_prob_guard",
+            "JevProbAndLatencyGuard",
+        ),
+        (
+            "filter",
+            "jev_hook_live_guard",
+            "library.algorithms.model_harness_rsi.operators.filter.jev_hook_live_guard",
+            "JevHookLiveGuard",
+        ),
     ):
         registry.register(
             stage, name, module=module, implementation=implementation

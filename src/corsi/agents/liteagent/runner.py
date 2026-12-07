@@ -149,7 +149,11 @@ class LiteAgentAdapter(HarnessTaskRunner):
                 candidate, task_prompt, working,
                 dict(llm=self.llm_config, web=self.web, max_turns=self.max_turns,
                      max_calls=self.max_calls, timeout=timeout,
-                     upstream_stream=self.upstream_stream),
+                     upstream_stream=self.upstream_stream,
+                     jev_endpoint=(ctx or {}).get("jev_endpoint"),
+                     jev_model_id=(ctx or {}).get("jev_model_id"),
+                     jev_token=(ctx or {}).get("jev_token"),
+                     corpus_dir=(ctx or {}).get("corpus_dir")),
                 enable_file_tools=self.enable_file_tools, broker_owned=self.broker_owned,
                 on_event=self.on_event,
             )
