@@ -20,7 +20,7 @@ def rules():
     return {"base": [], "groups": {}}
 
 
-def test_all_relationships_accumulate_and_missing_file_forces_full(tmp_path, rules):
+def test_all_relationships_accumulate_and_missing_file_is_reported(tmp_path, rules):
     source = "library/sample/source.py"
     mirror = selection.UT + "library/sample/test_source.py"
     direct = selection.UT + "test_direct.py"
@@ -64,8 +64,9 @@ def test_all_relationships_accumulate_and_missing_file_forces_full(tmp_path, rul
     assert changed_test.reasons[mirror] == {f"{grouped}: group secondary"}
     assert changed_test.reasons[group_dir] == {f"{grouped}: group dynamic"}
     mixed = selection.select(tmp_path, files.keys(), [("M", source), ("M", missing)], rules)
-    assert mixed.targets == [selection.UT]
-    assert mixed.fallback == [f"{missing}: no UT association"]
+    assert mixed.targets == selected.targets
+    assert mixed.unmatched == [missing]
+    assert not mixed.fallback
 
 
 @pytest.mark.parametrize(
@@ -73,10 +74,10 @@ def test_all_relationships_accumulate_and_missing_file_forces_full(tmp_path, rul
     [
         ([("M", "docs/testing.md"), ("A", ".agents/skills/tool/run.py")], [selection.DOCUMENT_UT]),
         ([("T", "docs/testing.md")], [selection.UT]),
-        ([("M", "src/corsi/agents/codex/seed/prompts/system.md")], [selection.UT]),
+        ([("M", "src/corsi/agents/codex/seed/prompts/system.md")], []),
         ([("M", "tests/conftest.py")], [selection.UT]),
         ([("M", selection.SELECTOR)], [selection.UT]),
-        ([("D", selection.UT + "test_deleted.py")], [selection.UT]),
+        ([("D", selection.UT + "test_deleted.py")], []),
         ([("D", selection.ST + "test_old.py")], []),
         (
             [("D", selection.ST + "test_old.py"), ("A", selection.ST + "test_new.py")],
@@ -86,7 +87,8 @@ def test_all_relationships_accumulate_and_missing_file_forces_full(tmp_path, rul
     ],
 )
 def test_classification(tmp_path, rules, changes, targets):
-    assert selection.select(tmp_path, set(), changes, rules).targets == targets
+    paths = {path for status, path in changes or [] if status != "D"}
+    assert selection.select(tmp_path, paths, changes, rules).targets == targets
 
 
 def test_bad_python_analysis_forces_full_even_with_a_mirror(tmp_path, rules):
@@ -266,7 +268,7 @@ def test_collection_and_real_execution_deduplicate(tmp_path):
         selection.check_collection(tmp_path, {folder, empty})
 
 
-def test_bad_rules_keep_full_run_and_fail_even_when_pytest_passes(tmp_path, monkeypatch, caplog):
+def test_bad_rules_fail_before_pytest(tmp_path, monkeypatch, caplog):
     caplog.set_level(logging.INFO, logger=selection.PLAN_LOG.name)
     monkeypatch.setattr(selection, "ROOT", tmp_path)
     monkeypatch.setattr(selection, "changes_for", lambda *_: [("M", "library/change.py")])
@@ -280,10 +282,10 @@ def test_bad_rules_keep_full_run_and_fail_even_when_pytest_passes(tmp_path, monk
 
     monkeypatch.setattr(selection.subprocess, "run", run)
     assert selection.main(["--run"]) == selection.RULE_FAILURE
-    assert calls == [[selection.sys.executable, *selection.PYTEST, "--", selection.UT]]
+    assert calls == []
     out = caplog.text
     assert "Rule validation failed" in out
-    assert "pytest exit=0" in out
+    assert "pytest exit=" not in out
 
 
 def test_gepa_recipe_change_selects_real_binding_test():
@@ -399,7 +401,7 @@ def test_base_registers_collectable_files_only(tmp_path, rules, target):
     paths = {folder + "test_sample.py", "library/source.py"}
     rules["base"] = [folder + target]
     write(tmp_path, selection.RULES, json.dumps(rules))
-    if target == "test_sample.py":
+    if target:
         assert selection.load_rules(tmp_path, paths)["base"] == [folder + target]
     else:
         with pytest.raises(selection.RuleError, match="base:"):
@@ -453,7 +455,7 @@ def test_non_product_changes_include_base(tmp_path, rules, change, extra):
     assert plan.reasons[base] == {"base"}
 
 
-def test_ci_combines_pr_and_workspace_using_checkout_files(tmp_path, rules, monkeypatch, capsys, caplog):
+def test_ci_uses_only_pr_changes(tmp_path, rules, monkeypatch, capsys, caplog):
     caplog.set_level(logging.INFO, logger=selection.PLAN_LOG.name)
     root = tmp_path / "repo"
     output = tmp_path / "plan.json"
@@ -468,6 +470,7 @@ def test_ci_combines_pr_and_workspace_using_checkout_files(tmp_path, rules, monk
     git(root, "config", "user.email", "test@example.test")
     git(root, "add", ".")
     git(root, "commit", "-qm", "base")
+    write(root, selection.DOCUMENT_UT, "def test_document(): pass\n")
     write(root, st, "def test_pr(): pass\n")
     write(root, "docs/test.md")
     git(root, "add", ".")
@@ -481,25 +484,76 @@ def test_ci_combines_pr_and_workspace_using_checkout_files(tmp_path, rules, monk
     write(root, ut, "from pathlib import Path\ndef test_new(): Path(__file__).with_suffix('.ran').touch()\n")
     assert selection.main(args) == 0
     plan = json.loads(output.read_text())
-    assert plan["targets"] == [selection.UT]
+    assert plan["targets"] == [selection.DOCUMENT_UT]
     assert plan["rule_error"] is None
-    assert plan["changed_st"] == []
+    assert plan["changed_st"] == [st]
     assert selection.DOCUMENT_UT in plan["candidate_ut"]
-    assert ut in plan["candidate_ut"]
-    assert any("uv.lock" in reason for reason in plan["fallback"])
+    assert ut not in plan["candidate_ut"]
+    assert not plan["fallback"]
     logged = caplog.text
-    assert f"Workspace change: D {st!r}" in logged
+    assert "Workspace change:" not in logged
 
     assert selection.main(["--ci-run", *args[2:]]) == 0
-    assert (root / ut).with_suffix(".ran").exists()
+    assert not (root / ut).with_suffix(".ran").exists()
 
     write(root, st, "def test_pr(): pass\n")
     assert selection.main(["--ci-plan", str(output), "--head", "HEAD"]) == 0
     plan = json.loads(output.read_text())
     assert plan["targets"] == [selection.UT]
-    assert plan["changed_st"] == [st]
+    assert plan["changed_st"] == []
 
     with pytest.raises(SystemExit) as exc:
         selection.main([*args[:-1], "HEAD^"])
     assert exc.value.code == 2
     assert "checked out HEAD" in capsys.readouterr().err
+
+
+def test_rule_change_selects_old_and_new_group_tests(tmp_path, rules):
+    source = "library/sample.py"
+    before = selection.UT + "test_before.py"
+    after = selection.UT + "test_after.py"
+    selector_test = selection.UT + "scripts/test_select_ut.py"
+    untouched = selection.UT + "test_unrelated.py"
+    unchanged = {"sources": ["library/other.py"], "tests": [untouched]}
+    old = {"groups": {"edit": {"sources": [source], "tests": [before]}, "other": unchanged}}
+    rules["groups"] = {"edit": {"sources": [source], "tests": [after]}, "other": unchanged}
+    paths = {selection.RULES, source, "library/other.py", before, after, selector_test, untouched}
+    write(tmp_path, selection.RULES, json.dumps(rules))
+    plan = selection.plan_for(tmp_path, paths, [("M", selection.RULES)], collect=False, previous=old)
+    assert plan.targets == sorted([before, after, selector_test])
+    assert not plan.unmatched
+
+
+def test_local_conftest_and_unmapped_dependencies(tmp_path, rules):
+    local = selection.UT + "demo/"
+    base = selection.UT + "test_base.py"
+    rules["base"] = [base]
+    paths = {local + "conftest.py", local + "test_example.py", base, "uv.lock", "pyproject.toml"}
+    for path in paths:
+        write(tmp_path, path)
+    changes = [("M", path) for path in (local + "conftest.py", "uv.lock", "pyproject.toml")]
+    plan = selection.select(tmp_path, paths, changes, rules)
+    assert plan.targets == sorted([local, base])
+    assert sorted(plan.unmatched) == ["pyproject.toml", "uv.lock"]
+
+
+@pytest.mark.parametrize("old_rules", [[], {"base": [], "groups": {"broken": 1}}])
+def test_ci_can_repair_invalid_baseline_rules(tmp_path, monkeypatch, caplog, old_rules):
+    target = selection.UT + "test_example.py"
+    write(tmp_path, target, "def test_example(): pass\n")
+    write(tmp_path, selection.RULES, json.dumps(old_rules))
+    git = selection.git
+    git(tmp_path, "init", "-q")
+    git(tmp_path, "config", "user.name", "test")
+    git(tmp_path, "config", "user.email", "test@example.test")
+    git(tmp_path, "add", ".")
+    git(tmp_path, "commit", "-qm", "invalid baseline")
+    write(tmp_path, selection.RULES, json.dumps({"base": [target], "groups": {}}))
+    git(tmp_path, "commit", "-qam", "repair rules")
+    monkeypatch.setattr(selection, "ROOT", tmp_path)
+    output = tmp_path / "plan.json"
+    assert selection.main(["--ci-plan", str(output), "--base", "HEAD^", "--head", "HEAD"]) == 0
+    plan = json.loads(output.read_text())
+    assert plan["targets"] == [target]
+    assert plan["rule_error"] is None
+    assert "Ignoring invalid baseline rules" in caplog.text

@@ -56,9 +56,17 @@ def names(data):
     return [os.fsdecode(part) for part in data.split(b"\0")[:-1]]
 
 
-def inventory(root):
+def inventory(root, *, st_head=None):
     paths = names(git(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard"))
-    return {path for path in paths if checkout_file(root, path)}
+    if st_head is None:
+        return {path for path in paths if checkout_file(root, path)}
+    # CI reports changed ST from the tested commit even if the checkout has been edited.
+    files = {path for path in paths if not path.startswith(ST) and checkout_file(root, path)}
+    for entry in names(git(root, "ls-tree", "-rz", st_head, "--", ST)):
+        metadata, path = entry.split("\t", 1)
+        if metadata.startswith(("100644 ", "100755 ")):
+            files.add(path)
+    return files
 
 
 def checkout_file(root, path):
@@ -137,16 +145,18 @@ def entries(value, label, paths, *, tests=False, empty=False):
         if not isinstance(item, str) or item in seen:
             raise RuleError(f"{label}: invalid or duplicate entry {item!r}")
         seen.add(item)
-        path = item
+        path = item.partition("::")[0] if label == "base" else item
         normalized = PurePosixPath(path)
         canonical = normalized.as_posix() == path.removesuffix("/") and path not in {".", "./", ""}
         relative = not normalized.is_absolute() and ".." not in normalized.parts
-        forbidden = any(marker in item for marker in ("\\", "\0", "::"))
+        forbidden = any(marker in path for marker in ("\\", "\0", "::")) or "" in item.split("::")
         if forbidden or not relative or not canonical:
             raise RuleError(f"{label}: invalid repository path or node {item!r}")
         valid_target = test_file(path, UT) or (path.startswith(UT) and path.endswith("/"))
         if tests and not valid_target:
             raise RuleError(f"{label}: expected a UT target, got {item!r}")
+        if paths is None:
+            continue
         available = paths if not tests else {candidate for candidate in paths if test_file(candidate, UT)}
         if not any(matches(candidate, path) for candidate in available):
             raise RuleError(f"{label}: no matching file for {item!r}")
@@ -157,9 +167,13 @@ def load_rules(root, paths, *, rules_root=None):
     if not checkout_file(rules_root, RULES):
         raise RuleError(f"{RULES}: expected a regular repository file")
     try:
-        rules = json.loads((rules_root / RULES).read_text(encoding="utf-8"), object_pairs_hook=unique_fields)
+        return parse_rules((rules_root / RULES).read_text(encoding="utf-8"), paths)
     except (OSError, ValueError) as exc:
         raise RuleError(f"{RULES}: {exc}") from exc
+
+
+def parse_rules(content, paths=None):
+    rules = json.loads(content, object_pairs_hook=unique_fields)
     if isinstance(rules, dict):
         rules.pop("enabled_scopes", None)  # Historical PR snapshots carried this rollout setting.
     fields(rules, {"base", "groups"}, RULES)
@@ -212,11 +226,13 @@ def check_collection(root, targets):
             check=False,
         )
         nodes = json.loads(report.read_text(encoding="utf-8")) if report.exists() else []
-    missing = [
-        target
-        for target in sorted(targets)
-        if not any(node == target if "::" in target else matches(node.partition("::")[0], target) for node in nodes)
-    ]
+
+    def collected(target):
+        if "::" in target:
+            return any(node == target or node.startswith((target + "[", target + "::")) for node in nodes)
+        return any(matches(node.partition("::")[0], target) for node in nodes)
+
+    missing = [target for target in sorted(targets) if not collected(target)]
     if result.returncode or missing:
         raise RuleError(
             f"pytest collection exit={result.returncode}; missing targets={missing!r}\n"
@@ -283,6 +299,7 @@ def mirror(path):
 @dataclass
 class Plan:
     reasons: dict = field(default_factory=lambda: defaultdict(set))
+    unmatched: list = field(default_factory=list)
     fallback: list = field(default_factory=list)
     system: set = field(default_factory=set)
     collection_targets: list = field(default_factory=list)
@@ -296,7 +313,9 @@ class Plan:
     @property
     def targets(self):
         unit = self.candidate
-        if self.product and (self.fallback or self.rule_error):
+        if self.rule_error:
+            return []
+        if self.product and self.fallback:
             unit = [UT]
         return unit
 
@@ -307,15 +326,12 @@ def documentation(path):
 
 def shared(path):
     return path in {
-        RULES,
         SELECTOR,
-        "pyproject.toml",
-        "uv.lock",
         "pytest.ini",
         ".pytest.ini",
         "setup.cfg",
         "tox.ini",
-    } or PurePosixPath(path).name in {"conftest.py", "pytest_plugins.py"}
+    } or path in {"conftest.py", "tests/conftest.py"} or PurePosixPath(path).name == "pytest_plugins.py"
 
 
 def automatic_matches(path, paths, python_changes, reverse):
@@ -395,8 +411,8 @@ def select(root, paths, changes, rules, rule_error=None):
             continue
         elif status != "T":
             product.add(path)
-            if shared(path) or (status == "D" and test_file(path, UT)):
-                plan.fallback.append(f"{path}: shared test input or removed UT")
+            if shared(path):
+                plan.fallback.append(f"{path}: shared test input")
             elif status != "D" and (status not in {"A", "M"} or path not in paths):
                 plan.fallback.append(f"{path}: unsupported or missing checkout file ({status})")
     plan.product = bool(product or rule_error)
@@ -415,6 +431,10 @@ def select(root, paths, changes, rules, rule_error=None):
             reverse = {}
     for path in sorted(product):
         found = automatic_matches(path, paths, python_changes, reverse)
+        if path.startswith(UT) and PurePosixPath(path).name == "conftest.py":
+            directory = path.rsplit("/", 1)[0] + "/"
+            if any(candidate.startswith(directory) and test_file(candidate, UT) for candidate in paths):
+                found[directory].add("local conftest")
         for name, group in rules["groups"].items():
             if any(matches(path, item) for item in (*group["sources"], *group["tests"])):
                 for target in group["tests"]:
@@ -422,8 +442,28 @@ def select(root, paths, changes, rules, rule_error=None):
         for target, reasons in found.items():
             plan.reasons[target].update(f"{path}: {reason}" for reason in reasons)
         if not found and not shared(path):
-            plan.fallback.append(f"{path}: no UT association")
+            plan.unmatched.append(path)
     return plan
+
+
+def add_changed_rule_targets(plan, previous, current, paths):
+    targets = set(current["base"])
+    for old in previous.get("base", []):
+        # A removed node may no longer collect. Exercise its surviving file.
+        targets.add(old if old in targets else old.partition("::")[0])
+    old_groups = previous.get("groups", {})
+    for name in old_groups.keys() | current["groups"].keys():
+        old = old_groups.get(name, {})
+        new = current["groups"].get(name, {})
+        if old != new:
+            targets.update(old.get("tests", []))
+            targets.update(new.get("tests", []))
+    targets.add(UT + "scripts/test_select_ut.py")
+    for target in targets:
+        if any(matches(path, target) for path in paths):
+            plan.reasons[target].add("selection rules changed")
+    if RULES in plan.unmatched:
+        plan.unmatched.remove(RULES)
 
 
 def print_plan(plan, targets):
@@ -431,6 +471,8 @@ def print_plan(plan, targets):
         for reason in sorted(reasons):
             PLAN_LOG.info("  %r <- %s", target, reason)
     PLAN_LOG.info("Candidate UT: %r", plan.candidate)
+    for path in plan.unmatched:
+        PLAN_LOG.info("No UT association: %s", path)
     for reason in plan.fallback:
         PLAN_LOG.info("Full UT: %s", reason)
     if plan.rule_error:
@@ -440,24 +482,26 @@ def print_plan(plan, targets):
     PLAN_LOG.info("Execution targets: %r", targets)
 
 
-def plan_for(root, paths, changes, *, collect, rules_root=None, full_check=False):
+def plan_for(root, paths, changes, *, collect, rules_root=None, full_check=False, previous=None):
     try:
         rules = load_rules(root, paths, rules_root=rules_root)
         if full_check:
             check_group_overlap(root, paths, rules["groups"])
         targets = rule_targets(rules)
-        if changes is not None and not any(shared(path) for _, path in changes):
+        if changes is not None and not any(shared(path) or path == RULES for _, path in changes):
             targets = {target for target in targets if any(matches(path, target) for _, path in changes)}
         if collect:
             check_collection(root, targets)
     except RuleError as exc:
         return select(root, paths, changes, None, str(exc))
     plan = select(root, paths, changes, rules)
+    if previous is not None:
+        add_changed_rule_targets(plan, previous, rules, paths)
     plan.collection_targets = sorted(targets)
     return plan
 
 
-def head_preview(root, head, changes, *, replay):
+def head_preview(root, head, changes, *, replay, previous=None):
     # Git's archive may honor export-ignore. Populate the exact Git tree instead.
     with tempfile.TemporaryDirectory(prefix="corsi-ut-head-") as tmp:
         temporary = Path(tmp).resolve()
@@ -477,7 +521,7 @@ def head_preview(root, head, changes, *, replay):
             for path in names(git(root, "ls-tree", "-r", "--name-only", "-z", head))
             if checkout_file(snapshot, path)
         }
-        return plan_for(snapshot, paths, changes, collect=False, rules_root=root if replay else None)
+        return plan_for(snapshot, paths, changes, collect=False, rules_root=root if replay else None, previous=previous)
 
 
 def main(argv=None):
@@ -526,7 +570,7 @@ def main(argv=None):
             parser.error(f"expected --head {head}, checked out HEAD {current}")
         changes = None if (args.ci_plan or args.ci_run) and args.base is None else changes_for(ROOT, args.base, head)
         workspace = []
-        if requires_checkout and head is not None:
+        if args.run and head is not None:
             workspace = changes_for(ROOT, None, None)
             for status, path in workspace:
                 PLAN_LOG.info("Workspace change: %s %r", status, path)
@@ -540,13 +584,26 @@ def main(argv=None):
         use_workspace = head is None or requires_checkout
         if not use_workspace and head == current and not args.replay:
             use_workspace = not changes_for(ROOT, None, None)
+        previous = None
+        if changes and any(path == RULES for _, path in changes):
+            previous = {}
+            if ("A", RULES) not in changes:
+                old_ref = args.base if head is not None else "HEAD"
+                try:
+                    previous = parse_rules(git(ROOT, "show", f"{old_ref}:{RULES}"))
+                except ValueError as exc:
+                    PLAN_LOG.warning("Ignoring invalid baseline rules at %s: %s", old_ref, exc)
         if use_workspace and not args.replay:
-            paths = inventory(ROOT)
-            plan = plan_for(ROOT, paths, changes, collect=not args.ci_plan, full_check=args.ci_run and check_rules)
+            ci_st = (args.ci_plan or args.ci_run) and any(test_file(path, ST) for _, path in changes or ())
+            paths = inventory(ROOT, st_head=head) if ci_st else inventory(ROOT)
+            plan = plan_for(
+                ROOT, paths, changes, collect=not args.ci_plan,
+                full_check=args.ci_run and check_rules, previous=previous,
+            )
             if changes is None:
                 plan.system.update(path for _, path in workspace if path in paths and test_file(path, ST))
         else:
-            plan = head_preview(ROOT, head, changes, replay=args.replay)
+            plan = head_preview(ROOT, head, changes, replay=args.replay, previous=previous)
             if args.replay:
                 PLAN_LOG.info("Replay uses the current rules against files from --head")
             PLAN_LOG.info("Historical preview: pytest collection was not run")
@@ -559,6 +616,8 @@ def main(argv=None):
     targets = deduplicate([*plan.targets, *plan.system]) if args.run else plan.targets
     print_plan(plan, targets)
     PLAN_LOG.info("Selection: %.3fs", perf_counter() - started)
+    if plan.rule_error and not args.ci_plan:
+        return RULE_FAILURE
     if args.ci_plan:
         payload = {
             "head": head,
@@ -570,13 +629,14 @@ def main(argv=None):
             "changed_st": sorted(plan.system),
             "reasons": {target: sorted(reasons) for target, reasons in plan.reasons.items()},
             "fallback": plan.fallback,
+            "unmatched": plan.unmatched,
             "rule_error": plan.rule_error,
             "check_rules": check_rules,
         }
         with tempfile.NamedTemporaryFile(mode="w", dir=args.ci_plan.parent, delete=False) as output:
             json.dump(payload, output, ensure_ascii=True)
         os.replace(output.name, args.ci_plan)
-        return 0
+        return RULE_FAILURE if plan.rule_error else 0
     status = 0
     if args.ci_run and not plan.targets:
         return 77

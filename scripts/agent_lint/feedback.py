@@ -6,6 +6,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -18,6 +19,20 @@ def reply(event, message):
     return {"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": message}}
 
 
+def python_diagnostic(root, paths):
+    files = sorted(p.relative_to(root) for p in paths if p.suffix == ".py" and p.is_file() and not p.is_symlink())
+    if not files:
+        return ""
+    executable = Path(sys.executable).with_name("ruff")
+    ruff = str(executable) if executable.is_file() else shutil.which("ruff")
+    if not ruff:
+        return "找不到 Ruff，请安装项目的开发依赖。"
+    result = subprocess.run(
+        [ruff, "check", "--no-fix", "--output-format=concise", "--", *files], cwd=root, capture_output=True, text=True,
+    )
+    return (result.stdout + result.stderr).strip() if result.returncode else ""
+
+
 def handle(event):
     stop = event["hook_event_name"] == "Stop"
     if stop and event.get("stop_hook_active"):
@@ -26,7 +41,7 @@ def handle(event):
 
     rule_file = "scripts/ut_selection.json"
     if stop:
-        paths = changed(ROOT, "*.md", rule_file, "tests/system_tests/")
+        paths = changed(ROOT, "*.md", "*.py", rule_file, "tests/system_tests/")
     else:
         args = event["tool_input"]
         names = (
@@ -39,6 +54,9 @@ def handle(event):
         paths = {(Path(event.get("cwd", ROOT)) / name).resolve() for name in names}
     result = check_developer_files(event, paths)
     if stop:
+        diagnostic = python_diagnostic(ROOT, paths)
+        if diagnostic:
+            result = reply(event, "\n".join(filter(None, (result.get("reason"), diagnostic))))
         tests = []
         for path in paths:
             if not path.is_relative_to(ROOT / "tests/system_tests"):

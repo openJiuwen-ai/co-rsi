@@ -16,7 +16,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh \"$(git rev-parse --show-toplevel)/scripts/agent_lint/hook.sh\""
+            "command": "sh \"$(git rev-parse --show-toplevel)/scripts/agent_lint/hook.sh\" stop"
           }
         ]
       }

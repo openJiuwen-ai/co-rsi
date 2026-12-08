@@ -19,17 +19,22 @@ def project(tmp_path):
     for directory in ("scripts/agent_lint", ".codex", ".claude"):
         shutil.copytree(ROOT / directory, tmp_path / directory)
     subprocess.run([git_executable(), "init", "-q", tmp_path], check=True)
+    shutil.copyfile(ROOT / "pyproject.toml", tmp_path / "pyproject.toml")
     target = tmp_path / "AGENTS.md"
     target.write_text("## 当前章节\n")
     skill = tmp_path / ".agents/skills/example"
     skill.mkdir(parents=True)
     (skill / "reference.md").write_text("[说明](../../../AGENTS.md#当前章节)\n")
     subprocess.run([git_executable(), "-C", tmp_path, "add", "."], check=True)
+    subprocess.run(
+        [git_executable(), "-C", tmp_path, "-c", "user.name=test", "-c", "user.email=test@example.org",
+         "-c", "commit.gpgsign=false", "commit", "-qm", "fixture"], check=True,
+    )
     return tmp_path
 
 
-def notify(project, event):
-    config = ".claude/settings.json" if event.get("tool_name") == "Edit" else ".codex/hooks.json"
+def notify(project, event, config=None):
+    config = config or (".claude/settings.json" if event.get("tool_name") == "Edit" else ".codex/hooks.json")
     hooks = json.loads((project / config).read_text())["hooks"]
     command = hooks[event["hook_event_name"]][0]["hooks"][0]["command"]
     event.update(cwd=str(project), session_id=project.name)
@@ -124,3 +129,15 @@ def test_stop_lists_local_st_and_preserves_document_diagnostics(project):
         str(selected.relative_to(project)),
     ]
     assert notify(project, {**stop, "stop_hook_active": True}) == {}
+
+
+@pytest.mark.parametrize("config", [".codex/hooks.json", ".claude/settings.json"])
+def test_stop_reports_python_line_length_and_accepts_fix(project, config):
+    target = project / "example.py"
+    target.write_text("# " + "word " * 25 + "end\n")
+    event = {"hook_event_name": "Stop"}
+    result = notify(project, event, config)
+    assert result["decision"] == "block"
+    assert "example.py:1:121" in result["reason"]
+    target.write_text("# short comment\n")
+    assert notify(project, event, config) == {}

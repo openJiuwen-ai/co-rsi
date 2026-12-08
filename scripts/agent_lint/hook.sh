@@ -8,7 +8,7 @@ case $event in
 esac
 # A tool response or the text being edited may mention Markdown even for a code edit.
 # Use only the event kind and edit destinations for the fast-path decision.
-if command -v jq >/dev/null 2>&1; then
+if [ "${1:-}" != stop ] && command -v jq >/dev/null 2>&1; then
     if ! printf '%s' "$event" | jq -e '
         .hook_event_name == "Stop" or
         ((.tool_input.file_path // "") | endswith(".md") or endswith("scripts/ut_selection.json")) or
