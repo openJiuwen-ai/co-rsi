@@ -124,6 +124,54 @@ def test_cleanup_success_does_not_hide_failed_audit_fetch(tmp_path, monkeypatch)
     assert not usage["complete"] and usage["call_count"] is None
 
 
+def test_refused_target_can_retry_after_broker_confirms_non_admission(tmp_path, monkeypatch):
+    scopes = tmp_path / "scopes"
+    scopes.mkdir()
+    broker = Broker(
+        tmp_path / "broker",
+        SECRET,
+        {"model": dict(llm=dict(api_key="fixture"))},
+        ["local:test"],
+        engine=Engine(),
+    )
+    with service(broker) as url:
+        client = BrokerClient(url, SECRET)
+        monkeypatch.setattr("corsi.substrate.sandbox.client.client_from_environment", lambda: client)
+        (scopes / "scope.json").write_text(
+            json.dumps(
+                dict(
+                    run_id="run",
+                    execution_id="execution",
+                    url=url,
+                    cleanup_confirmed=False,
+                )
+            )
+        )
+        audits = reconcile_scopes(scopes)
+        assert reconcile_scopes(scopes) == audits
+        assert audits[0]["not_admitted"] is True and not broker.engine.resources
+
+    managed = object.__new__(ManagedEvaluation)
+    managed.target = SimpleNamespace(usage_provider="target", usage_model="fixture")
+    failed = dict(
+        status="failed",
+        failure_kind="ConnectionRefusedError",
+        execution=dict(method="execute_with_recovery"),
+    )
+    with pytest.raises(AdapterError) as retry:
+        managed._value(dict(failed, sandbox_audits=audits))
+    assert retry.value.retryable
+    assert retry.value.facts["token_usage"]["call_count"] == 0
+    billed = dict(audit=dict(records=[dict(usage=dict(prompt_tokens=8, completion_tokens=2))]))
+    with pytest.raises(AdapterError) as interrupted:
+        managed._value(dict(failed, sandbox_audits=[billed]))
+    assert interrupted.value.retryable
+    assert interrupted.value.facts["token_usage"]["usage"] == dict(input_tokens=8, output_tokens=2)
+    with pytest.raises(AdapterError) as uncertain:
+        managed._value(dict(failed, sandbox_audits=[dict(audit=None)]))
+    assert not uncertain.value.retryable
+
+
 @pytest.mark.parametrize("method,provider", [("execute", "target"), ("grade", "benchmark")])
 def test_failed_managed_call_preserves_trusted_bill(method, provider):
     managed = object.__new__(ManagedEvaluation)

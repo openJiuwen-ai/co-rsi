@@ -143,6 +143,15 @@ def is_liteagent_editor(binding):
     ) == ("library.algorithms.ahe.operators.optimize.ahe_liteagent_mutator", "AHELiteAgentMutator")
 
 
+def uses_method_flow(method, orchestrator):
+    use = orchestrator.get("use")
+    if method == "ahe" and use == "default":
+        # The standalone AHE editor implements Optimize without depending on
+        # the AHE attribution loop. The default flow can validate its edit.
+        return is_liteagent_editor(orchestrator.get("operators", {}).get("optimize", {}))
+    return use == METHOD_FLOWS.get(method)
+
+
 def preflight(config):
     if not config["loop"]["max_attempts"]:
         return

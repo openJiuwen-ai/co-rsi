@@ -13,6 +13,8 @@ files:
 - src/corsi/adapters/targets/harness/dispatch.py
 - src/corsi/adapters/shared/broker_task.py
 - src/corsi/adapters/shared/task_entry.py
+- src/corsi/substrate/sandbox/git_workspace.py
+- src/corsi/substrate/sandbox/task_workspace.py
 - src/corsi/agents/codex/runtime/run_agent.py
 - src/corsi/agents/jiuwenswarm/runtime/run_agent.py
 - src/corsi/agents/node_source.py
@@ -167,6 +169,10 @@ adapters/
 
 装配、执行与资源检查的入口分别见[配方准备](../../../../src/corsi/run/harness.py)、[注册表](../../../../src/corsi/agents/registry.py)、[执行派发](../../../../src/corsi/adapters/targets/harness/dispatch.py)、[Task 入口](../../../../src/corsi/adapters/shared/task_entry.py)。
 
+### 仓库补丁任务
+
+Benchmark 的执行条件声明 Git 工作区后，装配核对所选 Harness 的 `workspace_entry`。Broker 从可信存储只读挂载工件，Task 底座按逐题回执核对工件并准备私有 checkout，再调用该入口。入口装配候选资源、工作目录与后端工具策略，runner 返回执行终态及证据。Harness 通过注册的回调解释后端终态与重试证据，Broker 负责确认回收和可信网关证据，并记录通用终态。Task 底座按声明导出补丁，由 Target 发布命名输出工件，Benchmark 负责评分。[任务及兼容规约](../../specs/S-38-swebench.md)
+
 ## 3 六个后端必须保留的差异
 
 | 固定注册名 | 候选与上游差异 | 源码 Target |
@@ -192,6 +198,7 @@ JiuwenSwarm 由可信 profile 选择原生运行条件。候选 YAML 可以在�
 ## 行为契约与经验
 
 - [Agent 正式接入组件规约](../../specs/S-15-agent-components.md)
+- [SWE-bench 评估与双轨迹规约](../../specs/S-38-swebench.md)
 - [Jiuwen逐题冷启动的镜像运行缓存与历史Broker状态隔离](../../notes/N-20261124-jiuwen-image-import-cache.md)
 
 

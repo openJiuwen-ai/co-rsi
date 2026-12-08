@@ -76,6 +76,7 @@ class LiteAgentWorker:
         upstream_stream=False,
         broker_owned=False,
         on_event=None,
+        scoped_edits=False,
     ):
         validate_execution_options(llm_config, max_turns, timeout)
         require_chat_completions(llm_config)
@@ -84,6 +85,7 @@ class LiteAgentWorker:
         if resources is not None and not isolated:
             raise ValueError("Native Worker tools require Broker isolation")
         self.resources = resources
+        self.scoped_edits = scoped_edits
         self.llm_config = dict(llm_config)
         self.max_turns = max_turns
         self.timeout = timeout
@@ -201,7 +203,11 @@ class LiteAgentWorker:
         async def invoke(stage, prompt):
             return await self.invoke_record(prompt, record, stage)
 
-        scoped = self.resources or any("*" in p or p not in tree(checkout_dir) for p in scope.editable_globs)
+        scoped = (
+            self.scoped_edits
+            or self.resources
+            or any("*" in p or p not in tree(checkout_dir) for p in scope.editable_globs)
+        )
         return await (edit_scoped if scoped else edit_existing)(
             checkout_dir, instruction, scope, record, invoke, self._secrets
         )
@@ -244,4 +250,51 @@ async def run_container_worker(payload, question, working, on_event):
         steps=record.get("trace_events", []),
         usage=asdict(record["usage"]),
         error=record["error"],
+    )
+
+
+def workspace_turn(llm, timeout, instruction):
+    """Dispatch exactly one structured Chat Completions request via the trusted gateway."""
+    import json
+    from urllib.parse import urljoin
+    from urllib.request import ProxyHandler, Request, build_opener
+
+    from corsi.adapters.workers.streaming import worker_gateway
+    from corsi.substrate.metering.external_usage import usage_is_complete
+
+    with worker_gateway(llm, 1, timeout) as (routed, audit):
+        base_url = routed["base_url"].rstrip("/")
+        request = Request(
+            urljoin(f"{base_url}/", "chat/completions"),
+            data=json.dumps(
+                dict(
+                    model=routed["model_name"],
+                    messages=[dict(role="user", content=instruction)],
+                    response_format=dict(type="json_object"),
+                )
+            ).encode(),
+            headers={"Content-Type": "application/json", "Authorization": "Bearer " + routed["api_key"]},
+        )
+        try:
+            with build_opener(ProxyHandler({})).open(request, timeout=timeout) as response:
+                message = json.load(response)["choices"][0]["message"]
+            output = message.get("content") or ""
+            error = None
+        except (OSError, ValueError, KeyError, IndexError, TypeError) as exc:
+            output, error = "", f"Workspace JSON request failed: {type(exc).__name__}"
+    usage = collect_usage(audit["records"])
+    complete = error is None and not audit["violations"] and usage_is_complete(usage)
+    return dict(
+        output=output,
+        error=error,
+        records=[dict(execution_completed=error is None)],
+        agent_usage=dict(
+            model=llm["model_name"],
+            call_count=usage.llm_calls,
+            complete=complete,
+            usage=dict(
+                input_tokens=usage.prompt_tokens, output_tokens=usage.completion_tokens, total_tokens=usage.total_tokens
+            ),
+        ),
+        upstream_gateway=audit,
     )

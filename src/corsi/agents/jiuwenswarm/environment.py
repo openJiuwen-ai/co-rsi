@@ -62,6 +62,52 @@ def _git(directory, *arguments, cancelled=lambda: False):
     )
 
 
+def _fetch_source(source, name, remote, commit, *, cancelled):
+    from corsi.substrate.process.supervision import ExecutionUncertain
+
+    attempts = 3 if isinstance(remote, str) else 1
+    shallow_lock = source / ".git/shallow.lock"
+    progress = progress_logger(__name__, sys.stderr)
+    for attempt in range(1, attempts + 1):
+        if cancelled():
+            raise InterruptedError("Backend preparation cancelled")
+        if os.path.lexists(shallow_lock):
+            raise RuntimeError(f"Cannot fetch locked JiuwenSwarm source {name}: pre-existing Git shallow lock")
+        progress.info("Fetching %s (%s/%s)", name, attempt, attempts)
+        try:
+            _git(source, "fetch", "--quiet", "--depth", "1", remote, commit, cancelled=cancelled)
+            return
+        except TimeoutError as error:
+            # Setup holds its lock, and the supervisor confirmed process cleanup.
+            # Git may be killed before it can remove the lock acquired by this fetch.
+            shallow_lock.unlink(missing_ok=True)
+            reason = "Git fetch exceeded its 120-second deadline"
+            cause = error
+        except ExecutionUncertain:
+            raise
+        except RuntimeError as error:
+            reason = str(error).strip()
+            cause = error
+            normalized_reason = reason.lower()
+            retryable_errors = (
+                "gnutls_handshake",
+                "tls connection",
+                "connection reset",
+                "timed out",
+                "early eof",
+                "remote end hung up",
+                "http2 framing layer",
+                "http 502",
+                "http 503",
+                "http 504",
+            )
+            if not any(marker in normalized_reason for marker in retryable_errors):
+                raise RuntimeError(f"Cannot fetch locked JiuwenSwarm source {name}: {reason}") from error
+        if attempt == attempts:
+            raise RuntimeError(f"Cannot fetch locked JiuwenSwarm source {name}: {reason}") from cause
+        progress.warning("Fetch interrupted for %s: %s; retrying", name, reason)
+
+
 def _probe(python):
     code = (
         "import importlib.metadata as m,importlib.util as u,json,sys,re; "
@@ -224,16 +270,7 @@ def setup_environment(directory, *, source_cache=None, offline=False, cancelled=
                     raise ValueError("Offline setup requires --source-cache")
                 else:
                     remote = reference["url"]
-                _git(
-                    source,
-                    "fetch",
-                    "--quiet",
-                    "--depth",
-                    "1",
-                    remote,
-                    reference["commit"],
-                    cancelled=cancelled,
-                )
+                _fetch_source(source, name, remote, reference["commit"], cancelled=cancelled)
                 _git(
                     source,
                     "checkout",

@@ -118,8 +118,27 @@ def test_readonly_report_preserves_archive_with_partial_tail(recipe_file, tmp_pa
 
     directory = tmp_path / "run"
     checked("prepare", "--recipe", recipe_file, "--output", directory, "--format", "json")
-    monkeypatch.setattr(importlib, "import_module", lambda *a, **kw: pytest.fail("Report imported a component"))
+    from corsi.views import reporting
+
     path = directory / "archive.jsonl"
+    (prepared,) = (
+        json.loads((directory / event["artifacts"][0]["path"]).read_text())
+        for line in path.read_text().splitlines()
+        for event in [json.loads(line)["event"]]
+        if event.get("metadata", {}).get("key") == "recipe:benchmark"
+    )
+    data_files = {
+        reference["path"] for kind in ("public_artifacts", "private_artifacts") for reference in prepared[kind]
+    }
+    assert data_files
+    original_read = reporting.read_regular
+
+    def report_read(root, relative):
+        assert relative not in data_files
+        return original_read(root, relative)
+
+    monkeypatch.setattr(reporting, "read_regular", report_read)
+    monkeypatch.setattr(importlib, "import_module", lambda *a, **kw: pytest.fail("Report imported a component"))
     with path.open("ab") as stream:
         stream.write(b'{"sequence":')
     before = contents(directory)

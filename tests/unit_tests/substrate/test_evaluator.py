@@ -641,3 +641,229 @@ def test_failure_rule_change_conflicts_with_saved_evaluation(tmp_path):
     replacement, _, _, _ = setup(save=EvaluationRecorder(archive), benchmark=benchmark)
     with pytest.raises(ValueError, match="identity conflicts"):
         replacement.evaluate(run_id="run", evaluation_id="eval", snapshot_id=root.snapshot_id, split="train")
+
+
+def _incomplete_evaluation(tmp_path, split, *, invocation=None):
+    from corsi.substrate.evaluation.evaluation_records import EvaluationRecorder
+    from corsi.substrate.storage.archive import Archive
+    from tests.unit_tests.substrate.solver_snapshot import solver_snapshot
+
+    store, root, _ = solver_snapshot(tmp_path)
+    archive = Archive(tmp_path / "run", "run", snapshots={"run": store})
+    recorder = EvaluationRecorder(archive, invocation=invocation)
+    evaluator, target, benchmark, _ = setup(split, save=recorder)
+    target.requires_usage = True
+    execute = target.execute
+    grade_ref = archive.write_json_artifact("official/grade.json", {"score": 1})
+
+    def target_result(snapshot_id, task, **kwargs):
+        output = execute(snapshot_id, task, **kwargs)
+        if task.task_id == "1":
+            raise AdapterError("Unsettled model request", fatal=True, facts={"token_usage": {"complete": False}})
+        return dict(output, token_usage={"complete": True})
+
+    target.execute = target_result
+    benchmark.grade = lambda *a, **kw: dict(scores={"score": 1}, artifacts=[grade_ref])
+    options = dict(run_id="run", snapshot_id=root.snapshot_id, split=split)
+    evaluation_id = "test-audit"
+    if split == "train":
+        options["attempt_id"] = "attempt-1"
+        evaluation_id = "attempt-1:train"
+        archive.append(
+            dict(
+                kind="attempt_started",
+                record_id="attempt-1:start",
+                run_id="run",
+                occurred_at="2026-01-01T00:00:00+00:00",
+                attempt_id=options["attempt_id"],
+            )
+        )
+    report = evaluator.evaluate(evaluation_id=evaluation_id, **options)
+    assert not report["complete"] and report["valid"] == 1 and target.calls == ["0", "1"]
+    return archive, options, report
+
+
+@pytest.fixture
+def incomplete_test(tmp_path):
+    return _incomplete_evaluation(tmp_path, "test")
+
+
+def test_train_recovery_keeps_graded_facts_and_completes_same_attempt(tmp_path):
+    from corsi.substrate.evaluation.evaluation_records import EvaluationRecorder
+
+    archive, options, source = _incomplete_evaluation(tmp_path, "train")
+    assert [item["status"] for item in source["items"]] == ["graded", "error"] + ["not_started"] * 8
+    evaluator, target, benchmark, _ = setup("train", save=EvaluationRecorder(archive))
+    target.requires_usage = True
+    execute = target.execute
+    target.execute = lambda *args, **kwargs: dict(execute(*args, **kwargs), token_usage={"complete": True})
+    request = dict(**options, evaluation_id="attempt-1:train:recovery:1", recover_from=source["evaluation_id"])
+
+    report = evaluator.evaluate(**request)
+
+    assert report["complete"] and report["valid"] == 10
+    assert report["attempt_id"] == "attempt-1" and report["recovered_from"] == source["evaluation_id"]
+    assert report["conditions"] == source["conditions"]
+    assert report["items"][0] == source["items"][0]
+    assert target.calls == [str(i) for i in range(1, 10)] and benchmark.calls == 9
+    original = EvaluationRecorder(archive).load(source["evaluation_id"])[-1]["report"]
+    assert original == source and not original["complete"]
+    event = archive.evaluation(report["evaluation_id"])["event"]
+    assert event["purpose"] == "train" and event["attempt_id"] == "attempt-1"
+    assert event["metadata"]["recovered_from"] == source["evaluation_id"]
+    assert any(ref["path"] == "official/grade.json" for ref in event["artifacts"])
+
+    restored, restored_target, restored_benchmark, _ = setup("train", save=EvaluationRecorder(archive))
+    restored_target.requires_usage = True
+    assert restored.evaluate(**request) == report
+    assert restored_target.calls == [] and restored_benchmark.calls == 0
+
+
+@pytest.mark.parametrize(
+    "mismatch", ["attempt", "missing_attempt", "val", "order", "manual_source", "manual_destination"]
+)
+def test_train_recovery_rejects_nonmatching_or_unmanaged_evaluation(tmp_path, mismatch):
+    from corsi.substrate.evaluation.evaluation_records import EvaluationRecorder
+
+    invocation = "manual" if mismatch == "manual_source" else None
+    archive, options, source = _incomplete_evaluation(tmp_path, "train", invocation=invocation)
+    invocation = "manual" if mismatch == "manual_destination" else None
+    evaluator, target, _, _ = setup("train", save=EvaluationRecorder(archive, invocation=invocation))
+    target.requires_usage = True
+    request = dict(**options, evaluation_id="attempt-1:train:recovery:1", recover_from=source["evaluation_id"])
+    if mismatch == "attempt":
+        request["attempt_id"] = "attempt-2"
+    elif mismatch == "missing_attempt":
+        request.pop("attempt_id")
+    elif mismatch == "val":
+        request["split"] = "val"
+    elif mismatch == "order":
+        evaluator.tasks = tuple(reversed(evaluator.tasks))
+    with pytest.raises(ValueError, match="Train recovery|Validation recovery cannot replace a Gate"):
+        evaluator.evaluate(**request)
+    assert not target.calls
+    assert archive.evaluation(request["evaluation_id"]) is None
+
+
+@pytest.mark.parametrize("parallelism", [1, 2])
+def test_new_test_recovers_only_official_item_facts(incomplete_test, parallelism):
+    from unittest.mock import Mock
+
+    from corsi.substrate.evaluation.evaluation_records import EvaluationRecorder
+
+    archive, options, source = incomplete_test
+    evaluator, target, benchmark, _ = setup("test", save=EvaluationRecorder(archive))
+    target.requires_usage = True
+    execute = target.execute
+    target.execute = lambda *a, **kw: dict(execute(*a, **kw), token_usage={"complete": True})
+    evaluator.usage_meter = Mock()
+    parallel_batches = []
+
+    class LocalCalls:
+        def run(self, stage, task, output, snapshot_id, timeout, execution_id, **options):
+            if stage == "execute":
+                return target.execute(snapshot_id, task, timeout=timeout)
+            return benchmark.grade(task, output, timeout=timeout)
+
+        def iterate(self, *args, **kwargs):
+            yield from ()
+            return self.run(*args, **kwargs)
+
+    def parallel(factories, *, limit):
+        parallel_batches.append(len(factories))
+        results = []
+        for factory in factories:
+            with pytest.raises(StopIteration) as finished:
+                next(factory())
+            results.append(finished.value.value)
+        return results
+
+    evaluator.call_runner, evaluator.parallel_runner = LocalCalls(), parallel
+    request = dict(
+        evaluation_id="test-audit-recovered",
+        recover_from=source["evaluation_id"],
+        parallelism=parallelism,
+        **options,
+    )
+    report = evaluator.evaluate(**request)
+    assert report["complete"] and report["valid"] == 10
+    assert report["recovered_from"] == source["evaluation_id"]
+    assert report["items"][0] == source["items"][0]
+    assert target.calls == [str(i) for i in range(1, 10)]
+    assert benchmark.calls == 9
+    assert parallel_batches == ([9] if parallelism == 2 else [])
+    assert evaluator.usage_meter.record.call_count == 18
+    old_facts = EvaluationRecorder(archive).load(source["evaluation_id"])
+    assert old_facts[-1]["report"] == source and "recovered_from" not in source
+    facts = EvaluationRecorder(archive).load(report["evaluation_id"])
+    assert facts[0]["recovered_from"] == source["evaluation_id"]
+    assert facts[1]["kind"] == "item" and facts[1]["item"] == source["items"][0]
+    assert not any(fact.get("task_id") == "0" for fact in facts[1:])
+    event = archive.evaluation(report["evaluation_id"])["event"]
+    assert event["metadata"]["recovered_from"] == source["evaluation_id"]
+    assert any(ref["path"] == "official/grade.json" for ref in event["artifacts"])
+    assert evaluator.evaluate(**request) == report
+    assert evaluator.usage_meter.record.call_count == 18
+    with pytest.raises(ValueError, match="identity conflicts"):
+        evaluator.evaluate(**dict(request, recover_from=None))
+
+
+def test_test_recovery_resumes_after_saving_reused_item(incomplete_test, monkeypatch):
+    from corsi.substrate.evaluation.evaluation_records import EvaluationRecorder
+
+    archive, options, source = incomplete_test
+    request = dict(evaluation_id="test-audit-recovered", recover_from=source["evaluation_id"], **options)
+    write = archive.write_json_artifact
+
+    def interrupted(path, fact):
+        if fact["kind"] == "call_started":
+            raise OSError("interrupted before next execution")
+        return write(path, fact)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(archive, "write_json_artifact", interrupted)
+        evaluator, target, _, _ = setup("test", save=EvaluationRecorder(archive))
+        target.requires_usage = True
+        with pytest.raises(OSError, match="before next execution"):
+            evaluator.evaluate(**request)
+        assert not target.calls
+    evaluator, target, _, _ = setup("test", save=EvaluationRecorder(archive))
+    target.requires_usage = True
+    execute = target.execute
+    target.execute = lambda *a, **kw: dict(execute(*a, **kw), token_usage={"complete": True})
+    with pytest.raises(ValueError, match="identity conflicts"):
+        evaluator.evaluate(**dict(request, recover_from=None))
+    assert not target.calls
+    report = evaluator.evaluate(**request)
+    assert report["complete"] and "0" not in target.calls
+    facts = EvaluationRecorder(archive).load(report["evaluation_id"])
+    assert sum(fact.get("item") == source["items"][0] for fact in facts) == 1
+
+
+@pytest.mark.parametrize(
+    "mismatch", ["conditions", "snapshot", "missing", "overlap", "tampered_fact", "tampered_grade"]
+)
+def test_test_recovery_rejects_invalid_source_before_dispatch(incomplete_test, mismatch):
+    from corsi.substrate.evaluation.evaluation_records import EvaluationRecorder
+
+    archive, options, source = incomplete_test
+    evaluator, target, _, _ = setup("test", save=EvaluationRecorder(archive))
+    target.requires_usage = True
+    request = dict(evaluation_id="retry", recover_from=source["evaluation_id"], **options)
+    if mismatch == "conditions":
+        request["seed"] = 55
+    elif mismatch == "snapshot":
+        request["snapshot_id"] = "another-snapshot"
+    elif mismatch == "missing":
+        request["recover_from"] = "missing"
+    elif mismatch == "overlap":
+        request["evaluation_id"] = source["evaluation_id"]
+    elif mismatch == "tampered_fact":
+        refs = archive.evaluation(source["evaluation_id"])["event"]["artifacts"]
+        (archive.directory / refs[0]["path"]).write_text("{}")
+    elif mismatch == "tampered_grade":
+        (archive.directory / "official/grade.json").write_text("{}")
+    with pytest.raises(ValueError, match="[Tt]est recovery|Artifact content changed"):
+        evaluator.evaluate(**request)
+    assert not target.calls
+    assert archive.query(kind="evaluation_recorded")[-1]["event"]["evaluation_id"] == source["evaluation_id"]

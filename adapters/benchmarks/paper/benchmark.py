@@ -20,7 +20,6 @@ import json
 import os
 import threading
 import uuid
-from dataclasses import asdict
 from pathlib import Path
 
 from adapters.benchmarks.paper.document import assemble, includes
@@ -236,10 +235,10 @@ class PaperJudgeBenchmark:
         tasks = []
         for path in sections:
             public = dict(split="train", scope="section", section=path)
-            tasks.append(asdict(Task(f"train:{path}", _identity(public), "train", public)))
+            tasks.append(Task(f"train:{path}", _identity(public), "train", public).to_record())
         for split, role in (("val", "gate"), ("test", "sealed")):
             public = dict(split=role, scope="paper")
-            tasks.append(asdict(Task(f"{role}:paper", _identity(public), split, public)))
+            tasks.append(Task(f"{role}:paper", _identity(public), split, public).to_record())
         grading = cls._grading(config, sections)
         runtime_id = _identity(dict(tasks=tasks, grading=grading))
         return prepared_benchmark(

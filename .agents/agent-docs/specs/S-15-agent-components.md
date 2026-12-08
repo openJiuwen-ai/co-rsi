@@ -100,6 +100,10 @@ Pi 和 DSH 的 Node 构建端先在私有环境的 `artifact-identities/` 写入
 
 agents/registry 显式登记资源声明、种子准备、任务执行器、可选 Worker、环境/资源检查、配置 normalizer 与 task_kinds；`adapters/benchmarks/registry.py` 登记正式 Benchmark 名称、variant、实现、数据提供者与 task_kind。来源、参数与评分协议由具体实现维护。工厂、配置校验、CLI 和正式准备共享登记，不增加动态插件发现或第二套循环。不兼容任务类型在下载或模型执行前拒绝。当前共享桥处理文本 Prompt；非文本任务需另行实现所需 Target/环境契约，登记本身不代表组合验收。
 
+Harness 可注册 `workspace_entry` 接收 Task 底座准备的 Git checkout，也可注册 `workspace_validate` 检查工作区任务使用的候选资源。入口按后端约束执行，返回输出、轨迹、用量、错误和布尔值 `ready_for_result`。只有入口确认工作区就绪时，Task 底座才按执行条件导出补丁。缺少就绪回执或完成状态不一致时，记录执行错误。
+
+后端可登记 `workspace_patch_stop`、`workspace_retry` 和 `workspace_round_interrupted`，分别解释原生补丁停止、可信用量核验后的重试及非交互回合中断。共享 Target 与 Broker 根据注册项调用，调用方继续负责校验用量、容器清理和结果完整性。显式 Git 工作区的停止事件使用 `workspace_stop`，历史事件继续可读。 [Broker 生命周期](S-31-broker-lifecycle.md)
+
 ### 三种资源文件
 
 | 文件 | 契约 |
@@ -183,6 +187,8 @@ Codex 完成回执需要 `turn.completed` 且无 `turn.failed/error`；Pi 需要
 
 `SessionDriver` 提供 `normalize_config`、`run_turn`、`capabilities` 和可选 `implementation_files`。
 Driver 源及额外运行依赖参与摘要绑定；扩展必须是宿主显式配置的可信 Python `adapter.module/name`。
+迁移兼容仅接受已核对的新旧摘要与对应 Driver 绑定。恢复沿用归档中的原绑定和摘要。
+连续会话派发清除继承的仓库补丁任务观测压缩设置。
 仅内置 `jiuwenswarm`，其他 backend 未适配时立即拒绝，禁止退回独立会话。
 
 Jiuwen 使用本规约的 Target 桥的固定 JiuwenSwarm/Core pin、源验证、启动入口和 ProcessRun；
@@ -406,6 +412,10 @@ LiteAgent 资源 profile 使用 text、benchmark-initial 或 benchmark-evolution
 Anthropic 公开 SDK 发行与 CLI 发行物，闭源内核没有受支持的源码 Target。`claude-source` 或给固定 Target 指定源码构建选项时，在准备入口返回明确错误。
 
 ## JiuwenSwarm 统一 Broker Worker 与源码 Target
+
+`agent.target.source_layout` 可选 `entry`、`process-cli`、`harness-behavior` 或 `harness-subtrees`。子树布局从固定上游清单冻结初始 Python 文件和增删改范围，保留两个 Process CLI 入口以及受信 shell 环境、审批模块和同名包路径。构建以基线补齐布局外文件，以同一候选的文件内容和删除状态覆盖布局内的源码。未指定布局时沿用完整项目模式。联合编辑时，候选的系统提示词与 Skill 随源码快照评估。JiuwenSwarm 源码仓库补丁任务使用原生提示 profile。Harness 候选按源码快照准备。注册的 `workspace_entry` 接收 Task 底座已准备的 checkout 和执行时限，按后端策略装配工具与运行目录。[仓库任务及评分规约](S-38-swebench.md)
+
+内置 AHE Optimize 配置 `workspace_rounds` 后，LiteAgent 通过受管 JSON 请求逐轮列出、查找、读取并编辑 Scope 内的临时候选。每轮调用单独计量，下一轮只带有界工具结果与进度。Optimize 在收到有效清单后提交候选文件，未完成的编辑留在临时状态。选用原生编辑入口时仍按 Worker 的编辑预算执行。
 
 原生 runner 从剩余截止时间和原生运行预算取较小值作为模型超时，首片段与空闲时限按该值的 0.9 和 0.8 计算。输出层将相邻兼容文本片段有界合并，仍由进程输出硬限约束整个协议流。前者处理未及时到达的片段，后者处理实际写入量。两类故障的具体证据分别见[相关设计](../designs/D-20261125-harness-integration/design.md)和[原生响应信封与正文语义的适配边界](../notes/N-20261119-component-diagnosis-envelope.md)。
 

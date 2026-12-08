@@ -7,6 +7,7 @@ id: S-27-reports-and-progress
 modules:
 - run-views
 files:
+- src/corsi/views/reporting.py
 - src/corsi/views/publication.py
 - src/corsi/views/progress.py
 - src/corsi/views/comparison.py
@@ -22,6 +23,8 @@ files:
 `report --output DIR` 展示准备／运行状态、停止原因、版本、尝试、评估引用与指标，以及累计用量。未结束的尝试和失败记录一并保留。已登记但没有正式报告的手动评估显示为 `pending`，不据此推断进程存活。失败计分、覆盖率和提醒分别展示，不为缺失数据推算分数。
 
 读取期间只呈现已提交事实。若末尾存在无法解析的尾行，返回完整前缀并标明不完整及位置；中间损坏或完整记录不符合契约时失败。报告不执行修复。输出 JSON 为对象，终端摘要包含上述结果的可读表示。
+
+运行摘要读取所需的运行身份、预算、终态和评估字段。已提交的调用输入与完整逐题轨迹继续通过归档引用访问，摘要构造仅保留计数、结果与失败标签。
 
 ## 实验报告与比较
 

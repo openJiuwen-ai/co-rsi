@@ -18,6 +18,7 @@ from corsi.compatibility import renamed_keywords
 from corsi.contracts.models import validate_relative_path
 from corsi.substrate.configuration import text
 from corsi.substrate.metering.external_usage import usage_is_complete
+from corsi.substrate.telemetry.log_redaction import redact
 
 
 class AgentClient:
@@ -88,6 +89,11 @@ class AgentClient:
         # CLI API. Keep it outside this Worker's active asyncio event loop.
         llm = await asyncio.to_thread(native_llm, config)
         scope_options = dict(scope=scope) if scope is not None else {}
+        if operation == "workspace_turn":
+            from adapters.workers.liteagent import workspace_turn
+
+            result = await asyncio.to_thread(workspace_turn, llm, config["timeout"], instruction)
+            return redact(result, [llm.get("api_key"), llm.get("base_url")])
         if config.get("upstream_stream") and not config.get("container_image") and config["backend"] != "liteagent":
             from corsi.adapters.workers.streaming import worker_gateway
 
@@ -118,7 +124,6 @@ class AgentClient:
             # The loopback context has now settled already-dispatched requests.
             # Never substitute the native summary, including on cancellation.
             from corsi.substrate.metering.external_usage import collect_usage
-            from corsi.substrate.telemetry.log_redaction import redact
 
             usage = collect_usage(audit["records"])
             executed = bool(result["records"]) and all(
@@ -155,6 +160,8 @@ class AgentClient:
             options = native_options(config)
             if "worker_execution" in config:
                 options["worker_execution"] = config["worker_execution"]
+            if backend == "liteagent" and "edit_max_turns" in config:
+                options["scoped_edits"] = True
             worker = create_worker(llm, backend, **options)
         output, changed, error, cancelled = "", {}, None, None
         try:

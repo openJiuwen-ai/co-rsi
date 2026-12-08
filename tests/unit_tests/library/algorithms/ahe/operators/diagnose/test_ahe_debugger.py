@@ -57,7 +57,30 @@ def test_large_rollouts_keep_failure_details_and_debugger_overview(monkeypatch):
     rollout = dict(
         items=[
             dict(task_id="a-success", scores=dict(score=1), trace="large trace " * 30000),
-            dict(task_id="z-failure", scores=dict(score=0), answer="wrong answer"),
+            dict(
+                task_id="z-failure",
+                status="graded",
+                repetition=0,
+                scores=dict(score=0),
+                answer="wrong answer",
+                calls=[
+                    dict(
+                        stage="execute",
+                        result=dict(
+                            status="completed",
+                            output=dict(
+                                answer="wrong answer",
+                                trace=[
+                                    dict(
+                                        type="upstream_record",
+                                        record=dict(event_type="chat.final", payload=dict(content="wrong answer")),
+                                    )
+                                ],
+                            ),
+                        ),
+                    )
+                ],
+            ),
         ]
     )
     report = AHEDebugger().diagnose(SimpleNamespace(snapshot_id="parent"), rollout, ctx)
@@ -67,7 +90,11 @@ def test_large_rollouts_keep_failure_details_and_debugger_overview(monkeypatch):
     assert evidence["agent_debugger_overview"] == "Investigate core loop termination"
     assert evidence["agent_debugger_reports"]["z-failure"] == "Task diagnosis"
     assert list(evidence["rollouts"])[0] == "z-failure"
-    assert evidence["rollouts"]["z-failure"]["items"][0]["answer"] == "wrong answer"
+    assert evidence["answer_path_examples"]["z-failure"] == dict(
+        scored_answers=[dict(repetition=0, answer="wrong answer")],
+        observed_answer_event_fields={"chat.final": ["content"]},
+    )
+    assert calls[0][1]["observed_answer_event_fields"] == {"chat.final": ["content"]}
     assert calls[0][1]["task_id"] == "z-failure"
     assert records["ahe-evidence"]["rollouts"]["a-success"]["items"][0]["trace"] == rollout["items"][0]["trace"]
 

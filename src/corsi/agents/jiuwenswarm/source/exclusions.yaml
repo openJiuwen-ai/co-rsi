@@ -1,0 +1,7 @@
+code:
+  # Keep executable discovery and approval interpretation in the fixed baseline.
+  # A Python package with the same import name can shadow a protected module.
+  - sources/jiuwenswarm/jiuwenswarm/agents/harness/common/prompt/shell_environment.py
+  - sources/jiuwenswarm/jiuwenswarm/agents/harness/common/prompt/shell_environment/**
+  - sources/jiuwenswarm/jiuwenswarm/agents/harness/code/prompt/plan_approval.py
+  - sources/jiuwenswarm/jiuwenswarm/agents/harness/code/prompt/plan_approval/**

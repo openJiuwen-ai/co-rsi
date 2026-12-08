@@ -11,11 +11,19 @@ import tarfile
 import tempfile
 import threading
 import time
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from corsi.agents.jiuwenswarm import environment as fixed_environment
 from corsi.agents.jiuwenswarm import release_identity
-from corsi.agents.jiuwenswarm.source import CORE_FILE
+from corsi.agents.jiuwenswarm.source import (
+    CORE_FILE,
+    IO_FILE,
+    SOURCE_ROOT,
+    _python_source,
+    source_paths,
+    subtree_guard,
+    subtree_layout,
+)
 from corsi.agents.project_source import file_identity
 from corsi.agents.source_artifact import sha256_file
 from corsi.substrate.json_io import load_json_strict, write_json_atomic
@@ -38,7 +46,7 @@ def tree_identity(root):
 
 
 def _definition():
-    return dict(release=release_identity(), packaging="1")
+    return dict(release=release_identity(), packaging="2")
 
 
 def baseline_files(root, identity):
@@ -66,27 +74,14 @@ def load_environment(directory):
         # Preserve the original environment value used in existing artifact keys.
         previous_packaging = "3b2a8e90d639bb552f0ec93c14c8b11ed75202dce57e48c4a2cd3666435a4f13"
         previous_release = definition.get("release", {})
-        from .. import (
-            baseline_runtime_identity,
-            pre_codecheck_runtime_identity,
-            pre_relocation_runtime_identity,
-            pre_rename_runtime_identity,
-            pre_ruff_runtime_identity,
-        )
-        from . import project_runtime_identity
+        from .. import archived_runtime_identities, pre_workspace_runtime_identity
 
-        supported_releases = (
-            pre_ruff_runtime_identity(),
-            pre_relocation_runtime_identity(),
-            pre_codecheck_runtime_identity(),
-            project_runtime_identity(),
-            pre_rename_runtime_identity(),
-            baseline_runtime_identity(),
-        )
-        supported = [
+        supported = [dict(release=pre_workspace_runtime_identity(), packaging="1")]
+        supported.extend(
             dict(release=release, packaging=release["runtime_files"]["source/build.py"])
-            for release in supported_releases
-        ]
+            for release in archived_runtime_identities()
+            if "runtime_files" in release
+        )
         if definition not in supported and (
             definition.get("packaging") != previous_packaging
             or any(
@@ -137,7 +132,7 @@ def setup_environment(directory, *, source_cache=None, offline=False, cancelled=
                 origin = source / relative
                 if origin.is_symlink() or not origin.is_file() or not origin.resolve().is_relative_to(source.resolve()):
                     raise ValueError("Source baseline requires tracked regular files")
-                target = stage / "sources/jiuwenswarm" / relative
+                target = stage / SOURCE_ROOT / relative
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(origin, target)
             files = tree_identity(stage)
@@ -154,17 +149,50 @@ def setup_environment(directory, *, source_cache=None, offline=False, cancelled=
         return dict(identity, directory=str(root))
 
 
+def _layout_overlays(directory, identity, overrides):
+    paths = set(source_paths(identity))
+    layout = subtree_layout(identity)
+    expected = baseline_files(directory, identity)
+    if layout is None:
+        if set(overrides) != paths:
+            raise ValueError("JiuwenSwarm source candidate differs from its declared layout")
+    else:
+        guard = subtree_guard(layout)
+        if (
+            paths != {path for path in expected if _python_source(path, guard)}
+            or not {CORE_FILE, IO_FILE} <= overrides.keys()
+            or any(not _python_source(path, guard) for path in overrides)
+        ):
+            raise ValueError("JiuwenSwarm source candidate differs from its frozen subtree layout")
+        for path in paths - overrides.keys():
+            del expected[path]
+    for path, data in overrides.items():
+        if (layout is None and path not in expected) or not isinstance(data, bytes):
+            raise ValueError(f"Invalid JiuwenSwarm source candidate: {path}")
+        body = data.decode("utf-8")
+        if (layout is None or path in (CORE_FILE, IO_FILE)) and not body.strip():
+            raise ValueError(f"Invalid JiuwenSwarm source candidate: {path}")
+        expected[path] = dict(expected.get(path, {"executable": False}), sha256=hashlib.sha256(data).hexdigest())
+    if layout is not None and any(
+        parent.as_posix() in expected for path in expected for parent in PurePosixPath(path).parents
+    ):
+        raise ValueError("JiuwenSwarm source candidate contains conflicting file and directory paths")
+    return expected, overrides
+
+
 def _candidate(directory, identity, content, deadline, cancelled):
     if os.name != "posix":
         raise ValueError("JiuwenSwarm source publication requires Linux/POSIX")
     import fcntl
 
-    baseline_identity = {key: value for key, value in identity.items() if key != "task_image"}
+    baseline_identity = {key: value for key, value in identity.items() if key not in ("task_image", "source_layout")}
     if load_environment(directory) != baseline_identity:
         raise ValueError("Frozen JiuwenSwarm source environment changed")
     if not isinstance(identity.get("task_image"), str) or not identity["task_image"]:
         raise ValueError("JiuwenSwarm source candidate requires a frozen Task image")
-    if isinstance(content, bytes):
+    if "source_layout" in identity and isinstance(content, dict):
+        expected, overlays = _layout_overlays(directory, identity, content)
+    elif isinstance(content, bytes):
         if not content.decode("utf-8").strip():
             raise ValueError("JiuwenSwarm source candidate is empty")
         expected = baseline_files(directory, identity)

@@ -75,6 +75,8 @@ def operator_module(module, name):
         return f"library.domains.paper.paper_{stage}"
     if tail == "experience.summary":
         return "library.common.experience.summary"
+    if basename in ("paired_component_rca", "trace_comparison", "swebench_ahe", "jiuwenswarm_source_prompt_guard"):
+        return f"library.domains.swebench.operators.{tail}"
     if basename == "population_admission_gate":
         return f"library.algorithms.gepa.operators.{tail}"
     for algorithm in ("ace", "ahe", "gepa", "rrsi"):

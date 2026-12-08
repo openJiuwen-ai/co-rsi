@@ -6,6 +6,7 @@ import json
 import pytest
 
 from library.common.operators.diagnose.component_rca import ComponentDiagnose
+from library.domains.swebench.operators.diagnose.paired_component_rca import PairedComponentDiagnose
 from tests.unit_tests.library.common.operators.component_workspace import config, workspace
 from tests.unit_tests.library.common.operators.resource_responses import Model, context
 
@@ -83,3 +84,41 @@ def test_native_errors_are_rejected_before_a_parses_text(tmp_path, fault):
             dict(split="train", snapshot_id=root.snapshot_id, items=[]),
             context(BadModel(), {}),
         )
+
+
+def test_paired_diagnosis_binds_reference_to_train_identity(tmp_path):
+    store, root, scope = workspace(tmp_path)
+    settings = config()
+    reference = dict(
+        task_id="train-1",
+        content_id="train-content",
+        repetition=0,
+        resolved=1,
+        events=[dict(event="tool_result", tool="REFERENCE_TOOL")],
+    )
+    settings["reference"] = dict(
+        run_id="dsh-run",
+        snapshot_id="dsh-snapshot",
+        evaluation_id="scored",
+        items=[
+            reference,
+            dict(reference, task_id="held-out", content_id="held-out", events=[dict(tool="HELD_OUT_TOOL")]),
+        ],
+    )
+    report = dict(
+        split="train",
+        snapshot_id=root.snapshot_id,
+        conditions=dict(tasks=[["train-1", "train-content"]]),
+        items=[dict(task_id="train-1", repetition=0, status="graded", scores={"resolved": 0}, calls=[])],
+    )
+    model, recorded = Model(['{"summary":"Compared Train observations","findings":[]}']), {}
+    diagnose = PairedComponentDiagnose(**settings)
+    diagnose.diagnose(store.view(root, scope), report, context(model, recorded))
+    sent = json.dumps(model.requests)
+    assert "REFERENCE_TOOL" in sent and "HELD_OUT_TOOL" not in sent
+    assert recorded["paired-reference"]["items"] == [
+        dict(task_id="train-1", repetition=0, content_id="train-content", resolved=1),
+    ]
+    report["conditions"]["tasks"] = [["train-1", "different-content"]]
+    with pytest.raises(ValueError, match="mismatched reference"):
+        diagnose.diagnose(store.view(root, scope), report, context(model, recorded))

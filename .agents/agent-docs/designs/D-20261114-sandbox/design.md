@@ -112,6 +112,8 @@ sequenceDiagram
 
 客户端仅对有限的幂等读取/删除操作重试；详情见 [S-31](../../specs/S-31-broker-lifecycle.md)。Experiment Broker 的流结算保持原回答 deadline，额外的结算窗口只回收已有请求事实，不接受迟到答案或新增请求。
 
+如果连接拒绝后，原 Broker 对该执行返回从未创建资源的清理墓碑，客户端将未准入事实和空模型账单保存在回执。受管评估核对 Worker 退出及全部作用域证据，并保留已准入作用域的完整账单，再按原预算重新派发 Target。
+
 ## 5. 契约、依据与验证
 
 - [S-28 执行档位与载荷](../../specs/S-28-profiles-and-payloads.md)：公开入口、信任边界和载荷限制。

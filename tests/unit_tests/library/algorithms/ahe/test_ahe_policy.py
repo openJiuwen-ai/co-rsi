@@ -111,3 +111,50 @@ def test_primary_direction_threshold_uses_committed_score(monkeypatch, direction
     reason = "max_steps" if threshold_case == "unmet" else "target_score"
     runtime.promote.assert_called_once_with(selected, key="ahe:promotion")
     runtime.finish_selected.assert_called_once_with(reason, [selected], selected)
+
+
+@pytest.mark.parametrize("middle_val,selected", [(0.8, "middle"), (0.5, "root")])
+def test_ahe_validation_selection_can_choose_middle_or_initial(monkeypatch, middle_val, selected):
+    rt = Mock()
+    rt.config = {"primary_metric": "score"}
+    rt.import_round.return_value = (0, None)
+    rt.rounds.return_value = iter(range(2))
+    rt.stop_reason.return_value = None
+    rt.load_record.return_value = None
+    conditions = {"metrics": {"score": {"direction": "maximize"}}}
+
+    def report(version, score, complete=True):
+        return dict(evaluation_id=version, complete=complete, metrics={"score": score}, conditions=conditions)
+
+    rt.evaluate.side_effect = [
+        report("train", 0.2),
+        report("root-val", 0.5),
+        report("middle-val", middle_val),
+        report("last-val", 0.4),
+    ]
+    monkeypatch.setattr(
+        orchestrator,
+        "_step",
+        Mock(
+            side_effect=[
+                ("middle", report("middle-train", 0.4), None, []),
+                ("last", report("last-train", 0.6), None, []),
+            ]
+        ),
+    )
+    orchestrator.AHEOrchestrator().run(
+        SimpleNamespace(
+            runtime=rt,
+            root="root",
+            config={"max_steps": 2, "target_score": 1, "select_on_validation": True},
+        )
+    )
+    rt.promote.assert_called_once_with(selected, key="ahe:promotion")
+    rt.finish_selected.assert_called_once_with("max_steps", ["root", "middle", "last"], selected)
+    key, selection = rt.record.call_args.args
+    assert [entry["snapshot_id"] for entry in selection["ranking"]][0] == selected
+    rt.load_record.return_value = selection
+    rt.evaluate.reset_mock()
+    assert orchestrator._select_on_validation(rt, ["root", "middle", "last"], "score") == selected
+    rt.load_record.assert_called_with(key)
+    rt.evaluate.assert_not_called()

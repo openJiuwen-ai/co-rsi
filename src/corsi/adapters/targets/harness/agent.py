@@ -11,9 +11,16 @@ from tempfile import TemporaryDirectory
 
 from corsi.adapters.shared.backends import create_target
 from corsi.adapters.shared.harness_options import native_llm, native_options, normalize_native
-from corsi.contracts.benchmark import AdapterError
+from corsi.contracts.benchmark import AdapterError, execution_spec, validate_execution_input
 from corsi.substrate.configuration import number, text
 from corsi.substrate.metering.external_usage import collect_usage, usage_is_complete
+from corsi.substrate.sandbox.task_workspace import (
+    EXECUTION_CONTEXT,
+    LEGACY_WORKSPACE,
+    PATCH_RESULT,
+    WORKSPACE_CONTEXT,
+    validate_workspace_harness,
+)
 from corsi.substrate.storage.archive import Archive
 from corsi.substrate.storage.snapshot_store import FileRules, SnapshotStore
 from corsi.substrate.telemetry.log_redaction import redact
@@ -32,8 +39,12 @@ class _TaskArtifacts:
         prefix = "agent-outputs/"
         if not relative.startswith(prefix):
             raise ValueError("Task artifacts must stay in agent-outputs")
-        reference = self.archive.write_json_artifact(relative[len(prefix):], content)
+        reference = self.archive.write_json_artifact(relative.removeprefix(prefix), content)
         return dict(reference, path=prefix + reference["path"])
+
+    def write_patch(self, name, data):
+        reference = self.archive.write_artifact(f"{name}.patch", data)
+        return dict(reference, path="agent-outputs/" + reference["path"])
 
 
 class AgentTarget:
@@ -66,13 +77,27 @@ class AgentTarget:
         return value
 
     @classmethod
+    def validate_execution_spec(cls, config, spec):
+        if "workspace" in spec:
+            from corsi.agents.registry import harness
+
+            validate_workspace_harness(harness(config.get("backend", "liteagent")))
+            if not config.get("container_image"):
+                raise ValueError("Git workspace execution requires a Broker Task image")
+
+    @classmethod
     def from_runtime(cls, config, runtime):
-        return cls(runtime["directory"], runtime["run_id"], cls.normalize_config(config, base_dir=None))
+        target = cls(runtime["directory"], runtime["run_id"], config)
+        conditions = runtime.get("conditions", {})
+        cls.validate_execution_spec(target.config, execution_spec(conditions))
+        target.execution.update(conditions)
+        return target
 
     def __init__(self, directory, run_id, config):
         self.directory, self.run_id = Path(directory), run_id
         self.config = self.normalize_config(config, base_dir=None)
         self.execution_timeout = self.config["timeout"]
+        self.execution = {}
 
     def execute(self, snapshot_id, task, *, timeout):
         return self.execute_with_recovery(snapshot_id, task, timeout=timeout, previous_failures=[])
@@ -98,7 +123,7 @@ class AgentTarget:
         snapshot = store.load(snapshot_id)
         archive = _TaskArtifacts(self.directory, self.run_id)
         adapter = self._adapter(llm, timeout)
-        return self._execute(adapter, store, snapshot, archive, task, prompt, llm)
+        return self._execute(adapter, store, snapshot, archive, task, prompt, llm, previous_failures)
 
     def _model_config(self):
         return native_llm(self.config)
@@ -158,20 +183,33 @@ class AgentTarget:
             deadline=float(os.environ.get("CORSI_EXECUTION_DEADLINE", "inf")),
         )
 
-    def _execute(self, adapter, store, snapshot, archive, task, prompt, llm):
+    def _execute(self, adapter, store, snapshot, archive, task, prompt, llm, previous_failures):
         snapshot_id = snapshot.snapshot_id
         started = time.monotonic()
         cancelled = None
+        patch_artifact = None
         with (
             store.materialize(snapshot) as resources,
             TemporaryDirectory(prefix="corsi-agent-task-") as working,
         ):
+            context = self._task_context(task, snapshot_id)
+            conditions = getattr(self, "execution", {})
+            spec = execution_spec(conditions)
+            workspace = validate_execution_input(spec, getattr(task, "execution_input", None))
+            explicit_workspace = workspace is not None
+            if explicit_workspace:
+                context[EXECUTION_CONTEXT] = spec
+            elif not {"workspace", "result"} & conditions.keys():
+                workspace = task.public_input.get(LEGACY_WORKSPACE)
+            if workspace is not None:
+                context[WORKSPACE_CONTEXT] = workspace
+            collect_patch = workspace is not None and (not explicit_workspace or spec["result"]["kind"] == "git_patch")
             try:
                 result = adapter.run_task(
                     resources,
                     prompt,
                     working,
-                    ctx=self._task_context(task, snapshot_id),
+                    ctx=context,
                 )
             except asyncio.CancelledError as exc:
                 cancelled = exc
@@ -180,7 +218,17 @@ class AgentTarget:
                     raise
             answer, trace, usage, error = result
             complete = cancelled is None and usage_is_complete(usage)
-            kind = classify_failure(error, trace)
+            patch = context.get(PATCH_RESULT)
+            patch_text = context.get("model_patch")
+            if explicit_workspace and collect_patch:
+                if isinstance(patch, bytes):
+                    try:
+                        patch_text = patch.decode("utf-8")
+                    except UnicodeDecodeError:
+                        patch_text = None
+                elif error is None:
+                    error = "Target did not return the declared Git patch"
+            kind = self._failure_kind(error, trace, workspace=workspace, usage_complete=complete)
             evidence = redact(
                 dict(
                     snapshot_id=snapshot_id,
@@ -195,13 +243,18 @@ class AgentTarget:
                     error=error,
                     failure_kind=kind,
                     request_max_tokens=llm["max_tokens"],
+                    **({"model_patch": patch_text} if collect_patch and patch_text is not None else {}),
                 ),
                 [llm["api_key"], llm["base_url"]],
             )
             if cancelled is None and not error and not complete:
                 if self._recovered_gateway_timeout(answer, trace, usage):
                     evidence["recovered_gateway_timeout"] = True
-            artifact = archive.write_json_artifact(f"agent-outputs/{uuid.uuid4().hex}.json", evidence)
+            output_id = uuid.uuid4().hex
+            artifact = archive.write_json_artifact(f"agent-outputs/{output_id}.json", evidence)
+            if explicit_workspace and collect_patch:
+                if complete and error is None:
+                    patch_artifact = archive.write_patch(output_id, patch)
         missing_required_usage = self.requires_usage and not complete and not self.allows_incomplete_usage(evidence)
         facts = dict(
             status="completed" if not error and not missing_required_usage else "failed",
@@ -217,6 +270,9 @@ class AgentTarget:
                 call_count=usage.llm_calls,
             ),
         )
+        if patch_artifact is not None:
+            facts["artifacts"].append(patch_artifact)
+            facts["result_artifacts"] = {"git_patch": patch_artifact}
         if cancelled is not None:
             raise AdapterError(
                 "Agent cancelled; external usage incomplete",
@@ -227,17 +283,35 @@ class AgentTarget:
         if error or missing_required_usage:
             # Target completeness is independent of the metering source.
             ordinary = self.allow_failure_scores and kind != "configuration"
-            retryable = ordinary and (
-                kind == "transient"
-                or (
-                    kind == "output_limit"
-                    and llm["max_tokens"] < (self.config["max_retry_tokens"] or self.config["max_tokens"])
+            settled_transport = (
+                workspace is not None
+                and kind == "transient"
+                and any(row.get("type") == "task_container" and row.get("removed") is True for row in trace)
+            )
+            retryable = (
+                settled_transport
+                or ordinary
+                and (
+                    kind == "transient"
+                    or (
+                        kind == "output_limit"
+                        and llm["max_tokens"] < (self.config["max_retry_tokens"] or self.config["max_tokens"])
+                    )
                 )
             )
+            wait = 0
+            if settled_transport:
+                # Give the route time to recover before spending another clean
+                # execution slot. The evaluator persists and bounds this wait.
+                transient_failures = sum(
+                    (failure.get("output") or {}).get("failure_kind") == "transient" for failure in previous_failures
+                )
+                wait = (15, 45, 120)[min(transient_failures, 2)]
             raise AdapterError(
                 error or "Agent external usage incomplete",
-                fatal=not ordinary,
+                fatal=not (ordinary or settled_transport),
                 retryable=retryable,
+                wait=wait,
                 facts=facts,
             )
         invalid_answer = "Agent answer or token counters are invalid"
@@ -249,14 +323,34 @@ class AgentTarget:
             or usage.total_tokens != usage.prompt_tokens + usage.completion_tokens
         ):
             raise AdapterError(invalid_answer, fatal=True, facts=facts)
-        facts["answer"] = evidence["answer"]
+        # Repository patch tasks grade the structured payload and its evidence.
+        if not collect_patch:
+            facts["answer"] = evidence["answer"]
         return facts
 
+    def _failure_kind(self, error, trace, *, workspace, usage_complete):
+        if not error or workspace is None:
+            return classify_failure(error, trace)
+        from corsi.agents.registry import harness, resolve
 
-def classify_failure(error, trace):
+        selected = harness(self.config["backend"])
+        interrupted = resolve(selected.workspace_round_interrupted) if selected.workspace_round_interrupted else None
+        kind = classify_failure(error, trace, scoreable_workspace=True, workspace_round_interrupted=interrupted)
+        if selected.workspace_retry and resolve(selected.workspace_retry)(error, trace, usage_complete=usage_complete):
+            return "transient"
+        return kind
+
+
+def classify_failure(error, trace, *, scoreable_workspace=False, workspace_round_interrupted=None):
     if not error:
         return None
     if error.startswith("TaskContainerTimeout:"):
+        return "execution"
+    if any(
+        row.get("type") == "trusted_model_gateway"
+        and "Messages request violated gateway policy" in row.get("violations", ())
+        for row in trace
+    ):
         return "execution"
     calls = [row for row in trace if row.get("type") == "model_usage"]
     last = calls[-1] if calls else {}
@@ -269,10 +363,30 @@ def classify_failure(error, trace):
     ):
         return "filtered"
     status = last.get("status_code")
-    if status in (400, 401, 402, 403, 404, 422):
+    if status in (400, 401, 402, 403, 404, 422) or (
+        scoreable_workspace and last.get("network_error_type") == "tls_certificate"
+    ):
         return "configuration"
-    if status == 429 or (type(status) is int and status >= 500):
+    gateway_stage, gateway_kind = last.get("error_stage"), last.get("error_kind")
+    interrupted_request = (
+        status is None
+        and gateway_stage in ("request", "response_headers")
+        and gateway_kind in ("timeout", "transport", "http_protocol")
+    )
+    interrupted_response = (
+        status == 200
+        and gateway_stage in ("response_body", "response_stream")
+        and gateway_kind in ("timeout", "transport", "http_protocol")
+    )
+    invalid_stream = (
+        status == 200 and gateway_stage == "response_stream" and gateway_kind in ("invalid_json", "invalid_response")
+    )
+    if status == 429 or (isinstance(status, int) and status >= 500):
         return "transient"
+    interrupted = interrupted_request or interrupted_response or invalid_stream
+    if scoreable_workspace:
+        if interrupted or workspace_round_interrupted and workspace_round_interrupted(error, trace, last):
+            return "transient"
     if last.get("error_type") in (
         "APITimeoutError",
         "APIConnectionError",

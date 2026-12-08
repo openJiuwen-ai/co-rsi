@@ -16,6 +16,7 @@ from corsi.substrate.reporting import read_report
 from corsi.substrate.storage.snapshot_store import FileRules, SnapshotStore
 from tests.support.paths import PROJECT
 from tests.support.recipe_components import Target as BaseTarget
+from tests.system_tests.library.algorithms.ahe.two_train_tasks import Benchmark
 
 
 class RoundCommitted(Exception):
@@ -416,3 +417,314 @@ class RecoveryTarget(BaseTarget):
         with (directory / "target-calls.jsonl").open("a", encoding="utf-8") as stream:
             stream.write(json.dumps(dict(snapshot=snapshot_id, split=task.split, score=score)) + "\n")
         return dict(status="completed", output=score, elapsed=0.01)
+
+
+@pytest.mark.usefixtures("direct_evaluation")
+@pytest.mark.parametrize(
+    "direction,baseline,candidate",
+    [
+        ("maximize", 1, 2),
+        ("minimize", 2, 1),
+    ],
+)
+def test_ahe_selects_committed_candidate_on_validation(
+    recipe_config,
+    tmp_path,
+    direction,
+    baseline,
+    candidate,
+):
+    config = recipe_config
+    maximize = direction == "maximize"
+    target_score = 1.1 if maximize else 0.4
+    source = tmp_path / config["target"]["source"]
+    (source / "solver.py").write_text(f"def solve():\n    return {baseline}\n")
+    overlay = yaml.safe_load((PROJECT / "library/algorithms/ahe/recipe.yaml").read_text())
+    config["orchestrator"] = overlay["orchestrator"]
+    config["orchestrator"]["config"].update(
+        max_steps=1, target_score=target_score, use_debugger=False, select_on_validation=True
+    )
+    config["target"]["adapter"] = dict(module=__name__, name="ValidationTarget")
+    config["evaluation"]["benchmark"].update(module=__name__, name="Benchmark" if maximize else "MinimizeBenchmark")
+    manifest = dict(
+        failure_evidence=["Train feedback"],
+        root_cause="Existing rule",
+        targeted_fix="New rule",
+        changes=[dict(path="solver.py", fix_tasks=[], risk_tasks=[])],
+    )
+    script = tmp_path / "edit.py"
+    solver_text = f"def solve():\n    return {candidate}\n"
+    script.write_text(
+        "from pathlib import Path\nimport sys\n"
+        f"(Path(sys.argv[1]) / 'solver.py').write_text({solver_text!r})\n"
+        f"print({'<MANIFEST>' + json.dumps(manifest) + '</MANIFEST>'!r})\n"
+    )
+    config["orchestrator"]["operators"]["optimize"]["config"]["agent"] = dict(
+        backend="command",
+        command=sys.executable,
+        args=[str(script), "{workspace}", "{prompt_file}"],
+    )
+    directory = tmp_path / "run"
+    with create_run(normalize_recipe(config, base_dir=tmp_path), run_dir=directory) as run:
+        result = run.run()
+        assert result["reason"] == "max_steps"
+        assert result["selected_version"] == run.root_id
+        assert run.version_state()["current_version"] != run.root_id
+        selection = run._kernel.journal.get("ahe:validation-selection")
+        assert selection["selected_version"] == run.root_id
+        assert len(selection["ranking"]) == 2
+    report = read_report(directory)
+    assert len(report["attempts"]) == 1
+    assert len(report["evaluations"]) == 4
+    assert len((directory / "target-calls.jsonl").read_text().splitlines()) == 4
+    assert report["call_artifacts"]["attempt-0:gate"]
+
+
+@pytest.mark.usefixtures("direct_evaluation")
+@pytest.mark.parametrize("changes", [[], [{"path": "other.py"}]])
+@pytest.mark.parametrize("source_guard", [True, False])
+def test_ahe_rejects_manifest_mismatch_before_candidate_train(recipe_config, tmp_path, changes, source_guard):
+    overlay = yaml.safe_load((PROJECT / "library/algorithms/ahe/recipe.yaml").read_text())
+    recipe_config["orchestrator"] = orchestrator = overlay["orchestrator"]
+    orchestrator["config"].update(max_steps=1, target_score=2.0, use_debugger=False)
+    orchestrator["operators"]["filter"] = (
+        dict(
+            module="library.domains.swebench.operators.filter.jiuwenswarm_source_prompt_guard",
+            name="JiuwenSourcePromptGuard",
+        )
+        if source_guard
+        else dict(use="resource_guard")
+    )
+    recipe_config["target"]["adapter"] = dict(module=__name__, name="RecoveryTarget")
+    recipe_config["evaluation"]["benchmark"].update(module=__name__, name="Benchmark")
+    manifest = dict(
+        failure_evidence=["Train feedback"],
+        root_cause="Existing rule",
+        targeted_fix="New rule",
+        changes=changes,
+    )
+    script = tmp_path / "edit.py"
+    script.write_text(
+        "from pathlib import Path\nimport sys\n"
+        "(Path(sys.argv[1]) / 'solver.py').write_text('def solve():\\n    return 2\\n')\n"
+        f"print({json.dumps(manifest)!r})\n"
+    )
+    orchestrator["operators"]["optimize"]["config"]["agent"] = dict(
+        backend="command",
+        command=sys.executable,
+        args=[str(script), "{workspace}", "{prompt_file}"],
+    )
+    directory = tmp_path / "run"
+    with create_run(normalize_recipe(recipe_config, base_dir=tmp_path), run_dir=directory) as run:
+        result = run.run()
+        (rejected,) = run.candidates(status="rejected_filter")
+        assert rejected["snapshot_id"] != run.root_id
+        assert result["selected_version"] == run.root_id
+    report = read_report(directory)
+    assert [row["evaluation_id"] for row in report["evaluations"]] == ["ahe:baseline"]
+    assert len((directory / "target-calls.jsonl").read_text().splitlines()) == 2
+
+
+@pytest.mark.usefixtures("local_component_checks")
+def test_ahe_recovers_final_candidate_validation_before_selecting(recipe_config, tmp_path):
+    from corsi.substrate.evaluation.evaluation_records import EvaluationRecorder
+
+    overlay = yaml.safe_load((PROJECT / "library/algorithms/ahe/recipe.yaml").read_text())
+    recipe_config["orchestrator"] = orchestrator = overlay["orchestrator"]
+    orchestrator["config"].update(
+        max_steps=2,
+        target_score=2.0,
+        use_debugger=False,
+        select_on_validation=True,
+    )
+    recipe_config["target"]["adapter"] = dict(module=__name__, name="RecoveryValidationTarget")
+    recipe_config["evaluation"]["benchmark"].update(module=__name__, name="RecoveryValidationBenchmark")
+    manifest = dict(
+        failure_evidence=["Train feedback"],
+        root_cause="Existing rule",
+        targeted_fix="New rule",
+        changes=[dict(path="solver.py", fix_tasks=[], risk_tasks=[])],
+    )
+    script = tmp_path / "edit.py"
+    script.write_text(
+        "from pathlib import Path\nimport sys\n"
+        "path = Path(sys.argv[1]) / 'solver.py'\n"
+        "value = int(path.read_text().split('return ')[-1]) + 1\n"
+        "path.write_text(f'def solve():\\n    return {value}\\n')\n"
+        f"print({json.dumps(manifest)!r})\n"
+    )
+    orchestrator["operators"]["optimize"]["config"]["agent"] = dict(
+        backend="command",
+        command=sys.executable,
+        args=[str(script), "{workspace}", "{prompt_file}"],
+    )
+    directory = tmp_path / "run"
+    train_calls = directory / "target-calls.jsonl"
+    validation_calls = directory / "validation-calls.jsonl"
+    with create_run(normalize_recipe(recipe_config, base_dir=tmp_path), run_dir=directory) as run:
+        with pytest.raises(RuntimeError, match="facility failed: ahe:validation:"):
+            run.run()
+        archive = run._kernel.archive
+        root = run.root_id
+        first, next_candidate = [row["snapshot_id"] for row in run.candidates(status="updated")]
+        assert run.version_state()["selected_version"] is None
+        assert run._kernel.journal.get("ahe:validation-selection") is None
+        root_id = "ahe:validation:root"
+        source = f"ahe:validation:{first}"
+        destination = f"{source}:recovery:1"
+        other_id = f"ahe:validation:{next_candidate}"
+        root_event = archive.evaluation(root_id)
+        source_event = archive.evaluation(source)
+        assert root_event["event"]["metadata"]["complete"] is True
+        assert archive.evaluation(other_id) is None
+        original = EvaluationRecorder(archive).load(source)
+        assert [i["status"] for i in original[-1]["report"]["items"]] == ["graded", "error"]
+    before_validation = validation_calls.read_text().splitlines()
+    before_train = train_calls.read_bytes()
+    assert [json.loads(line) for line in before_validation] == [
+        [root, "val-0"],
+        [root, "val-1"],
+        [first, "val-0"],
+        [first, "val-1"],
+    ]
+
+    with resume_run(directory) as run:
+        with pytest.raises(ValueError, match="committed incomplete AHE selection evaluation"):
+            run.run(recover_ahe_validation=(root_id, f"{root_id}:recovery:1"))
+        assert validation_calls.read_text().splitlines() == before_validation
+        assert run._kernel.archive.evaluation(f"{root_id}:recovery:1") is None
+    (directory / "allow-validation-retry").touch()
+
+    with resume_run(directory) as run:
+        result = run.run(recover_ahe_validation=(source, destination))
+        archive = run._kernel.archive
+        assert result["reason"] == "max_steps"
+        assert result["selected_version"] == first
+        recovered = EvaluationRecorder(archive).load(destination)[-1]["report"]
+        assert recovered["complete"] and recovered["recovered_from"] == source
+        assert recovered["items"][0] == original[-1]["report"]["items"][0]
+        assert recovered["conditions"] == original[-1]["report"]["conditions"]
+        assert archive.evaluation(destination)["event"]["metadata"]["recovered_from"] == source
+        assert archive.evaluation(root_id) == root_event
+        assert archive.evaluation(source) == source_event
+        assert EvaluationRecorder(archive).load(source) == original
+        selection = run._kernel.journal.get("ahe:validation-selection")
+        assert [row["evaluation_id"] for row in selection["ranking"]] == [destination, other_id, root_id]
+        assert selection["incomplete"] == []
+    assert train_calls.read_bytes() == before_train
+    assert [json.loads(line) for line in validation_calls.read_text().splitlines()[len(before_validation) :]] == [
+        [first, "val-1"],
+        [next_candidate, "val-0"],
+        [next_candidate, "val-1"],
+    ]
+    before = validation_calls.read_bytes()
+    with resume_run(directory) as run:
+        assert run.run() == result
+    assert validation_calls.read_bytes() == before
+
+
+@pytest.mark.usefixtures("direct_evaluation")
+def test_ahe_does_not_select_when_recovered_validation_stays_incomplete(tmp_path, monkeypatch):
+    from corsi.contracts.benchmark import AdapterError, Task
+    from corsi.contracts.models import FileState
+    from corsi.substrate.evaluation.evaluation_records import EvaluationRecorder
+    from corsi.substrate.evaluation.evaluator import Recovery
+    from corsi.substrate.storage.snapshot_store import build_snapshot
+    from library.algorithms.ahe.orchestrator import _select_on_validation
+    from tests.unit_tests.kernel.runtime_scenarios import Target as LocalTarget
+    from tests.unit_tests.kernel.runtime_scenarios import make_kernel
+
+    kernel, root = make_kernel(
+        tmp_path,
+        primary_metric="score",
+        evaluation_options={"recovery": Recovery(max_retries=0)},
+    )
+    kernel.tasks += (Task("val-2", "val-2", "val", {"input": "val-2"}),)
+    candidate = kernel.snapshots.save(build_snapshot({"main.py": FileState(b"# edit\n")}, parent=root))
+    source = f"ahe:validation:{candidate.snapshot_id}"
+    destination = f"{source}:recovery:1"
+    execute = LocalTarget.execute
+    calls = []
+
+    def target(self, snapshot_id, task, *, timeout):
+        calls.append((snapshot_id, task.task_id))
+        if snapshot_id == candidate.snapshot_id and task.task_id == "val-2":
+            raise AdapterError("Retryable Validation timeout", retryable=True)
+        result = execute(self, snapshot_id, task, timeout=timeout)
+        result["token_usage"]["complete"] = True
+        return result
+
+    monkeypatch.setattr(LocalTarget, "requires_usage", True, raising=False)
+    monkeypatch.setattr(LocalTarget, "execute", target)
+    original = kernel.evaluate(source, candidate.snapshot_id, "val")
+    assert not original["complete"] and original["valid"] == 1
+    kernel.journal.put(
+        f"ahe-validation-recovery:{source}",
+        dict(
+            destination=destination,
+            snapshot_id=candidate.snapshot_id,
+        ),
+    )
+    with pytest.raises(RuntimeError, match="AHE Validation recovery is incomplete"):
+        selected = _select_on_validation(
+            OrchestrationRuntime(kernel),
+            [root.snapshot_id, candidate.snapshot_id],
+            "score",
+        )
+        kernel.evaluate("test-audit", selected, "test")
+    restored = EvaluationRecorder(kernel.archive).load(destination)[-1]["report"]
+    assert not restored["complete"] and restored["items"][1]["failure_kind"] == "retry_exhausted"
+    assert restored["items"][0] == original["items"][0]
+    assert kernel.journal.get("ahe:validation-selection") is None
+    assert kernel.archive.evaluation("test-audit") is None
+    assert calls == [
+        (candidate.snapshot_id, "val"),
+        (candidate.snapshot_id, "val-2"),
+        (root.snapshot_id, "val"),
+        (root.snapshot_id, "val-2"),
+        (candidate.snapshot_id, "val-2"),
+    ]
+
+
+class ValidationTarget(RecoveryTarget):
+    def execute(self, snapshot_id, task, *, timeout):
+        if task.split == "val":
+            return dict(status="completed", output=1, elapsed=0.01)
+        return super().execute(snapshot_id, task, timeout=timeout)
+
+
+class RecoveryValidationTarget(RecoveryTarget):
+    requires_usage = True
+
+    def execute(self, snapshot_id, task, *, timeout):
+        from corsi.contracts.benchmark import AdapterError
+
+        usage = {"complete": True}
+        if task.split != "val":
+            return dict(super().execute(snapshot_id, task, timeout=timeout), token_usage=usage)
+        directory = Path(self.runtime["directory"])
+        snapshot = SnapshotStore(directory, FileRules(lambda _: True, "test")).load(snapshot_id)
+        version = int(snapshot.files["solver.py"].content.decode().split("return ")[-1])
+        with (directory / "validation-calls.jsonl").open("a", encoding="utf-8") as stream:
+            stream.write(json.dumps([snapshot_id, task.task_id]) + "\n")
+        if version == 2 and task.task_id == "val-1" and not (directory / "allow-validation-retry").exists():
+            raise AdapterError("controlled Validation failure", fatal=True, facts={"token_usage": usage})
+        score = int(version == 2 or (version == 3 and task.task_id == "val-0"))
+        return dict(status="completed", output=score, elapsed=0.01, token_usage=usage)
+
+
+class RecoveryValidationBenchmark(Benchmark):
+    @classmethod
+    def prepare(cls, config, context):
+        prepared = super().prepare(config, context)
+        validation = next(row for row in prepared["tasks"] if row["split"] == "val")
+        prepared["tasks"].remove(validation)
+        prepared["tasks"].extend(
+            dict(validation, task_id=f"val-{index}", content_id=f"validation-{index}") for index in range(2)
+        )
+        return prepared
+
+
+class MinimizeBenchmark(Benchmark):
+    failure_scores = {"score": 2}
+    metrics = {"score": dict(Benchmark.metrics["score"], direction="minimize", zero_is_failure=False)}

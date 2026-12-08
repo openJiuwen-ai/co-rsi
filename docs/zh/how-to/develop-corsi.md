@@ -188,6 +188,19 @@ adapters/benchmarks/
 
 例如 SearchQA 将问题和上下文放进公开输入，把参考答案保存为私有工件。Target 只能看到题目；评分时 Benchmark 通过框架上下文读取和核对答案。
 
+需要在 Git 仓库中作答时，由 Benchmark 在 `prepare()` 返回的 `conditions.execution` 中声明工作区和结果格式。下面是仓库修复题的声明。
+
+```yaml
+conditions:
+  execution:
+    workspace:
+      kind: git
+    result:
+      kind: git_patch
+```
+
+每道题在 `Task.execution_input.workspace` 中提供完整的 `base_commit` 和包含 `key`、`sha256` 的仓库工件回执。题面仍放在 `public_input`，参考答案和官方测试留给评分器。仓库问答可以声明 `workspace.kind: git` 和 `result.kind: text`。省略执行声明时，沿用 Harness 的普通工作目录并收取文本回答。 [执行声明与逐题输入](../../../src/corsi/contracts/benchmark.py)
+
 ### 2.2 实现评分协议
 
 在 `benchmark.py` 实现 [Benchmark 契约](../../../src/corsi/contracts/benchmark.py)的四个方法：
@@ -196,6 +209,8 @@ adapters/benchmarks/
 - `prepare(config, context) -> PreparedBenchmark` 生成任务，保存所需工件，并声明主指标、单位、汇总方式和执行失败时的替代分数。
 - `create(prepared, context)` 用准备好的任务、评测条件和运行上下文构造实例。
 - `grade(task, result, *, timeout) -> TaskScore` 解释执行结果，返回单题分数及相关证据。框架按指标声明取平均值、最小值或最大值。
+
+文本评分从 `ExecutionResult.answer` 读取回答。对于 Git 补丁，框架发布 `result_artifacts.git_patch`，评分器用 `context.read_execution_artifact(result, "git_patch")` 读取已核对摘要的原始字节，然后按自己的评分协议解释补丁。 [SWE-bench 评分示例](../../../adapters/benchmarks/swebench/benchmark.py)
 
 评分规则应当能用具体输入核对。例如参考答案为 `New York`、预测为 `York` 时，SearchQA 的 `skillopt-hard-f1` 给出 Hard 分 0、词级 F1 分 2/3。这里的 0 是完成评分后的实际成绩。
 
@@ -294,12 +309,16 @@ JiuwenSwarm 的 `materialize_benchmark` 准备初始目录，`resources.yaml` �
 | `candidate_check` | 检查完整候选能否被后端加载 |
 | `scoped_resource_check` | 检查 Filter 可见资源中的后端特有约束 |
 | `container_entry` | 指向 `adapters.targets.harness.jiuwenswarm:main` |
+| `workspace_entry` | 可选。让 Target 在框架准备好的 Git 工作目录中执行候选并报告终态 |
+| `workspace_validate` | 可选。派发 Git 工作区任务前检查候选资源 |
 | `worker` | 选择 `JiuwenSwarmBrokerWorker` |
 | `environment_setup` | 显式准备受管环境 |
 | `environment_load` | 规划时读取元数据及路径 |
 | `environment_check` | 核对环境依赖、源码和可执行条件 |
 
 后端资源检查只表达资源格式和加载条件。通用修改权限、语法和去重规则由 [ResourceGuard](../../../library/common/operators/filter/resource_guard.py) 处理，底座 Scope 约束继续独立生效。环境安装与普通配置规划分别处理：安装通过显式 setup 执行，规划读取已准备的元数据。
+
+工作区入口接收候选资源目录和框架准备好的 checkout，返回答案、轨迹、用量、错误与布尔值 `ready_for_result`。框架按 Benchmark 的声明收取文本或从题目 checkout 导出补丁，候选资源目录仍用于装配被评估版本。后端通过注册的回调解释自身的原生终态，Broker 核对回收和可信网关证据后记录通用工作区事件。 [Harness 执行规约](../../../.agents/agent-docs/specs/S-15-agent-components.md#harness-公共注册与资源交接)
 
 ### 3.4 接入编辑能力
 

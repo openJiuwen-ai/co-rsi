@@ -13,4 +13,9 @@ STUDY = PROJECT / "experiments/harness-method-comparison"
 def test_published_linux_container_paths_remain_absolute_after_migration(path):
     authored = yaml.safe_load(path.read_text(encoding="utf-8"))
     assert authored["schema_version"] == 3
-    assert authored["agent"]["environment"] == "/opt/corsi-backends/jiuwenswarm"
+    agent = authored["agent"]
+    if agent["backend"] == "jiuwenswarm-source":
+        assert agent["target"]["source_environment"] == "/opt/corsi-backends/jiuwenswarm-source/source"
+    else:
+        assert agent["backend"] == "jiuwenswarm"
+        assert agent["environment"] == "/opt/corsi-backends/jiuwenswarm"

@@ -1,4 +1,6 @@
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
+import os
+
 import pytest
 
 from corsi.cli import _model_environment
@@ -16,6 +18,41 @@ def test_container_jiuwen_plan_does_not_require_a_host_backend(tmp_path):
     assert not options.get("environment")
     checks = environment_checks(config, planned=True, include_host=False)
     assert next(check for check in checks if check["id"] == "agent.backend")["status"] == "pass"
+
+
+def test_experiment_binds_and_restores_artifact_stores(tmp_path, monkeypatch):
+    from corsi.run.broker_environment import experiment_environment, local_request
+
+    workspace = "CORSI_WORKSPACE_ARTIFACTS"
+    source = "CORSI_SOURCE_ARTIFACTS"
+    monkeypatch.delenv(workspace, raising=False)
+    monkeypatch.delenv(source, raising=False)
+    monkeypatch.setenv("CORSI_BROKER_MAX_CALLS", "11")
+    monkeypatch.setenv("OPENAI_API_KEY", "fixture")
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://provider.invalid")
+    monkeypatch.setenv("MODEL_NAME", "fixture")
+    checkout = tmp_path / "source"
+    (checkout / "artifacts").mkdir(parents=True)
+    cache = tmp_path / "cache"
+    config = {
+        "benchmark": {"name": "fixture"},
+        "broker": {"max_calls": 24},
+        "agent": {"target": {"source_environment": str(checkout)}},
+        "artifact_stores": {
+            workspace: {"dataset_cache": "workspaces"},
+            source: {"target_source": "artifacts"},
+        },
+    }
+    selected = [(dict(container_image="fixture:latest", max_calls=24, max_turns=24), None)]
+    expected = {workspace: str(cache / "workspaces"), source: str(checkout / "artifacts")}
+    for dataset_cache in (cache, tmp_path / "another-cache"):
+        with experiment_environment(config, tmp_path, dataset_cache):
+            assert {name: os.environ[name] for name in expected} == expected
+            _, _, policy = local_request(selected)
+            assert policy["artifact_stores"] == expected
+            assert policy["gateways"]["fixture"]["max_calls"] == 24
+        assert not set(expected) & os.environ.keys()
+    assert not (tmp_path / "another-cache").exists()
 
 
 def test_local_dotenv_cannot_override_docker_control_plane(tmp_path, monkeypatch):

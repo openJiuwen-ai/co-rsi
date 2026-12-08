@@ -81,7 +81,10 @@ def main():
         )
 
     machine_entry.OneShotWriter = projecting_writer(
-        machine_io.OneShotWriter, measure_event=measure, make_observation=observation
+        machine_io.OneShotWriter,
+        measure_event=measure,
+        make_observation=observation,
+        compact_swebench=os.environ.get("CORSI_JIUWEN_COMPACT_OBSERVATIONS") == "1",
     )
     try:
         upstream_main()

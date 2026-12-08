@@ -41,6 +41,10 @@ def normalize_worker(config, normalize):
 
 
 def operation_config(config, operation):
+    if operation == "workspace_turn":
+        if config["backend"] == "liteagent" and "edit" in config["operations"] and not config.get("container_image"):
+            return config
+        raise ValueError("Bounded workspace turns require a process LiteAgent Worker with edit enabled")
     if operation not in config["operations"]:
         raise ValueError(f"Worker operation {operation!r} is unavailable")
     if operation != "edit":

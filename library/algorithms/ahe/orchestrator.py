@@ -5,11 +5,12 @@ import json
 
 from corsi.contracts.models import ArtifactRef, OperatorContext, TrainTask
 from corsi.kernel.batching import FAILURES
-from corsi.kernel.execution.supervisor import ExecutionFailed
+from corsi.kernel.execution.supervisor import ExecutionFailed, decode
 from corsi.substrate.metering.llm_meter import BudgetExhausted
 
 from .config import normalize_ahe as normalize_config
 from .config import prepare, validate_recipe
+from .operators.filter.ahe_manifest_filter import check_manifest_paths
 
 __all__ = ["Orchestrator", "normalize_config", "prepare", "validate_recipe"]
 
@@ -23,12 +24,11 @@ def _filter_inputs(inputs):
     return {"declared_paths": paths}
 
 
-def _rollback(runtime, config, parent, manifest):
+def _rollback(runtime, config, parent, paths):
     files = runtime.view(parent).files
-    limit = max(1, config["max_evidence_chars"] // len(manifest["changes"]))
+    limit = max(1, config["max_evidence_chars"] // len(paths))
     result = {}
-    for change in manifest["changes"]:
-        path = change["path"]
+    for path in paths:
         content = files.get(path)
         try:
             text = content.decode("utf-8")[:limit] if content is not None else None
@@ -113,8 +113,9 @@ def _step(runtime, config, step, current, report, previous, declined, versions):
         )
         return current, report, previous, declined
     if mutation["snapshot_id"] is None:
-        decline = runtime.artifact(f"{attempt}:optimize", "ahe-declined") or dict(problem="No actual diff")
-        runtime.finish_attempt(attempt, "no_change", decline["problem"], parent=current)
+        decline = dict(runtime.artifact(f"{attempt}:optimize", "ahe-declined") or {"problem": "No actual diff"})
+        reason = decline.pop("attempt_reason", decline["problem"])
+        runtime.finish_attempt(attempt, "no_change", reason, parent=current)
         declined = (declined + [dict(step=step, **decline)])[-4:]
     else:
         prediction = ArtifactRef(f"{attempt}:optimize", "ahe-manifest")
@@ -132,6 +133,11 @@ def _step(runtime, config, step, current, report, previous, declined, versions):
                 artifacts=dict(manifest=prediction),
             ),
         )
+        if check.accepted:
+            # Even a custom Filter must leave valid paths for AHE attribution.
+            manifest = runtime.artifact(prediction.call_key, prediction.name, required=True)
+            paths = _filter_inputs({"manifest": manifest})["declared_paths"]
+            check = check_manifest_paths(paths, decode(mutation["diff"]))
         if check.accepted:
             candidate = mutation["snapshot_id"]
             child = runtime.evaluate(f"{attempt}:candidate-train", candidate, "train", attempt)
@@ -151,11 +157,10 @@ def _step(runtime, config, step, current, report, previous, declined, versions):
             )
             if not decision.accepted:
                 raise ValueError("AHE attribution must retain every evaluated edit")
-            manifest = runtime.artifact(prediction.call_key, prediction.name, required=True)
             previous = dict(
                 optimize_call=prediction.call_key,
                 gate_call=gate_call,
-                rollback_sources=_rollback(runtime, config, current, manifest),
+                rollback_sources=_rollback(runtime, config, current, paths),
             )
             runtime.retain_update(
                 attempt,
@@ -187,6 +192,37 @@ def _step(runtime, config, step, current, report, previous, declined, versions):
         ),
     )
     return current, report, previous, declined
+
+
+def _select_on_validation(runtime, versions, metric):
+    key = "ahe:validation-selection"
+    saved = runtime.load_record(key)
+    if saved is not None:
+        return saved["selected_version"]
+    root = versions[0]
+    baseline = runtime.evaluate("ahe:validation:root", root, "val")
+    if not baseline["complete"]:
+        raise ValueError("AHE final selection requires complete initial Validation results")
+    conditions = baseline["conditions"]
+    sign = 1 if conditions["metrics"][metric]["direction"] == "maximize" else -1
+    rows = [dict(snapshot_id=root, evaluation_id=baseline["evaluation_id"], score=baseline["metrics"][metric])]
+    excluded = []
+    for snapshot_id in versions[1:]:
+        report = runtime.evaluate(f"ahe:validation:{snapshot_id}", snapshot_id, "val")
+        if report["conditions"] != conditions:
+            raise ValueError("AHE final selection requires comparable Validation results")
+        if not report["complete"]:
+            if runtime.stop_reason():
+                raise ValueError("AHE Validation selection stopped before comparing all versions")
+            excluded.append(dict(snapshot_id=snapshot_id, evaluation_id=report["evaluation_id"]))
+            continue
+        rows.append(
+            dict(snapshot_id=snapshot_id, evaluation_id=report["evaluation_id"], score=report["metrics"][metric])
+        )
+    ranking = sorted(rows, key=lambda row: -sign * row["score"])
+    selected = ranking[0]["snapshot_id"]
+    runtime.record(key, dict(metric=metric, ranking=ranking, incomplete=excluded, selected_version=selected))
+    return selected
 
 
 class AHEOrchestrator:
@@ -260,6 +296,12 @@ class AHEOrchestrator:
                 raise
         if reason == "max_steps" and runtime.stop_reason() == "deadline":
             reason = "deadline"
+        if config.get("select_on_validation"):
+            if reason not in ("max_steps", "target_score"):
+                return runtime.finish_selected(reason, versions, None)
+            selected = _select_on_validation(runtime, versions, metric)
+            runtime.promote(selected, key="ahe:promotion")
+            return runtime.finish_selected(reason, versions, selected)
         current = runtime.version_state()["current_version"]
         selected = best if reason == "deadline" else current
         runtime.promote(selected, key="ahe:promotion")

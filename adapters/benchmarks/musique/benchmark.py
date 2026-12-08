@@ -4,7 +4,6 @@
 import re
 import string
 from collections import Counter
-from dataclasses import asdict
 from pathlib import Path
 
 from adapters.benchmarks.musique.data import SCORING, verify_local_dataset
@@ -60,7 +59,7 @@ def _split_tasks(splits, grading_modes):
             groups.add(row["group"])
             contents.add(content_id)
             task = Task(row["task_id"], content_id, split, public)
-            tasks.append(asdict(task))
+            tasks.append(task.to_record())
             references[task.task_id] = dict(
                 content_id=content_id,
                 split=split,

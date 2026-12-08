@@ -184,6 +184,11 @@ def _check_prepared_recipe(root):
     for path, digest in recorded.get("dataset_files", {}).items():
         if hashlib.sha256(read_regular(root, "input/" + path)).hexdigest() != digest:
             raise ValueError(f"Prepared Benchmark dataset file changed: {path}")
+    if "dataset_manifest_sha256" in recorded and (
+        hashlib.sha256(read_regular(root, "input/dataset/manifest.json")).hexdigest()
+        != recorded["dataset_manifest_sha256"]
+    ):
+        raise ValueError("Prepared dataset manifest changed; use the original input")
 
 
 def _prepare(root, *, dataset_cache, offline, cancelled, plan):
@@ -244,7 +249,20 @@ def execute(
     evaluate_only=False,
     local_broker=False,
     cancelled=lambda: False,
+    recover_train=None,
+    recover_ahe_validation=None,
 ):
+    recovery = {}
+    if recover_train is not None:
+        recovery["recover_train"] = recover_train
+    if recover_ahe_validation is not None:
+        recovery["recover_ahe_validation"] = recover_ahe_validation
+    if len(recovery) > 1:
+        raise ValueError("Request one evaluation recovery at a time")
+    recovery_label = "Train" if recover_train is not None else "Validation"
+    if recovery:
+        if not resume or prepare_only or evaluate_only:
+            raise ValueError(f"{recovery_label} recovery requires resuming an existing evolution")
     if resume and config is not None:
         raise ValueError("--resume uses the frozen configuration; do not pass --config")
     if not resume and config is None:
@@ -297,6 +315,9 @@ def execute(
             command = "evaluate" if recorded_evaluation else "run"
             raise ValueError(f"Frozen experiment operation requires corsi {command} --resume")
     _validate_run_dataset(source_config, prepare_only=prepare_only, evaluate_only=evaluate_only)
+    if recovery:
+        if evaluate_only or not source_evolves or not (root / "run/archive.jsonl").is_file():
+            raise ValueError(f"{recovery_label} recovery requires a prepared evolution archive")
     if resume:
         # Validate before refreshing logs or reports in an existing experiment.
         from corsi.doctor import PreflightError, environment_checks, failed, input_resource_checks
@@ -346,6 +367,9 @@ def execute(
 
     with owner(root, ".experiment.lock"), ExitStack() as runtime:
         try:
+            from corsi.run.broker_environment import experiment_environment
+
+            runtime.enter_context(experiment_environment(source_config, root, dataset_cache))
             if evaluate_only and not prepare_only and not (root / "run/archive.jsonl").is_file():
                 receipt = json.loads(read_regular(root, "reports/experiment.json"))
                 if receipt.get("operation") != "evaluate":
@@ -360,6 +384,22 @@ def execute(
                         json.dumps(receipt, ensure_ascii=False, indent=2),
                     )
             summarize(root)
+            if "trace_reference" in source_config and not evaluate_only:
+                if prepare_only and "archive_env" not in source_config["trace_reference"]:
+                    raise ValueError("Use corsi run to prepare and evaluate the DSH reference")
+                if not (root / "input/recipe.yaml").is_file():
+                    from corsi.run.swebench_reference import bind_reference, prepare_reference
+
+                    with stage(root, "reference"):
+                        reference = prepare_reference(
+                            root,
+                            source_config,
+                            dataset_cache=dataset_cache,
+                            offline=offline,
+                            cancelled=cancelled,
+                        )
+                        bind_reference(plan, reference, cancelled=cancelled)
+                        checked = plan["checked_recipe"]
             _prepare(root, dataset_cache=dataset_cache, offline=offline, cancelled=cancelled, plan=plan)
             prepared_view = summarize(root)
             if prepare_only:
@@ -401,7 +441,7 @@ def execute(
             with stage(root, "run"):
                 summarize(root)
                 with context as run:
-                    result = run.evaluate_frozen() if evaluate_only else run.run()
+                    result = run.evaluate_frozen() if evaluate_only else run.run(**recovery)
                     from corsi.run.native_methods import audit_eligible, completed
 
                     config = effective_experiment_config(source_config, _action(False, evaluate_only))

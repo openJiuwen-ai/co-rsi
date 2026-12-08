@@ -5,7 +5,7 @@ from pathlib import Path
 from time import perf_counter
 
 from corsi.agents.jiuwenswarm.runner import CORE_PIN, JiuwenSwarmAdapter, verify_source
-from corsi.agents.jiuwenswarm.source import ARTIFACT
+from corsi.agents.jiuwenswarm.source import ARTIFACT, CORE_FILE, SOURCE_ROOT
 from corsi.agents.jiuwenswarm.source.build import tree_identity
 from corsi.agents.source_artifact import unpack_artifact
 
@@ -32,9 +32,9 @@ class SourceTaskAdapter(JiuwenSwarmAdapter):
 
 def source_runtime(descriptor, private, metadata):
     runtime = unpack_artifact(descriptor, ARTIFACT, private / "source-runtime")
-    source = runtime / "sources/jiuwenswarm"
+    source = runtime / SOURCE_ROOT
     files = tree_identity(source)
-    if "jiuwenswarm/channels/process_cli/machine_entry.py" not in files:
+    if Path(CORE_FILE).relative_to(SOURCE_ROOT).as_posix() not in files:
         raise ValueError("JiuwenSwarm source artifact has no Process CLI entry")
     return SourceTaskAdapter, dict(
         source_dir=source, core_source_dir=Path(metadata["source_dir"]).parent / "agent-core", artifact_tree=files

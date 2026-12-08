@@ -9,7 +9,12 @@ from corsi.agents.registry import harness, resolve
 from corsi.compatibility import experiment as canonical_experiment
 from corsi.contracts.models import ScopeSpec
 from corsi.run.evolution import ahe_path_allowed, compile_policy
-from corsi.run.harness import resource_declaration, validate_evolution_profile, worker_selection
+from corsi.run.harness import (
+    effective_resource_profile,
+    resource_declaration,
+    validate_evolution_profile,
+    worker_selection,
+)
 from corsi.run.native_methods import METHODS
 from corsi.substrate.storage.scope_guard import ScopeGuard
 
@@ -52,7 +57,7 @@ def _selected_policy(preset, entries, template_policy):
 def _compile(template, selected, declarations):
     backend = template["agent"]["backend"]
     from corsi.orchestration.assembly import operator_slots
-    from corsi.run.native_methods import METHOD_FLOWS, configure
+    from corsi.run.native_methods import METHOD_FLOWS, configure, uses_method_flow
 
     template = deepcopy(template)
     method = (template.get("evolution") or {}).get("strategy")
@@ -61,7 +66,7 @@ def _compile(template, selected, declarations):
         template["evolution"] = None
         template["orchestrator"] = flow = dict(use="evaluation", config={}, operators={})
         method = None
-    defaults = configure(template) if method in METHOD_FLOWS and flow.get("use") != METHOD_FLOWS[method] else None
+    defaults = configure(template) if method in METHOD_FLOWS and not uses_method_flow(method, flow) else None
     scope, operators = compile_policy(
         template,
         selected.no_access,
@@ -198,7 +203,7 @@ def query_experiment_scope(template, method_policies, *, base_dir=None, method="
     template = canonical_experiment(template)
     agent = template.get("agent") or {}
     selected = harness(agent.get("backend"))
-    resource_profile = agent.get("resources", "text")
+    resource_profile = effective_resource_profile(agent, template.get("evolution"))
     if resource_profile not in selected.resource_profiles:
         raise ValueError("Unknown harness resource profile")
     explicit = agent.get("components")
@@ -211,7 +216,7 @@ def query_experiment_scope(template, method_policies, *, base_dir=None, method="
                 raise ValueError("Relative components_file requires the template directory")
             declaration = Path(base_dir) / declaration
         explicit, _ = read_component_file(declaration)
-    declarations = resource_declaration(selected, explicit, profile=resource_profile)
+    declarations = resource_declaration(selected, explicit, profile=resource_profile, target=agent.get("target"))
     compiled = _compile(template, selected, declarations)
     scope = compiled["scope"]
     modules = (template.get("evolution") or {}).get("modules") or {}

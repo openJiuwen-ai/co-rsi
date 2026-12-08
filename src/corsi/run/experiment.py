@@ -30,6 +30,10 @@ class ExperimentError(ValueError):
     pass
 
 
+class MissingManagedEnvironment(ExperimentError):
+    pass
+
+
 def _merge(base, override, path=()):
     if path in (("evolution", "modules"), ("agent", "components")):
         return deepcopy(override)
@@ -74,14 +78,15 @@ def _bind_evolution(result, explicit):
         return
     from corsi.run.evolution import bindings
     from corsi.run.evolution_policy import normalize
-    from corsi.run.harness import resource_declaration
+    from corsi.run.harness import effective_resource_profile, resource_declaration
 
     try:
         agent = result.get("agent", {})
         declarations = resource_declaration(
             harness(agent.get("backend")),
             agent.get("components"),
-            profile=agent.get("resources", "text"),
+            profile=effective_resource_profile(agent, result.get("evolution")),
+            target=agent.get("target"),
         )
         result["evolution"] = normalize(result["evolution"], declarations)
         from corsi.run.native_methods import METHODS
@@ -263,6 +268,9 @@ def load_experiment(path, *, content=None):
             "transfer_method",
             "evolution",
             "training",
+            "trace_reference",
+            "artifact_stores",
+            "broker",
         ),
         "experiment",
     )
@@ -372,6 +380,9 @@ def _validate_config(value, path, sources):
             "evolution",
             "training",
             "recipe",
+            "trace_reference",
+            "artifact_stores",
+            "broker",
         ),
         "experiment",
     )
@@ -381,6 +392,14 @@ def _validate_config(value, path, sources):
     single_file = version == 3
     if not isinstance(value.get("name"), str) or not value["name"].strip():
         raise ExperimentError("Experiment name is required")
+    if "artifact_stores" in value:
+        from corsi.run.broker_environment import validate_artifact_stores
+
+        validate_artifact_stores(value["artifact_stores"])
+    if "broker" in value:
+        _keys(value["broker"], ("max_calls",), "broker")
+        if "max_calls" in value["broker"]:
+            integer(value["broker"]["max_calls"], "broker.max_calls", 1)
     agent, benchmark_ref = value.get("agent"), value.get("benchmark")
     _keys(agent, ("backend", "environment", "resources", "target", "worker", "components"), "agent")
     orchestrator = value.get("orchestrator")
@@ -395,28 +414,39 @@ def _validate_config(value, path, sources):
             for paths in components.values()
         ):
             raise ExperimentError(LEGACY_ERROR)
-    resource_profile = agent.get("resources", "text")
-    from corsi.run.harness import resource_declaration
-
-    if resource_profile not in selected.resource_profiles:
-        raise ExperimentError("Unknown harness resource profile")
-    try:
-        declarations = resource_declaration(selected, agent.get("components"), profile=resource_profile)
-    except ValueError as error:
-        raise ExperimentError(str(error)) from error
-    if agent["backend"] == "jiuwenswarm":
-        agent["components"] = declarations
-        if (resource_profile == "resources") != (agent.get("target", {}).get("prompt_profile") == "qa_skill_v1"):
-            raise ExperimentError("Jiuwen native Skill resources and qa_skill_v1 must be selected together")
-    elif "components" in agent:
-        if resource_profile not in selected.evolution_profiles:
-            raise ExperimentError("Custom components require the isolated liteagent evolution profile")
-        agent["components"] = declarations
     entry, benchmark = _benchmark_config(benchmark_ref, Path(path).resolve().parent)
     provider = entry.dataset_provider() if entry is not None else None
     task_kind = entry.task_kind if entry is not None else None
     if task_kind is None:
         task_kind = getattr(resolve_type(experiment_binding(benchmark_ref)), "task_kind", None)
+    from corsi.run.harness import effective_resource_profile, resource_declaration
+
+    try:
+        resource_profile = effective_resource_profile(agent, value.get("evolution"))
+    except ValueError as error:
+        raise ExperimentError(str(error)) from error
+
+    if resource_profile not in selected.resource_profiles:
+        raise ExperimentError("Unknown harness resource profile")
+    if agent["backend"] == "jiuwenswarm-source":
+        from corsi.agents.jiuwenswarm.source import validate_experiment_profile
+
+        validate_experiment_profile(resource_profile, task_kind, value.get("evolution"))
+    try:
+        declarations = resource_declaration(
+            selected, agent.get("components"), profile=resource_profile, target=agent.get("target")
+        )
+    except ValueError as error:
+        raise ExperimentError(str(error)) from error
+    if agent["backend"] == "jiuwenswarm":
+        from corsi.agents.jiuwenswarm import validate_experiment_profile
+
+        agent["components"] = declarations
+        validate_experiment_profile(resource_profile, task_kind, agent.get("target", {}))
+    elif "components" in agent:
+        if resource_profile not in selected.evolution_profiles:
+            raise ExperimentError("Custom components require the isolated liteagent evolution profile")
+        agent["components"] = declarations
     evaluation_only = (value.get("loop") or {}).get("max_attempts") == 0
     from corsi.adapters.benchmarks.pinned_data import full_pool
 
@@ -440,7 +470,7 @@ def _validate_config(value, path, sources):
     method_operators = None
     if single_file:
         from corsi.orchestration.assembly import configurable_bindings, load
-        from corsi.run.native_methods import METHOD_FLOWS
+        from corsi.run.native_methods import METHOD_FLOWS, uses_method_flow
         from corsi.substrate.configuration import ConfigurationError
 
         _keys(orchestrator, ("use", "config", "operators"), "orchestrator")
@@ -448,7 +478,7 @@ def _validate_config(value, path, sources):
         strategy = (value.get("evolution") or {}).get("strategy")
         if evaluation_only != (use == "evaluation"):
             raise ExperimentError("orchestrator.use: evaluation requires loop.max_attempts=0")
-        if not evaluation_only and strategy in METHOD_FLOWS and use != METHOD_FLOWS[strategy]:
+        if not evaluation_only and strategy in METHOD_FLOWS and not uses_method_flow(strategy, orchestrator):
             raise ExperimentError("orchestrator.use: conflicts with evolution.strategy")
         if (evaluation_only or strategy in METHOD_FLOWS) and value.get("training") is not None:
             raise ExperimentError("training: expected null for this orchestrator")
@@ -598,6 +628,8 @@ def _validate_config(value, path, sources):
         if role == "target":
             if "backend" in config or "environment" in config:
                 raise ExperimentError("Set Target backend and environment in agent")
+            if task_kind == "repository_patch" and not config.get("container_image"):
+                raise ExperimentError("Repository patch execution requires a Broker Task image")
             backend = agent["backend"]
             environment = agent.get("environment")
         else:
@@ -619,6 +651,17 @@ def _validate_config(value, path, sources):
             if backend == "jiuwenswarm":
                 config["worker_execution"] = execution
         config["backend"] = backend
+        if role == "target" and backend == "jiuwenswarm-source":
+            explicit = agent.get("resources")
+            previous = config.pop("source_resources", None)
+            if explicit is not None and previous not in (None, resource_profile):
+                raise ExperimentError("JiuwenSwarm source resource profile differs from Target configuration")
+            if explicit is None and previous == "joint" and resource_profile == "text":
+                for key in ("source_resources", "prompt_profile", "prompt_profile_identity"):
+                    config.pop(key, None)
+                    agent[role].pop(key, None)
+            if resource_profile != "text":
+                config["source_resources"] = resource_profile
         if harness(backend).external and not (
             config.get("container_image") or config.get("worker_execution") == "broker"
         ):
@@ -626,7 +669,15 @@ def _validate_config(value, path, sources):
                 raise ExperimentError("YAML external harness requires a managed environment")
             config.update(source_dir=".", python_executable="python")
         if role == "target":
-            normalized = normalize_native(config, base_dir)
+            try:
+                normalized = normalize_native(config, base_dir)
+            except FileNotFoundError as exc:
+                if backend != "jiuwenswarm-source" or not config.get("source_environment"):
+                    raise
+                raise MissingManagedEnvironment(
+                    f"Prepare the JiuwenSwarm source environment at {config['source_environment']} "
+                    "with corsi agent setup --backend jiuwenswarm-source --directory PATH"
+                ) from exc
         else:
             normalized = AgentClient.normalize_config(config, base_dir=base_dir)
             if "ask" not in normalized["operations"]:
@@ -638,6 +689,10 @@ def _validate_config(value, path, sources):
         if "source_build_identity" in normalized:
             for key in ("source_environment", "source_build_identity"):
                 agent[role][key] = deepcopy(normalized[key])
+        if role == "target" and backend == "jiuwenswarm-source" and resource_profile != "text":
+            for key in ("source_resources", "prompt_profile", "prompt_profile_identity"):
+                if key in normalized:
+                    role_options[key] = deepcopy(normalized[key])
         budget_fields = ("max_turns", "timeout", "max_calls")
         role_options.update({key: normalized[key] for key in budget_fields if key in normalized})
         role_info = {
@@ -699,12 +754,17 @@ def _validate_config(value, path, sources):
     loop = value["loop"]
     for stage, binding in value["orchestrator"]["operators"].items():
         _validate_operator_binding(stage, binding)
+    from corsi.run.swebench_reference import validate as validate_trace_reference
+
+    validate_trace_reference(value)
     if not isinstance(value.get("system_prompt"), str) or (
         not selected.preserve_instruction and not value["system_prompt"].strip()
     ):
         raise ExperimentError("A neutral system_prompt is required")
-    if agent["backend"] == "jiuwenswarm-source" and value["system_prompt"]:
-        raise ExperimentError("JiuwenSwarm source Target keeps its fixed system prompt; use system_prompt: ''")
+    if agent["backend"] == "jiuwenswarm-source":
+        from corsi.agents.jiuwenswarm.source import validate_experiment_instruction
+
+        validate_experiment_instruction(resource_profile, value["system_prompt"])
     if "mode" in value:
         from corsi.run.experiment_composition import MODES
 
@@ -742,6 +802,7 @@ def effective_experiment_config(config, operation):
         return config
     effective = deepcopy(config)
     effective.pop("evolution", None)
+    effective.pop("trace_reference", None)
     if "mode" in effective:
         effective["mode"] = "baseline"
     effective["agent"]["worker"] = {}
@@ -768,7 +829,7 @@ def plan_experiment(path, destination, *, frozen=None, operation=None, cancelled
         from corsi.agents.project_source import SOURCE_BACKENDS, current_source_path
 
         backend = agent["backend"]
-        if backend in SOURCE_BACKENDS:
+        if backend in SOURCE_BACKENDS and "source_layout" not in agent["target"].get("source_build_identity", {}):
             components = agent.get("components") or {}
             if "code" in components:
                 paths = components["code"]
@@ -783,6 +844,7 @@ def plan_experiment(path, destination, *, frozen=None, operation=None, cancelled
         ACE_REFLECTION_GRADER,
         _recipe,
         container_only_target,
+        effective_resource_profile,
         resource_declaration,
         target_configuration,
         worker_selection,
@@ -792,7 +854,13 @@ def plan_experiment(path, destination, *, frozen=None, operation=None, cancelled
     if config["orchestrator"]["use"] != "evaluation":
         worker_options = worker_selection(agent, config["orchestrator"]["operators"])
     if selected.external and not container_only_target(config, worker_options):
-        managed = load_managed_environment(agent["backend"], agent["environment"])
+        try:
+            managed = load_managed_environment(agent["backend"], agent["environment"])
+        except FileNotFoundError as exc:
+            raise MissingManagedEnvironment(
+                f"Prepare the {agent['backend']} environment at {agent['environment']} "
+                f"with corsi agent setup --backend {agent['backend']} --directory PATH"
+            ) from exc
         native = {key: managed[key] for key in ("source_dir", "python_executable")}
         native["environment"] = agent["environment"]
 
@@ -819,7 +887,12 @@ def plan_experiment(path, destination, *, frozen=None, operation=None, cancelled
             )
         from corsi.agents.components import component_for
 
-        allowed = resource_declaration(selected, agent.get("components"), profile=agent.get("resources", "text"))
+        allowed = resource_declaration(
+            selected,
+            agent.get("components"),
+            profile=effective_resource_profile(agent, config.get("evolution")),
+            target=agent.get("target"),
+        )
         transferred, root_files, removed = rebase_source_export(
             transferred,
             root_files,
@@ -876,7 +949,7 @@ def plan_experiment(path, destination, *, frozen=None, operation=None, cancelled
         operators=config["orchestrator"]["operators"],
         orchestrator=config["orchestrator"],
         system_prompt=prompt,
-        resources=agent.get("resources", "text"),
+        resources=effective_resource_profile(agent, config.get("evolution")),
         evolution=config.get("evolution"),
         components=agent.get("components"),
     )
@@ -956,6 +1029,10 @@ def validate_experiment(
         input_resources=resolved.input_resources,
         generated_resources=plan.get("generated_resources", ()),
     )
+    if operation == "run" and frozen is None:
+        from corsi.run.swebench_reference import broker_readiness
+
+        checks.extend(broker_readiness(plan["resolved"]["config"]))
     if failed(checks):
         raise PreflightError(checks)
     if cancelled():

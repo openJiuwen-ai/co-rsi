@@ -11,8 +11,10 @@ import http.client
 import json
 import os
 import posixpath
+import re
 import signal
 import socket
+import ssl
 import sys
 import threading
 import time
@@ -21,6 +23,26 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 LIMIT = 8 * 1024 * 1024
+
+
+def network_error_type(error):
+    # Fixed labels keep exception messages, URLs and partial response bytes out
+    # of the audit, even for errors with arbitrary provider-supplied text.
+    for exception, label in (
+        (socket.gaierror, "dns"),
+        (ssl.SSLCertVerificationError, "tls_certificate"),
+        (ssl.SSLError, "tls"),
+        (http.client.RemoteDisconnected, "remote_disconnect"),
+        (http.client.IncompleteRead, "incomplete_read"),
+        (ConnectionRefusedError, "connection_refused"),
+        (ConnectionResetError, "connection_reset"),
+        (BrokenPipeError, "broken_pipe"),
+        (TimeoutError, "timeout"),
+        (OSError, "os_error"),
+    ):
+        if isinstance(error, exception):
+            return label
+    return None
 
 
 def request_message_audit(messages, tools=None):
@@ -69,6 +91,18 @@ def valid_usage(usage):
         and all(type(usage.get(k)) is int and usage[k] >= 0 for k in keys)
         and usage["total_tokens"] == usage["prompt_tokens"] + usage["completion_tokens"]
     )
+
+
+def system_behavior_digest(messages):
+    """Remove per-task Jiuwen workspace identities from the system message."""
+    systems = [
+        message.get("content") for message in messages if isinstance(message, dict) and message.get("role") == "system"
+    ]
+    if len(systems) != 1 or not isinstance(systems[0], str):
+        return None
+    content = re.sub(r"/tmp/corsi-[\w-]+-[a-z0-9_]{8}(?=/)", "/tmp/corsi-task", systems[0])
+    content = re.sub(r"(/(?:runs|workspace)/)jw_[0-9a-f]{8}(?=/)", r"\1jw_task", content)
+    return hashlib.sha256(content.encode("utf-8")).hexdigest()
 
 
 def read_chat_stream(response, timeout, observe_usage=None, observe_chunk=None):
@@ -422,6 +456,8 @@ class Gateway:
                     raise ValueError("RL trajectory capture requires JSON completions")
                 body.update(return_token_ids=True, logprobs=True)
             observed = request_message_audit(body["messages"], body.get("tools"))
+            if not self.audit["records"]:
+                observed["system_behavior_sha256"] = system_behavior_digest(body["messages"])
             observed.update(max_tokens=body.get("max_tokens"), stream=body["stream"])
             if "reasoning_effort" in body:
                 observed["reasoning_effort"] = body["reasoning_effort"]
@@ -630,6 +666,11 @@ class Gateway:
                 if isinstance(exc, (ValueError, TypeError, AttributeError))
                 else "unexpected"
             )
+            detail = network_error_type(exc)
+            if detail is not None:
+                record["network_error_type"] = detail
+            if isinstance(exc, OSError) and type(exc.errno) is int:
+                record["network_errno"] = exc.errno
             record["elapsed_ms"] = round((time.monotonic() - started) * 1000, 3)
             # LiteAgent retries inside the same native turn. Keep the physical
             # reservation and any observed usage even when the turn continues.

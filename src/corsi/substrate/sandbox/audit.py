@@ -28,7 +28,10 @@ def saved_audits(directory):
         record = json.loads(path.read_text())
         if not record.get("cleanup_confirmed") or not record.get("audit_saved"):
             raise ValueError("Sandbox cleanup or audit recovery is incomplete")
-        result.append({key: record[key] for key in ("run_id", "execution_id", "audit")})
+        scope = {key: record[key] for key in ("run_id", "execution_id", "audit")}
+        if record.get("not_admitted") is True:
+            scope["not_admitted"] = True
+        result.append(scope)
     return result
 
 

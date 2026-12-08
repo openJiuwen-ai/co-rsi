@@ -176,8 +176,11 @@ def test_cancel_stops_queued_work_and_confirms_inflight_cleanup(tmp_path):
     kernel.operators["select"] = dict(module=__name__, name="BarrierSelect")
     runtime = OrchestrationRuntime(kernel)
     inputs = items(runtime, root, tmp_path)
-    first = inputs[0]["ctx"]
-    inputs[0]["ctx"] = replace(first, config=dict(first.config, wait_for=str(tmp_path / "never-released")))
+    # Keep both worker slots occupied until the first worker signals cancellation.
+    barrier = str(tmp_path / "never-released")
+    for item in inputs[:2]:
+        ctx = item["ctx"]
+        item["ctx"] = replace(ctx, config=dict(ctx.config, wait_for=barrier))
     with pytest.raises(BudgetExhausted):
         runtime.map(
             select_operator(),

@@ -89,23 +89,25 @@ def stdout_bytes(raw):
         raise ValueError("Sandbox logs exceed limit")
     output, offset = bytearray(), 0
     while offset < len(raw):
-        if offset + 8 > len(raw):
+        header_end = offset + 8
+        if header_end > len(raw):
             raise ValueError("Incomplete Docker log frame")
-        channel, size = raw[offset], struct.unpack(">I", raw[offset + 4:offset + 8])[0]
-        offset += 8
-        if offset + size > len(raw):
+        channel, size = struct.unpack_from(">B3xI", raw, offset)
+        payload_end = header_end + size
+        if payload_end > len(raw):
             raise ValueError("Incomplete Docker log payload")
         if channel == 1:
-            output.extend(raw[offset:offset + size])
-        offset += size
+            output.extend(raw[header_end:payload_end])
+        offset = payload_end
     return bytes(output)
 
 
-def audit_from_logs(raw):
+def audit_from_logs(raw, *, require_latest=False):
     import json
 
     latest = None
-    for line in stdout_bytes(raw).splitlines():
+    lines = stdout_bytes(raw).splitlines()
+    for line in lines[-1:] if require_latest else lines:
         try:
             value = json.loads(line)
         except ValueError:

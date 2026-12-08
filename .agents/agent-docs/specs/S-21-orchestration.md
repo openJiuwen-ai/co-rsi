@@ -17,6 +17,7 @@ files:
 - library/algorithms/opro/orchestrator.py
 - library/algorithms/ace/orchestrator.py
 - library/algorithms/ahe/orchestrator.py
+- library/algorithms/ahe/operators/optimize/ahe_liteagent_mutator.py
 - library/common/orchestrators/artifact_group.py
 - tests/system_tests/library/common/orchestrators/test_artifact_group.py
 - src/corsi/kernel/scheduling.py
@@ -45,7 +46,9 @@ RSI Lab 是这些正式记录的管理消费者，读取、展示与控制边界
 
 通用编排位于 `library/common/orchestrators/`。GEPA、ACE、AHE、RRSI 和 OPRO 在 `library/algorithms/` 各自维护编排、配置、算法策略和唯一默认 Recipe。Recipe 的 population 入口绑定 GEPA。领域专用策略随领域或场景维护。
 
-ACE 经验编号、去重、计数与 ADD 校验由 ACE Optimize 实现；共用格式解析由 `library/algorithms/ace/operators/_shared/ace/playbook.py` 维护。AHE Optimize 提取回复、过滤新运行文件、解析并保存规范 manifest；字段无法解析时记录 ahe-declined 并返回原文件，无修改保持 no_change。AHEManifestFilter 先执行 ResourceGuard，再用实际 Diff 核对声明路径。缺失、额外、重复和非法路径记录 rejected_filter。存在实际变更时，空 changes 同样形成拒绝。AHE Gate 对照预测与实际成绩输出归因，继续保留所有完成评估的编辑；Gate 与 Debugger 复用框架 task_scores。父本已存在的运行文件修改及删除不能被交付过滤隐藏。执行、持久化与恢复继续由框架负责。算法适配原则见[三层协作（当前设计）](../designs/D-20261116-orchestration/design.md)。
+ACE 经验编号、去重、计数与 ADD 校验由 ACE Optimize 实现；共用格式解析由 `library/algorithms/ace/operators/_shared/ace/playbook.py` 维护。AHE Optimize 提取回复、过滤新运行文件、解析并保存规范 manifest；字段无法解析时记录 ahe-declined 并返回原文件，无修改保持 no_change。AHEManifestFilter 先执行 ResourceGuard，再用实际 Diff 核对声明路径。JiuwenSwarm 源码 Filter 在身份提示探测前执行同一项核对。自定义 Filter 接受候选后，AHE 编排器也在候选 Train 派发前核对声明和已提交 Diff。缺失、额外、重复和非法路径记录 rejected_filter。存在实际变更时，空 changes 同样形成拒绝。AHE Gate 对照预测与实际成绩输出归因，继续保留所有完成评估的编辑；Gate 与 Debugger 复用框架 task_scores。父本已存在的运行文件修改及删除不能被交付过滤隐藏。执行、持久化与恢复继续由框架负责。算法适配原则见[三层协作（当前设计）](../designs/D-20261116-orchestration/design.md)。
+
+内置 LiteAgent Optimize 在无实际改动时通过 `ahe-declined.attempt_reason` 区分清单未声明改动、编辑轮次用尽、清单无效和清单与交付不符。清单未声明改动时，终态附上有长度限制的编辑器说明。编排仅将 `attempt_reason` 用于本次 `no_change` 终态，下轮诊断使用原有 `problem` 反馈。旧归档和未提供 `attempt_reason` 的 Optimize 继续用 `problem` 作为终态原因。
 
 可选 `validate_loop(config, loop)` 在 Recipe 规范化后检查算法与运行轮数的组合约束。
 
@@ -129,9 +132,11 @@ PopulationOrchestrator 在新轮开始前比较累计 Train/Val 计划评测项�
 
 ACE 登记当时的 current，调用 Rollout、Diagnose、Optimize、Filter。正式 ACE 绑定直接执行 ACEPlaybookReflector、ACEPlaybookUpdater 和 ACEPlaybookGuard。首次 Rollout 交付原任务评估，后续评估使用原诊断调用提交的反思。tally 与 curate 独立启动，引用同一份最后反思，并各自从当时的 current 修改。Filter 通过时保留并激活，在线交付最后学习版本，离线交付验证最佳版本。
 
-AHE 从同一个 Optimize 清单提取声明路径交给 Filter，Gate 读取完整清单。AHE 登记当时的 current，调用 Rollout、Diagnose、Optimize、Filter 和固定的 `AHEAttributionGate`。Rollout 复用与 current 关联的完整 Train 报告。Filter 检查候选，通过后使用相同任务与条件评测，并由 Gate 引用 Optimize 的 `ahe-manifest` 发布 `ahe-attribution`。下一轮引用同一生产调用及其清单和归因，结合有界的回滚材料与近期失败诊断。完成可比评测的有效候选成为 current。正常结束交付 current，deadline 按已完成评测选择最佳版本。
+AHE 从同一个 Optimize 清单提取声明路径交给 Filter，Gate 读取完整清单。AHE 登记当时的 current，调用 Rollout、Diagnose、Optimize、Filter 和固定的 `AHEAttributionGate`。Rollout 复用与 current 关联的完整 Train 报告。Filter 检查候选，通过后使用相同任务与条件评测，并由 Gate 引用 Optimize 的 `ahe-manifest` 发布 `ahe-attribution`。下一轮引用同一生产调用及其清单和归因，结合有界的回滚材料与近期失败诊断。完成可比评测的有效候选成为 current。默认在正常结束时交付 current，deadline 按已完成的 Train 评测选择最佳版本。
 
 AHE 在初始完整 Train 报告提交后，以及每个有效候选完成评测、归因并激活后判断达标。主指标 `maximize` 时取当前值 ≥ `target_score`，`minimize` 时取当前值 ≤ `target_score`，阈值沿用 Benchmark 声明的单位。基线达标时结束且没有尝试，最后允许的候选达标时终态也记录 `target_score`。这一判断复用已保存的完整报告。
+
+启用 `select_on_validation` 的 AHE 在正常搜索结束后，用同一 Validation 切分评估初始快照和各个已完成 Train 评估的不同保留快照。初始报告必须完整，各报告条件须一致。不完整的候选报告单列，预算或截止时间中断选版时不发布 Test 候选。按主指标排序，平分按保留顺序优先，初始快照同分优先。选版记录与评估使用稳定键，恢复复用已提交结果。
 
 `target_score` 仅表示整轮停止条件。逐题判定由 Benchmark 的任务标签或分值编码定义。现行 AHE Gate 将非失败计分记录中的单题主指标正分解释为通过，因此其修复与风险归因要求 Benchmark 使用兼容的逐题编码。对于错误率或耗时等连续指标，聚合阈值本身不提供逐题通过标签。
 

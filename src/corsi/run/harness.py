@@ -199,9 +199,24 @@ def target_configuration(backend, native, options):
     return dict(options, backend=backend, **native)
 
 
+def effective_resource_profile(agent, policy=None):
+    """Resolve preparation resources without adding a redundant user option."""
+    if "resources" in agent:
+        return agent["resources"]
+    if agent.get("backend") == "jiuwenswarm-source":
+        from corsi.agents.jiuwenswarm.source import experiment_resource_profile
+
+        if policy is not None:
+            return experiment_resource_profile(policy)
+        target = agent.get("target")
+        return target.get("source_resources", "text") if isinstance(target, dict) else "text"
+    return "text"
+
+
 def validate_evolution_profile(agent, policy, *, operators=None):
     selected = harness(agent["backend"])
-    if agent.get("resources", "text") not in selected.evolution_profiles:
+    resource_profile = effective_resource_profile(agent, policy)
+    if resource_profile not in selected.evolution_profiles:
         raise ValueError("Harness resource profile is not enabled for evolution")
     worker = agent.get("worker", {})
     if "type" in worker:
@@ -215,6 +230,17 @@ def validate_evolution_profile(agent, policy, *, operators=None):
     if not broker_worker and worker.get("max_turns") != 1:
         raise ValueError("Resource evolution uses a one-turn text Worker")
     strategy = policy["strategy"]
+    if agent["backend"] == "jiuwenswarm-source" and strategy == "ahe":
+        from corsi.agents.components import _covers
+        from corsi.agents.jiuwenswarm.source import TREE_LAYOUT, subtree_exclusions, subtree_layout
+
+        identity = source_layout_identity(agent["target"])
+        layout = subtree_layout(identity)
+        if layout is not None or identity.get("source_layout") == TREE_LAYOUT:
+            excluded = subtree_exclusions() if layout is None else layout["exclude"]
+            paths = (path for entries in policy["modules"].values() for path in entries)
+            if any(any(_covers(rule, path) for rule in excluded) for path in paths):
+                raise ValueError("AHE modules exceed the JiuwenSwarm subtree layout")
     if agent["backend"] == "jiuwenswarm" and strategy == "ahe" and operators is not None:
         if not effective_worker(agent["backend"], worker, operators=operators)["builtin_editor"]:
             raise ValueError("JiuwenSwarm AHE requires the built-in LiteAgent editor")
@@ -258,7 +284,12 @@ def _recipe(backend, selected, native, profile, grading, *, cancelled=None):
     scope, operators = compile_policy(
         scope_profile,
         selected.no_access,
-        resource_declaration(selected, profile.get("components"), profile=profile.get("resources", "text")),
+        resource_declaration(
+            selected,
+            profile.get("components"),
+            profile=profile.get("resources", "text"),
+            target=profile["target"],
+        ),
         instruction_file=selected.instruction_file,
         evolution_paths=selected.evolution_paths,
         backend=backend,
@@ -300,7 +331,26 @@ def _recipe(backend, selected, native, profile, grading, *, cancelled=None):
     )
 
 
-def resource_declaration(selected, explicit=None, *, profile="text"):
+def source_layout_identity(target):
+    return target.get("source_build_identity") or (
+        {"source_layout": target["source_layout"]} if "source_layout" in target else {}
+    )
+
+
+def resource_declaration(selected, explicit=None, *, profile="text", target=None):
+    if selected.resource_key == "jiuwenswarm" and selected.artifact_mounts:
+        identity = source_layout_identity(target or {})
+        if "source_layout" in identity:
+            from corsi.agents.components import _covers, rules
+            from corsi.agents.jiuwenswarm.source import resource_components
+
+            upper = resource_components(profile, source_identity=identity)
+            declaration = upper if explicit is None else rules(explicit)
+            for kind, paths in declaration.items():
+                for path in paths:
+                    if not any(_covers(bound, path) for bound in upper.get(kind, ())):
+                        raise ValueError(f"Resource {kind}: {path} exceeds the JiuwenSwarm layout")
+            return declaration
     if selected.resource_key == "jiuwenswarm" and selected.resource_categories:
         from corsi.agents.jiuwenswarm import resource_components, validate_components
 
@@ -308,8 +358,8 @@ def resource_declaration(selected, explicit=None, *, profile="text"):
     return backend_rules(selected, explicit)
 
 
-def _freeze_declaration(source, selected, explicit=None, *, profile="text"):
-    declaration = resource_declaration(selected, explicit, profile=profile)
+def _freeze_declaration(source, selected, explicit=None, *, profile="text", target=None):
+    declaration = resource_declaration(selected, explicit, profile=profile, target=target)
     path = source / "components.yaml"
     from corsi.agents.components import read_yaml
 
@@ -354,9 +404,17 @@ def prepare_profile(
             )
     resource_profile = profile.get("resources", "text")
     resource_options = {"profile": resource_profile} if backend == "jiuwenswarm" or resource_profile != "text" else {}
-    resource_options.update({key: profile["target"][key] for key in selected.resource_target_options})
+    resource_options.update(
+        {key: profile["target"][key] for key in selected.resource_target_options if key in profile["target"]}
+    )
     source = resolve(selected.resources)(root / "source", **resource_options)
-    _freeze_declaration(source, selected, profile.get("components"), profile=profile.get("resources", "text"))
+    _freeze_declaration(
+        source,
+        selected,
+        profile.get("components"),
+        profile=profile.get("resources", "text"),
+        target=profile["target"],
+    )
     instruction = selected.instruction_file
     if profile["loop"]["max_attempts"] and (profile.get("evolution") or {}).get("strategy") in (
         "gepa",

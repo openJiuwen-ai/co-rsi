@@ -1,0 +1,15 @@
+code:
+  # The first path is the legacy entry layout. The first two paths are the
+  # process-cli layout and the required files in broader layouts.
+  - sources/jiuwenswarm/jiuwenswarm/channels/process_cli/machine_entry.py
+  - sources/jiuwenswarm/jiuwenswarm/channels/process_cli/machine_io.py
+  - sources/jiuwenswarm/jiuwenswarm/agents/harness/common/prompt/prompt_builder.py
+  - sources/jiuwenswarm/jiuwenswarm/server/runtime/agent_adapter/user_turn.py
+  - sources/jiuwenswarm/jiuwenswarm/channels/process_cli/machine_result.py
+  - sources/jiuwenswarm/jiuwenswarm/agents/harness/common/prompt/**
+  - sources/jiuwenswarm/jiuwenswarm/agents/harness/code/prompt/**
+  - sources/jiuwenswarm/jiuwenswarm/agents/harness/work/prompt/**
+prompt:
+  - prompts/system.md
+skill:
+  - skills/**

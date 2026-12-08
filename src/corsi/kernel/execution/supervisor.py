@@ -24,6 +24,7 @@ from pathlib import Path
 from filelock import FileLock, lock_descriptor
 
 from corsi.contracts import interfaces, model_rsi, models
+from corsi.contracts.benchmark import Task
 from corsi.kernel.execution.output_capture import OutputCapture
 from corsi.kernel.execution.process_scope import (
     ProcessProbe,
@@ -80,6 +81,8 @@ def _encode(value, buffers):
         fields = {}
         for field in dataclasses.fields(value):
             if isinstance(value, models.OperatorContext) and field.name == "inputs" and not value.inputs:
+                continue
+            if isinstance(value, Task) and field.name == "execution_input" and value.execution_input is None:
                 continue
             fields[field.name] = _encode(getattr(value, field.name), buffers)
         return {"$type": type(value).__name__, "fields": fields}
@@ -142,7 +145,6 @@ def _decode(value, buffers, cache):
             or getattr(model_rsi, value["$type"], None)
         )
         if value["$type"] in ("Task", "Recovery"):
-            from corsi.contracts.benchmark import Task
             from corsi.substrate.evaluation.evaluator import Recovery
 
             cls = {"Task": Task, "Recovery": Recovery}[value["$type"]]
@@ -486,6 +488,8 @@ def _work(directory):
             cancelled=getattr(exc, "cancelled", False),
             facts=getattr(exc, "facts", {}),
         )
+        if isinstance(exc, AdapterError):
+            result["wait"] = exc.wait
     result["ended_at"] = time.time()
     publish(directory / "result.json", result)
 

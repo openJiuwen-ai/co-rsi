@@ -8,6 +8,7 @@ import importlib.util
 import inspect
 import json
 import math
+import re
 import shutil
 import time
 from pathlib import Path
@@ -17,6 +18,7 @@ from filelock import lock_descriptor
 from corsi.compatibility import keyword_aliases
 from corsi.contracts.models import (
     CachedRollout,
+    RolloutPlan,
     ScopeSpec,
     Stage,
     VersionSummary,
@@ -46,6 +48,11 @@ from corsi.substrate.storage.snapshot_store import CandidateDirectory, ScopeViol
 from corsi.substrate.telemetry.runtime_logging import emit, logged_run
 
 from .scheduling import ExecutionRequest
+
+_TRAIN_RECOVERY_SOURCE = re.compile(r"(attempt-(?:0|[1-9][0-9]*)):train")
+_TRAIN_RECOVERY_DESTINATION = re.compile(r"attempt-(?:0|[1-9][0-9]*):train:recovery:[1-9][0-9]*")
+_AHE_VALIDATION_SOURCE = re.compile(r"ahe:validation:(root|[a-f0-9]{64})")
+_AHE_VALIDATION_DESTINATION = re.compile(r"ahe:validation:(?:root|[a-f0-9]{64}):recovery:[1-9][0-9]*")
 
 
 def operator_class(spec):
@@ -851,13 +858,14 @@ class Kernel:
             items = self.coordinator.run_calls(factories, limit=limit, contexts=contexts) if factories else []
             offset = 0
             for index, steps, count in pending:
+                end = offset + count
                 try:
-                    steps.send(items[offset:offset + count])
+                    steps.send(items[offset:end])
                 except StopIteration as completed:
                     reports[index] = completed.value
                 else:
                     raise RuntimeError("Evaluation yielded more than one item batch")
-                offset += count
+                offset = end
             return reports
         finally:
             for steps in generators:
@@ -878,13 +886,42 @@ class Kernel:
         _shared_stop=None,
         evaluation_dispatch=None,
         accept_completed_on_stop=False,
+        recover_from=None,
     ):
         from corsi.checkpoint.state import report_for
         from corsi.kernel.evaluation.managed import ManagedEvaluation
 
+        if _TRAIN_RECOVERY_DESTINATION.fullmatch(evaluation_id):
+            raise ValueError("Evaluation ID is reserved for managed Train recovery")
+        if _AHE_VALIDATION_DESTINATION.fullmatch(evaluation_id):
+            raise ValueError("Evaluation ID is reserved for AHE Validation recovery")
         key = "manual-evaluation:" + hashlib.sha256(evaluation_id.encode()).hexdigest()
-        if invocation is None and self.journal.get(key) is not None:
+        if invocation != "manual" and self.journal.get(key) is not None:
             raise ValueError("Evaluation ID belongs to an explicit evaluation")
+        if recover_from is not None:
+            task_selection = (attempt, task_ids, tasks_override)
+            if invocation != "audit" or split != "test" or any(value is not None for value in task_selection):
+                raise ValueError("Recovery is only available for a full Test audit")
+        if invocation is None and split == "train" and evaluation_id == f"{attempt}:train":
+            binding = self.journal.get(f"train-recovery:{evaluation_id}")
+            if binding is not None:
+                from corsi.substrate.storage.run_events import event_context
+
+                wrong_rollout = (
+                    event_context.get().get("call_id") != f"{attempt}:rollout"
+                    or snapshot_id != binding["snapshot_id"]
+                    or task_ids is None
+                )
+                if wrong_rollout or tasks_override is not None or evaluation_dispatch is not None:
+                    raise ValueError("Train recovery does not match the managed Rollout")
+                evaluation_id, recover_from = binding["destination"], evaluation_id
+        if invocation is None and split == "val" and _AHE_VALIDATION_SOURCE.fullmatch(evaluation_id):
+            binding = self.journal.get(f"ahe-validation-recovery:{evaluation_id}")
+            if binding is not None:
+                overrides = (attempt, task_ids, tasks_override, evaluation_dispatch)
+                if snapshot_id != binding["snapshot_id"] or any(value is not None for value in overrides):
+                    raise ValueError("Validation recovery does not match the AHE selection evaluation")
+                evaluation_id, recover_from = binding["destination"], evaluation_id
 
         def cancelled():
             return self.cancelled() or bool(_shared_stop and _shared_stop[0])
@@ -921,6 +958,8 @@ class Kernel:
 
             evaluator.halt_callback = halt
         options = decode(self.config["evaluation_options"])
+        if recover_from is not None:
+            options["recover_from"] = recover_from
         if parallelism is not None:
             if (
                 type(parallelism) is not int
@@ -957,31 +996,43 @@ class Kernel:
             call.get("fatal") for item in report["items"] for call in item["calls"]
         ):
             raise RuntimeError(f"Shared evaluation facility failed: {evaluation_id}")
+        if split == "val" and recover_from is not None and not report["complete"]:
+            raise RuntimeError(f"AHE Validation recovery is incomplete: {evaluation_id}")
         if attempt is not None and not (accept_completed_on_stop and report["complete"]):
             stop = self._stop()
             if stop:
                 raise BudgetExhausted(stop)
         return report
 
-    def run(self, root):
+    def run(self, root, *, recover_train=None, recover_ahe_validation=None):
         with (self.archive.directory / "run.lock").open("a+b") as lock:
             try:
                 if not lock_descriptor(lock.fileno(), blocking=False):
                     raise BlockingIOError("Lock is held")
             except BlockingIOError:
                 return dict(status="running", run_id=self.archive.run_id)
-            return self.run_owned(root)
+            return self.run_owned(
+                root,
+                recover_train=recover_train,
+                recover_ahe_validation=recover_ahe_validation,
+            )
 
     @event_operation
     @logged_run
-    def run_owned(self, root, *, initialization=None):
+    def run_owned(self, root, *, initialization=None, recover_train=None, recover_ahe_validation=None):
         self.round_configuration.prepare_run()
         self.archive.reload()
         if self.journal.get("run:mode") == "frozen_evaluation":
             raise ValueError("Frozen evaluation cannot resume as evolution")
         identity = dict(config=self.config, root_id=root.snapshot_id)
         initialized = self.journal.get("run")
+        if recover_train is not None and recover_ahe_validation is not None:
+            raise ValueError("Request one evaluation recovery at a time")
         if initialized is None:
+            if recover_train is not None:
+                raise ValueError("Train recovery requires an existing evolution run")
+            if recover_ahe_validation is not None:
+                raise ValueError("Validation recovery requires an existing evolution run")
             now = initialization["started_at"] if initialization is not None else time.time()
             initialized = self.journal.put(
                 "run",
@@ -998,6 +1049,9 @@ class Kernel:
         self.deadline = initialized["deadline"]
         if self.meter is not None:
             self.meter.restore(UsageRecorder(self.archive).facts())
+        recovery = self._prepare_train_recovery(recover_train) if recover_train is not None else None
+        if recover_ahe_validation is not None:
+            recovery = self._prepare_ahe_validation_recovery(recover_ahe_validation, root.snapshot_id)
         from corsi.orchestration.runtime import OrchestrationRuntime
 
         runtime = OrchestrationRuntime(self)
@@ -1011,10 +1065,179 @@ class Kernel:
             return final
         self.executor.reconcile()
         collect_usage(self.executor, self.archive, self.meter)
+        if recovery is not None:
+            stop = self._stop()
+            if stop:
+                label = "Train" if recover_train is not None else "Validation"
+                raise ValueError(f"{label} recovery cannot start: {stop}")
+            key, binding = recovery
+            self.journal.put(key, binding)
         self.snapshots.save(root)
         if self.trainer is not None:
             self._ensure_model_catalog_seed(root)
         return self.orchestrator.run(runtime, root.snapshot_id)
+
+    def _prepare_train_recovery(self, request):
+        from library.common.orchestrators.default import DefaultOrchestrator
+
+        if not isinstance(request, tuple) or len(request) != 2 or not all(isinstance(value, str) for value in request):
+            raise ValueError("Train recovery requires a (source, destination) evaluation ID pair")
+        source, destination = request
+        match = _TRAIN_RECOVERY_SOURCE.fullmatch(source)
+        if (
+            match is None
+            or not destination.startswith(f"{source}:recovery:")
+            or _TRAIN_RECOVERY_DESTINATION.fullmatch(destination) is None
+        ):
+            raise ValueError("Train recovery requires a managed attempt Train and a distinct recovery ID")
+        if not isinstance(self.orchestrator.algorithm, DefaultOrchestrator):
+            raise ValueError("Train recovery requires the default serial orchestrator")
+
+        key = f"train-recovery:{source}"
+        saved = self.journal.get(key)
+        if saved is not None:
+            if saved["destination"] != destination:
+                raise ValueError("Train recovery already selected another destination")
+            return None
+
+        attempt = match[1]
+        rollout = f"{attempt}:rollout"
+        attempt_unavailable = (
+            self.journal.get("run:finished") is not None
+            or self.archive.get(f"{attempt}:start") is None
+            or self.archive.get(f"{attempt}:terminal") is not None
+        )
+        if (
+            attempt_unavailable
+            or self.journal.get(f"call:{rollout}:terminal") is not None
+            or self.journal.get(f"call:{attempt}:diagnose:identity") is not None
+        ):
+            raise ValueError("Train recovery requires a pending managed Rollout")
+
+        indexed = self.archive.evaluation(source)
+        if indexed is None:
+            raise ValueError("Train recovery requires a committed incomplete Train report")
+        event = indexed["event"]
+        metadata = event.get("metadata", {})
+        wrong_source = (
+            event["purpose"] != "train" or event.get("attempt_id") != attempt or event.get("call_id") != rollout
+        )
+        invalid_source = "Train recovery requires a committed incomplete managed Train report"
+        if wrong_source or event["run_id"] != self.archive.run_id or metadata.get("complete") is not False:
+            raise ValueError(invalid_source)
+        if any(metadata.get(field) is not None for field in ("invocation", "imported_from", "recovered_from")):
+            raise ValueError(invalid_source)
+
+        identity = self.journal.get(f"call:{rollout}:identity")
+        saved_plan = self.journal.get(rollout)
+        call_input = decode(identity["input"]) if identity is not None else {}
+        plan = decode(saved_plan["value"]) if saved_plan is not None else None
+        plan_mismatch = "Train recovery source differs from the managed Rollout plan"
+        if identity is None or identity["stage"] != "rollout" or identity["role"] != "rollout":
+            raise ValueError(plan_mismatch)
+        if (
+            call_input.get("attempt") != attempt
+            or self._ref(call_input.get("parent")) != event["snapshot"]
+            or any(call_input.get(field) is not None for field in ("report", "evaluation_id", "evaluation_attempt"))
+        ):
+            raise ValueError(plan_mismatch)
+        if call_input.get("defer_evaluation") or not isinstance(plan, RolloutPlan) or plan.reuse_result_id is not None:
+            raise ValueError(plan_mismatch)
+        if set(plan.task_ids) != set(event["conditions"]["task_ids"]):
+            raise ValueError(plan_mismatch)
+
+        token = hashlib.sha256(repr((self.archive.run_id, destination)).encode()).hexdigest()
+        if self.archive.evaluation(destination) is not None or any(
+            (self.archive.directory / "evaluations" / token).glob("*.json")
+        ):
+            raise ValueError("Train recovery destination already belongs to another request")
+        snapshot_id = event["snapshot"]["snapshot_id"]
+        self._verify_recovery_source(source, snapshot_id, split="train", attempt=attempt)
+        return key, dict(destination=destination, snapshot_id=snapshot_id)
+
+    def _prepare_ahe_validation_recovery(self, request, root_id):
+        from library.algorithms.ahe.orchestrator import AHEOrchestrator
+
+        if not isinstance(request, tuple) or len(request) != 2 or not all(isinstance(value, str) for value in request):
+            raise ValueError("Validation recovery requires a (source, destination) evaluation ID pair")
+        source, destination = request
+        match = _AHE_VALIDATION_SOURCE.fullmatch(source)
+        if (
+            match is None
+            or not destination.startswith(f"{source}:recovery:")
+            or _AHE_VALIDATION_DESTINATION.fullmatch(destination) is None
+        ):
+            raise ValueError("Validation recovery requires an AHE selection evaluation and a distinct ID")
+        if not isinstance(self.orchestrator.algorithm, AHEOrchestrator) or not self.orchestrator.config.get(
+            "select_on_validation"
+        ):
+            raise ValueError("Validation recovery requires AHE final selection")
+        key = f"ahe-validation-recovery:{source}"
+        saved = self.journal.get(key)
+        if saved is not None:
+            if saved["destination"] != destination:
+                raise ValueError("Validation recovery already selected another destination")
+            return None
+        if any(self.journal.get(record) is not None for record in ("ahe:validation-selection", "run:finished")):
+            raise ValueError("Validation recovery requires an unfinished AHE selection")
+
+        indexed = self.archive.evaluation(source)
+        if indexed is None:
+            raise ValueError("Validation recovery requires a committed incomplete report")
+        event = indexed["event"]
+        metadata = event.get("metadata", {})
+        snapshot_id = root_id if match[1] == "root" else match[1]
+        wrong_source = (
+            event["purpose"] != "val" or event.get("attempt_id") is not None or event.get("call_id") is not None
+        )
+        invalid_source = "Validation recovery requires a committed incomplete AHE selection evaluation"
+        if wrong_source or event["run_id"] != self.archive.run_id or event["snapshot"] != self._ref(snapshot_id):
+            raise ValueError(invalid_source)
+        if metadata.get("complete") is not False or any(
+            metadata.get(field) is not None for field in ("invocation", "imported_from", "recovered_from")
+        ):
+            raise ValueError(invalid_source)
+        token = hashlib.sha256(repr((self.archive.run_id, destination)).encode()).hexdigest()
+        if self.archive.evaluation(destination) is not None or any(
+            (self.archive.directory / "evaluations" / token).glob("*.json")
+        ):
+            raise ValueError("Validation recovery destination already belongs to another request")
+        self._verify_recovery_source(source, snapshot_id, split="val")
+        return key, dict(destination=destination, snapshot_id=snapshot_id)
+
+    def _verify_recovery_source(self, source, snapshot_id, *, split, attempt=None):
+        from corsi.checkpoint.state import report_conditions
+        from corsi.kernel.evaluation.managed import ManagedEvaluation
+
+        label = "Train" if split == "train" else "Validation"
+        recorder = EvaluationRecorder(self.archive)
+        facts = recorder.load(source)
+        if not facts or facts[-1]["kind"] != "report":
+            raise ValueError(f"{label} recovery requires a committed terminal report")
+        report = facts[-1]["report"]
+        calls = ManagedEvaluation(self.executor, self.target, self.benchmark)
+        evaluator = Evaluator(
+            self.tasks,
+            calls.target,
+            calls.benchmark,
+            recorder,
+            prepared=self.benchmark["prepared"],
+            primary_metric=self.config["primary_metric"],
+            call_runner=calls,
+        )
+        if not report_conditions(evaluator, report, decode(self.config["evaluation_options"])):
+            raise ValueError(f"{label} recovery conditions differ from the current evaluation")
+        recorder.recovery_items(
+            dict(
+                run_id=self.archive.run_id,
+                snapshot_id=snapshot_id,
+                split=split,
+                attempt_id=attempt,
+                conditions=report["conditions"],
+                conditions_id=report["conditions_id"],
+                recovered_from=source,
+            )
+        )
 
     @event_operation
     @logged_run
@@ -1073,12 +1296,17 @@ class Kernel:
             raise ValueError("Unknown evaluation split")
         if not isinstance(evaluation_id, str) or not evaluation_id.strip():
             raise ValueError("Evaluation ID must be nonempty")
-        if evaluation_id in (
-            "baseline",
-            "test-audit",
-            "sealed-audit",
-            "opro:initial-train",
-        ) or evaluation_id.startswith("attempt-"):
+        if (
+            evaluation_id
+            in (
+                "baseline",
+                "test-audit",
+                "sealed-audit",
+                "opro:initial-train",
+            )
+            or evaluation_id.startswith("attempt-")
+            or _AHE_VALIDATION_DESTINATION.fullmatch(evaluation_id)
+        ):
             raise ValueError("Evaluation ID is reserved for kernel evaluations")
         if not self.archive.query(kind="snapshot_recorded", snapshot=self._ref(snapshot_id)):
             raise ValueError("Snapshot is not recorded in this run")
@@ -1122,7 +1350,7 @@ class Kernel:
             return dict(status="not_started", reason=stop, evaluation_id=evaluation_id)
         return self._evaluate(evaluation_id, snapshot_id, split, invocation="manual")
 
-    def audit(self, snapshot_id, *, evaluation_id="test-audit"):
+    def audit(self, snapshot_id, *, evaluation_id="test-audit", recover_from=None):
         """Explicit final-version audit; never feeds reports to evolution operators."""
         with (self.archive.directory / "run.lock").open("a+b") as lock:
             try:
@@ -1130,15 +1358,19 @@ class Kernel:
                     raise BlockingIOError("Lock is held")
             except BlockingIOError:
                 return dict(status="running", run_id=self.archive.run_id)
-            return self.audit_owned(snapshot_id, evaluation_id=evaluation_id)
+            return self.audit_owned(snapshot_id, evaluation_id=evaluation_id, recover_from=recover_from)
 
     @event_operation
     @logged_run
-    def audit_owned(self, snapshot_id, *, evaluation_id="test-audit"):
+    def audit_owned(self, snapshot_id, *, evaluation_id="test-audit", recover_from=None):
         self.archive.reload()
         final = self.journal.get("run:finished")
         if final is None or snapshot_id not in final["versions"]:
             raise ValueError("Select a final eligible version after evolution finishes")
+        if recover_from is not None:
+            if snapshot_id != final.get("selected_version"):
+                raise ValueError("Test recovery requires the selected version")
+            self._require_audit_recovery(evaluation_id, recover_from, snapshot_id)
         initialized = self.journal.get("run")
         if initialized["config"] != json.loads(json.dumps(self.round_configuration.base_config)):
             raise ValueError("Run configuration or implementation identity changed")
@@ -1152,12 +1384,48 @@ class Kernel:
             facts = EvaluationRecorder(self.archive).load(evaluation_id)
             self.executor.reconcile()
             collect_usage(self.executor, self.archive, self.meter)
+            options = (
+                {}
+                if recover_from is None
+                else dict(
+                    invocation="audit",
+                    recover_from=recover_from,
+                )
+            )
             stop = self._stop()
             if stop and not facts:
                 return dict(status="not_started", reason=stop)
-            return self._evaluate(evaluation_id, snapshot_id, "test")
+            return self._evaluate(evaluation_id, snapshot_id, "test", **options)
         finally:
             self.deadline = initialized["deadline"]
+
+    def _require_audit_recovery(self, evaluation_id, recover_from, snapshot_id):
+        if any(not isinstance(val, str) or not val.strip() for val in (evaluation_id, recover_from)):
+            raise ValueError("Test recovery requires nonempty evaluation IDs")
+        if evaluation_id == recover_from:
+            raise ValueError("Test recovery requires distinct evaluation IDs")
+        source = self.archive.evaluation(recover_from)
+        if source is None:
+            raise ValueError("Test recovery requires a committed source Test audit")
+        event = source["event"]
+        metadata = event.get("metadata", {})
+        wrong_source = (
+            event["purpose"] != "test"
+            or event["snapshot"] != self._ref(snapshot_id)
+            or event.get("attempt_id") is not None
+        )
+        invalid_source = "Test recovery requires an incomplete Test audit of the selected version"
+        if wrong_source:
+            raise ValueError(invalid_source)
+        if (
+            metadata.get("complete") is not False
+            or metadata.get("invocation") not in (None, "audit")
+            or metadata.get("imported_from") is not None
+        ):
+            raise ValueError(invalid_source)
+        destination = self.archive.evaluation(evaluation_id)
+        if destination is not None and destination["event"].get("metadata", {}).get("recovered_from") != recover_from:
+            raise ValueError("Evaluation ID already belongs to another request")
 
     def version_summaries(self, versions):
         """Read formal Validation summaries for the requested versions."""

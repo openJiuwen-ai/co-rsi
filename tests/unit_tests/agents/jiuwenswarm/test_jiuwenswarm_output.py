@@ -75,7 +75,7 @@ class Writer:
         self.final_written = True
 
 
-def writer(*, block_bytes=8192, **kwargs):
+def writer(*, block_bytes=8192, compact_swebench=False, **kwargs):
     def measure(selected, event, sequence):
         return len((json.dumps(native_record(selected, event, sequence), ensure_ascii=False) + "\n").encode())
 
@@ -84,6 +84,7 @@ def writer(*, block_bytes=8192, **kwargs):
         measure_event=measure,
         make_observation=lambda selected, payload: Event(dict(payload, event_type="corsi.output_projection")),
         block_bytes=block_bytes,
+        compact_swebench=compact_swebench,
     )
     return selected(**kwargs)
 
@@ -122,6 +123,65 @@ def finish(selected, status="completed"):
     } == original
     assert [row["sequence"] for row in selected.records] == list(range(len(selected.records)))
     return result
+
+
+def test_swebench_projection_bounds_tool_transcripts_without_changing_native_events():
+    selected = writer(compact_swebench=True)
+    large = "file contents" * 20000
+    call = Event(
+        dict(
+            event_type="chat.tool_call",
+            tool_call={
+                "id": "abc",
+                "function": {
+                    "name": "write_file",
+                    "arguments": json.dumps({"path": "package/module.py", "content": large}),
+                },
+            },
+        )
+    )
+    result = Event(
+        dict(
+            event_type="chat.tool_result",
+            tool_name="write_file",
+            tool_call_id="abc",
+            success=True,
+            result=large,
+            rendered_result=large,
+        )
+    )
+    originals = deepcopy([call, result])
+    selected.write_event(call)
+    selected.write_event(result)
+    finish(selected)
+    assert [call, result] == originals
+    args = json.loads(selected.records[0]["payload"]["tool_call"]["function"]["arguments"])
+    assert args["path"] == "package/module.py"
+    assert len(args["content"]) < 900
+    observed = selected.records[1]["payload"]
+    assert observed["tool_call_id"] == "abc" and observed["success"] is True
+    assert len(selected.stream.getvalue()) < 6000
+    assert selected.projection["tool_observations_compacted"] == 2
+
+
+def test_swebench_projection_omits_duplicate_prompt_and_preserves_bill():
+    selected = writer(compact_swebench=True)
+    prompt = "duplicated prompt context " * 10000
+    native_usage = dict(input_tokens=42, output_tokens=5, total_tokens=47, prompt=prompt)
+    before = Event(dict(event_type="chat.llm_call_start", prompt=prompt, llm_start_ts=1))
+    billed = Event(dict(event_type="chat.usage_metadata", metadata={"usage_metadata": native_usage}))
+    selected.write_event(before)
+    selected.write_event(billed)
+    finish(selected)
+    assert len(selected.stream.getvalue()) < 5000
+    assert before.payload["prompt"] == prompt and native_usage["prompt"] == prompt
+    archived = selected.records[1]["payload"]["metadata"]["usage_metadata"]
+    assert {k: v for k, v in archived.items() if k != "prompt"} == dict(
+        input_tokens=42,
+        output_tokens=5,
+        total_tokens=47,
+    )
+    assert selected.projection["model_prompts_omitted"] == 2
 
 
 @pytest.mark.parametrize("kind", ["chat.reasoning", "chat.delta"])

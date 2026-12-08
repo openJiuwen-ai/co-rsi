@@ -9,6 +9,7 @@ modules:
 files:
 - src/corsi/run/broker_environment.py
 - src/corsi/substrate/sandbox/local_broker.py
+- containers/agents/Dockerfile
 - compose.yaml
 ---
 
@@ -31,11 +32,17 @@ files:
 
 本地 Engine 必须具有可核实身份，架构支持 amd64 或 arm64。共享服务按 Engine、运行环境和策略核对身份，不能任意复用名称相同的服务。
 
+从源码自动构建 JiuwenSwarm 镜像时，`CORSI_JIUWENSWARM_SOURCE_CACHE` 可指向符合 `corsi agent setup --source-cache` 约定的本机 Git 仓库目录。构建使用只读 BuildKit 上下文，继续按锁定提交准备源码和依赖。已有匹配镜像时直接复用。
+
 ## 网关与资源边界
 
 凭据通过声明的环境变量在可信宿主读取，模型端点必须可从 Docker 网络访问；本地自动网关拒绝 localhost 等仅指向容器自身的端点。相同模型名不能绑定冲突的凭据或 reasoning 策略。`CORSI_BROKER_MAX_CALLS` 必须为正整数；派发前核对 Task 预算与服务能力。
 
+Experiment 声明 `broker.max_calls` 时，本机网关使用该上限。未声明的运行沿用环境变量及默认策略。`artifact_stores` 可声明数据缓存的子目录，或声明 Target 源码环境的 `artifacts` 目录。控制器记录解析后的目录，Broker 通过同一绝对路径只读访问。目录映射参与本地 Broker 的身份校验，恢复时沿用记录的映射。外部 Broker 由其部署方提供同样的受信目录。
+
 模型凭据不交给候选。Task、网络、审计与回收协议由[沙箱契约](S-31-broker-lifecycle.md)维护，宿主入口不能用退出本地上下文代替实际结束证明。
+
+原生进程 Worker 通过受信回环网关调用模型时，框架仅为该调用的受管子进程追加回环代理绕行。宿主进程环境和已有的非回环代理设置继续生效。
 
 ## 验证入口
 

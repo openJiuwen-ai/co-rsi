@@ -59,7 +59,7 @@ def test_ahe_file_tools_reject_absolute_traversal_and_symlink_reads_before_valid
         request = calls[-1]
         assert secret not in json.dumps(request["messages"]), "A stage-external file reached the model"
         names = {tool["function"]["name"] for tool in request.get("tools", [])}
-        assert names == {"list_files", "read_file", "write_file"}
+        assert names == {"list_files", "read_file", "write_file", "delete_file"}
         previous = [message for message in request["messages"] if message["role"] == "tool"]
         index = len(previous)
         steps = [

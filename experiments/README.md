@@ -7,6 +7,7 @@
 | [阶段性实验结果总汇与分析](RESULTS_SUMMARY.md) | Model RSI、HotpotQA `Test=100`、`BFCL-v3` 与 `verl` 自回归 RL 的汇总指标及预期研判 |
 | [Harness 演进方法比较](harness-method-comparison/README.md) | 同一任务上，不同演进方法的 Test 表现和消耗如何变化 |
 | [冻结 Harness 跨数据集迁移](transfer/README.md) | 在源任务选出的资源能否改善目标任务上的表现 |
+| [SWE-bench 双轨迹演进](swebench/README.md) | 同题 DSH 轨迹能否帮助 JiuwenSwarm 改进仓库修复表现 |
 
 
 - [LiteAgent 与 JEV 联合消融](model_harness_rsi/hybrid_coevolution/README.md)

@@ -21,3 +21,17 @@ uv run corsi doctor --experiment builtin:searchqa/searchqa.yaml
 ```
 
 Continue with [the first evolution](../tutorial/01-first-evolution.md).
+
+
+## Run a JiuwenSwarm source experiment
+
+Prepare the locked source and its dependencies on Linux x86-64 with Python 3.12. Use a private directory outside the checkout.
+
+```sh
+uv run corsi agent setup --backend jiuwenswarm-source --directory /absolute/private/jiuwenswarm-source
+uv run corsi agent check --backend jiuwenswarm-source --environment /absolute/private/jiuwenswarm-source
+```
+
+Use `jiuwenswarm-source` as the Target backend and set `agent.target.source_environment` to the prepared directory. Choose the source layout with `agent.target.source_layout` and narrow the editable paths with `evolution.modules`. The `harness-subtrees` layout permits changes to Python files within the declared scope. For an external Broker, make the source environment's artifact directory available read-only to the Broker and Docker daemon at the same absolute path.
+
+When building a JiuwenSwarm Task image locally, set `CORSI_JIUWENSWARM_SOURCE_CACHE` to a local Git cache accepted by `corsi agent setup --source-cache`. Each cached repository must contain its pinned commit. The build reads the cache through a read-only context and installs the locked dependencies. [HotpotQA source recipe](../../../experiments/harness-method-comparison/README.md#hotpotqa-源码子树演进) · [SWE-bench source recipes](../../../experiments/swebench/README.md)

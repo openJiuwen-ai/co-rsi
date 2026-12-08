@@ -62,6 +62,20 @@ class AgentRetentionCostTests(unittest.TestCase):
         child["usage_complete"] = False
         self.assertFalse(AgentGate().decide(child, parent, None).accepted)
 
+    def test_gate_uses_resolved_but_keeps_token_limit(self):
+        def report(resolved, tokens):
+            return dict(
+                split="val",
+                complete=True,
+                metrics=dict(resolved=resolved, tokens=tokens),
+                items=[dict(task_id="one", repetition=0, scores=dict(resolved=resolved))],
+            )
+
+        gate = AgentGate(quality_metric="resolved")
+        self.assertTrue(gate.decide(report(1, 20), report(0, 10), None).accepted)
+        self.assertFalse(gate.decide(report(1, 21), report(0, 10), None).accepted)
+        self.assertFalse(gate.decide(report(1, 5), report(1, 10), None).accepted)
+
 
 if __name__ == "__main__":
     unittest.main()

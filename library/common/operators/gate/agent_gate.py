@@ -3,7 +3,7 @@
 
 from corsi.contracts.interfaces import GateOperator
 from corsi.contracts.models import Decision
-from corsi.substrate.configuration import fields, number
+from corsi.substrate.configuration import fields, number, text
 
 
 class AgentGate(GateOperator):
@@ -11,6 +11,9 @@ class AgentGate(GateOperator):
 
     @classmethod
     def normalize_config(cls, config, *, base_dir):
+        config = dict(config)
+        quality_metric = config.pop("quality_metric", "correct")
+        text(quality_metric, "quality_metric")
         result = fields(
             config,
             dict(require_strict_improvement=True, minimum_retention=1.0, maximum_token_ratio=2.0),
@@ -21,6 +24,8 @@ class AgentGate(GateOperator):
         if result["minimum_retention"] > 1:
             raise ValueError("minimum_retention must be at most one")
         number(result["maximum_token_ratio"], "maximum_token_ratio")
+        if quality_metric != "correct":
+            result["quality_metric"] = quality_metric
         return result
 
     def __init__(self, **config):
@@ -35,17 +40,18 @@ class AgentGate(GateOperator):
             for report in (candidate_val, parent_val)
         ):
             return Decision(False, "Validation contains failed tasks or incomplete usage; promotion refused")
-        parent = {(item["task_id"], item["repetition"]): item["scores"]["correct"] for item in parent_val["items"]}
-        child = {(item["task_id"], item["repetition"]): item["scores"]["correct"] for item in candidate_val["items"]}
+        metric = self.config.get("quality_metric", "correct")
+        parent = {(item["task_id"], item["repetition"]): item["scores"][metric] for item in parent_val["items"]}
+        child = {(item["task_id"], item["repetition"]): item["scores"][metric] for item in candidate_val["items"]}
         if parent.keys() != child.keys() or not parent:
             raise ValueError("Agent Gate requires matching per-task coverage")
         solved = {key for key, score in parent.items() if score == 1}
         retention = sum(child[key] == 1 for key in solved) / len(solved) if solved else 1
         before, after = parent_val["metrics"], candidate_val["metrics"]
         quality = (
-            after["correct"] > before["correct"]
+            after[metric] > before[metric]
             if self.config["require_strict_improvement"]
-            else after["correct"] >= before["correct"]
+            else after[metric] >= before[metric]
         )
         cost_ok = after["tokens"] <= before["tokens"] * self.config["maximum_token_ratio"]
         accepted = quality and retention >= self.config["minimum_retention"] and cost_ok

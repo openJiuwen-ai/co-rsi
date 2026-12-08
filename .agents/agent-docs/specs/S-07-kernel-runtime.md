@@ -161,6 +161,12 @@ run 和 evaluation 配置总时限时，在各自开始时确定固定截止时�
 
 演进结束后报告正式版本状态、尝试结果及累计开销。确定最终交付版本后才执行 Test 审计，审计结果不反馈给优化算子。取消、预算或设施问题导致无法审计时报告未执行原因，不绕过运行限制自动发起审计；后续可显式发起独立审计。审计失败不撤销已经持久化的晋升事实。
 
+`PreparedRun.audit(selected_version, evaluation_id=..., recover_from=...)` 显式接续同一运行中已提交且不完整的正式 Test。内核核对最终选中版本、来源和新评估 ID，恢复已有用量及受管执行记录，再按同一 Test 条件补评缺题。接续使用独立的评估时限和共享的用量预算，已有选版和演进终态继续作为本次审计的依据。
+
+`PreparedRun.run(recover_train=(source_evaluation_id, recovery_evaluation_id))` 可接续默认串行编排中已提交且不完整的 Train。来源须属于尚未完成 Rollout 的活动轮次。内核核对轮次、父本、已提交采样计划、原评分证据和旧执行的清理回执，然后持久化逻辑评估到新评估的绑定。之后的恢复沿用此绑定及原轮次和运行预算。接续报告齐备后，原 Rollout 调用以接续报告提交终态，同轮 Diagnose 和后续阶段按正常路径继续。
+
+`PreparedRun.run(recover_ahe_validation=(source_evaluation_id, recovery_evaluation_id))` 可接续同一 AHE 运行在最终选版提交前已提交的不完整 Validation。内核核对来源是原选版流程对该快照的受管评估，并在执行器确认旧调用退出和清理后持久化逻辑评估到新评估的绑定。后续恢复沿用绑定和原运行期限及用量预算。新评估按原快照、评估条件和题序复用已评分项并补评其余项。选版读取接续报告并使用其物理评估 ID，原搜索历史及已提交的其他评估随运行继续沿用。
+
 ### 4.8 阶段能力与嵌套探测
 
 Kernel 冻结正式多指标、有效 Train 缓存与经过筛选的历史后调用阶段。Diagnose 和 Optimize 的模型及证据能力在工作进程构造；Filter 获得同步 TrainProbe 代理。

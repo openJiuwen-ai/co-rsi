@@ -11,6 +11,7 @@
 | JiuwenSwarm SearchQA 抽样 | [基线](jiuwenswarm-searchqa-baseline.yaml)、[组件演进](jiuwenswarm-searchqa-component.yaml)、[ACE](jiuwenswarm-searchqa-ace.yaml)、[GEPA](jiuwenswarm-searchqa-gepa.yaml)、[OPRO](jiuwenswarm-searchqa-opro.yaml)、[AHE](jiuwenswarm-searchqa-ahe.yaml) |
 | JiuwenSwarm 提示词编辑对照 | [SearchQA](jiuwenswarm-searchqa-component-prompt.yaml)，Skill/config只读 |
 | AIME 组件演进 | [LiteAgent](liteagent-aime-component.yaml) 与 [JiuwenSwarm](jiuwenswarm-aime-component.yaml) |
+| HotpotQA 源码子树 AHE | [JiuwenSwarm](jiuwenswarm-hotpotqa-subtrees-ahe.yaml)，环境配置见下文 |
 
 同组方法使用相同的初始 Harness、Target 模型及执行预算、数据版本、题目成员和评分协议。记录每种方法的 Worker、可编辑范围和搜索预算。AIME 跨 Harness 比较还应记录各后端的原生资源和接口。要为其他条件补独立基线，可复制同一条件的 YAML，保留 Target、初始资源、Benchmark 和评估设置，使用零次尝试、`training: null`、`mode: baseline`。
 
@@ -70,6 +71,14 @@ uv run corsi run \
 
 可替换为同组gepa/ace/opro/ahe配置，各保留独立输出目录。公开镜像为`corsi-jiuwenswarm:latest`；严格复现时固定镜像标签或摘要，并同步Broker许可。已有缓存可增加`--offline --dataset-cache <本机题库缓存目录>`。基线`evaluate`仅评Test；零次尝试的`run`仍包含Validation baseline。
 
+### HotpotQA 源码子树演进
+
+这份配方使用 `jiuwenswarm-source` 做题，使用 LiteAgent 编辑声明的 Python 子树、系统提示词和 Skill，最多演进两轮。
+
+1. 在 Linux 控制器准备源码环境。将实际路径填入配方副本的 `agent.target.source_environment`。使用本机 Broker 时，配方声明的源码产物目录会自动只读挂载。 [JiuwenSwarm 源码环境](../../docs/zh/how-to/install.md#jiuwenswarm-源码与-worker)
+2. 按 `benchmark.config.splits` 提供 HotpotQA JSONL。相对路径从配方副本所在目录解析。默认切分是 32 Train、16 Validation 和 32 Test。更换数据时同步更新计数及相关采样额度。 [JSONL 格式](../../docs/zh/tutorial/01-first-evolution.md#使用自己的问答数据)
+3. 对配方副本执行 `corsi doctor --experiment FILE --components`，再运行 `corsi run --config FILE --output local_runs/hotpotqa-ahe --audit-final`。
+
 ### 2.1 历史数据源
 
 旧固定包与 FlashRSI 发布题池的活动配方已退役。历史发布题池来自 `RUC-NLPIR/FlashRSI@8e226b748e648d4e001cf247f255cfb9eb752292`。各数据集来源、校验值与切分记录见 `9084a0fa:src/corsi/adapters/benchmarks/context_qa/assets/sources.json`。保留每组原题面、成员和顺序时，使用产生记录的原版本。新实验由作者准备切分文件并选择评分协议。 [输入格式与迁移说明](../../docs/zh/tutorial/01-first-evolution.md#使用自己的问答数据)
@@ -79,3 +88,11 @@ uv run corsi run \
 打开每次运行的 `README.md`，确认 Test 已完成，再比较最终分数、失败数和已知 Token。`changes.md` 展示选中版本改动。用镜像内的 `python -m corsi.reports.verify_experiment_pair` 核验基线和候选的配对条件。 [冻结迁移实验](../transfer/README.md)
 
 当前 OPRO 条件在相同完整 Train 计划上评估初始文本和候选。最终 Test 比较采用 Train 最佳文本，既往实验仍按其归档中的编排与评测条件解释。
+
+运行以下命令把配对核对结果写入候选目录的 `reports/pair-audit.json`。 [配对检查工具](../../src/corsi/reports/verify_experiment_pair.py)
+
+```sh
+uv run python -m corsi.reports.verify_experiment_pair \
+  --baseline local_runs/searchqa/baseline \
+  --candidate local_runs/searchqa/ace --require-complete
+```

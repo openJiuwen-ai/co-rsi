@@ -35,8 +35,26 @@ def docker_source(tmp_path):
     return tmp_path, required
 
 
-def test_automatic_docker_build_receives_only_runtime_sources(docker_source, monkeypatch):
+@pytest.mark.parametrize(
+    ("target", "use_cache"),
+    [
+        ("framework", True),
+        ("jiuwenswarm", False),
+        ("jiuwenswarm", True),
+    ],
+)
+def test_automatic_docker_build_receives_only_runtime_sources(
+    docker_source,
+    monkeypatch,
+    target,
+    use_cache,
+):
     root, required = docker_source
+    cache = root / "local source cache"
+    monkeypatch.delenv("CORSI_JIUWENSWARM_SOURCE_CACHE", raising=False)
+    if use_cache:
+        (cache / "jiuwenswarm").mkdir(parents=True)
+        monkeypatch.setenv("CORSI_JIUWENSWARM_SOURCE_CACHE", str(cache))
     public_example = "examples/.env.example"
     for name in (
         public_example,
@@ -58,11 +76,12 @@ def test_automatic_docker_build_receives_only_runtime_sources(docker_source, mon
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(name, encoding="utf-8")
     digest = local_broker.source_digest(root)
-    ref = f"corsi-runtime/framework:{digest[:32]}-linux-arm64"
+    architecture = "amd64" if target == "jiuwenswarm" else "arm64"
+    ref = f"corsi-runtime/{target}:{digest[:32]}-linux-{architecture}"
     ready = {
         "Id": "image-id",
         "Os": "linux",
-        "Architecture": "arm64",
+        "Architecture": architecture,
         "Config": {"Labels": {"org.corsi.source": digest, "org.opencontainers.image.version": "0.0.1"}},
     }
     inspections = iter([None, ready])
@@ -75,6 +94,10 @@ def test_automatic_docker_build_receives_only_runtime_sources(docker_source, mon
         context = command[-1]
         assert context != root
         assert command[command.index("--file") + 1] == context / "containers/agents/Dockerfile"
+        if target == "jiuwenswarm" and use_cache:
+            assert command[command.index("--build-context") + 1] == f"jiuwenswarm-source-cache={cache}"
+        else:
+            assert "--build-context" not in command
         sent = {path.relative_to(context).as_posix() for path in context.rglob("*") if path.is_file()}
         assert sent == required | {public_example}
         for name in sent:
@@ -84,7 +107,7 @@ def test_automatic_docker_build_receives_only_runtime_sources(docker_source, mon
     monkeypatch.setattr(local_broker, "version", lambda _: "0.0.1")
     monkeypatch.setattr(local_broker, "docker", lambda *args: None)
     monkeypatch.setattr(local_broker, "run_supervised", build)
-    assert local_broker.image("framework", "linux/arm64", root, digest, lambda: False, False, probe=False) == "image-id"
+    assert local_broker.image(target, "linux/arm64", root, digest, lambda: False, False, probe=False) == "image-id"
 
 
 @pytest.mark.parametrize(
@@ -194,6 +217,19 @@ def test_broker_mount_preserves_native_path_and_readonly():
         "type=bind",
         "source=" + path,
         "target=/run/corsi-broker",
+        "readonly",
+    ]
+
+
+def test_artifact_store_uses_the_engine_path_and_readonly_mount(tmp_path):
+    directory = tmp_path.resolve()
+    name = "CORSI_FIXTURE_ARTIFACTS"
+    mount, spec, env, entry = local_broker.artifact_mount_args({name: str(directory)})
+    assert (mount, env, entry) == ("--mount", "-e", f"{name}={directory}")
+    assert next(csv.reader([spec])) == [
+        "type=bind",
+        f"source={directory}",
+        f"target={directory}",
         "readonly",
     ]
 

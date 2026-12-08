@@ -4,6 +4,8 @@
 import json
 from copy import deepcopy
 
+import pytest
+
 
 def test_model_usage_explanation_is_conservative_and_keeps_raw_facts():
     from corsi.reports.usage import explain
@@ -30,6 +32,44 @@ def test_model_usage_explanation_is_conservative_and_keeps_raw_facts():
     )
     assert (usage, facts) == original
     assert explain(usage, facts, dict(mode="none", no_model=False))["incomplete_usage"] == 2
+
+
+@pytest.mark.parametrize("target_complete", [True, False])
+def test_swebench_explains_unmetered_grading_without_hiding_missing_model_data(target_complete):
+    from corsi.reports.usage import explain
+
+    missing = int(not target_complete)
+    facts = [
+        dict(
+            metering="external",
+            context=dict(purpose="target_usage"),
+            usage=dict(complete=target_complete),
+            call_count=24 if target_complete else None,
+        ),
+        dict(
+            metering="none",
+            context=dict(purpose="grading_usage"),
+            usage=dict(complete=False),
+            call_count=None,
+        ),
+    ]
+    ledger = dict(
+        known_tokens=1_678_785,
+        incomplete_usage=1 + missing,
+        unknown_call_counts=1 + missing,
+        incomplete_cost=2,
+        unmetered=1,
+    )
+    original = deepcopy((ledger, facts))
+    metering = dict(mode="none", no_model=True)
+
+    assert explain(ledger, facts, metering) == dict(
+        deterministic_grading_records=1,
+        incomplete_usage=missing,
+        unknown_call_counts=missing,
+        incomplete_cost=1,
+    )
+    assert (ledger, facts) == original
 
 
 def test_new_grading_record_cannot_hide_model_usage_missing_in_older_report(tmp_path):

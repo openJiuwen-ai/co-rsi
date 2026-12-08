@@ -3,11 +3,15 @@
 
 import asyncio
 import json
+import os
+import sys
 from io import BytesIO
 
 import pytest
 
 from corsi.adapters.workers.client import AgentClient
+from corsi.adapters.workers.streaming import worker_gateway
+from corsi.substrate.process.supervision import ProcessRun
 from corsi.substrate.sandbox.gateways.chat import read_chat_stream
 from tests.support.gateway_provider import body, call, server
 from tests.support.liteagent_http import provider
@@ -175,6 +179,45 @@ def test_worker_stream_uses_gateway_and_terminal_usage(monkeypatch, missing_usag
         assert result["agent_usage"]["call_count"] == 1
         assert result["upstream_gateway"]["records"][0]["response_mode"] == "sse"
         assert llm["api_key"] not in str(result)
+
+
+def test_worker_child_bypasses_proxy_only_for_loopback(tmp_path):
+    program = """
+import json
+import os
+import sys
+import urllib.request
+
+request = urllib.request.Request(
+    sys.argv[1] + "/chat/completions",
+    data=json.dumps({"messages": [{"role": "user", "content": "Return 42"}]}).encode(),
+    headers={"Content-Type": "application/json"},
+)
+with urllib.request.urlopen(request, timeout=5) as response:
+    assert response.status == 200
+print(json.dumps([os.environ["http_proxy"], os.environ["no_proxy"]]))
+"""
+    env = dict(os.environ, http_proxy="http://127.0.0.1:1", no_proxy="other.internal")
+    env.pop("REQUEST_METHOD", None)
+
+    with provider() as (llm, requests):
+        with worker_gateway(llm, max_calls=1, timeout=10) as (routed, audit):
+            process = ProcessRun()
+            output, errors = asyncio.run(
+                process.execute(
+                    [sys.executable, "-c", program, routed["base_url"]],
+                    b"",
+                    cwd=tmp_path,
+                    env=env,
+                    timeout=10,
+                )
+            )
+        assert process.process.returncode == 0, errors.decode()
+        assert len(requests) == 1 and len(audit["records"]) == 1
+        proxy, bypass = json.loads(output)
+        assert proxy == env["http_proxy"]
+        assert set(bypass.split(",")) == {"other.internal", "127.0.0.1", "localhost", "::1"}
+        assert env["no_proxy"] == "other.internal"
 
 
 def stream(events, done=True):

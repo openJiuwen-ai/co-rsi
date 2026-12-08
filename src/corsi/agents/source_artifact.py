@@ -54,17 +54,23 @@ def _artifact_key(descriptor):
     return descriptor["key"]
 
 
-def artifact_mounts(descriptor, *, environment, target, label):
+def verified_artifact(descriptor, directory, *, label):
+    """Check a trusted store receipt and return the verified archive path."""
     key = _artifact_key(descriptor)
-    directory = os.environ.get(environment)
-    if not directory:
-        raise ValueError(f"Broker has no trusted {label} source artifact directory")
     root = Path(directory).resolve(strict=True)
     receipt, artifact = root / (key + ".json"), root / (key + ".tar.gz")
     if receipt.is_symlink() or not receipt.is_file() or json.loads(receipt.read_bytes()) != descriptor:
         raise ValueError(f"{label} source artifact receipt is missing or differs")
     if sha256_file(artifact) != descriptor["sha256"]:
         raise ValueError(f"{label} source artifact content differs from receipt")
+    return artifact
+
+
+def artifact_mounts(descriptor, *, environment, target, label):
+    directory = os.environ.get(environment)
+    if not directory:
+        raise ValueError(f"Broker has no trusted {label} source artifact directory")
+    artifact = verified_artifact(descriptor, directory, label=label)
     return [dict(Type="bind", Source=str(artifact), Target=str(target), ReadOnly=True)]
 
 

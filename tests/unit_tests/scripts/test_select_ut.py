@@ -151,6 +151,7 @@ def test_git_diff_uses_nul_paths_and_both_rename_sides(tmp_path):
 
 def test_st_type_change_runs_only_base_in_ci_and_includes_st_locally(tmp_path, monkeypatch, caplog):
     caplog.set_level(logging.INFO, logger=selection.PLAN_LOG.name)
+
     def git(*args):
         return selection.git(tmp_path, *args)
 
@@ -318,6 +319,26 @@ def test_gepa_recipe_change_selects_real_binding_test():
             "experiments/harness-method-comparison/jiuwenswarm-searchqa-ahe.yaml",
             "run/test_role_binding",
             "run/test_worker_execution_binding",
+        ),
+        (
+            "experiments/swebench/jiuwenswarm-dsh-ahe-smoke.yaml",
+            "experiments/test_public_research_recipes",
+            "adapters/test_swebench_workspace",
+        ),
+        (
+            "adapters/benchmarks/swebench/assets/source.json",
+            "experiments/test_public_research_recipes",
+            "agents/jiuwenswarm/test_source_target",
+        ),
+        (
+            "src/corsi/agents/jiuwenswarm/source/exclusions.yaml",
+            "agents/jiuwenswarm/test_source_target",
+            "adapters/test_swebench_workspace",
+        ),
+        (
+            "src/corsi/agents/jiuwenswarm/swebench/skills/repository_repair/SKILL.md",
+            "adapters/test_swebench_workspace",
+            "experiments/test_public_research_recipes",
         ),
     ],
 )
