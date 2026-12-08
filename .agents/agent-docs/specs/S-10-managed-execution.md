@@ -151,7 +151,7 @@ POSIX 调度者将已锁定的描述符交给 Supervisor。Windows 调度者持�
 
 ## 6. 关联与验证索引
 
-受管成功结果的方法返回时间必须有限且不晚于持久化的 deadline。监督者可在 deadline 后观察到结果，原返回时间仍作为判据。缺失或非法 deadline 的执行记录无法建立可复用的执行边界。
+取消与 Worker 退出重叠时，确认终止和执行身份后读取 Worker 已发布的回执，保留监督器实际观察到的取消原因。由逻辑调用层处理取消终态。受管成功结果的方法返回时间必须有限且不晚于持久化的 deadline。监督者可在 deadline 后观察到结果，原返回时间仍作为判据。缺失或非法 deadline 的执行记录无法建立可复用的执行边界。
 
 Broker 重试与清理/审计交接见[沙箱 S-31](S-31-broker-lifecycle.md)。procfs读取已枚举PID时的FileNotFoundError/ProcessLookupError同等视为进程消失，其他错误及两次完整空观测要求保持不变。
 

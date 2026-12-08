@@ -66,6 +66,14 @@ class ResolvedRecipe:
         return copy.deepcopy(self._implementations)
 
     @property
+    def execution_config(self):
+        config = self.config
+        requirements = self._implementations.get("target.adapter", {}).get("broker_requirements")
+        if requirements is not None:
+            config["target"]["broker_requirements"] = copy.deepcopy(requirements)
+        return config
+
+    @property
     def input_resources(self):
         return copy.deepcopy(self._input_resources)
 
@@ -258,6 +266,17 @@ class ComponentCheck:
                 retry_safe=getattr(cls, "retry_safe", False),
                 required_capabilities=sorted(set(capabilities)),
             )
+            if kind == "target" and hasattr(cls, "broker_requirements"):
+                from corsi.substrate.sandbox.options import normalize_target_requirements
+
+                declaration = cls.broker_requirements(copy.deepcopy(config))
+                try:
+                    declared = normalize_target_requirements(declaration)
+                except ValueError as exc:
+                    raise ConfigurationError("broker_requirements", str(exc)) from None
+                if declared is not None:
+                    _no_secrets(declared)
+                    info["broker_requirements"] = declared
             if kind == "diagnose":
                 formats = getattr(cls, "provided_plan_formats", ())
                 if not isinstance(formats, (tuple, list)) or any(

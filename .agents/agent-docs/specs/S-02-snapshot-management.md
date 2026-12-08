@@ -164,4 +164,4 @@ SnapshotStore 持有完整快照；CandidateDirectory 绑定父本和固定 Scop
 
 ## 选择性运行目录
 
-`SnapshotStore.materialize_selected(snapshot_id, select)` 用于只消费快照部分文件的可信执行器。它按文件逐条读取由 `save` 写出的规范 JSON，校验全部路径、Base64 规范性、可执行位、祖先及完整内容身份，只解码和物化 `select` 选中的文件；不创建伪造身份的部分 Snapshot。未选择的文件内容仍以编码形式参与完整哈希校验，不进入运行目录。单条 JSON 记录上限16 MiB，非规范、损坏或超限存储拒绝；原 `load` 的行为不变。CANN Target 仅选择 `project/`，不会为评测展开知识库。
+`SnapshotStore.materialize_selected(snapshot_id, select)` 用于只消费快照部分文件的可信执行器。它逐块读取由 `save` 写出的规范 JSON 文件内容，校验全部路径、Base64 规范性、可执行位、祖先及完整内容身份。仅解码和物化 `select` 选中的文件，未选择的文件内容以原编码参与完整哈希校验。文件内容支持超过 16 MiB，解析缓冲按块回收，选中文件的解码字节留在内存直至物化。发现非规范或损坏内容时拒绝交付工作区。已有规范 JSON 记录和快照身份继续有效。CANN Target 仅选择 `project/`，不会为评测展开知识库。

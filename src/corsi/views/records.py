@@ -595,6 +595,9 @@ def evolution_tree_view(attempts, runtime, evaluations, versions, primary, *, im
             "reason",
             "direction",
             "evolution_round",
+            "generation",
+            "decision_evaluations",
+            "search_decision",
         )
         nodes = [
             dict(
@@ -619,6 +622,13 @@ def evolution_tree_view(attempts, runtime, evaluations, versions, primary, *, im
         parent = row.get("parent_snapshot_id")
         if not parent:
             continue
+        generation = row.get("generation")
+        if generation is None and row.get("run_id") and row.get("candidate_snapshot_id"):
+            generation = dict(
+                edit_base=dict(run_id=row["run_id"], snapshot_id=parent),
+                additional_sources=[],
+                reference_evaluations=[],
+            )
         mutation = display_value((runtime.get(f"{attempt}:optimize") or {}).get("value")) or {}
         snapshot = row.get("candidate_snapshot_id") or mutation.get("snapshot_id")
         diagnosis = display_value((runtime.get(f"{attempt}:diagnose") or {}).get("value")) or {}
@@ -635,6 +645,8 @@ def evolution_tree_view(attempts, runtime, evaluations, versions, primary, *, im
                 direction=diagnosis.get("summary"),
                 evolution_round=round_id,
                 committed=not round_id or f"evolution-round:{round_id}:commit" in commits,
+                **({"generation": generation} if generation is not None else {}),
+                **{name: row[name] for name in ("decision_evaluations", "search_decision") if name in row},
             )
         )
         if snapshot:
@@ -656,7 +668,12 @@ def evolution_tree_view(attempts, runtime, evaluations, versions, primary, *, im
     finished = runtime.get("run:finished") or {}
     last_commit = next((v for k, v in reversed(list(runtime.items())) if k in commits), {})
     selected = finished.get("selected_version") or last_commit.get("selected") or inherited_selected or root
-    return dict(nodes=nodes, primary_metric=primary, selected_version=selected)
+    return dict(
+        nodes=nodes,
+        primary_metric=primary,
+        selected_version=selected,
+        **({"selected_search": finished["selected_search"]} if "selected_search" in finished else {}),
+    )
 
 
 @lru_cache(maxsize=128)
@@ -945,6 +962,7 @@ def summary(run_dir: Path, *, lightweight=False):
             row = result["attempts"].setdefault(attempt, dict(attempt_id=attempt, stages={}))
             row["started_at"] = event.get("occurred_at")
             row.update(
+                run_id=event.get("run_id"),
                 parent_snapshot_id=(event.get("parent") or {}).get("snapshot_id"),
                 control=(event.get("metadata") or {}).get("control", False),
                 evolution_round=(event.get("metadata") or {}).get("evolution_round"),
@@ -962,6 +980,12 @@ def summary(run_dir: Path, *, lightweight=False):
             candidate = event.get("candidate") or {}
             if isinstance(candidate, dict) and candidate.get("snapshot_id"):
                 row["candidate_snapshot_id"] = candidate["snapshot_id"]
+                if row.get("parent_snapshot_id") is None:
+                    row["parent_snapshot_id"] = event.get("parent", {}).get("snapshot_id")
+            if "evaluation_refs" in event:
+                row["decision_evaluations"] = event["evaluation_refs"]
+            if "search_decision" in event:
+                row["search_decision"] = event["search_decision"]
         elif kind in ("stage_result", "call_result"):
             metadata = event.get("metadata") or {}
             logical = event.get("call_id") or metadata.get("step_id") or f"{attempt}:{event.get('stage')}"
@@ -993,6 +1017,13 @@ def summary(run_dir: Path, *, lightweight=False):
         elif kind == "snapshot_recorded":
             snapshot = (event.get("snapshot") or {}).get("snapshot_id")
             result["versions"].append(dict(snapshot_id=snapshot, at=event.get("occurred_at")))
+            if attempt is not None:
+                row = result["attempts"].setdefault(attempt, dict(attempt_id=attempt, stages={}))
+                row["candidate_snapshot_id"] = snapshot
+                if "generation" in event:
+                    row["generation"] = event["generation"]
+                    row["parent_snapshot_id"] = event["generation"]["edit_base"]["snapshot_id"]
+
         elif kind == "version_promoted":
             result["promoted"].append((event.get("snapshot") or {}).get("snapshot_id"))
     # Observations may enrich state, but can never change a committed terminal.

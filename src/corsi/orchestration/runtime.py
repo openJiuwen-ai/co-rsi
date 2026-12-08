@@ -4,6 +4,7 @@
 import json
 import math
 from dataclasses import asdict, dataclass, replace
+from functools import partial
 
 from corsi.compatibility import renamed_keywords
 from corsi.contracts.models import ArtifactRef
@@ -36,6 +37,7 @@ class BoundOperator:
     role: str | None = None
     managed_inputs: bool = False
     scope_spec: dict | None = None
+    complete_steps: object = None
 
 
 def _identity(value):
@@ -82,9 +84,57 @@ def _restore_failure(saved):
     return classes[saved["category"]](saved["reason"])
 
 
+def _check_submission_key(kernel, key):
+    if not kernel.runtime_schema_version:
+        raise ValueError("Asynchronous submissions require a current run schema")
+    if not isinstance(key, str) or not key or key.startswith("runtime:"):
+        raise ValueError("Expected a nonempty logical submission key")
+
+
+def _check_search_split(split):
+    if split not in ("train", "val"):
+        raise InvalidEvaluationResult("Test is sealed during orchestration")
+
+
+def _call_context(kernel, key):
+    import hashlib
+
+    return dict(
+        call_id=key,
+        trace_id=hashlib.sha256(kernel.archive.run_id.encode()).hexdigest()[:32],
+        span_id=hashlib.sha256(key.encode()).hexdigest()[:16],
+    )
+
+
+def _submit_bound_call(kernel, result_steps, operator, *, stage_input, key, adapt_inputs=None, settle_cancelled=False):
+    _check_submission_key(kernel, key)
+    if not isinstance(operator, BoundOperator):
+        raise TypeError("Expected a bound operator")
+    return kernel.coordinator.submit(
+        key,
+        lambda: result_steps(operator, stage_input, key, adapt_inputs=adapt_inputs, cooperative=True),
+        context=_call_context(kernel, key),
+        settle_cancelled=settle_cancelled,
+    )
+
+
+def _submit_evaluation(
+    kernel, key, snapshot_id, split, attempt=None, task_ids=None, *, settle_cancelled=False, **options
+):
+    _check_search_split(split)
+    _check_submission_key(kernel, key)
+
+    def steps():
+        report = yield from kernel.submitted_evaluation_steps(key, snapshot_id, split, attempt, task_ids, **options)
+        return CallResult(key, value=report)
+
+    return kernel.coordinator.submit(key, steps, context=_call_context(kernel, key), settle_cancelled=settle_cancelled)
+
+
 class OrchestrationRuntime:
     def __init__(self, kernel):
         self._kernel = kernel
+        self._searches = set()
         from .operators import OperatorBindings
 
         self.operators = OperatorBindings(kernel)
@@ -107,12 +157,69 @@ class OrchestrationRuntime:
         """
         return self._kernel.coordinator.run_calls(
             [lambda: self._call_steps(operator, call_input=stage_input, key=key, adapt_inputs=adapt_inputs)],
-            contexts=[self._call_context(key)],
+            contexts=[_call_context(self._kernel, key)],
         )[0]
 
-    def _call_steps(self, operator, *, call_input, key, adapt_inputs=None):
+    @event_operation
+    def submit_call(self, operator, *, stage_input, key, adapt_inputs=None):
+        """Queue a bound operator and return its in-process handle."""
+        return self._submit_call(operator, stage_input=stage_input, key=key, adapt_inputs=adapt_inputs)
+
+    def _submit_call(self, operator, *, stage_input, key, adapt_inputs=None, settle_cancelled=False):
+        return _submit_bound_call(
+            self._kernel,
+            self._result_steps,
+            operator,
+            stage_input=stage_input,
+            key=key,
+            adapt_inputs=adapt_inputs,
+            settle_cancelled=settle_cancelled,
+        )
+
+    @event_operation
+    def submit_evaluation(self, key, snapshot_id, split, attempt=None, task_ids=None, **options):
+        """Queue a managed evaluation whose handle returns a CallResult."""
+        return _submit_evaluation(self._kernel, key, snapshot_id, split, attempt, task_ids, **options)
+
+    @event_operation
+    def search(self, name, initial):
+        """Open or recover a durable managed search stream."""
+        from .search import Search
+
+        return Search(
+            self,
+            name,
+            initial,
+            kernel=self._kernel,
+            open_streams=self._searches,
+            submit_call=self._submit_call,
+            submit_evaluation=partial(_submit_evaluation, self._kernel),
+        )
+
+    @event_operation
+    def wait_any(self, handles):
+        """Drive managed work and return the first finished handle in the given set."""
+        return self._kernel.coordinator.wait_any(handles)
+
+    def cancel(self, handle):
+        """Request cancellation. Wait for the handle to observe its terminal state."""
+        return self._kernel.coordinator.cancel(handle)
+
+    def _call_steps(self, operator, *, call_input, key, adapt_inputs=None, cooperative=False):
         if not isinstance(key, str) or not key or key.startswith("runtime:"):
             raise ValueError("Expected a nonempty logical call key")
+        with self._kernel.coordinator.logical_call("operator", key):
+            return (
+                yield from self._bound_call_steps(
+                    operator,
+                    call_input=call_input,
+                    key=key,
+                    adapt_inputs=adapt_inputs,
+                    cooperative=cooperative,
+                )
+            )
+
+    def _bound_call_steps(self, operator, *, call_input, key, adapt_inputs, cooperative):
         if not isinstance(operator, BoundOperator):
             raise TypeError("Expected a bound operator")
         role = operator.role or operator.stage
@@ -158,7 +265,12 @@ class OrchestrationRuntime:
             return decode(terminal["value"])
         stop = self.stop_reason()
         if stop and self._kernel.journal.get(key) is None:
-            raise BudgetExhausted(stop)
+            settling = (
+                self._kernel.coordinator.cancellation_requested()
+                and self._kernel.journal.get(f"{key}:start:0") is not None
+            )
+            if not settling:
+                raise BudgetExhausted(stop)
         try:
             self._kernel.active_stage = operator.stage
             if prepared is None:
@@ -180,7 +292,9 @@ class OrchestrationRuntime:
                 role=role,
                 scope_spec=operator.scope_spec,
             )
-            if operator.complete is not None:
+            if cooperative and operator.complete_steps is not None:
+                value = yield from operator.complete_steps(value, call_input, key)
+            elif operator.complete is not None:
                 value = operator.complete(value, call_input, key)
         except _BUSINESS_FAILURES as exc:
             error = dict(category=type(exc).__name__, reason=str(exc))
@@ -243,15 +357,6 @@ class OrchestrationRuntime:
                     raise InvalidOperatorOutput(f"Artifact source {ref.call_key} belongs to a different candidate")
             merged[argument] = self.artifact(ref.call_key, ref.name, required=True)
         return dict(item, ctx=replace(item["ctx"], inputs=merged))
-
-    def _call_context(self, key):
-        import hashlib
-
-        return dict(
-            call_id=key,
-            trace_id=hashlib.sha256(self._kernel.archive.run_id.encode()).hexdigest()[:32],
-            span_id=hashlib.sha256(key.encode()).hexdigest()[:16],
-        )
 
     def _record_call(self, operator, attempt, key, terminal):
         if self._kernel.archive.get(f"{key}:call-result") is not None:
@@ -319,7 +424,7 @@ class OrchestrationRuntime:
             for item, key in zip(inputs, keys, strict=True)
         ]
         results = self._kernel.coordinator.run_calls(
-            factories, limit=max_concurrency, contexts=[self._call_context(key) for key in keys]
+            factories, limit=max_concurrency, contexts=[_call_context(self._kernel, key) for key in keys]
         )
         if self._kernel.runtime_schema_version:
             value = dict(
@@ -333,9 +438,15 @@ class OrchestrationRuntime:
                 raise ValueError("Batch result identity conflict")
         return results
 
-    def _result_steps(self, operator, item, key):
+    def _result_steps(self, operator, item, key, *, adapt_inputs=None, cooperative=False):
         try:
-            value = yield from self._call_steps(operator, call_input=item, key=key)
+            value = yield from self._call_steps(
+                operator,
+                call_input=item,
+                key=key,
+                adapt_inputs=adapt_inputs,
+                cooperative=cooperative,
+            )
         except (
             ExecutionFailed,
             InvalidOperatorOutput,
@@ -490,16 +601,28 @@ class OrchestrationRuntime:
             tasks=tuple(TrainTask(t.task_id, json.dumps(t.public_input)) for t in kernel.tasks if t.split == "train"),
         )
 
-    def record_candidate(self, attempt, parent, mutation, report):
+    def record_candidate(
+        self,
+        attempt,
+        parent,
+        mutation,
+        report,
+        *,
+        additional_sources=(),
+        reference_evaluations=(),
+    ):
+        """Record one candidate generation and its declared provenance."""
         from corsi.substrate.storage.change_summary import summarize_change
 
         kernel = self._kernel
         candidate = mutation["snapshot_id"]
-        kernel.journal.event(
+        self._record_generation(
             f"{attempt}:candidate",
-            "snapshot_recorded",
-            attempt_id=attempt,
-            snapshot=kernel.snapshot_reference(candidate),
+            attempt,
+            parent,
+            candidate,
+            additional_sources,
+            reference_evaluations,
         )
         summary = summarize_change(
             kernel.snapshots.view(kernel.snapshots.load(parent), kernel.scope),
@@ -508,6 +631,141 @@ class OrchestrationRuntime:
             report["conditions"],
         )
         kernel.journal.put(f"{attempt}:change-summary", dict(value=encode(summary)))
+
+    def _record_generation(self, key, attempt, parent, candidate, additional_sources, reference_evaluations=()):
+        kernel = self._kernel
+        if not self.started(attempt):
+            raise InvalidOperatorOutput("Attempt must start before recording a generation")
+        if self.parent(attempt) not in (None, parent) or self.snapshot(candidate).parent_id != parent:
+            raise InvalidOperatorOutput("Generation edit base differs from the recorded parent")
+        sources = [self._generation_source(source) for source in additional_sources]
+        evidence = [dict(run_id=self.run_id, evaluation_id=key) for key in reference_evaluations]
+        saved = kernel.archive.get(key)
+        previous = saved["event"] if saved is not None else kernel.journal.get(f"event:{key}")
+        fields = {}
+        include_generation = previous is None or "generation" in previous
+        if include_generation or sources or evidence:
+            fields["generation"] = dict(
+                edit_base=kernel.snapshot_reference(parent),
+                additional_sources=sources,
+                reference_evaluations=evidence,
+            )
+        snapshot = kernel.snapshot_reference(candidate)
+        if previous is not None and (
+            previous["snapshot"] != snapshot or previous.get("generation") != fields.get("generation")
+        ):
+            raise InvalidOperatorOutput("Candidate generation differs from its frozen record")
+        if "generation" in fields:
+            kernel.archive.validate_generation(attempt_id=attempt, snapshot=snapshot, **fields)
+        kernel.journal.event(
+            key,
+            "snapshot_recorded",
+            attempt_id=attempt,
+            snapshot=snapshot,
+            **fields,
+        )
+
+    def _generation_source(self, attempt):
+        records = self._kernel.archive.query(kind="snapshot_recorded", attempt_id=attempt)
+        if len(records) != 1:
+            raise InvalidOperatorOutput("Source requires one recorded generation")
+        return dict(attempt_id=attempt, snapshot=records[0]["event"]["snapshot"])
+
+    def commit_candidate_decision(
+        self,
+        attempt,
+        *,
+        candidate_id,
+        status,
+        reason,
+        candidate_evaluations,
+        reference_evaluations=(),
+        attachments=None,
+        optimize_key=None,
+    ):
+        """Commit an algorithm verdict and its managed search evidence for one generation."""
+        kernel = self._kernel
+        key = f"{attempt}:optimize" if optimize_key is None else optimize_key
+        terminal = kernel.journal.get(f"call:{key}:terminal")
+        if (
+            not terminal
+            or terminal["status"] != "completed"
+            or (decode(terminal["value"]).get("snapshot_id") != candidate_id)
+        ):
+            raise InvalidOperatorOutput("Search candidate differs from its committed Optimize")
+        parent = self.snapshot(candidate_id).parent_id
+        if parent is None or self.parent(attempt) not in (None, parent):
+            raise InvalidOperatorOutput("Search candidate differs from its edit base")
+        if not isinstance(reason, str) or not reason.strip():
+            raise InvalidOperatorOutput("Search decision requires a reason")
+        decision = dict(
+            status=status,
+            optimize_call=key,
+            attachments={name: self._generation_source(source) for name, source in (attachments or {}).items()},
+            candidate_evaluations=[dict(run_id=self.run_id, evaluation_id=ref) for ref in candidate_evaluations],
+            reference_evaluations=[dict(run_id=self.run_id, evaluation_id=ref) for ref in reference_evaluations],
+        )
+        references = dict(parent=kernel.snapshot_reference(parent), candidate=kernel.snapshot_reference(candidate_id))
+        frozen = self.terminal(attempt) or kernel.journal.get(f"event:{attempt}:terminal")
+        if frozen is not None:
+            expected = dict(**references, status="search_decided", reason=reason, search_decision=decision)
+            if any(frozen.get(field) != value for field, value in expected.items()):
+                raise InvalidOperatorOutput("Search decision differs from its frozen record")
+        reports = kernel.archive.validate_search_decision(
+            attempt_id=attempt,
+            **references,
+            search_decision=decision,
+        )
+        from corsi.contracts.validation import validate_formal_evaluation
+
+        for report in reports:
+            split = report["split"]
+            tasks = [task[0] for task in report["conditions"]["tasks"]] if split == "train" else None
+            try:
+                conditions = kernel.formal_evaluation_conditions(split, task_ids=tasks)
+            except ValueError as exc:
+                raise InvalidEvaluationResult("Search evidence is outside the frozen task suite") from exc
+            validate_formal_evaluation(report, snapshot_id=report["snapshot_id"], split=split, conditions=conditions)
+        kernel.record_terminal(
+            attempt,
+            "search_decided",
+            reason,
+            parent=parent,
+            candidate=candidate_id,
+            search_decision=decision,
+        )
+        return self.terminal(attempt)
+
+    def finish_candidate_search(self, reason, *, retained_attempts, selected_attempt, evaluation_id):
+        """Publish an explicit search selection with candidate-side evidence."""
+        retained_attempts = tuple(retained_attempts)
+        selected = self.terminal(selected_attempt)
+        versions = []
+        for attempt in retained_attempts:
+            terminal = self.terminal(attempt)
+            if terminal is None or terminal["status"] != "search_decided":
+                raise InvalidOperatorOutput("Search output requires committed candidate decisions")
+            versions.append(terminal["candidate"]["snapshot_id"])
+        if selected is None or selected["status"] != "search_decided":
+            raise InvalidOperatorOutput("Selected attempt requires a committed search decision")
+        snapshot = selected["candidate"]["snapshot_id"]
+        if selected_attempt not in retained_attempts:
+            raise InvalidOperatorOutput("Selected attempt must belong to the search output")
+        reference = dict(run_id=self.run_id, evaluation_id=evaluation_id)
+        if reference not in selected["search_decision"]["candidate_evaluations"]:
+            raise InvalidEvaluationResult("Search selection requires evidence for the selected attempt")
+        self._kernel.archive.validate_search_decision(
+            attempt_id=selected_attempt,
+            parent=selected["parent"],
+            candidate=selected["candidate"],
+            search_decision=selected["search_decision"],
+        )
+        return self._kernel.finish_selected(
+            reason,
+            list(dict.fromkeys(versions)),
+            snapshot,
+            selected_search=dict(attempt_id=selected_attempt, evaluation=reference),
+        )
 
     def gate_reports(self, attempt, parent, candidate, *, parent_report=None, score_train=True):
         from corsi.contracts.validation import validate_gate_inputs
@@ -545,10 +803,10 @@ class OrchestrationRuntime:
         return self._kernel.scope.resolve(path)
 
     def _train_score(self, report, snapshot_id, baseline):
-        from corsi.contracts.validation import validate_train_feedback
-
-        self.require_recorded_report(report)
-        validate_train_feedback(report, parent_id=snapshot_id, conditions=baseline["conditions"])
+        conditions = self._kernel.formal_evaluation_conditions("train")
+        if baseline["split"] != "train" or baseline["conditions"] != conditions:
+            raise InvalidEvaluationResult("Train baseline differs from the formal conditions")
+        _require_formal_report(self, report, snapshot_id, "train", conditions)
         metric = self.config["primary_metric"]
         score = report["metrics"].get(metric)
         if not report["complete"] or type(score) not in (int, float) or not math.isfinite(score):
@@ -595,8 +853,6 @@ class OrchestrationRuntime:
         if guard_input["parent"] != parent or guard_input["mutation"]["snapshot_id"] != candidate:
             raise ValueError("Learning update differs from the checked candidate")
         if decision is not None:
-            for report in reports:
-                self.require_recorded_report(report)
             saved = self._kernel.journal.get(f"{attempt}:gate")
             identity = self._kernel.journal.get(f"call:{attempt}:gate:identity")
             if saved is None or decode(saved["value"]) != decision:
@@ -605,17 +861,12 @@ class OrchestrationRuntime:
                 raise ValueError("Learning update requires its recorded evaluation decision")
             original = decode(identity["input"])
             evidence_error = "Learning update evidence differs from the recorded Train decision"
-            if (
-                any(r["split"] != "train" or not r["complete"] for r in reports)
-                or reports[0]["snapshot_id"] != parent
-                or reports[1]["snapshot_id"] != candidate
-            ):
-                raise ValueError(evidence_error)
-            if (
-                reports[0]["conditions"] != reports[1]["conditions"]
-                or _identity(original["parent_report"]) != _identity(reports[0])
-                or _identity(original["child_report"]) != _identity(reports[1])
-            ):
+            conditions = self._kernel.formal_evaluation_conditions("train")
+            _require_formal_report(self, reports[0], parent, "train", conditions)
+            _require_formal_report(self, reports[1], candidate, "train", conditions)
+            if _identity(original["parent_report"]) != _identity(reports[0]) or _identity(
+                original["child_report"]
+            ) != _identity(reports[1]):
                 raise ValueError(evidence_error)
         elif reports:
             raise ValueError("Evaluation evidence requires a recorded decision")
@@ -637,6 +888,38 @@ class OrchestrationRuntime:
         publish=True,
         evolution_round=None,
     ):
+        return self._conclude_gate(
+            attempt,
+            parent,
+            candidate,
+            decision,
+            reports,
+            accept=accept,
+            admission=admission,
+            publish=publish,
+            evolution_round=evolution_round,
+        )
+
+    def conclude_group_gate(self, attempt, parent, candidate, decision, reports, *, accept, group_tasks):
+        """Record a role Gate decision against the group's frozen seating tasks."""
+        return self._conclude_gate(
+            attempt, parent, candidate, decision, reports, accept=accept, group_tasks=group_tasks
+        )
+
+    def _conclude_gate(
+        self,
+        attempt,
+        parent,
+        candidate,
+        decision,
+        reports,
+        *,
+        accept,
+        admission=False,
+        publish=True,
+        evolution_round=None,
+        group_tasks=None,
+    ):
         saved = self._kernel.journal.get(f"{attempt}:gate")
         identity = self._kernel.journal.get(f"call:{attempt}:gate:identity")
         if not _is_formal_gate_identity(identity):
@@ -646,26 +929,14 @@ class OrchestrationRuntime:
         if accept and not decision.accepted:
             raise ValueError("Acceptance requires a passing Gate decision")
         parent_report, child_report = reports
-        for report in reports:
-            self.require_recorded_report(report)
-        from corsi.contracts.validation import validate_gate_inputs
-
-        validate_gate_inputs(
-            child_report,
-            parent_report,
-            candidate_id=candidate,
-            parent_id=parent,
-            conditions=parent_report["conditions"],
-        )
+        conditions = self._kernel.formal_evaluation_conditions("val", tasks_override=group_tasks)
+        _require_formal_report(self, parent_report, parent, "val", conditions)
+        _require_formal_report(self, child_report, candidate, "val", conditions)
         recorded = decode(identity["input"])
-        if (
-            any(r["split"] != "val" for r in reports)
-            or _identity(recorded["parent_report"]) != _identity(parent_report)
-            or _identity(recorded["child_report"]) != _identity(child_report)
-        ):
+        if _identity(recorded["parent_report"]) != _identity(parent_report) or _identity(
+            recorded["child_report"]
+        ) != _identity(child_report):
             raise ValueError("Version decision evidence differs from formal Gate input")
-        if parent_report["snapshot_id"] != parent or child_report["snapshot_id"] != candidate:
-            raise ValueError("Gate evidence does not match the selected versions")
         if evolution_round is not None and (
             self.snapshot(candidate).parent_id != parent or self.parent(attempt) != parent
         ):
@@ -691,12 +962,20 @@ class OrchestrationRuntime:
         from corsi.kernel.state.candidates import CandidateTree
 
         final = self.load_record("run:finished") or {}
-        train_search = "selected_evaluation" in final or self.load_record("opro:plan") is not None
+        evidence = final.get("selected_evaluation")
+        selected_report = self.evaluation_report(evidence["evaluation_id"]) if evidence else None
+        train_search = (
+            selected_report["split"] == "train" if selected_report else self.load_record("opro:plan") is not None
+        )
         return CandidateTree(self._kernel.archive).summary(
             primary_metric=self.config["primary_metric"],
-            eligible_ids=final["versions"] if "selected_evaluation" in final else self.version_state()["population"],
+            eligible_ids=final["versions"]
+            if "selected_search" in final or (train_search and "selected_evaluation" in final)
+            else self.version_state()["population"],
             committed_only=committed_only,
             score_split="train" if train_search else "val",
+            score_conditions=selected_report.get("conditions_id") if selected_report else None,
+            selected_evaluation=evidence["evaluation_id"] if evidence else None,
         )
 
     def commit_evolution_round(self, round_id, entries, *, attempts, selected):
@@ -789,16 +1068,17 @@ class OrchestrationRuntime:
             project(self._kernel)
 
     def finish(self, reason, versions):
-        selected = None
-        if versions and self.config["primary_metric"] is not None:
-            report = self.evaluation_report("baseline")
-            direction = report["conditions"]["metrics"][self.config["primary_metric"]]["direction"]
-            sign = -1 if direction == "maximize" else 1
-            selected = min(
-                self.versions(versions),
-                key=lambda v: (sign * v.val_score, -v.accepted_order, v.snapshot_id),
-            ).snapshot_id
-        return self.finish_selected(reason, versions, selected)
+        metric = self.config["primary_metric"]
+        if not versions or metric is None:
+            return self.finish_selected(reason, versions, None)
+        conditions = self._kernel.formal_evaluation_conditions("val")
+        sign = -1 if conditions["metrics"][metric]["direction"] == "maximize" else 1
+        selected = min(
+            self.versions(versions),
+            key=lambda v: (sign * v.val_score, -v.accepted_order, v.snapshot_id),
+        ).snapshot_id
+        report = self.validation_report(selected)
+        return self.finish_selected(reason, versions, selected, selected_evaluation=report["evaluation_id"])
 
     @property
     def config(self):
@@ -806,7 +1086,7 @@ class OrchestrationRuntime:
 
     @property
     def tasks(self):
-        return self._kernel.tasks
+        return tuple(task for task in self._kernel.tasks if task.split != "test")
 
     def metric_calls(self):
         from corsi.kernel.evaluation.facts import metric_calls
@@ -893,6 +1173,7 @@ class OrchestrationRuntime:
 
     @event_operation
     def evaluate(self, key, snapshot_id, split, attempt=None, task_ids=None, **options):
+        _check_search_split(split)
         return self._kernel.evaluate(key, snapshot_id, split, attempt, task_ids, **options)
 
     @event_operation
@@ -902,25 +1183,50 @@ class OrchestrationRuntime:
         Each request uses evaluate's identity fields (evaluation_id, snapshot_id,
         split, optional attempt/tasks_override). Existing reports/items are reused.
         """
+        requests = tuple(requests)
+        for request in requests:
+            _check_search_split(request["split"])
         return self._kernel.evaluate_many(requests, parallelism=parallelism)
 
     def accepted_versions(self):
         return [ref["snapshot_id"] for ref in self._kernel.archive.accepted_versions()]
 
     def require_recorded_report(self, report):
-        from corsi.substrate.evaluation.evaluation_records import EvaluationRecorder
+        from corsi.substrate.evaluation.evaluation_records import (
+            EvaluationRecorder,
+            manual_evaluation_key,
+            verified_managed_report,
+        )
 
-        records = EvaluationRecorder(self._kernel.archive).load(report["evaluation_id"])
+        key = manual_evaluation_key(report["evaluation_id"])
+        if self._kernel.archive.get(f"runtime:{key}") is not None:
+            raise InvalidEvaluationResult("Manual evaluation is not evolution decision evidence")
+        recorder = EvaluationRecorder(self._kernel.archive)
+        records = recorder.load(report["evaluation_id"])
         event = self._kernel.archive.evaluation(report["evaluation_id"])
         if event is not None and event["event"].get("metadata", {}).get("invocation") == "manual":
             raise InvalidEvaluationResult("Manual evaluation is not evolution decision evidence")
         if not records or records[-1].get("kind") != "report" or _identity(records[-1]["report"]) != _identity(report):
             raise InvalidEvaluationResult("Decision evidence must match a recorded evaluation")
+        if (
+            event is None
+            or recorder.artifacts[-1] not in event["event"]["artifacts"]
+            or recorder.artifacts[-1]["path"] != event["event"].get("metadata", {}).get("report_path")
+        ):
+            raise InvalidEvaluationResult("Decision evidence must match a recorded evaluation")
+        indexed = event["event"]
+        if not indexed.get("metadata", {}).get("imported_from"):
+            verified_managed_report(self._kernel.archive, indexed)
 
     def evaluation_report(self, evaluation_id):
         from corsi.substrate.evaluation.evaluation_records import EvaluationRecorder
 
-        return EvaluationRecorder(self._kernel.archive).load(evaluation_id)[-1]["report"]
+        records = EvaluationRecorder(self._kernel.archive).load(evaluation_id)
+        if not records or records[-1]["kind"] != "report":
+            raise InvalidEvaluationResult(f"No completed evaluation report: {evaluation_id}")
+        report = records[-1]["report"]
+        _check_search_split(report["split"])
+        return report
 
     def _artifact_record(self, call_key):
         kernel = self._kernel
@@ -1005,11 +1311,16 @@ class OrchestrationRuntime:
 
         return version_state(self._kernel.archive)
 
-    def finish_selected(self, reason, versions, selected, **fields):
+    def finish_selected(self, reason, versions, selected, *, selected_evaluation=None, **fields):
+        """Publish a retained selection with optional full Validation evidence."""
+        if "selected_search" in fields:
+            raise ValueError("Search selection requires finish_candidate_search")
         if selected is not None and selected not in versions:
             raise ValueError("Final selection must belong to the retained output versions")
         for snapshot_id in versions:
             self._require_retained(snapshot_id)
+        if selected_evaluation is not None:
+            fields["selected_evaluation"] = _selection_evidence(self, self._kernel, selected, selected_evaluation)
         return self._kernel.finish_selected(reason, versions, selected, **fields)
 
     def finish_train_search(self, reason, evaluation_ids):
@@ -1069,7 +1380,7 @@ class OrchestrationRuntime:
         saved = self.load_record(key + ":composition")
         if saved is not None:
             return saved["snapshot_id"]
-        chosen, owners = [], {}
+        chosen, sources, owners = [], [], {}
         before = self.view(parent).files
         for role, attempt in zip(roles, attempts, strict=True):
             event = self.terminal(attempt)
@@ -1090,6 +1401,7 @@ class OrchestrationRuntime:
                     raise InvalidOperatorOutput("Accepted group roles have conflicting writes")
                 owners[path] = role["id"]
             chosen.append(candidate)
+            sources.append(attempt)
         snapshot = self.snapshot(parent)
         with kernel.snapshots.edit(snapshot, kernel.scope) as workspace:
             for candidate in chosen:
@@ -1110,12 +1422,12 @@ class OrchestrationRuntime:
         if composed != parent:
             attempt = key + "-commit"
             self.start(attempt)
-            kernel.journal.event(
-                attempt + ":snapshot",
-                "snapshot_recorded",
-                attempt_id=attempt,
-                snapshot=kernel.snapshot_reference(composed),
-            )
+            snapshot_key = f"{attempt}:snapshot"
+            saved_event = kernel.archive.get(snapshot_key)
+            previous = saved_event["event"] if saved_event else kernel.journal.get(f"event:{snapshot_key}")
+            if previous is not None and "generation" not in previous:
+                sources = []
+            self._record_generation(snapshot_key, attempt, parent, composed, sources)
             # A retained composition is not a newly scored global winner.
             kernel.record_terminal(
                 attempt,
@@ -1127,6 +1439,22 @@ class OrchestrationRuntime:
         self.record(key + ":composition", dict(snapshot_id=composed, accepted=chosen, owners=owners))
         self.checkpoint("group:lineup-committed")
         return composed
+
+
+def _require_formal_report(runtime, report, snapshot_id, split, conditions):
+    from corsi.contracts.validation import validate_formal_evaluation
+
+    validate_formal_evaluation(report, snapshot_id=snapshot_id, split=split, conditions=conditions)
+    runtime.require_recorded_report(report)
+
+
+def _selection_evidence(runtime, kernel, selected, evaluation_id):
+    if selected is None:
+        raise InvalidEvaluationResult("Selection evidence requires a selected candidate")
+    report = runtime.evaluation_report(evaluation_id)
+    conditions = kernel.formal_evaluation_conditions("val")
+    _require_formal_report(runtime, report, selected, "val", conditions)
+    return runtime.evaluation_refs([report])[0]
 
 
 def _is_formal_gate_identity(identity: dict | None) -> bool:
@@ -1159,7 +1487,7 @@ class ScopedRuntime:
         from .operators import OperatorBindings
 
         self._base = base_runtime
-        self._kernel = base_runtime._kernel
+        self._kernel = base_runtime.operators.kernel
         self.stage_id = stage_id
         self.cycle_index = cycle_index
         self.phase = phase
@@ -1318,6 +1646,59 @@ class ScopedRuntime:
             raise ValueError("Evaluation identity conflicts with its persisted reference")
         return self._base.evaluate(qualified, snapshot_id, split, attempt=q_att, task_ids=task_ids, **options)
 
+    def _evaluation_key(self, key, snapshot_id):
+        if key == "baseline" and self._initial_run_root is not None and snapshot_id == self._initial_run_root:
+            return key
+        return self._qualify_key(key)
+
+    def submit_evaluation(self, key, snapshot_id, split, attempt=None, task_ids=None, **options):
+        return self._submit_evaluation(key, snapshot_id, split, attempt, task_ids, **options)
+
+    def _submit_evaluation(self, key, snapshot_id, split, attempt=None, task_ids=None, **options):
+        return _submit_evaluation(
+            self._kernel,
+            self._evaluation_key(key, snapshot_id),
+            snapshot_id,
+            split,
+            attempt=self._qualify_attempt(attempt),
+            task_ids=task_ids,
+            **options,
+        )
+
+    def submit_call(self, operator, *, stage_input, key, adapt_inputs=None):
+        return self._submit_call(operator, stage_input=stage_input, key=key, adapt_inputs=adapt_inputs)
+
+    def _submit_call(self, operator, *, stage_input, key, **options):
+        return _submit_bound_call(
+            self._kernel,
+            self._result_steps,
+            operator,
+            stage_input=self._qualify_input(stage_input),
+            key=self._qualify_key(key),
+            **options,
+        )
+
+    @event_operation
+    def search(self, name, initial):
+        from .search import Search
+
+        return Search(
+            self,
+            name,
+            initial,
+            kernel=self._kernel,
+            open_streams=self._searches,
+            submit_call=self._submit_call,
+            submit_evaluation=self._submit_evaluation,
+            qualify_key=self._qualify_key,
+        )
+
+    def wait_any(self, handles):
+        return self._base.wait_any(handles)
+
+    def cancel(self, handle):
+        return self._base.cancel(handle)
+
     def terminal(self, attempt):
         q_att = self._qualify_attempt(attempt)
         event = self._base.terminal(q_att)
@@ -1389,8 +1770,24 @@ class ScopedRuntime:
             max_concurrency=max_concurrency,
         )
 
-    def record_candidate(self, attempt, parent, mutation, report):
-        return self._base.record_candidate(self._qualify_attempt(attempt), parent, mutation, report)
+    def record_candidate(
+        self,
+        attempt,
+        parent,
+        mutation,
+        report,
+        *,
+        additional_sources=(),
+        reference_evaluations=(),
+    ):
+        return self._base.record_candidate(
+            self._qualify_attempt(attempt),
+            parent,
+            mutation,
+            report,
+            additional_sources=(self._qualify_attempt(source) for source in additional_sources),
+            reference_evaluations=(self._qualify_key(key) for key in reference_evaluations),
+        )
 
     def gate_reports(self, attempt, parent, candidate, **kwargs):
         qualified = self._qualify_attempt(attempt)
@@ -1469,7 +1866,15 @@ class ScopedRuntime:
         selected = self.select_handoff_version(versions) if versions else None
         return self.finish_selected(reason, versions, selected)
 
-    def finish_selected(self, reason, versions, selected, **fields):
+    def finish_selected(self, reason, versions, selected, *, selected_evaluation=None, **fields):
+        if "selected_search" in fields:
+            raise ValueError("Search selection requires a top-level Orchestrator")
+        if selected_evaluation is not None:
+            if selected not in versions:
+                raise ValueError("Final selection must belong to the output versions")
+            fields["selected_evaluation"] = _selection_evidence(
+                self._base, self._kernel, selected, self._evaluation_key(selected_evaluation, selected)
+            )
         return dict(
             status="stage_finished",
             reason=reason,
@@ -1486,6 +1891,14 @@ class ScopedRuntime:
             qualified_attempts=list(self.qualified_attempts),
             **fields,
         )
+
+    @staticmethod
+    def commit_candidate_decision(*args, **kwargs):
+        raise ValueError("Candidate decisions require a top-level Orchestrator")
+
+    @staticmethod
+    def finish_candidate_search(*args, **kwargs):
+        raise ValueError("Candidate search requires a top-level Orchestrator")
 
     def __getattr__(self, name):
         return getattr(self._base, name)

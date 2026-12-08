@@ -109,6 +109,8 @@ VersionSummary 增加正式汇总 metrics、metric_definitions 和 conditions_id
 
 OptimizeContext.history 只提供尝试身份、父子快照、状态及失败阶段，reason 使用状态文本，不传递任意 Gate 或错误正文。FilterContext.history 为 ChangeSummary，包含父本、Train 条件摘要、可见修改指纹和带路径及增删标记的变更 token 集。恢复沿用已保存输入。
 
+启用 `history_enabled` 的 Optimize 可查询候选摘要、公开 Train 评测、受限快照视图和已发布的执行证据。查询范围固定到本次逻辑调用冻结的归档序号。Optimize 的候选摘要可按框架终态或算法裁决状态筛选。对已有算法裁决的节点，仅额外显示 `search_status`，裁决原因和证据引用仍留在归档。快照须由当前运行记录并已有受管 Train 评测。读取或枚举路径须同时满足运行 Scope 和本次编辑 Scope 的读取权限。执行证据按 Train 评测、任务、重复号及公开名称读取，来源为该项成功评分发布的脱敏投影。手工评测、Validation、Test、私有产物、原始回执及归档路径均在授权范围之外。分页以脱敏后的字符计数。LiteAgent 容器编辑 Worker 调用同一个 HistoryService，沿用其已冻结目录、投影和配额。
+
 显式 RRSI 的额外标量 JSON 输入只承载授权汇总和本次阶段 metadata，见 S-07；不改变原 history。metadata 从已提交执行的带摘要 artifact 读取，失败重试产物不能替代成功证据，不授予算子归档或 Test 读取能力。
 
 RRSI screening 的正常拒绝也须产出 corsi.rrsi.screen.v1 回执：parent_id、candidate_id 与本候选吻合，accepted=false、components=[]，reason 为至多 600 字符的公开理由摘要，reason_truncated 表达是否截断。控制器只投影这个回执，不传递任意 Gate 或异常正文；被拒编辑保持未测量状态，声明标签不变成已验证组件。

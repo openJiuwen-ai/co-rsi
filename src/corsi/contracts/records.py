@@ -14,9 +14,49 @@ class EvaluationRef(TypedDict):
     evaluation_id: str
 
 
+class GenerationSource(TypedDict):
+    attempt_id: str
+    snapshot: SnapshotRef
+
+
+class Generation(TypedDict):
+    edit_base: SnapshotRef
+    additional_sources: list[GenerationSource]
+    reference_evaluations: list[EvaluationRef]
+
+
+class CandidateSearchDecision(TypedDict):
+    status: str
+    optimize_call: str
+    attachments: dict[str, GenerationSource]
+    candidate_evaluations: list[EvaluationRef]
+    reference_evaluations: list[EvaluationRef]
+
+
 class ArtifactRef(TypedDict):
     path: str
     sha256: str
+
+
+class ExecutionArtifact(TypedDict):
+    id: int
+    name: str
+    required: bool
+    length: int | None
+    retained_bytes: int
+    sha256: str | None
+    complete: bool
+    reason: str | None
+    reference: NotRequired[ArtifactRef | None]
+
+
+class ExecutionArtifactManifest(TypedDict):
+    run_id: str
+    execution_id: str
+    task_id: str
+    visibility: Literal["private"]
+    complete: bool
+    artifacts: list[ExecutionArtifact]
 
 
 class ArchiveEvent(TypedDict):
@@ -55,6 +95,8 @@ class ArchiveEvent(TypedDict):
     reason: NotRequired[str]
     failure_kind: NotRequired[Literal["operator", "infrastructure"]]
     snapshot: NotRequired[SnapshotRef]
+    generation: NotRequired[Generation]
+    search_decision: NotRequired[CandidateSearchDecision]
     parent: NotRequired[SnapshotRef]
     candidate: NotRequired[SnapshotRef]
     evaluation_id: NotRequired[str]

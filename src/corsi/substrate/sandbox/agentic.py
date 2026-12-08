@@ -49,6 +49,8 @@ def execute_edit(config, command, root, context, *, client=None, task=None, reco
         files["corsi-task-request.json"] = base64.b64encode(json.dumps(task).encode()).decode()
     decode_files(files)
     execution_id = os.environ.get("CORSI_EXECUTION_ID") or str(uuid.uuid4())
+    from corsi.substrate.sandbox.options import request_options
+
     request = dict(
         run_id=context.config["run_id"],
         execution_id=execution_id + ":edit",
@@ -56,6 +58,7 @@ def execute_edit(config, command, root, context, *, client=None, task=None, reco
         profile="container",
         image=config["sandbox"]["image"],
         gateway_ref=config["sandbox"]["gateway_ref"],
+        **request_options(config["sandbox"]),
         argv=["/opt/corsi-env/bin/python", "-c", _RUNNER],
         files=files,
         result_paths=["workspace", "state"],
@@ -79,6 +82,8 @@ def execute_edit(config, command, root, context, *, client=None, task=None, reco
     failed = dict(status="failed", reason="Container Agent failed or violated gateway policy")
     if not observed.get("cleanup_confirmed") or result["timed_out"] or result["exit_code"] != 0:
         return failed
+    if audit.get("budget_exhausted"):
+        return dict(status="failed", reason="Model call budget exhausted")
     if audit["violations"] or any(row.get("error") for row in audit["records"]):
         return failed
     contents = decode_files(result["files"])

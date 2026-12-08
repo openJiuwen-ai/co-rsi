@@ -140,7 +140,11 @@ class AgentTarget:
 
             options["web"] = web_options(self.config)
         options["timeout"] = min(timeout, self.execution_timeout)
-        return create_target(llm, self.config["backend"], **options)
+        adapter = create_target(llm, self.config["backend"], **options)
+        from corsi.substrate.sandbox.options import broker_options
+
+        adapter.broker_options = broker_options(self.config)
+        return adapter
 
     def validate_candidate(self, files):
         from corsi.agents.registry import harness, resolve
@@ -181,6 +185,7 @@ class AgentTarget:
             task_id=task.task_id,
             execution_id=os.environ.get("CORSI_EXECUTION_ID"),
             deadline=float(os.environ.get("CORSI_EXECUTION_DEADLINE", "inf")),
+            **({"artifact_directory": str(self.directory)} if "execution_artifacts" in self.config else {}),
         )
 
     def _execute(self, adapter, store, snapshot, archive, task, prompt, llm, previous_failures):
@@ -256,18 +261,37 @@ class AgentTarget:
                 if complete and error is None:
                     patch_artifact = archive.write_patch(output_id, patch)
         missing_required_usage = self.requires_usage and not complete and not self.allows_incomplete_usage(evidence)
+        from corsi.substrate.sandbox.audit import observed_model, role_totals, role_usage
+
+        requests = [row for row in trace if row.get("type") == "model_usage"]
+        roles = role_usage(requests)
+        model = llm["model_name"]
+        if any("model" in row for row in roles.values()):
+            model = observed_model(requests, model)
+        execution_artifacts = next(
+            (
+                row["execution_artifacts"]
+                for row in trace
+                if row.get("type") == "task_container" and "execution_artifacts" in row
+            ),
+            {},
+        )
         facts = dict(
             status="completed" if not error and not missing_required_usage else "failed",
             output=evidence,
-            artifacts=[artifact],
+            artifacts=[artifact, *execution_artifacts.get("references", ())],
+            **({"execution_artifacts": execution_artifacts["manifest"]} if execution_artifacts else {}),
             elapsed=time.monotonic() - started,
             token_usage=dict(
                 provider=self.config["provider"],
-                model=llm["model_name"],
+                model=model,
                 complete=complete,
-                usage=dict(input_tokens=usage.prompt_tokens, output_tokens=usage.completion_tokens),
+                usage=role_totals(roles)
+                if roles
+                else dict(input_tokens=usage.prompt_tokens, output_tokens=usage.completion_tokens),
                 granularity="aggregate",
                 call_count=usage.llm_calls,
+                **({"role_usage": roles} if roles else {}),
             ),
         )
         if patch_artifact is not None:
@@ -282,7 +306,7 @@ class AgentTarget:
             ) from cancelled
         if error or missing_required_usage:
             # Target completeness is independent of the metering source.
-            ordinary = self.allow_failure_scores and kind != "configuration"
+            ordinary = self.allow_failure_scores and kind not in ("configuration", "evidence_incomplete")
             settled_transport = (
                 workspace is not None
                 and kind == "transient"
@@ -292,7 +316,7 @@ class AgentTarget:
                 settled_transport
                 or ordinary
                 and (
-                    kind == "transient"
+                    kind in ("transient", "model_request_timeout")
                     or (
                         kind == "output_limit"
                         and llm["max_tokens"] < (self.config["max_retry_tokens"] or self.config["max_tokens"])
@@ -330,7 +354,7 @@ class AgentTarget:
 
     def _failure_kind(self, error, trace, *, workspace, usage_complete):
         if not error or workspace is None:
-            return classify_failure(error, trace)
+            return classify_failure(error, trace, model_request_timeout=self.config.get("model_request_timeout"))
         from corsi.agents.registry import harness, resolve
 
         selected = harness(self.config["backend"])
@@ -341,7 +365,9 @@ class AgentTarget:
         return kind
 
 
-def classify_failure(error, trace, *, scoreable_workspace=False, workspace_round_interrupted=None):
+def classify_failure(
+    error, trace, *, scoreable_workspace=False, workspace_round_interrupted=None, model_request_timeout=None
+):
     if not error:
         return None
     if error.startswith("TaskContainerTimeout:"):
@@ -352,6 +378,16 @@ def classify_failure(error, trace, *, scoreable_workspace=False, workspace_round
         for row in trace
     ):
         return "execution"
+    if any(row.get("budget_exhausted") for row in trace):
+        return "model_call_budget"
+    for row in trace:
+        if row.get("type") == "task_container" and row.get("failure_kind") in (
+            "container_oom",
+            "execution_timeout",
+            "task_exit",
+            "evidence_incomplete",
+        ):
+            return row["failure_kind"]
     calls = [row for row in trace if row.get("type") == "model_usage"]
     last = calls[-1] if calls else {}
     reason = last.get("finish_reason")
@@ -387,6 +423,9 @@ def classify_failure(error, trace, *, scoreable_workspace=False, workspace_round
     if scoreable_workspace:
         if interrupted or workspace_round_interrupted and workspace_round_interrupted(error, trace, last):
             return "transient"
+    request_timeout = last.get("request_policy", {}).get("model_request_timeout", model_request_timeout)
+    if gateway_kind == "timeout" and request_timeout is not None:
+        return "model_request_timeout"
     if last.get("error_type") in (
         "APITimeoutError",
         "APIConnectionError",

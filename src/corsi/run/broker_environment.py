@@ -12,7 +12,24 @@ from urllib.parse import urlsplit
 from corsi.adapters.workers.client import AgentClient
 from corsi.agents.registry import HARNESSES
 from corsi.substrate.configuration import active_reference
-from corsi.substrate.sandbox.payload import TRANSPORT, validate_call_budget
+from corsi.substrate.sandbox.options import (
+    RESOURCE_DEFAULTS,
+    ROLE_UPSTREAM_CAPABILITY,
+    deployment_artifact_limit,
+    deployment_resources,
+    effective_artifact_limit,
+    effective_model_options,
+    effective_resources,
+    local_role_upstreams,
+    model_timeout_limit,
+    uses_role_upstreams,
+)
+from corsi.substrate.sandbox.payload import (
+    ARTIFACT_LIMIT,
+    ARTIFACT_LIMIT_CAPABILITY,
+    TRANSPORT,
+    validate_call_budget,
+)
 
 WORKER_TYPE = (AgentClient.__module__, AgentClient.__name__)
 NATIVE_TYPES = {
@@ -21,7 +38,7 @@ NATIVE_TYPES = {
     WORKER_TYPE,
 }
 CONTINUOUS_SESSION = ("library.common.operators.optimize.continuous_session_mutator", "ContinuousSessionMutator")
-
+NATIVE_OPTIMIZE = ("library.common.operators.optimize.native_agent", "NativeOptimize")
 BROKER_ENV = "CORSI_BROKER_URL", "CORSI_BROKER_SECRET_FILE"
 _CONNECTION_POLICY = ContextVar("corsi_broker_connection_policy", default=None)
 _ARTIFACT_STORES = ContextVar("corsi_broker_artifact_stores", default=None)
@@ -162,7 +179,7 @@ def hotfix_environment(kernel, role):
     )
     if pinned is None:
         durable_publish(root / path, encode_json(provenance))
-    environment = dict(zip(BROKER_ENV, (url, str(secret)), strict=False))
+    environment = dict(zip(BROKER_ENV, (url, str(secret)), strict=True))
     cache[key] = environment
     kernel.hotfix_environments = cache
     return environment
@@ -183,6 +200,14 @@ def container_session_options(config):
 def requirements(config):
     from corsi.doctor import nodes
 
+    optimize = config.get("orchestrator", {}).get("operators", {}).get("optimize", {})
+    edit_history = (optimize.get("module"), optimize.get("name")) == NATIVE_OPTIMIZE and optimize.get("config", {}).get(
+        "history_enabled"
+    ) is True
+    external = config.get("target", {}).get("broker_requirements")
+    if external is not None:
+        yield dict(external, external_target=True), None
+
     options = container_session_options(config)
     if options:
         session = options["session"]
@@ -198,6 +223,11 @@ def requirements(config):
                 base_url_env=driver.get("base_url_env", "OPENAI_BASE_URL"),
                 max_turns=driver.get("max_turns", 1),
                 timeout=options.get("timeout", 1200),
+                **{
+                    k: v
+                    for k, v in options["sandbox"].items()
+                    if k in ("container_resources", "model_request_timeout", "model_roles")
+                },
             ),
             HARNESSES.get(session["backend"]),
         )
@@ -215,7 +245,10 @@ def requirements(config):
             if options.get("container_image"):
                 backend = HARNESSES[options["backend"]]
                 for operation in options["operations"]:
-                    yield dict(operation_config(options, operation), worker=True), backend
+                    selected = dict(operation_config(options, operation), worker=True)
+                    if edit_history and options["backend"] == "liteagent" and operation == "edit":
+                        selected["worker_history"] = True
+                    yield selected, backend
             continue
         backend = HARNESSES.get(options.get("backend"))
         if backend and backend.container_entry and options.get("container_image"):
@@ -224,21 +257,28 @@ def requirements(config):
 
 def gateway_policy(selected):
     gateways = {}
-    configured_cap = _MODEL_CALL_CAP.get()
-    raw_cap = configured_cap or os.environ.get("CORSI_BROKER_MAX_CALLS", "11")
+    resources = deployment_resources()
+    artifact_limit = deployment_artifact_limit()
+    raw_cap = _MODEL_CALL_CAP.get() or os.environ.get("CORSI_BROKER_MAX_CALLS")
     try:
-        cap = int(raw_cap)
+        cap = 11 if raw_cap is None else int(raw_cap)
         if cap <= 0:
             raise ValueError
     except ValueError as exc:
         raise ValueError("CORSI_BROKER_MAX_CALLS must be a positive integer") from exc
     for options, _ in selected:
-        worker_cap = cap
-        if options.get("worker"):
-            requested = options.get("max_calls", options.get("max_turns"))
-            if configured_cap is None and "CORSI_BROKER_MAX_CALLS" not in os.environ:
-                worker_cap = requested
-        check_task_budget(options, worker_cap)
+        worker = options.get("worker")
+        requested = options.get("max_calls")
+        task_cap = cap
+        if raw_cap is None:
+            if worker:
+                task_cap = options.get("max_calls", options.get("max_turns"))
+            elif type(requested) is int:
+                task_cap = max(cap, requested)
+        task_calls = check_task_budget(options, task_cap)
+        effective_resources(options.get("container_resources", {}), resources)
+        if "max_artifact_bytes" in options:
+            effective_artifact_limit(options, artifact_limit)
         env_names = {
             "api_key": options.get("api_key_env", "OPENAI_API_KEY"),
             "base_url": options.get("base_url_env", "OPENAI_BASE_URL"),
@@ -258,29 +298,68 @@ def gateway_policy(selected):
         if endpoint.hostname in {"localhost", "127.0.0.1", "::1"}:
             raise ValueError("Set a model base URL reachable from Docker, such as host.docker.internal")
         llm.update(max_tokens=65536, reasoning_effort=options.get("reasoning_effort"))
-        model = llm["model_name"]
-        entry = dict(llm=llm, max_calls=cap, timeout=900)
-        if model in gateways:
-            current = gateways[model]
-            if any(current[key] != value for key, value in entry.items()):
-                raise ValueError("One Broker model name cannot select different credential or reasoning policies")
+        binding = options.get("gateway_binding", llm["model_name"])
+        entry = dict(llm=llm, timeout=min(900, model_timeout_limit(900)))
+        if "CORSI_BROKER_MAX_MODEL_REQUEST_TIMEOUT" in os.environ:
+            entry["model_request_timeout_limit"] = model_timeout_limit(900)
+        if options.get("model_roles"):
+            entry["model_roles"] = options["model_roles"]
+            upstreams = local_role_upstreams(entry["model_roles"])
+            if upstreams:
+                entry["role_upstreams"] = upstreams
+        effective_model_options(options, entry, max_calls=task_calls, max_tokens=options.get("max_tokens", 65536))
+        roles = entry.pop("model_roles", {})
+        upstreams = entry.pop("role_upstreams", {})
+        if binding in gateways:
+            current = gateways[binding]
+            if any(current.get(key) != value for key, value in entry.items()):
+                raise ValueError("One Broker binding cannot select different credential or model policies")
         else:
-            current = gateways[model] = entry
+            current = gateways[binding] = dict(entry, max_calls=cap)
+        if not worker:
+            current["max_calls"] = max(current["max_calls"], task_cap)
+        if upstreams:
+            current.setdefault("role_upstreams", {}).update(upstreams)
+        if roles:
+            admitted = current.setdefault("model_roles", {})
+            for role, policy in roles.items():
+                if admitted.setdefault(role, policy) != policy:
+                    raise ValueError(f"Conflicting model policy for role {role} on Broker binding {binding}")
         if options.get("backend") == "liteagent" and not options.get("worker"):
             from adapters.targets.harness.liteagent import web_options
 
             web = web_options(options)
             if web and current.setdefault("web", web) != web:
                 raise ValueError("One Broker model name cannot select different document services")
-        if options.get("worker"):
-            current["worker_max_calls"] = max(current.get("worker_max_calls", 0), worker_cap)
-            current["worker_timeout"] = max(current.get("worker_timeout", 0), options["timeout"])
-    return dict(gateways=gateways)
+        if worker:
+            current["worker_max_calls"] = max(current.get("worker_max_calls", 0), task_cap)
+            worker_timeout = min(options["timeout"], model_timeout_limit(options["timeout"]))
+            current["worker_timeout"] = max(current.get("worker_timeout", 0), worker_timeout)
+    policy = dict(gateways=gateways)
+    if resources != RESOURCE_DEFAULTS:
+        policy["resource_limits"] = resources
+    if artifact_limit != ARTIFACT_LIMIT:
+        policy["max_artifact_bytes"] = artifact_limit
+    return policy
 
 
 def required_capabilities(selected):
     capabilities = {"physical_max_calls"}
     for options, backend in selected:
+        if options.get("external_target"):
+            capabilities.update(("external_tasks_v1", *options["capabilities"]))
+        if "container_resources" in options:
+            capabilities.add("task_resources_v1")
+        if "execution_artifacts" in options:
+            capabilities.add("execution_artifacts_v1")
+        if "max_artifact_bytes" in options:
+            capabilities.add(ARTIFACT_LIMIT_CAPABILITY)
+        if options.get("worker_history"):
+            capabilities.add("worker_history_v1")
+        if "model_request_timeout" in options or options.get("model_roles") or "gateway_binding" in options:
+            capabilities.add("model_role_policy_v1")
+        if uses_role_upstreams(options.get("model_roles", {})):
+            capabilities.add(ROLE_UPSTREAM_CAPABILITY)
         if options.get("native_session"):
             capabilities.add("native_session_v1")
         elif options.get("worker"):
@@ -310,11 +389,10 @@ def local_request(selected):
     stores = _ARTIFACT_STORES.get()
     if stores:
         policy["artifact_stores"] = stores
-    return (
-        {item["container_image"] for item, _ in selected},
-        required_capabilities(selected),
-        policy,
-    )
+    capabilities = required_capabilities(selected)
+    if "max_artifact_bytes" in policy:
+        capabilities.add(ARTIFACT_LIMIT_CAPABILITY)
+    return {item["container_image"] for item, _ in selected}, capabilities, policy
 
 
 def external_client(names=BROKER_ENV):
@@ -343,27 +421,51 @@ def check_external_budgets(client, selected):
         raise ValueError(capability_error)
     if not all(isinstance(item, str) for item in capabilities):
         raise ValueError(capability_error)
-    if not required_capabilities(selected) <= set(capabilities):
-        raise ValueError(capability_error)
+    missing = required_capabilities(selected) - set(capabilities)
+    if missing:
+        raise ValueError(f"{capability_error}: {', '.join(sorted(missing))}")
     worker_limits = health.get("gateway_worker_max_calls", {})
     if any(options.get("worker") for options, _ in selected) and not isinstance(worker_limits, dict):
         raise ValueError("External Broker returned invalid Worker call budgets")
     for options, _ in selected:
+        if options.get("external_target"):
+            images = health.get("task_images")
+            if not isinstance(images, list) or options["container_image"] not in images:
+                raise ValueError(f"External Broker does not admit Task image {options['container_image']}")
         model = options.get("model") or os.environ.get(options.get("model_env", "MODEL_NAME"))
-        limit = worker_limits.get(model, limits.get(model)) if options.get("worker") else limits.get(model)
+        binding = options.get("gateway_binding", model)
+        limit = worker_limits.get(binding, limits.get(binding)) if options.get("worker") else limits.get(binding)
         if type(limit) is not int or limit <= 0:
             raise ValueError("External Broker has no call budget for the selected model")
-        check_task_budget(options, limit)
+        task_calls = check_task_budget(options, limit)
+        if "max_artifact_bytes" in options:
+            effective_artifact_limit(options, health.get("max_artifact_bytes"))
+        if "container_resources" in options:
+            resource_limits = health.get("resource_limits")
+            if not isinstance(resource_limits, dict):
+                raise ValueError("External Broker did not advertise container resource limits")
+            effective_resources(options["container_resources"], dict(RESOURCE_DEFAULTS, **resource_limits))
+        if "model_request_timeout" in options or options.get("model_roles") or "gateway_binding" in options:
+            policies = health.get("gateway_model_policy")
+            admission = policies.get(binding) if isinstance(policies, dict) else None
+            if not isinstance(admission, dict) or admission["model_name"] != model:
+                raise ValueError("External Broker has no matching model binding")
+            effective_model_options(
+                options, admission, max_calls=task_calls, max_tokens=options.get("max_tokens", admission["max_tokens"])
+            )
 
 
 def check_task_budget(options, cap):
     turns = options.get("max_turns")
     if options.get("worker"):
-        validate_call_budget(None, options.get("max_calls", turns), cap)
-        return
+        physical = options.get("max_calls", turns)
+        validate_call_budget(None, physical, cap)
+        return physical
     logical_steps = turns if options.get("backend") == "liteagent" else None
     physical_default = cap if logical_steps is not None else turns
-    validate_call_budget(logical_steps, options.get("max_calls", physical_default), cap)
+    physical = options.get("max_calls", physical_default)
+    validate_call_budget(logical_steps, physical, cap)
+    return physical
 
 
 def readiness(config, *, offline, cancelled, experiment=None, dataset_cache=None):

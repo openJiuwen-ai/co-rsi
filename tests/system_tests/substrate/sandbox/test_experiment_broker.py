@@ -77,7 +77,15 @@ def test_liteagent_workers_use_chat_in_process_and_container(
                 upstream_stream=upstream_stream,
             )
             host = asyncio.run(AgentClient(**config).invoke(instruction="Answer with 42."))
-            container = asyncio.run(AgentClient(**config, container_image=image).invoke(instruction="Answer with 42."))
+            resources = dict(memory_mib=896, cpus=1.5, pids=320)
+            container = asyncio.run(
+                AgentClient(
+                    **config,
+                    container_image=image,
+                    container_resources=resources,
+                    model_request_timeout=4,
+                ).invoke(instruction="Answer with 42.")
+            )
         assert host["error"] is None and container["error"] is None
         assert host["output"].strip() == container["output"].strip() == "42"
         assert [call["_test_path"] for call in calls] == ["/v1/chat/completions"] * 2
@@ -93,6 +101,7 @@ def test_liteagent_workers_use_chat_in_process_and_container(
         receipt = json.loads(receipt_path.read_bytes())
         assert receipt["execution_id"] == container["sandbox"]["execution_id"]
         assert receipt["cleanup_confirmed"]
+        assert receipt["container_resources"] == resources
         assert_removed(DockerAPI(), receipt["resources"])
 
 
@@ -645,3 +654,238 @@ class NativeWorkerRecoveryProbe:
             Path(marker).write_text(result["sandbox"]["execution_id"])
             time.sleep(60)
         return result["output"].strip()
+
+
+@pytest.mark.parametrize(
+    ("capture_artifacts", "artifact_limit"),
+    [(False, None), (True, None), (True, 8)],
+    ids=["inline-only", "full-artifacts", "truncated-optional-log"],
+)
+def test_real_broker_resources_through_public_baseline(
+    tmp_path,
+    monkeypatch,
+    searchqa_source,
+    capture_artifacts,
+    artifact_limit,
+):
+    import shutil
+    import subprocess
+    import sys
+
+    from adapters.benchmarks.searchqa import data
+
+    source = data.definition()
+    cache = tmp_path / "cache"
+    shutil.copytree(searchqa_source, cache / source["cache_key"])
+    fixture = tmp_path / "fixture-runtime"
+    fixture.mkdir()
+    (fixture / "sitecustomize.py").write_text(
+        f"from adapters.benchmarks.searchqa import data\ndata.definition = lambda: {source!r}\n"
+    )
+    monkeypatch.syspath_prepend(str(fixture))
+    image = os.environ["CORSI_TASK_IMAGE"]
+    resources = dict(memory_mib=768, cpus=1, pids=256)
+    configuration = write_config(
+        tmp_path / "baseline.yaml",
+        mode="baseline",
+        dataset="sampled",
+        overrides=dict(
+            agent=dict(
+                target=dict(
+                    container_image=image,
+                    max_tokens=256,
+                    max_turns=1,
+                    max_calls=10,
+                    timeout=30,
+                    model_request_timeout=5,
+                    container_resources=resources,
+                    gateway_binding="evaluation-target",
+                    **({"execution_artifacts": {}} if capture_artifacts else {}),
+                    **({"max_artifact_bytes": artifact_limit} if artifact_limit is not None else {}),
+                )
+            ),
+            benchmark=dict(config=dict(counts=dict(train=1, val=1, test=1))),
+        ),
+    )
+    with provider(host="0.0.0.0") as (llm, calls):
+        for key, value in dict(
+            OPENAI_API_KEY=llm["api_key"],
+            OPENAI_BASE_URL=llm["base_url"],
+            MODEL_NAME="target-test",
+        ).items():
+            monkeypatch.setenv(key, value)
+        broker = ExperimentBroker(
+            tmp_path / "broker",
+            SECRET,
+            {"evaluation-target": gateway(address(llm))},
+            [image],
+        )
+        with owned_broker_service(broker) as url:
+            secret = tmp_path / "auth"
+            secret.write_text(SECRET)
+            monkeypatch.setenv("CORSI_BROKER_URL", url)
+            monkeypatch.setenv("CORSI_BROKER_SECRET_FILE", str(secret))
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "corsi",
+                    "evaluate",
+                    "--output",
+                    str(tmp_path / "result"),
+                    "--format",
+                    "json",
+                    "--offline",
+                    "--config",
+                    str(configuration),
+                    "--dataset-cache",
+                    str(cache),
+                ],
+                cwd=tmp_path,
+                capture_output=True,
+                text=True,
+                timeout=45,
+                env=dict(os.environ, PYTHONPATH=os.pathsep.join(filter(None, sys.path))),
+            )
+            assert result.returncode == 0, result.stderr or result.stdout
+        assert len(calls) == 1
+        (receipt,) = [json.loads(path.read_text()) for path in broker.directory.glob("*.json")]
+        assert receipt["container_resources"] == resources
+        assert receipt["gateway_ref"] == "evaluation-target"
+        assert receipt["cleanup_confirmed"]
+        if capture_artifacts:
+            (manifest_path,) = (tmp_path / "result").rglob("execution-artifacts/*/manifest.json")
+            manifest = json.loads(manifest_path.read_bytes())
+            assert manifest["complete"] and manifest["execution_id"] == receipt["execution_id"]
+            (log,) = manifest["artifacts"]
+            assert log["name"] == "@logs" and log["retained_bytes"] > 0
+            if artifact_limit is None:
+                assert log["complete"]
+            else:
+                assert not log["complete"] and log["reason"] == "size_limit"
+                assert log["retained_bytes"] == artifact_limit < log["length"]
+            root = manifest_path.parents[2]
+            archived = [json.loads(row)["event"] for row in (root / "archive.jsonl").read_text().splitlines()]
+            (evaluation,) = [event for event in archived if event["kind"] == "evaluation_recorded"]
+            assert log["reference"] in evaluation["artifacts"]
+
+
+@pytest.mark.parametrize(
+    ("requested", "ceiling", "expected"),
+    [(12, None, 12), (None, None, 11), (12, "11", 0)],
+    ids=["explicit-twelve", "default-eleven", "deployment-rejects"],
+)
+def test_local_target_physical_budget(tmp_path, monkeypatch, searchqa_source, requested, ceiling, expected):
+    import shutil
+
+    from adapters.benchmarks.searchqa import data
+    from corsi.run.experiment_run import execute
+
+    source = data.definition()
+    cache = tmp_path / "cache"
+    shutil.copytree(searchqa_source, cache / source["cache_key"])
+    fixture = tmp_path / "fixture-runtime"
+    fixture.mkdir()
+    (fixture / "sitecustomize.py").write_text(
+        f"from adapters.benchmarks.searchqa import data\ndata.definition = lambda: {source!r}\n"
+    )
+    monkeypatch.syspath_prepend(str(fixture))
+    image = os.environ["CORSI_TASK_IMAGE"]
+    output = tmp_path / "result"
+    configuration = write_config(
+        tmp_path / "baseline.yaml",
+        mode="baseline",
+        dataset="sampled",
+        overrides=dict(
+            agent=dict(
+                target=dict(
+                    container_image=image,
+                    max_turns=expected or 11,
+                    timeout=60,
+                    **({"max_calls": requested} if requested is not None else {}),
+                )
+            ),
+            benchmark=dict(config=dict(counts=dict(train=1, val=1, test=1))),
+        ),
+    )
+    for key in ("CORSI_BROKER_URL", "CORSI_BROKER_SECRET_FILE", "CORSI_BROKER_MAX_CALLS"):
+        monkeypatch.delenv(key, raising=False)
+    if ceiling is not None:
+        monkeypatch.setenv("CORSI_BROKER_MAX_CALLS", ceiling)
+
+    def continue_until_last_call(response):
+        if len(calls) < (expected or 1):
+            response["choices"][0].update(
+                finish_reason="tool_calls",
+                message=dict(
+                    role="assistant",
+                    content=None,
+                    tool_calls=[
+                        dict(
+                            id=f"step-{len(calls)}",
+                            type="function",
+                            function=dict(name="shell", arguments=json.dumps({"command": "printf budget-step"})),
+                        )
+                    ],
+                ),
+            )
+
+    with provider(host="0.0.0.0", transform=continue_until_last_call) as (origin, calls):
+        llm = address(origin)
+        for key, value in dict(
+            OPENAI_API_KEY=llm["api_key"],
+            OPENAI_BASE_URL=llm["base_url"],
+            MODEL_NAME=llm["model_name"],
+        ).items():
+            monkeypatch.setenv(key, value)
+        broker = ExperimentBroker(tmp_path / "broker", SECRET, {}, [image])
+        with owned_broker_service(broker) as url:
+            secret = tmp_path / "auth"
+            secret.write_text(SECRET)
+
+            def prepare(images, capabilities, policy, **kwargs):
+                assert images == {image}
+                assert policy["gateways"][llm["model_name"]]["max_calls"] == expected
+                broker.gateways.update(policy["gateways"])
+                return url, secret, {"url": url}
+
+            # Keep automatic selection and policy generation. Supply the already
+            # running test Broker in place of the image/daemon provisioning step.
+            monkeypatch.setattr("corsi.substrate.sandbox.local_broker.prepare", prepare)
+            if ceiling is not None:
+                with pytest.raises(ValueError, match="max_calls requested 12; Broker allows 1 through 11"):
+                    execute(
+                        output,
+                        config=configuration,
+                        dataset_cache=cache,
+                        offline=True,
+                        evaluate_only=True,
+                        local_broker=True,
+                    )
+                assert broker.gateways == {}
+            else:
+                _, status = execute(
+                    output,
+                    config=configuration,
+                    dataset_cache=cache,
+                    offline=True,
+                    evaluate_only=True,
+                    local_broker=True,
+                )
+                assert status == 0
+                (receipt_path,) = broker.directory.glob("*.json")
+                receipt = json.loads(receipt_path.read_bytes())
+                assert receipt["cleanup_confirmed"]
+                assert_removed(broker.engine, receipt["resources"])
+                (archive,) = output.rglob("archive.jsonl")
+                facts = [
+                    json.loads((archive.parent / ref["path"]).read_bytes())
+                    for line in archive.read_text().splitlines()
+                    for event in [json.loads(line)["event"]]
+                    if event["kind"] == "usage_recorded"
+                    for ref in event["artifacts"]
+                ]
+                (usage,) = [row for row in facts if row["context"]["purpose"] == "target_usage"]
+                assert usage["call_count"] == expected
+                assert usage["usage"]["known_tokens"] == 6 * expected
+        assert len(calls) == expected

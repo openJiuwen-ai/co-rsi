@@ -136,7 +136,26 @@ class ExecutionResult(TypedDict):
     result_artifacts: NotRequired[dict[str, ArtifactRef]]
 
 
+class TargetBrokerRequirements(TypedDict):
+    """Optional result of a Target class's broker_requirements(config) hook."""
+
+    container_image: str
+    gateway_binding: str
+    max_calls: int
+    capabilities: NotRequired[list[str]]
+    model_env: NotRequired[str]
+    api_key_env: NotRequired[str]
+    base_url_env: NotRequired[str]
+    container_resources: NotRequired[dict]
+    model_request_timeout: NotRequired[float]
+    model_roles: NotRequired[dict]
+    execution_artifacts: NotRequired[dict[str, bool]]
+    max_artifact_bytes: NotRequired[int]
+
+
 class TaskScore(TypedDict):
+    """A grader may publish Train execution summaries in public_feedback["execution_artifacts"]."""
+
     scores: dict[str, float]
     artifacts: list[ArtifactRef]
     public_feedback: NotRequired[dict]

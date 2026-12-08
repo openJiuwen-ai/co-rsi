@@ -219,6 +219,19 @@ def validate_evaluation(report: object, *, snapshot_id: str, conditions: Evaluat
     return report
 
 
+def validate_formal_evaluation(report, *, snapshot_id, split, conditions):
+    """Check the declared comparison and recompute its aggregate from item scores."""
+    from corsi.contracts.benchmark import aggregate_scores
+
+    report = validate_evaluation(report, snapshot_id=snapshot_id, conditions=conditions)
+    if split not in ("train", "val") or report["split"] != split or not report["complete"]:
+        raise InvalidEvaluationResult("Formal selection requires a complete Train or Validation report")
+    scores = [item["scores"] for item in report["items"]]
+    if report["metrics"] != aggregate_scores(conditions["metrics"], scores):
+        raise InvalidEvaluationResult("Formal evaluation aggregation differs from its items")
+    return report
+
+
 def validate_train_feedback(report: object, *, parent_id: str, conditions: EvaluationConditions) -> EvalReport:
     report = validate_evaluation(report, snapshot_id=parent_id, conditions=conditions)
     if report["split"] != "train":

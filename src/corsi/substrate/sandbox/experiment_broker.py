@@ -16,7 +16,15 @@ from pathlib import Path
 from corsi.substrate.configuration import fields, integer, number, text
 from corsi.substrate.sandbox.broker import Broker, BrokerUncertain, validate_request
 from corsi.substrate.sandbox.docker_api import DockerAPI, DockerError
+from corsi.substrate.sandbox.options import (
+    ROLE_UPSTREAM_CAPABILITY,
+    effective_model_options,
+    model_timeout_limit,
+    role_options,
+    role_upstreams,
+)
 from corsi.substrate.sandbox.payload import (
+    ARTIFACT_LIMIT_CAPABILITY,
     TRANSPORT,
     decode_files,
     validate_call_budget,
@@ -63,6 +71,13 @@ CAPABILITIES = (
     "liteagent_workspace_worker",
     "liteagent_task_gateway",
     "native_session_v1",
+    "task_resources_v1",
+    "model_role_policy_v1",
+    ROLE_UPSTREAM_CAPABILITY,
+    "execution_artifacts_v1",
+    ARTIFACT_LIMIT_CAPABILITY,
+    "worker_history_v1",
+    "external_tasks_v1",
 )
 GATEWAY_BOOTSTRAP = """from importlib.util import find_spec
 from runpy import run_module
@@ -101,6 +116,22 @@ def gateway_entrypoint(wire_api):
     return [*GATEWAY_PYTHON, startup, marker]
 
 
+def broker_gateway_entrypoint(wire_api, chat_code):
+    """Use the Broker's role-aware gateway even with existing Task images."""
+    if wire_api not in ("responses", "messages"):
+        return [*GATEWAY_PYTHON, "import sys; exec(sys.argv[2])", GATEWAY_MARKER + "chat", chat_code]
+    chat_module = "corsi.substrate.sandbox.gateways.chat"
+    upstream = Path(__file__).parent / "gateways" / f"{wire_api}.py"
+    script = (
+        "import sys, types\n"
+        f"module = types.ModuleType({chat_module!r})\n"
+        "sys.modules[module.__name__] = module\n"
+        "exec(sys.argv[2], module.__dict__)\n"
+        "exec(sys.argv[3])"
+    )
+    return [*GATEWAY_PYTHON, script, GATEWAY_MARKER + wire_api, chat_code, upstream.read_text()]
+
+
 _policy = ContextVar("corsi_gateway_policy", default=None)
 _services = ContextVar("corsi_task_service_config", default=None)
 
@@ -109,14 +140,20 @@ class GatewayEngine(DockerAPI):
     def __init__(self, engine=None):
         self.delegate = engine if engine is not None else DockerAPI()
 
+    def stream(self, path, **kwargs):
+        return self.delegate.stream(path, **kwargs)
+
     def request(self, method, path, body=None, **kwargs):
         creating_container = method == "POST" and path.startswith("/containers/create?")
         if creating_container and body.get("Labels", {}).get("corsi.role") == "gateway":
             body = deepcopy(body)
             policy = _policy.get() or {}
             wire_api = policy.get("wire_api")
-            command = gateway_entrypoint(wire_api)
-            if wire_api not in ("responses", "messages"):
+            if policy.get("model_roles"):
+                command = broker_gateway_entrypoint(wire_api, body["Entrypoint"][-1])
+            else:
+                command = gateway_entrypoint(wire_api)
+            if not policy.get("model_roles") and wire_api not in ("responses", "messages"):
                 # The base Broker supplies the standalone Chat implementation.
                 command.append(body["Entrypoint"][-1])
             body["Entrypoint"] = command
@@ -124,9 +161,14 @@ class GatewayEngine(DockerAPI):
                 body["Env"] = [v for v in body["Env"] if not v.startswith("CORSI_GATEWAY_CONFIG=")]
                 body["Env"].append("CORSI_GATEWAY_CONFIG=" + json.dumps(policy))
         services = _services.get()
-        if services and creating_container and body.get("Labels", {}).get("corsi.role") == "task":
+        roles = (_policy.get() or {}).get("model_roles")
+        has_task_settings = bool(services) or bool(roles)
+        if has_task_settings and creating_container and body.get("Labels", {}).get("corsi.role") == "task":
             body = deepcopy(body)
-            body["Env"].append("CORSI_TASK_SERVICES=" + json.dumps(services))
+            if services:
+                body["Env"].append("CORSI_TASK_SERVICES=" + json.dumps(services))
+            if roles:
+                body["Env"].append("CORSI_TASK_MODEL_ROLES=" + json.dumps(sorted(roles)))
         return self.delegate.request(method, path, body, **kwargs)
 
 
@@ -177,6 +219,31 @@ class ExperimentBroker(Broker):
         return dict(
             transport=TRANSPORT,
             capabilities=self.capabilities(),
+            task_images=sorted(self.images),
+            resource_limits=self.resource_limits,
+            max_artifact_bytes=self.max_artifact_bytes,
+            gateway_model_policy={
+                name: dict(
+                    model_name=policy["llm"]["model_name"],
+                    max_tokens=policy["llm"]["max_tokens"],
+                    timeout=policy["timeout"],
+                    model_request_timeout_limit=policy.get(
+                        "model_request_timeout_limit", model_timeout_limit(policy["timeout"])
+                    ),
+                    model_roles=policy.get("model_roles", {}),
+                    **(
+                        {
+                            "role_upstreams": {
+                                alias: dict(model_name=upstream["model_name"], max_tokens=upstream["max_tokens"])
+                                for alias, upstream in policy["role_upstreams"].items()
+                            }
+                        }
+                        if policy.get("role_upstreams")
+                        else {}
+                    ),
+                )
+                for name, policy in self.gateways.items()
+            },
             gateway_max_calls={name: policy["max_calls"] for name, policy in self.gateways.items()},
             gateway_worker_max_calls={
                 name: policy.get("worker_max_calls", policy["max_calls"]) for name, policy in self.gateways.items()
@@ -185,14 +252,21 @@ class ExperimentBroker(Broker):
 
     def create(self, request):
         validate_request(request)
+        if request["gateway_ref"] not in self.gateways:
+            raise ValueError("Sandbox image or gateway is not allowed")
         gateway = deepcopy(self.gateways[request["gateway_ref"]])
+        gateway.setdefault("model_request_timeout_limit", model_timeout_limit(gateway["timeout"]))
         worker_cap = gateway.pop("worker_max_calls", gateway["max_calls"])
         worker_timeout = gateway.pop("worker_timeout", gateway["timeout"])
         web = gateway.pop("web", {})
         services = {}
         files = decode_files(request["files"])
         if "corsi-task-request.json" in files:
+            if "max_calls" in request:
+                raise ValueError("Registered Harness tasks set their budget in the Harness payload")
             task = json.loads(files["corsi-task-request.json"])
+            if task.get("worker_history") is not request.get("worker_history"):
+                raise ValueError("Worker history capability is not bound to the Task")
             options = task["config"]
             from corsi.agents.registry import harness
 
@@ -283,6 +357,22 @@ class ExperimentBroker(Broker):
             if selected.chat_sse_capability:
                 gateway["downstream_sse"] = True
             gateway["llm"]["max_tokens"] = options["max_tokens"]
+        elif "max_calls" in request:
+            validate_call_budget(None, request["max_calls"], gateway["max_calls"])
+            gateway["max_calls"] = request["max_calls"]
+        timeout, roles = effective_model_options(
+            request, gateway, max_calls=gateway["max_calls"], max_tokens=gateway["llm"]["max_tokens"]
+        )
+        gateway.pop("model_request_timeout_limit", None)
+        gateway.pop("model_roles", None)
+        selected_upstreams = role_upstreams(roles, gateway.pop("role_upstreams", {}))
+        if selected_upstreams:
+            gateway["role_upstreams"] = selected_upstreams
+        if timeout is not None:
+            gateway["timeout"] = timeout
+        if roles:
+            gateway["model_roles"] = roles
+            gateway["binding"] = request["gateway_ref"]
         token = _policy.set(gateway)
         services_token = _services.set(services)
         try:
@@ -399,7 +489,10 @@ def expire(broker, stopped):
             record = {}
             try:
                 record = json.loads(path.read_text())
-                if record["cleanup_confirmed"] or time.time() < record["deadline"]:
+                if record["cleanup_confirmed"]:
+                    broker.expire_artifacts(record)
+                    continue
+                if time.time() < record["deadline"]:
                     continue
                 scope = record["run_id"], record["execution_id"]
                 if record["status"] in ("running", "starting", "finished"):
@@ -421,7 +514,7 @@ def expire(broker, stopped):
 def configuration(path):
     import yaml
 
-    value = fields(yaml.safe_load(Path(path).read_text()), {}, ("images", "model"))
+    value = fields(yaml.safe_load(Path(path).read_text()), {"model": None, "model_bindings": None}, ("images",))
     if not isinstance(value["images"], (list, dict)) or not value["images"]:
         raise ValueError("Broker images must be a nonempty list or image mapping")
     for image in value["images"]:
@@ -429,12 +522,32 @@ def configuration(path):
     if isinstance(value["images"], dict):
         for image in value["images"].values():
             text(image, "images")
+    legacy, bindings = value["model"], value["model_bindings"]
+    if legacy is not None and bindings is None:
+        gateway = configured_gateway(legacy)
+        gateways = {gateway["llm"]["model_name"]: gateway}
+    else:
+        if legacy is not None or not isinstance(bindings, dict) or not bindings:
+            raise ValueError("Configure model or a nonempty model_bindings mapping")
+        from corsi.substrate.sandbox.options import binding_name
+
+        gateways = {binding_name(name): configured_gateway(model) for name, model in bindings.items()}
+    upstreams = {name: policy["llm"] for name, policy in gateways.items()}
+    for policy in gateways.values():
+        selected = role_upstreams(policy.get("model_roles", {}), upstreams)
+        if selected:
+            policy["role_upstreams"] = selected
+    return value["images"], gateways
+
+
+def configured_gateway(model):
     model = fields(
-        value["model"],
+        model,
         {
             "web_api_key_env": None,
             "web_fetch_url_env": None,
             "web_search_url_env": None,
+            "model_roles": {},
         },
         (
             "api_key_env",
@@ -461,9 +574,18 @@ def configuration(path):
 
     web = web_options(model)
     llm.update(max_tokens=model["max_tokens"], reasoning_effort=model["reasoning_effort"])
-    return value["images"], {
-        llm["model_name"]: dict(llm=llm, max_calls=model["max_calls"], timeout=model["timeout"], web=web)
-    }
+    gateway = dict(
+        llm=llm,
+        max_calls=model["max_calls"],
+        timeout=min(model["timeout"], model_timeout_limit(model["timeout"])),
+        web=web,
+    )
+    if "CORSI_BROKER_MAX_MODEL_REQUEST_TIMEOUT" in os.environ:
+        gateway["model_request_timeout_limit"] = model_timeout_limit(model["timeout"])
+    roles = role_options(model["model_roles"])
+    if roles:
+        gateway["model_roles"] = roles
+    return gateway
 
 
 def main():
@@ -472,6 +594,7 @@ def main():
         policy = json.loads(Path(local_policy).read_text())
         images, gateways = policy["images"], policy["gateways"]
     else:
+        policy = {}
         images, gateways = configuration(os.environ.get("CORSI_BROKER_CONFIG", "/opt/corsi-build/config/broker.yaml"))
     secret_file = Path(os.environ["CORSI_BROKER_SECRET_FILE"])
     secret_file.parent.mkdir(parents=True, exist_ok=True)
@@ -489,6 +612,8 @@ def main():
         secret_file.read_text().strip(),
         gateways,
         images,
+        resource_limits=policy.get("resource_limits"),
+        max_artifact_bytes=policy.get("max_artifact_bytes"),
     )
     stopped = threading.Event()
     watcher = threading.Thread(target=expire, args=(broker, stopped), daemon=True)

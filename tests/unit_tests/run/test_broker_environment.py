@@ -5,8 +5,55 @@ import pytest
 
 from corsi.cli import _model_environment
 from corsi.doctor import environment_checks
+from corsi.kernel.recipe import ComponentCheck, ResolvedRecipe
 from corsi.run.broker_environment import requirements
 from corsi.run.experiment import plan_experiment
+
+
+class DeclaredBrokerTarget:
+    execution_timeout = 5
+
+    @classmethod
+    def normalize_config(cls, config, *, base_dir):
+        return config
+
+    @classmethod
+    def broker_requirements(cls, config):
+        if config.get("fail"):
+            raise ValueError("private plugin diagnostic")
+        return dict(
+            container_image="fixture:latest",
+            gateway_binding="fixture",
+            max_calls=1,
+            capabilities=config.get("capabilities", []),
+        )
+
+    @classmethod
+    def from_runtime(cls, config, runtime):
+        return cls()
+
+    def execute(self, snapshot_id, task, *, timeout):
+        raise AssertionError("Component preflight must not execute a Target")
+
+
+def test_external_target_requirements_are_checked_component_metadata(tmp_path):
+    adapter = dict(module=__name__, name="DeclaredBrokerTarget", config={})
+    config = dict(target={"adapter": adapter})
+    assert list(requirements(config)) == []
+    info = ComponentCheck.check(adapter, "target", str(tmp_path))["implementation"]
+    recipe = ResolvedRecipe(config, {"target.adapter": info})
+    assert recipe.config == config
+    ((options, implementation),) = list(requirements(recipe.execution_config))
+    assert options["container_image"] == "fixture:latest" and options["max_calls"] == 1
+    assert implementation is None
+
+    unavailable = dict(adapter, config={"capabilities": ["responses_sse"]})
+    error = ComponentCheck.check(unavailable, "target", str(tmp_path))["error"]
+    assert error["path"] == "broker_requirements"
+    assert "responses_sse" in error["reason"]
+    failed = dict(adapter, config={"fail": True})
+    error = ComponentCheck.check(failed, "target", str(tmp_path))["error"]
+    assert error["reason"] == "Component check failed (ValueError)"
 
 
 def test_container_jiuwen_plan_does_not_require_a_host_backend(tmp_path):
@@ -82,7 +129,8 @@ def test_local_dotenv_cannot_override_docker_control_plane(tmp_path, monkeypatch
     [
         (11, None, None, None),
         (12, 10, None, "max_turns requested 12; Broker allows 1 through 11"),
-        (10, 12, None, "max_calls requested 12; Broker allows 1 through 11"),
+        (10, 12, None, None),
+        (10, 12, "11", "max_calls requested 12; Broker allows 1 through 11"),
         (12, 13, "13", None),
         (1, None, "0", "CORSI_BROKER_MAX_CALLS must be a positive integer"),
     ],
@@ -106,7 +154,28 @@ def test_searchqa_broker_budget_is_checked_before_docker(tmp_path, monkeypatch, 
         with pytest.raises(ValueError, match=error):
             gateway_policy(selected)
     else:
-        assert gateway_policy(selected)["gateways"]["fixture"]["max_calls"] == int(configured or 11)
+        expected = int(configured) if configured else max(11, calls or 0)
+        assert gateway_policy(selected)["gateways"]["fixture"]["max_calls"] == expected
+
+
+def test_target_budget_does_not_change_worker_budget_on_shared_binding(monkeypatch):
+    from corsi.run.broker_environment import gateway_policy
+
+    monkeypatch.setenv("OPENAI_API_KEY", "test")
+    monkeypatch.setenv("OPENAI_BASE_URL", "http://host.docker.internal:8080/v1")
+    monkeypatch.setenv("MODEL_NAME", "fixture")
+    monkeypatch.delenv("CORSI_BROKER_MAX_CALLS", raising=False)
+    target = dict(backend="liteagent", max_turns=10, max_calls=12)
+    worker = dict(worker=True, backend="liteagent", max_turns=21, timeout=60)
+
+    for selected in ([(target, None), (worker, None)], [(worker, None), (target, None)]):
+        gateway = gateway_policy(selected)["gateways"]["fixture"]
+        assert gateway["max_calls"] == 12
+        assert gateway["worker_max_calls"] == 21
+
+    monkeypatch.setenv("CORSI_BROKER_MAX_CALLS", "20")
+    with pytest.raises(ValueError, match="max_calls requested 21; Broker allows 1 through 20"):
+        gateway_policy([(target, None), (worker, None)])
 
 
 def test_local_broker_receipt_rejects_explicit_override(tmp_path, monkeypatch):
@@ -154,6 +223,58 @@ def test_legacy_broker_serves_baseline_but_rejects_native_worker_before_dispatch
     check_external_budgets(OldBroker(), baseline_roles)
     with pytest.raises(ValueError, match="Upgrade the external Broker"):
         check_external_budgets(OldBroker(), evolution_roles)
+
+
+def test_native_optimize_history_requires_capable_broker_at_readiness(monkeypatch):
+    from corsi.run import broker_environment as brokers
+    from corsi.substrate.sandbox.payload import TRANSPORT
+
+    config = dict(
+        orchestrator=dict(
+            operators=dict(
+                optimize=dict(
+                    module="library.common.operators.optimize.native_agent",
+                    name="NativeOptimize",
+                    config=dict(history_enabled=True),
+                )
+            )
+        ),
+        worker=dict(
+            client=dict(
+                module="corsi.adapters.workers.client",
+                name="AgentClient",
+                config=dict(backend="liteagent", container_image="fixture:latest", max_turns=2),
+            )
+        ),
+    )
+    selected = list(requirements(config))
+    capability = "worker_history_v1"
+    capabilities = brokers.required_capabilities(selected)
+    assert capability in capabilities
+    monkeypatch.setenv("MODEL_NAME", "fixture")
+
+    class Broker:
+        def health(self):
+            return dict(
+                transport=TRANSPORT,
+                capabilities=sorted(self.capabilities),
+                gateway_max_calls={"fixture": 2},
+            )
+
+    broker = Broker()
+    broker.capabilities = capabilities - {capability}
+    monkeypatch.setattr(brokers, "external_client", lambda: broker)
+    (rejected,) = brokers.readiness(config, offline=True, cancelled=lambda: False)
+    assert rejected["status"] == "fail" and capability in rejected["remediation"]
+    broker.capabilities = capabilities
+    (accepted,) = brokers.readiness(config, offline=True, cancelled=lambda: False)
+    assert accepted["status"] == "pass"
+
+    broker.capabilities = capabilities - {capability}
+    config["orchestrator"]["operators"]["optimize"]["config"]["history_enabled"] = False
+    (accepted,) = brokers.readiness(config, offline=True, cancelled=lambda: False)
+    assert accepted["status"] == "pass"
+    assert brokers.readiness(dict(config, loop=dict(max_attempts=0)), offline=True, cancelled=lambda: False) == []
 
 
 def test_continuous_session_broker_uses_frozen_model_and_driver_budget(monkeypatch):
@@ -239,3 +360,39 @@ def test_doctor_reports_invalid_container_worker_as_structured_check(tmp_path):
     broker = next(item for item in result["checks"] if item["id"] == "broker.readiness")
     assert broker["status"] == "fail"
     assert "Worker operations" in broker["remediation"]
+
+
+def test_configured_artifact_limit_is_admitted_by_local_and_external_broker(monkeypatch):
+    from types import SimpleNamespace
+
+    from corsi.run.broker_environment import check_external_budgets, local_request
+    from corsi.substrate.sandbox.payload import ARTIFACT_LIMIT_CAPABILITY, TRANSPORT
+
+    monkeypatch.setenv("OPENAI_API_KEY", "test")
+    monkeypatch.setenv("OPENAI_BASE_URL", "http://host.docker.internal:8080/v1")
+    monkeypatch.setenv("MODEL_NAME", "fixture")
+    monkeypatch.setenv("CORSI_BROKER_MAX_ARTIFACT_BYTES", "1024")
+    options = dict(container_image="fixture", max_turns=1, execution_artifacts={}, max_artifact_bytes=768)
+    selected = [(options, None)]
+    _, capabilities, policy = local_request(selected)
+    assert ARTIFACT_LIMIT_CAPABILITY in capabilities
+    assert policy["max_artifact_bytes"] == 1024
+
+    health = dict(
+        transport=TRANSPORT,
+        capabilities=sorted(capabilities),
+        gateway_max_calls={"fixture": 11},
+        max_artifact_bytes=1024,
+    )
+    client = SimpleNamespace(health=lambda: health)
+    check_external_budgets(client, selected)
+    health["max_artifact_bytes"] = 512
+    with pytest.raises(ValueError, match="max_artifact_bytes=768 exceeds Broker limit 512"):
+        check_external_budgets(client, selected)
+    health["capabilities"].remove(ARTIFACT_LIMIT_CAPABILITY)
+    with pytest.raises(ValueError, match=ARTIFACT_LIMIT_CAPABILITY):
+        check_external_budgets(client, selected)
+
+    monkeypatch.setenv("CORSI_BROKER_MAX_ARTIFACT_BYTES", "512")
+    with pytest.raises(ValueError, match="max_artifact_bytes=768 exceeds Broker limit 512"):
+        local_request(selected)

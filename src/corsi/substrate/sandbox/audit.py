@@ -43,6 +43,79 @@ def audit_records(audits):
             yield from scope["audit"]["records"]
 
 
+def observed_model(records, default):
+    names = {row["model"] for row in records if row.get("model")}
+    if len(names) == 1:
+        return next(iter(names))
+    return "" if names else default
+
+
+def _is_counter(number):
+    # A wire counter is an exact integer, so booleans and subclasses are invalid.
+    return type(number) is int and number >= 0
+
+
+def role_usage(records):
+    """Summarize the trusted physical requests without counting them a second time."""
+    groups = {}
+    routed = False
+    for row in records:
+        role = row.get("model_role")
+        if isinstance(role, str):
+            groups.setdefault(role, []).append(row)
+            policy = row.get("request_policy", {})
+            routed |= "upstream" in policy or "temperature" in policy
+    result = {}
+    for role, rows in groups.items():
+        counts = {}
+        for source, target in (("prompt_tokens", "input_tokens"), ("completion_tokens", "output_tokens")):
+            values = ((row.get("usage") or {}).get(source) for row in rows)
+            known = [value for value in values if _is_counter(value)]
+            counts[target] = sum(known) if known else None
+        result[role] = dict(
+            call_count=len(rows),
+            complete=all(
+                all(_is_counter((row.get("usage") or {}).get(key)) for key in ("prompt_tokens", "completion_tokens"))
+                for row in rows
+            ),
+            **counts,
+        )
+        model = observed_model(rows, "") if routed else ""
+        if model:
+            result[role]["model"] = model
+    return result
+
+
+def valid_role_usage(value):
+    """Validate optional aggregate attribution before persisting it."""
+
+    if not isinstance(value, dict) or len(value) > 33:
+        return False
+    fields = {"call_count", "complete", "input_tokens", "output_tokens"}
+    for role, row in value.items():
+        if not isinstance(role, str) or not 0 < len(role) <= 64:
+            return False
+        if not isinstance(row, dict) or not fields <= row.keys() <= fields | {"model"}:
+            return False
+        if "model" in row and (not isinstance(row["model"], str) or not row["model"]):
+            return False
+        if not _is_counter(row["call_count"]) or not isinstance(row["complete"], bool):
+            return False
+        for key in ("input_tokens", "output_tokens"):
+            if not _is_counter(row[key]) and (row["complete"] or row[key] is not None):
+                return False
+    return True
+
+
+def role_totals(roles):
+    """Sum known values across roles and preserve unknown counters."""
+    result = {}
+    for key in ("input_tokens", "output_tokens"):
+        known = [row[key] for row in roles.values() if row[key] is not None]
+        result[key] = sum(known) if known else None
+    return result
+
+
 def aggregate_usage(audits, *, provider, model):
     """Keep known counters on failed Target calls; missing evidence stays unknown."""
     rows = list(audit_records(audits))
@@ -51,21 +124,19 @@ def aggregate_usage(audits, *, provider, model):
         ("completion_tokens", []),
     )
     complete = True
-    models = set()
     for row in rows:
         raw = row.get("usage") or {}
-        if row.get("model"):
-            models.add(row["model"])
         for source, values in counters:
             value = raw.get(source)
-            if type(value) is int and value >= 0:
+            if _is_counter(value):
                 values.append(value)
             else:
                 complete = False
     (_, input_values), (_, output_values) = counters
+    roles = role_usage(rows)
     return dict(
         provider=provider,
-        model=next(iter(models)) if len(models) == 1 else model if not models else "",
+        model=observed_model(rows, model),
         usage=dict(
             input_tokens=sum(input_values) if input_values or not rows else None,
             output_tokens=sum(output_values) if output_values or not rows else None,
@@ -73,4 +144,5 @@ def aggregate_usage(audits, *, provider, model):
         complete=complete,
         granularity="aggregate",
         call_count=None if any(row.get("audit_missing") for row in rows) else len(rows),
+        **({"role_usage": roles} if roles else {}),
     )

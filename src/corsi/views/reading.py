@@ -2,6 +2,7 @@
 """Human-facing projections over immutable experiment facts and snapshots."""
 
 import difflib
+import json
 import re
 
 from corsi.run.native_methods import completed as completed_search
@@ -42,6 +43,19 @@ STOP_REASONS = {
     "target_score": "达到目标分数",
     "candidate_failures": "全部候选调用失败，未交付最终版本",
 }
+
+
+def execution_artifact_manifests(archive, record_id):
+    """Return the manifests cited by one committed record for a trusted reader."""
+    record = archive.get(record_id)
+    if record is None:
+        raise ValueError("Unknown archive record")
+    manifests = []
+    for ref in record["event"].get("artifacts", ()):
+        path = ref["path"]
+        if path.startswith("execution-artifacts/") and path.endswith("/manifest.json"):
+            manifests.append(json.loads(archive.read_artifact_range(record_id, path)))
+    return manifests
 
 
 def decision_reason(reason):
@@ -215,8 +229,6 @@ def overview(
         promoted = sum(a["status"] == "promoted" for a in attempts)
         method = (config.get("evolution") or {}).get("strategy")
         if method in ("gepa", "ace", "opro", "ahe"):
-            import json
-
             legacy = config["evolution"].get("search", {})
             options = config.get("orchestrator", {}).get("config") or legacy
             lines += [

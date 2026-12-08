@@ -37,6 +37,8 @@ from corsi.substrate.storage._archive_storage import (
     durable_publish,
     encode_json,
     ensure_directory,
+    open_regular,
+    publish_chunks,
     read_regular,
     redact,
     sync_directory,
@@ -108,7 +110,7 @@ _FIELDS = {
     "call_result": ({"call_id", "attempt_id", "status", "artifacts"}, {"failure_kind"}),
     "usage_recorded": ({"artifacts"}, set()),
     "recovery_recorded": ({"action"}, {"attempt_id"}),
-    "snapshot_recorded": ({"snapshot"}, {"attempt_id"}),
+    "snapshot_recorded": ({"snapshot"}, {"attempt_id", "generation"}),
     "version_promoted": ({"snapshot"}, set()),
     "version_activated": ({"snapshot"}, set()),
     "attempt_started": ({"attempt_id"}, {"parent"}),
@@ -122,7 +124,7 @@ _FIELDS = {
     ),
     "attempt_finished": (
         {"attempt_id", "status", "reason"},
-        {"stage", "parent", "candidate", "evaluation_refs", "failure_kind"},
+        {"stage", "parent", "candidate", "evaluation_refs", "failure_kind", "search_decision"},
     ),
     "corrupted_record": ({"raw", "reason"}, set()),
 }
@@ -350,6 +352,8 @@ class Archive:
         for key in ("snapshot", "parent", "candidate"):
             if key in event:
                 self._snapshot(event[key])
+        if "generation" in event:
+            self._validate_generation(event, index)
         if event["kind"] == "checkpoint_committed":
             metadata = event["metadata"]
             round_number = metadata.get("completed_round")
@@ -391,6 +395,172 @@ class Archive:
                 versions = [event[key] for key in ("parent", "candidate") if key in event]
                 if versions:
                     _require(evaluation["snapshot"] in versions, "Evaluation references another version")
+
+    def validate_generation(self, *, attempt_id, snapshot, generation):
+        """Preflight the references before freezing a generation event."""
+        self._validate_generation(dict(attempt_id=attempt_id, snapshot=snapshot, generation=generation), self._ready())
+
+    def _validate_generation(self, event, index):
+        from corsi.substrate.evaluation.evaluation_records import manual_evaluation_key
+
+        generation = event["generation"]
+        _require(
+            "attempt_id" in event
+            and isinstance(generation, dict)
+            and set(generation) == {"edit_base", "additional_sources", "reference_evaluations"},
+            "Invalid generation record",
+        )
+        base = self._snapshot(generation["edit_base"])
+        candidate = self._snapshot(event["snapshot"])
+        _require(
+            generation["edit_base"]["run_id"] == event["snapshot"]["run_id"] == self.run_id
+            and base.snapshot_id == candidate.parent_id
+            and base.root_id == candidate.root_id,
+            "Generation edit base differs from snapshot parent",
+        )
+        previous = index.attempts.get(event["attempt_id"], [])
+        _require(
+            all(r["event"].get("parent", generation["edit_base"]) == generation["edit_base"] for r in previous),
+            "Generation edit base differs from the attempt parent",
+        )
+        sources = generation["additional_sources"]
+        _require(isinstance(sources, list), "Invalid additional generation sources")
+        seen = set()
+        for source in sources:
+            _require(
+                isinstance(source, dict) and set(source) == {"attempt_id", "snapshot"} and _text(source["attempt_id"]),
+                "Invalid generation source",
+            )
+            attempt = source["attempt_id"]
+            _require(
+                attempt != event["attempt_id"]
+                and attempt not in seen
+                and any(
+                    r["event"]["kind"] == "snapshot_recorded" and r["event"]["snapshot"] == source["snapshot"]
+                    for r in index.attempts.get(attempt, [])
+                ),
+                "Additional source requires a distinct recorded generation",
+            )
+            seen.add(attempt)
+        evidence = generation["reference_evaluations"]
+        _require(isinstance(evidence, list), "Invalid generation evidence")
+        seen.clear()
+        for ref in evidence:
+            evaluation = self._evaluation(ref, index)["event"]
+            _require(
+                ref["run_id"] == self.run_id
+                and ref["evaluation_id"] not in seen
+                and evaluation["purpose"] == "train"
+                and evaluation.get("metadata", {}).get("invocation") != "manual"
+                and f"runtime:{manual_evaluation_key(ref['evaluation_id'])}" not in index.ids,
+                "Generation evidence requires a recorded non-manual Train evaluation",
+            )
+            seen.add(ref["evaluation_id"])
+
+    def validate_search_decision(self, *, attempt_id, parent, candidate, search_decision):
+        return self._validate_search_decision(
+            dict(attempt_id=attempt_id, parent=parent, candidate=candidate, search_decision=search_decision),
+            self._ready(),
+        )
+
+    def _validate_search_decision(self, event, index):
+        from corsi.substrate.evaluation.evaluation_records import (
+            manual_evaluation_key,
+            verified_managed_report,
+        )
+
+        decision = event.get("search_decision")
+        _require(
+            isinstance(decision, dict)
+            and set(decision)
+            == {
+                "status",
+                "optimize_call",
+                "attachments",
+                "candidate_evaluations",
+                "reference_evaluations",
+            }
+            and _text(decision["status"])
+            and _text(decision["optimize_call"]),
+            "Invalid search decision",
+        )
+        attempt, candidate = event["attempt_id"], event.get("candidate")
+        generations = index.attempts.get(attempt, [])
+        _require(
+            candidate is not None
+            and "parent" in event
+            and any(
+                row["event"]["kind"] == "snapshot_recorded"
+                and row["event"]["snapshot"] == candidate
+                and row["event"].get("generation", {}).get("edit_base") == event["parent"]
+                for row in generations
+            ),
+            "Search decision requires its recorded candidate generation and edit base",
+        )
+
+        match = index.ids.get(f"{decision['optimize_call']}:call-result")
+        call = match["event"] if match else {}
+        _require(
+            call.get("kind") == "call_result"
+            and call.get("attempt_id") == attempt
+            and call.get("status") == "completed"
+            and call.get("metadata", {}).get("stage") == "optimize",
+            "Search decision requires its committed Optimize call",
+        )
+        self.validate_artifacts(call["artifacts"])
+        attachments = decision["attachments"]
+        _require(isinstance(attachments, dict), "Invalid search attachments")
+        for relation, source in attachments.items():
+            _require(
+                _text(relation)
+                and isinstance(source, dict)
+                and set(source) == {"attempt_id", "snapshot"}
+                and _text(source["attempt_id"]),
+                "Invalid search attachment",
+            )
+            target = source["attempt_id"]
+            _require(
+                target != attempt
+                and any(
+                    row["event"]["kind"] == "snapshot_recorded" and row["event"]["snapshot"] == source["snapshot"]
+                    for row in index.attempts.get(target, [])
+                ),
+                "Search attachment requires another recorded generation",
+            )
+
+        evaluated, reports = set(), []
+        for role in ("candidate_evaluations", "reference_evaluations"):
+            refs = decision[role]
+            _require(
+                isinstance(refs, list) and (bool(refs) or role == "reference_evaluations"),
+                "Search decision requires candidate evaluations",
+            )
+            for ref in refs:
+                _reference(ref, "evaluation_id")
+                key = ref["evaluation_id"]
+                _require(
+                    ref["run_id"] == self.run_id and key not in evaluated,
+                    "Search evidence requires distinct evaluations in this run",
+                )
+                record = index.evaluations.get(key)
+                _require(record is not None, "Search evaluation reference is not ready")
+                evaluation = record["event"]
+                if role == "candidate_evaluations":
+                    _require(
+                        evaluation["snapshot"] == candidate and evaluation.get("attempt_id") == attempt,
+                        "Search evidence evaluated a different candidate or attempt",
+                    )
+                else:
+                    _require(evaluation["snapshot"] != candidate, "Search reference evidence points to the candidate")
+                _require(
+                    evaluation["purpose"] in ("train", "val")
+                    and evaluation.get("metadata", {}).get("invocation") is None
+                    and f"runtime:{manual_evaluation_key(key)}" not in index.ids,
+                    "Search evidence requires a non-manual Train or Validation evaluation",
+                )
+                reports.append(verified_managed_report(self, evaluation))
+                evaluated.add(key)
+        return reports
 
     @staticmethod
     def _validate_corrupted(event: ArchiveEvent, *, internal: bool) -> None:
@@ -470,6 +640,11 @@ class Archive:
 
     def _validate_terminal(self, event: ArchiveEvent, index: _Index) -> None:
         _require(event["status"] in tuple(AttemptStatus), "Invalid attempt terminal status")
+        if event["status"] == "search_decided":
+            _require("evaluation_refs" not in event, "Search evidence requires explicit roles")
+            self._validate_search_decision(event, index)
+        else:
+            _require("search_decision" not in event, "Search evidence belongs to a search decision")
         if event["status"] == "no_change":
             _require(
                 "parent" in event and "candidate" not in event,
@@ -651,6 +826,27 @@ class Archive:
         value = json.loads(encode_json(content))
         return self.write_artifact(relative, encode_json(redact(value, self._secrets)))
 
+    def write_artifact_stream(self, relative, chunks, *, length, sha256):
+        """Publish an immutable artifact after verifying its full transfer."""
+        if self.read_only:
+            raise ArchiveError("Archive is read-only")
+        _require(relative != "archive.jsonl", "Artifact cannot overwrite the archive")
+        path = checked_path(self.directory, relative, create_parents=True)
+        digest = publish_chunks(path, chunks, expected=(length, sha256))
+        return {"path": relative, "sha256": digest}
+
+    def read_artifact_range(self, record_id, path, *, offset=0, limit=1024 * 1024):
+        """Read a bounded byte range of an artifact cited by a committed record."""
+        valid_offset = type(offset) is int and offset >= 0
+        if not valid_offset or type(limit) is not int or not 1 <= limit <= 1024 * 1024:
+            raise ValueError("Invalid archive artifact range")
+        record = self.get(record_id)
+        if record is None or not any(ref["path"] == path for ref in record["event"].get("artifacts", ())):
+            raise ValueError("Artifact is not referenced by this archive record")
+        with open_regular(self.directory, path) as stream:
+            stream.seek(offset)
+            return stream.read(limit)
+
     def history(self) -> list[ArchiveRecord]:
         with self._lock:
             return copy.deepcopy(self._ready().records)
@@ -662,7 +858,8 @@ class Archive:
         with self._lock:
             records = self._ready().records
             start = bisect_right(records, sequence, key=lambda record: record["sequence"])
-            return copy.deepcopy(records[start:start + limit])
+            stop = start + limit
+            return copy.deepcopy(records[start:stop])
 
     def get(self, record_id: str) -> ArchiveRecord | None:
         with self._lock:

@@ -437,3 +437,37 @@ def test_unexplained_contradictory_terminal_retains_bill_without_output_limit(tm
         assert record["usage"]["total_tokens"] == 23
         assert gateway.audit["stopped"] and json.loads(gateway.audit_path.read_bytes())["records"] == [record]
         assert len(requests) == 1
+
+
+def test_named_responses_role_routes_effective_model_and_sampling(tmp_path):
+    with provider([events("role reply")]) as (url, requests):
+        gateway = ResponsesGateway(
+            dict(
+                llm=dict(model_name="default", api_key="main", base_url=url, max_tokens=64),
+                max_calls=1,
+                timeout=5,
+                model_roles={"researcher": dict(upstream="research", temperature=0.25)},
+                role_upstreams={
+                    "research": dict(
+                        model_name="research-alt",
+                        api_key="research",
+                        base_url=url,
+                        max_tokens=16,
+                    )
+                },
+            ),
+            tmp_path / "audit.json",
+        )
+        status, _ = gateway.invoke_role(
+            "researcher",
+            dict(model="default", input=[], stream=True, temperature=1.0),
+        )
+    assert status == 200
+    ((path, body),) = requests
+    assert path == "/v1/responses"
+    assert (body["model"], body["temperature"], body["max_output_tokens"]) == (
+        "research-alt",
+        0.25,
+        16,
+    )
+    assert gateway.audit["records"][0]["request_policy"]["upstream"] == "research"

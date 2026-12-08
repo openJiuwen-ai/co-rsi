@@ -20,12 +20,14 @@ class CapabilityWorker:
 
     def edit(self, root, instruction, scope):
         files = tree(root)
+        history_query = getattr(self.ctx, "history_query", None)
         result = invoke(
             self.ctx,
             operation="edit",
             instruction=instruction,
             files=files,
             editable=scope.editable_globs,
+            **({"history_query": history_query} if history_query is not None else {}),
         )
         after = result["files"]
         if set(after) != set(files):

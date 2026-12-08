@@ -49,7 +49,7 @@ class ContainerWorker:
         self.records.append(record)
         return record
 
-    async def _invoke(self, stage, prompt, record):
+    async def _invoke(self, stage, prompt, record, *, history_query=None):
         call = external_agent_call.get()
         context = (
             dict(run_id=call[0], task_id=call[1], execution_id=call[1])
@@ -66,6 +66,7 @@ class ContainerWorker:
                 context,
                 worker_operation=record["operation"],
                 worker_scope=record.get("editable_rules"),
+                **({"history_query": history_query} if history_query is not None else {}),
             )
         except asyncio.CancelledError as exc:
             partial = getattr(exc, "target_result", None)
@@ -88,14 +89,14 @@ class ContainerWorker:
         with TemporaryDirectory(prefix=f"corsi-{self.name}-ask-") as temporary:
             return await self._invoke(Path(temporary), prompt, record)
 
-    async def aedit(self, checkout_dir, instruction, scope):
+    async def aedit(self, checkout_dir, instruction, scope, *, history_query=None):
         record = self._record("edit")
         return await edit_scoped(
             checkout_dir,
             instruction,
             scope,
             record,
-            lambda stage, prompt: self._invoke(stage, prompt, record),
+            lambda stage, prompt: self._invoke(stage, prompt, record, history_query=history_query),
             lambda: [self.llm_config.get("api_key"), self.llm_config.get("base_url")],
         )
 

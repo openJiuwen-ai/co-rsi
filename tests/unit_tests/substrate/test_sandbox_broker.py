@@ -1,10 +1,14 @@
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Broker protocol, ownership and crash windows; does not prove Docker isolation."""
 
+import base64
+import io
 import json
+import tarfile
 import time
 import urllib.error
 import urllib.request
+from contextlib import contextmanager
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
 
@@ -89,6 +93,50 @@ def test_repeated_create_reuses_resource_and_conflicting_body_fails(broker):
     assert len(broker.engine.calls) == count
     with pytest.raises(ValueError, match="Conflicting"):
         broker.create(dict(payload, argv=["different"]))
+
+
+def test_worker_history_replies_require_matching_ordered_requests(broker, monkeypatch):
+    task = dict(backend="liteagent", worker_operation="edit", worker_history=True)
+    payload = dict(
+        request(),
+        worker_history=True,
+        files={
+            "corsi-task-request.json": base64.b64encode(json.dumps(task).encode()).decode(),
+        },
+    )
+    state = broker.create(payload)
+    scope = (payload["run_id"], payload["execution_id"])
+    broker.start(*scope)
+    broker.engine.resources[state["resources"]["task"]]["State"]["Running"] = True
+    mailbox = {"/tmp/task", "/tmp/task/history", "/tmp/task/history/0002.request.json"}
+
+    @contextmanager
+    def stream(url, *, method):
+        assert method == "HEAD"
+        path = url.split("?path=", 1)[1]
+        if path not in mailbox:
+            raise DockerError(404)
+        meta = dict(linkTarget="", mode=1 << 31 if path.endswith(("task", "history")) else 0, size=2)
+        yield SimpleNamespace(
+            headers={
+                "X-Docker-Container-Path-Stat": base64.b64encode(json.dumps(meta).encode()).decode(),
+            }
+        )
+
+    monkeypatch.setattr(broker.engine, "stream", stream, raising=False)
+    with pytest.raises(ValueError, match="No matching"):
+        broker.worker_history(*scope, sequence=1, response={})
+    with pytest.raises(ValueError, match="No matching"):
+        broker.worker_history(*scope, sequence=2, response={})
+    mailbox.add("/tmp/task/history/0001.response.ready")
+    before = len([call for call in broker.engine.calls if call[0] == "PUT"])
+    broker.worker_history(*scope, sequence=2, response={"content": "public Train"})
+    (_, _, encoded) = [call for call in broker.engine.calls if call[0] == "PUT"][before]
+    with tarfile.open(fileobj=io.BytesIO(encoded), mode="r:") as archive:
+        assert archive.getnames() == ["history", "history/0002.response.json", "history/0002.response.ready"]
+    mailbox.add("/tmp/task/history/0002.response.ready")
+    broker.worker_history(*scope, sequence=2, response={"content": "public Train"})
+    assert len([call for call in broker.engine.calls if call[0] == "PUT"]) == before + 1
 
 
 def test_foreign_labels_prevent_resource_deletion(broker):

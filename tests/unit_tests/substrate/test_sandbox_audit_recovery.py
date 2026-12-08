@@ -253,3 +253,54 @@ def test_failed_target_audit_reaches_formal_usage(tmp_path):
     assert report["items"][0]["status"] == "cancelled"
     assert evaluator.usage_meter.summary(purpose="target_usage")["known_tokens"] == 10
     assert len(recorder.facts()) == 1
+
+
+def test_interrupted_worker_attributes_matching_physical_roles_once(tmp_path):
+    directory = tmp_path / "executions" / "outer"
+    scope_dir, starts = directory / "sandbox-scopes", directory / "usage-starts"
+    scope_dir.mkdir(parents=True)
+    starts.mkdir()
+    context = dict(run_id="run", purpose="worker_usage", stage="optimize")
+    (starts / "receipt.json").write_text(
+        json.dumps(
+            dict(
+                call_id="invoke-id",
+                context=context,
+                provider="fixture",
+                model="same",
+            )
+        )
+    )
+    audit = dict(
+        records=[
+            dict(model="same", model_role="proposer", usage=None),
+            dict(model="same", model_role="researcher", usage=dict(prompt_tokens=4, completion_tokens=1)),
+        ]
+    )
+    for name, run_id, execution in (
+        ("owned", "run", "invoke-id:worker:liteagent:scope:uuid"),
+        ("foreign", "other", "invoke-id:worker:liteagent:scope:uuid"),
+        ("unrelated", "run", "invoke-id-2:worker:liteagent:scope:uuid"),
+    ):
+        (scope_dir / f"{name}.json").write_text(
+            json.dumps(
+                dict(
+                    run_id=run_id,
+                    execution_id=execution,
+                    cleanup_confirmed=True,
+                    audit_saved=True,
+                    audit=audit,
+                )
+            )
+        )
+    archive = Archive(tmp_path / "run", "run")
+    recorder = UsageRecorder(archive)
+    meter = UsageMeter("run", recorder)
+    executor = SimpleNamespace(directory=directory.parent)
+    collect_usage(executor, archive, meter)
+    collect_usage(executor, archive, meter)
+    (fact,) = recorder.facts()
+    assert fact["call_count"] == 2
+    assert fact["usage"]["known_tokens"] == 5 and not fact["usage"]["complete"]
+    assert fact["role_usage"]["proposer"]["input_tokens"] is None
+    assert fact["role_usage"]["researcher"]["output_tokens"] == 1

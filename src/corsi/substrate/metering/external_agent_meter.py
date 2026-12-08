@@ -76,12 +76,20 @@ class BoundExternalAgent:
         finally:
             external_agent_call.reset(binding)
             observation = result.get("agent_usage", {}) if isinstance(result, dict) else {}
+            from corsi.substrate.sandbox.audit import observed_model, role_totals, role_usage
+
+            audit = result.get("upstream_gateway", {}) if isinstance(result, dict) else {}
+            requests = audit.get("records", ())
+            roles = role_usage(requests)
+            model = observation.get("model", receipt["model"])
+            if any("model" in row for row in roles.values()):
+                model = observed_model(requests, model)
             self.meter.record(
                 call_id,
                 self.context,
-                observation.get("usage"),
+                role_totals(roles) if roles else observation.get("usage"),
                 provider=receipt["provider"],
-                model=observation.get("model", receipt["model"]),
+                model=model,
                 complete=error is None and observation.get("complete") is True,
                 elapsed=time.monotonic() - started,
                 automatic=True,
@@ -90,6 +98,7 @@ class BoundExternalAgent:
                 call_count=observation.get("call_count"),
                 scope_id=self.context.scope_id,
                 normalization=self.configuration["model"].get("normalization"),
+                **({"role_usage": roles} if roles else {}),
             )
 
     @staticmethod

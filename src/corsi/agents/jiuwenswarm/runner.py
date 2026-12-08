@@ -458,6 +458,7 @@ class JiuwenSwarmAdapter(HarnessTaskRunner):
                 "run_timeout": self.run_timeout,
                 "preflight_timeout": self.preflight_timeout,
                 "container_image": self.container_image,
+                "broker_options": getattr(self, "broker_options", {}),
                 "model_only_network": self.model_only_network,
                 "trusted_model_gateway": self.trusted_model_gateway,
                 "upstream_stream": self.upstream_stream,

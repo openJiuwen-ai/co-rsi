@@ -66,7 +66,10 @@ def workspace_patch_stop(steps, audit, max_calls):
     if not records or not all(record.get("usage") for record in records):
         return None
     native = next((step.get("finish_reason") for step in steps if step.get("type") == "dsh_workspace_settled"), None)
-    if native == "error" and audit["violations"] == ["Trusted Messages call limit reached"]:
+    physical_limit = audit["violations"] == ["Trusted Messages call limit reached"] or (
+        not audit["violations"] and audit.get("budget_exhausted") is True and bool(audit.get("task_budget_rejections"))
+    )
+    if native == "error" and physical_limit:
         if len(records) == max_calls and all(not record.get("error") for record in records):
             return "physical_call_limit"
     if native != "max-tokens" or audit["violations"]:

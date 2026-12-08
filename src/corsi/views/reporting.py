@@ -221,11 +221,18 @@ def read_report(directory):
     from corsi.kernel.state.candidates import CandidateTree
     from corsi.kernel.state.versions import version_state
 
-    train_search = flow.get("use") == "opro"
+    evidence = final.get("selected_evaluation") if final else None
+    selected_record = archive.evaluation(evidence["evaluation_id"]) if evidence else None
+    selected_event = selected_record["event"] if selected_record else None
+    train_search = selected_event["purpose"] == "train" if selected_event else flow.get("use") == "opro"
     tree = CandidateTree(archive).summary(
         primary_metric=benchmark.get("primary_metric"),
-        eligible_ids=final["versions"] if train_search and final else version_state(archive)["population"],
+        eligible_ids=final["versions"]
+        if final and (train_search or "selected_search" in final)
+        else version_state(archive)["population"],
         score_split="train" if train_search else "val",
+        score_conditions=selected_event["conditions"]["task_set_id"] if selected_event else None,
+        selected_evaluation=selected_event["evaluation_id"] if selected_event else None,
     )
     return dict(
         run_id=run_id,
@@ -243,7 +250,7 @@ def read_report(directory):
         else (f"Incomplete archive tail at byte {archive.tail_offset}; showing complete prefix"),
         root_id=runtime.get("recipe:root", {}).get("root_id"),
         selected_version=final.get("selected_version") if final else None,
-        **({"selected_evaluation": final["selected_evaluation"]} if final and "selected_evaluation" in final else {}),
+        **{key: final[key] for key in ("selected_evaluation", "selected_search") if final and key in final},
         versions=[r["event"]["snapshot"] for r in archive.query(kind="snapshot_recorded")],
         accepted_versions=archive.accepted_versions(),
         attempts=[

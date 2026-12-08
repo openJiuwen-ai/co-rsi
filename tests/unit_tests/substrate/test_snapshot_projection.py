@@ -61,3 +61,33 @@ def test_cann_target_uses_project_projection(tmp_path, monkeypatch):
     data = (tmp_path / result["output"]["project"]["path"]).read_bytes()
     with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as bundle:
         assert bundle.getnames() == ["build.sh"]
+
+
+def test_large_snapshot_projects_and_reopens_with_original_identity(tmp_path, monkeypatch):
+    store = SnapshotStore(tmp_path, FileRules(lambda _: True, "test"))
+    large = b"\x01" * (16 * 1024 * 1024 + 1)
+    root = store.save(build_snapshot({"context.bin": FileState(large, False)}))
+    snapshot = store.save(
+        build_snapshot(
+            {
+                **root.files,
+                "project/data.bin": FileState(large, True),
+            },
+            parent=root,
+        )
+    )
+
+    reopened = SnapshotStore(tmp_path, FileRules(lambda _: True, "test"), create=False)
+    decode = base64.b64decode
+
+    def bounded_decode(data, **kwargs):
+        assert len(data) <= 65536
+        return decode(data, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(base64, "b64decode", bounded_decode)
+        with reopened.materialize_selected(snapshot.snapshot_id, lambda path: path.startswith("project/")) as workspace:
+            assert not (workspace / "context.bin").exists()
+            assert (workspace / "project/data.bin").read_bytes() == large
+            assert (workspace / "project/data.bin").stat().st_mode & 0o111
+    assert reopened.load(snapshot.snapshot_id) == snapshot

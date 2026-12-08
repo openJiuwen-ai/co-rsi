@@ -96,6 +96,7 @@ class PopulationOrchestrator:
             reason,
             [best.snapshot_id],
             best.snapshot_id,
+            selected_evaluation=runtime.validation_report(best.snapshot_id)["evaluation_id"],
             population=finished["population"],
             metric_calls=finished["metric_calls"],
         )

@@ -1,17 +1,22 @@
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Portable Broker client: no Docker transport or host process APIs."""
 
+import base64
 import hashlib
 import hmac
 import http.client
 import json
 import os
 import posixpath
+import re
 import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from .payload import MAX_BYTES
+from corsi.contracts.records import ArtifactRef, ExecutionArtifactManifest
+
+from .options import ROLE_UPSTREAM_CAPABILITY, effective_artifact_limit, uses_role_upstreams
+from .payload import ARTIFACT_CHUNK, ARTIFACT_LIMIT, ARTIFACT_LIMIT_CAPABILITY, MAX_BYTES
 
 
 class SandboxError(RuntimeError):
@@ -51,7 +56,19 @@ class BrokerClient:
         # Only idempotent recovery operations may be repeated after an ambiguous
         # transport failure. Each request has a 15s socket timeout; at most 3
         # attempts are made. Authentication/ownership errors are never retried.
-        attempts = 3 if operation in {"delete", "logs"} else 1
+        attempts = (
+            3
+            if operation
+            in {
+                "wait",
+                "delete",
+                "logs",
+                "artifact",
+                "release_artifacts",
+                "worker_history",
+            }
+            else 1
+        )
         attempt = 1
         while True:
             try:
@@ -70,7 +87,17 @@ class BrokerClient:
                 attempt += 1
 
     def _call_once(self, operation, request):
-        if operation not in {"create", "start", "wait", "logs", "delete", "health"}:
+        if operation not in {
+            "create",
+            "start",
+            "wait",
+            "logs",
+            "delete",
+            "health",
+            "artifact",
+            "release_artifacts",
+            "worker_history",
+        }:
             raise ValueError("Unsupported Broker operation")
         token = hmac.new(
             self.secret.encode(),
@@ -87,8 +114,9 @@ class BrokerClient:
                 {"Content-Type": "application/json", "Authorization": "Bearer " + token},
             )
             response = connection.getresponse()
-            raw = response.read(MAX_BYTES * 4 + 1)
-            if len(raw) > MAX_BYTES * 4:
+            response_limit = (ARTIFACT_CHUNK * 4 // 3 + 128) if operation == "artifact" else MAX_BYTES * 4
+            raw = response.read(response_limit + 1)
+            if len(raw) > response_limit:
                 raise SandboxError("Broker response exceeds limit")
             if response.status != 200:
                 if operation == "health" and response.status in (400, 404, 405, 501):
@@ -99,15 +127,34 @@ class BrokerClient:
         finally:
             connection.close()
 
-    def execute(self, request, *, cancelled=lambda: False):
+    def execute(self, request, *, cancelled=lambda: False, artifact_archive=None):
+        artifacts = "execution_artifacts" in request
+        role_upstreams = uses_role_upstreams(request.get("model_roles", {}))
+        if artifacts or role_upstreams:
+            health = self.health()
+            capabilities = health.get("capabilities", ())
+            if role_upstreams and ROLE_UPSTREAM_CAPABILITY not in capabilities:
+                raise SandboxError(f"Broker lacks {ROLE_UPSTREAM_CAPABILITY}")
+        if artifacts:
+            if "execution_artifacts_v1" not in capabilities:
+                raise SandboxError("Broker lacks execution_artifacts_v1")
+            if "max_artifact_bytes" in request:
+                if ARTIFACT_LIMIT_CAPABILITY not in capabilities:
+                    raise SandboxError(f"Broker lacks {ARTIFACT_LIMIT_CAPABILITY}")
+                effective_artifact_limit(request, health.get("max_artifact_bytes"))
         scope = {k: request[k] for k in ("run_id", "execution_id")}
         receipt = None
+        record = dict(scope, url=self.url.geturl(), cleanup_confirmed=False)
+        if artifact_archive is not None:
+            if artifact_archive.run_id != request["run_id"] or "execution_artifacts" not in request:
+                raise ValueError("Unexpected execution artifact archive")
+            record["artifact_directory"] = str(artifact_archive.directory)
         scope_directory = os.environ.get("CORSI_SANDBOX_SCOPES")
         if scope_directory:
             directory = Path(scope_directory)
             directory.mkdir(parents=True, exist_ok=True)
             receipt = directory / (hashlib.sha256(json.dumps(scope).encode()).hexdigest() + ".json")
-            save_scope(receipt, dict(scope, url=self.url.geturl(), cleanup_confirmed=False))
+            save_scope(receipt, record)
         result = None
         try:
             self.call("create", request)
@@ -126,10 +173,104 @@ class BrokerClient:
             if not cleanup.get("cleanup_confirmed"):
                 raise SandboxError("Sandbox cleanup is not confirmed")
             if receipt is not None:
-                record = dict(scope, url=self.url.geturl(), cleanup_confirmed=True)
+                record["cleanup_confirmed"] = True
                 save_scope(receipt, record)
-                capture_audit(self, scope, receipt, record)
-        return dict(result, cleanup_confirmed=True)
+                record = capture_audit(self, scope, receipt, record)
+        result = dict(result, cleanup_confirmed=True)
+        if artifact_archive is not None:
+            if any(result.get(key) != request[key] for key in ("run_id", "execution_id", "task_id")):
+                raise SandboxError("Execution artifact receipt belongs to another Task")
+            manifest, references = self.collect_artifacts(result, artifact_archive, cancelled=cancelled)
+            imported = dict(manifest=manifest, references=references)
+            if receipt is not None:
+                save_scope(receipt, dict(record, execution_artifacts=imported))
+            result["archived_execution_artifacts"] = imported
+        return result
+
+    def collect_artifacts(
+        self,
+        receipt,
+        archive,
+        *,
+        cancelled=lambda: False,
+    ) -> tuple[ExecutionArtifactManifest, list[ArtifactRef]]:
+        """Publish a durable manifest and bytes before acknowledging Broker retention."""
+        from corsi.substrate.storage._archive_storage import read_regular
+
+        scope = {key: receipt[key] for key in ("run_id", "execution_id")}
+        if scope["run_id"] != archive.run_id or not receipt["cleanup_confirmed"]:
+            raise ValueError("Artifact receipt does not belong to this archive")
+        token = hashlib.sha256(json.dumps(scope, sort_keys=True).encode()).hexdigest()
+        prefix = posixpath.join("execution-artifacts", token)
+        manifest_path = posixpath.join(prefix, "manifest.json")
+        try:
+            prior = read_regular(archive.directory, manifest_path)
+        except FileNotFoundError:
+            prior = None
+        expired = receipt.get("artifacts_expired") and (
+            prior is None or any(row["reason"] == "retention_expired" for row in json.loads(prior)["artifacts"])
+        )
+        rows = (receipt.get("result") or {}).get("execution_artifacts")
+        if rows is None:
+            rows = receipt["interrupted_artifacts"]
+        if not isinstance(rows, list) or not 1 <= len(rows) <= 9:
+            raise ValueError("Invalid execution artifact manifest")
+        entries = []
+        limit = effective_artifact_limit({}, receipt.get("max_artifact_bytes", ARTIFACT_LIMIT))
+        for artifact_id, row in enumerate(rows):
+            if expired and row["sha256"] is not None:
+                row = dict(row, retained_bytes=0, sha256=None, complete=False, reason="retention_expired")
+            length, digest = row["retained_bytes"], row["sha256"]
+            if row["id"] != artifact_id or type(length) is not int or not 0 <= length <= limit:
+                raise ValueError("Invalid execution artifact slot or length")
+            ref = None
+            if digest is not None:
+                if not isinstance(digest, str) or re.fullmatch(r"[a-f0-9]{64}", digest) is None:
+                    raise ValueError("Invalid execution artifact digest")
+                ref = dict(path=posixpath.join(prefix, str(artifact_id)), sha256=digest)
+            entries.append(dict(row, reference=ref))
+        manifest = dict(
+            **scope,
+            task_id=receipt["task_id"],
+            visibility="private",
+            complete=all(row["complete"] or not row["required"] for row in entries),
+            artifacts=entries,
+        )
+        encoded = json.dumps(manifest, sort_keys=True, allow_nan=False).encode()
+        references = [row["reference"] for row in entries if row["reference"] is not None]
+        if prior is None:
+            for row in entries:
+                if row["reference"] is not None:
+                    archive.write_artifact_stream(
+                        row["reference"]["path"],
+                        self._artifact_chunks(scope, row["id"], row["retained_bytes"], cancelled),
+                        length=row["retained_bytes"],
+                        sha256=row["sha256"],
+                    )
+        elif prior == encoded:
+            archive.validate_artifacts(references)
+        else:
+            raise ValueError("Conflicting archived execution artifact manifest")
+        reference = archive.write_artifact_stream(
+            manifest_path, (encoded,), length=len(encoded), sha256=hashlib.sha256(encoded).hexdigest()
+        )
+        try:
+            self.call("release_artifacts", scope)
+        except (SandboxError, OSError, http.client.HTTPException):
+            # The archive owns this result now. The Broker can expire its copy.
+            pass
+        return manifest, [reference, *references]
+
+    def _artifact_chunks(self, scope, artifact_id, length, cancelled):
+        for offset in range(0, length, ARTIFACT_CHUNK):
+            if cancelled():
+                raise SandboxError("Execution artifact download cancelled")
+            limit = min(ARTIFACT_CHUNK, length - offset)
+            result = self.call("artifact", dict(scope, artifact_id=artifact_id, offset=offset, limit=limit))
+            block = base64.b64decode(result["data"], validate=True)
+            if len(block) != limit:
+                raise ValueError("Incomplete execution artifact range")
+            yield block
 
 
 def save_scope(path, record):
@@ -147,10 +288,11 @@ def save_scope(path, record):
             os.close(descriptor)
 
 
-def capture_audit(client, scope, path, record):
+def capture_audit(client, scope, path, record, *, observation=None):
     from .audit import decode_audit
 
-    observation = client.call("logs", scope)
+    if observation is None:
+        observation = client.call("logs", scope)
     deleted_before_create = (
         observation.get("task_id") == "cancelled-before-create"
         and observation.get("status") == "deleted"
@@ -162,26 +304,48 @@ def capture_audit(client, scope, path, record):
         audit = {"records": []}
     else:
         audit = decode_audit(observation)
-    save_scope(path, dict(record, audit=audit, audit_saved=True))
+    captured = dict(record, audit=audit, audit_saved=True)
+    save_scope(path, captured)
+    return captured
 
 
-def reconcile_scopes(directory):
+def reconcile_scopes(directory, *, archive=None, execution_artifacts=None):
     """Called only after the owning Worker has positively terminated."""
     for path in sorted(Path(directory).glob("*.json")):
         record = json.loads(path.read_text())
-        if record["cleanup_confirmed"] and record.get("audit_saved"):
-            continue
-        client = client_from_environment()
-        if client.url.geturl() != record["url"]:
-            raise SandboxError("Broker endpoint changed during execution recovery")
-        scope = {key: record[key] for key in ("run_id", "execution_id")}
-        if not record["cleanup_confirmed"]:
-            result = client.call("delete", scope)
-            if not result.get("cleanup_confirmed"):
-                raise SandboxError("Sandbox cleanup is not confirmed")
-            record = dict(record, cleanup_confirmed=True)
-            save_scope(path, record)
-        capture_audit(client, scope, path, record)
+        has_artifact_receipt = "artifact_directory" in record
+        if has_artifact_receipt:
+            if (
+                archive is None
+                or archive.run_id != record["run_id"]
+                or Path(record["artifact_directory"]).resolve() != archive.directory.resolve()
+            ):
+                raise ValueError("Recovered artifact receipt is outside the run archive")
+        pending = has_artifact_receipt and "execution_artifacts" not in record
+        if pending or not record["cleanup_confirmed"] or not record.get("audit_saved"):
+            client = client_from_environment()
+            if client.url.geturl() != record["url"]:
+                raise SandboxError("Broker endpoint changed during execution recovery")
+            scope = {key: record[key] for key in ("run_id", "execution_id")}
+            if not record["cleanup_confirmed"]:
+                result = client.call("delete", scope)
+                if not result.get("cleanup_confirmed"):
+                    raise SandboxError("Sandbox cleanup is not confirmed")
+                record = dict(record, cleanup_confirmed=True)
+                save_scope(path, record)
+            observation = client.call("logs", scope)
+            if not record.get("audit_saved"):
+                record = capture_audit(client, scope, path, record, observation=observation)
+            if pending:
+                rows = (observation.get("result") or {}).get("execution_artifacts")
+                imported = None
+                if rows is not None or observation.get("interrupted_artifacts") is not None:
+                    manifest, references = client.collect_artifacts(observation, archive)
+                    imported = dict(manifest=manifest, references=references)
+                record = dict(record, execution_artifacts=imported)
+                save_scope(path, record)
+        if execution_artifacts is not None and record.get("execution_artifacts"):
+            execution_artifacts.append(record["execution_artifacts"])
     from .audit import saved_audits
 
     return saved_audits(directory)

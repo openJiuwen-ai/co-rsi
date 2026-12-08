@@ -519,7 +519,7 @@ def _assemble(
         if differences:
             raise RunConflict("Run identity changed: " + ", ".join(sorted(set(differences))))
     if resume and execution_environment is not None:
-        log_stack.enter_context(execution_environment(current.config))
+        log_stack.enter_context(execution_environment(current.execution_config))
     store = SnapshotStore(directory, _rules(config["target"]))
     archive = Archive(directory, identity["run_id"], snapshots={identity["run_id"]: store})
     from corsi.substrate.storage.run_events import RunEvents, event_scope

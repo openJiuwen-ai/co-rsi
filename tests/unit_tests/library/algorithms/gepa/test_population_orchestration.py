@@ -28,7 +28,10 @@ def test_population_terminal_selection(direction, scores, selected):
     rt.config = {"evaluation_options": {}, "primary_metric": "score"}
     rt.metric_calls.return_value = 4
     rt.terminal.return_value = dict(status="admitted", candidate={"snapshot_id": "child"})
-    rt.validation_report.return_value = {"conditions": {"metrics": {"score": {"direction": direction}}}}
+    rt.validation_report.return_value = {
+        "evaluation_id": "validation",
+        "conditions": {"metrics": {"score": {"direction": direction}}},
+    }
 
     def versions(ids):
         return tuple(VersionSummary(v, val_score=scores[i]) for i, v in enumerate(ids))
@@ -55,7 +58,10 @@ def test_population_budget_admission(calls, attempts, reason):
     rt.config = {"evaluation_options": {}, "primary_metric": "score"}
     rt.metric_calls.side_effect = calls
     rt.terminal.return_value = None
-    rt.validation_report.return_value = {"conditions": {"metrics": {"score": {"direction": "maximize"}}}}
+    rt.validation_report.return_value = {
+        "evaluation_id": "validation",
+        "conditions": {"metrics": {"score": {"direction": "maximize"}}},
+    }
     rt.load_record.return_value = {"population": [], "metric_calls": calls[-1]}
     config = normalize_population({"max_metric_calls": 4, "num_epochs": 1, "reflection_minibatch_size": 1})
     policy = PopulationOrchestrator()
@@ -170,7 +176,10 @@ def test_population_budget_only_blocks_new_rounds(started, scored, expected_roun
     terminal = {}
     rt.terminal.side_effect = terminal.get
     rt.metric_calls.side_effect = lambda: scored
-    rt.validation_report.return_value = {"conditions": {"metrics": {"score": {"direction": "maximize"}}}}
+    rt.validation_report.return_value = {
+        "evaluation_id": "validation",
+        "conditions": {"metrics": {"score": {"direction": "maximize"}}},
+    }
     records = {}
     rt.record.side_effect = records.__setitem__
     rt.load_record.side_effect = records.__getitem__
@@ -223,7 +232,10 @@ def test_population_diagnosis_child_failure_never_dispatches_optimize(tmp_path):
     rt.tasks = [SimpleNamespace(split="train", task_id="train", public_input={}), SimpleNamespace(split="val")]
     rt.config = {"evaluation_options": {}, "primary_metric": "score"}
     rt.metric_calls.return_value = 3
-    rt.validation_report.return_value = {"conditions": {"metrics": {"score": {"direction": "maximize"}}}}
+    rt.validation_report.return_value = {
+        "evaluation_id": "validation",
+        "conditions": {"metrics": {"score": {"direction": "maximize"}}},
+    }
     records = {}
     rt.record.side_effect = records.__setitem__
     rt.load_record.side_effect = records.__getitem__
@@ -261,7 +273,10 @@ def test_population_propagates_stop_from_filter_without_rejection_or_gate(reason
     rt.config = {"evaluation_options": {}, "primary_metric": "score"}
     rt.terminal.return_value = None
     rt.metric_calls.return_value = 4
-    rt.validation_report.return_value = {"conditions": {"metrics": {"score": {"direction": "maximize"}}}}
+    rt.validation_report.return_value = {
+        "evaluation_id": "validation",
+        "conditions": {"metrics": {"score": {"direction": "maximize"}}},
+    }
     records = {}
     rt.record.side_effect = records.__setitem__
     rt.load_record.side_effect = records.__getitem__
@@ -313,6 +328,7 @@ def test_population_keeps_specialists_and_promotes_only_at_end():
             "complete": True,
             "split": "val",
             "metrics": {"score": mean},
+            "evaluation_id": f"validation:{snapshot}",
             "conditions": {"metrics": {"score": {"direction": "maximize"}}},
         }
 
@@ -386,3 +402,4 @@ def test_population_keeps_specialists_and_promotes_only_at_end():
     assert [p["score"] for p in records["population:finished"]["population"]] == [0.5, 0.4, 1]
     rt.promote.assert_called_once_with("best", key="population:promotion")
     assert rt.finish_selected.call_args.args == ("metric_budget", ["best"], "best")
+    assert rt.finish_selected.call_args.kwargs["selected_evaluation"] == "validation:best"

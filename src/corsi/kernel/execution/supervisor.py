@@ -80,6 +80,9 @@ def _encode(value, buffers):
     if dataclasses.is_dataclass(value):
         fields = {}
         for field in dataclasses.fields(value):
+            if isinstance(value, interfaces.OptimizeContext) and field.name == "history_query":
+                # This capability is supplied by the supervisor, outside the wire inputs.
+                continue
             if isinstance(value, models.OperatorContext) and field.name == "inputs" and not value.inputs:
                 continue
             if isinstance(value, Task) and field.name == "execution_input" and value.execution_input is None:
@@ -441,7 +444,8 @@ def _work(directory):
         if request.get("history"):
             from corsi.kernel.state.history import WorkerHistory
 
-            args[-1] = dataclasses.replace(args[-1], history=WorkerHistory(directory, request["deadline"]))
+            field = "history_query" if isinstance(args[-1], interfaces.OptimizeContext) else "history"
+            args[-1] = dataclasses.replace(args[-1], **{field: WorkerHistory(directory, request["deadline"])})
         if request.get("trainer") is not None:
             from corsi.kernel.execution.worker_model import build_trainer_capabilities
 
@@ -743,12 +747,18 @@ class ProcessExecutor:
             try:
                 from corsi.substrate.sandbox.client import reconcile_scopes
 
-                audits = reconcile_scopes(directory / "sandbox-scopes")
+                execution_artifacts = []
+                audits = reconcile_scopes(
+                    directory / "sandbox-scopes",
+                    archive=self.events.archive if self.events is not None else None,
+                    execution_artifacts=execution_artifacts,
+                )
             except Exception as exc:
-                raise ExecutionUncertain("Sandbox resource cleanup or audit recovery is not confirmed") from exc
+                raise ExecutionUncertain("Sandbox resource cleanup or evidence recovery is not confirmed") from exc
             if (directory / "result.json").exists() and finished["status"] in (
                 "completed",
                 "scheduler_exited",
+                "cancelled",
             ):
                 result = read(directory / "result.json")
                 if result["execution_id"] != execution_id:
@@ -778,7 +788,12 @@ class ProcessExecutor:
                     status=result["status"],
                     **{k: v for k, v in execution.items() if k != "execution_id"},
                 )
-                return dict(result, execution=execution, **({"sandbox_audits": audits} if audits else {}))
+                return dict(
+                    result,
+                    execution=execution,
+                    **({"sandbox_audits": audits} if audits else {}),
+                    **({"sandbox_artifacts": execution_artifacts} if execution_artifacts else {}),
+                )
             emit(
                 "execution_observed",
                 execution_id=execution_id,
@@ -793,6 +808,7 @@ class ProcessExecutor:
             return dict(
                 execution=execution,
                 **({"sandbox_audits": audits} if audits else {}),
+                **({"sandbox_artifacts": execution_artifacts} if execution_artifacts else {}),
                 execution_id=execution_id,
                 status="failed",
                 reason=finished["status"],

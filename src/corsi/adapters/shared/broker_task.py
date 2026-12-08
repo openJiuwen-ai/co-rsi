@@ -14,6 +14,7 @@ from pathlib import Path
 from corsi.substrate.metering.external_usage import UsageStats, collect_usage
 from corsi.substrate.sandbox.client import BrokerClient, SandboxError
 from corsi.substrate.sandbox.payload import (
+    HISTORY_RESPONSE_BYTES,
     MAX_BYTES,
     MAX_FILES,
     TRANSPORT,
@@ -45,12 +46,19 @@ os.environ['CORSI_TASK_REQUEST'] = str(destination)
 
 
 class ExperimentClient(BrokerClient):
-    def execute(self, request, *, cancelled=lambda: False):
+    def execute(self, request, *, cancelled=lambda: False, artifact_archive=None, history_query=None):
+        if request.get("worker_history") is not (True if history_query is not None else None):
+            raise ValueError("Worker history requires a bound query port")
+        if history_query is not None and "worker_history_v1" not in self.health().get("capabilities", ()):
+            raise SandboxError("Broker lacks worker_history_v1")
         self.cancelled = cancelled
         self.wait_deadline = time.monotonic() + max(0, request["deadline"] - time.time()) + 32
         task = decode_files(request["files"]).get("corsi-task-request.json")
         task = json.loads(task) if task is not None else {}
         self.required_capabilities = set()
+        self.history_query, self.history_sequence = history_query, 1
+        if history_query is not None:
+            self.required_capabilities.add("worker_history_v1")
         liteagent_worker = task.get("worker_operation") and task.get("backend") == "liteagent"
         if liteagent_worker:
             self.required_capabilities.add("liteagent_workspace_worker")
@@ -85,9 +93,23 @@ class ExperimentClient(BrokerClient):
         elif "max_calls" in task:
             self.required_capabilities.add("physical_max_calls")
         try:
-            return super().execute(request, cancelled=cancelled)
+            return super().execute(request, cancelled=cancelled, artifact_archive=artifact_archive)
         finally:
             del self.wait_deadline, self.cancelled, self.required_capabilities
+            del self.history_query, self.history_sequence
+
+    def _service_history(self, scope):
+        if self.history_sequence > 9999:
+            raise SandboxError("Worker history transport sequence exhausted")
+        request = dict(scope, sequence=self.history_sequence)
+        pending = super().call("worker_history", request)
+        if "query" not in pending:
+            return
+        result = self.history_query.query(pending["query"])
+        if len(json.dumps(result, ensure_ascii=False).encode()) > HISTORY_RESPONSE_BYTES:
+            result = {"error": "Worker history reply exceeds transport limit; request a smaller page"}
+        super().call("worker_history", dict(request, response=result))
+        self.history_sequence += 1
 
     def call(self, operation, request):
         while True:
@@ -111,6 +133,8 @@ class ExperimentClient(BrokerClient):
                 raise SandboxError("Sandbox execution cancelled during billing settlement")
             if time.monotonic() >= self.wait_deadline:
                 raise SandboxError("Broker billing settlement did not finish; retain execution identity")
+            if getattr(self, "history_query", None) is not None:
+                self._service_history(request)
             time.sleep(0.1)
 
 
@@ -138,6 +162,7 @@ async def run_task(
     source_artifact=None,
     remaining_timeout=None,
     worker_scope=None,
+    history_query=None,
 ):
     from corsi.substrate.sandbox.workspace_paths import checked_directory
 
@@ -179,6 +204,8 @@ async def run_task(
     if not isinstance(question, str) or not question.strip():
         raise ValueError("Task prompt must be non-empty")
     editing = worker_operation == "edit"
+    if history_query is not None and (not editing or backend != "liteagent"):
+        raise ValueError("Worker history is available only in a LiteAgent edit")
     files, size = {}, 0
     for path in root.rglob("*"):
         if path.is_symlink():
@@ -252,6 +279,8 @@ async def run_task(
         payload["worker_operation"] = worker_operation
         if backend == "liteagent":
             payload["worker_scope"] = worker_scope
+    if history_query is not None:
+        payload["worker_history"] = True
     max_calls = getattr(adapter, "max_calls", None)
     if selected.wire_api == "responses":
         payload["allow_web_search"] = getattr(adapter, "allow_web_search", False)
@@ -307,9 +336,23 @@ async def run_task(
         entry_code = "Path('/tmp/task/workspace').mkdir(exist_ok=True)\n" + entry_code
     if patch_result is not None:
         entry_code = f"Path('/tmp/task/{patch_result}').write_bytes(b'\\x00')\n" + entry_code
+    if history_query is not None:
+        entry_code = "import corsi.agents.liteagent.runtime.history_tool\n" + entry_code
     encoded_task = json.dumps(payload).encode()
     if editing and len(encoded_task) > MAX_BYTES:
         raise _worker_scope_limit(f"the {MAX_BYTES}-byte serialized Task limit")
+    from corsi.substrate.sandbox.options import request_options
+
+    policy = getattr(adapter, "broker_options", {})
+    artifact_archive = None
+    if "execution_artifacts" in policy:
+        from corsi.substrate.storage.archive import Archive
+
+        directory = context.get("artifact_directory")
+        run_id = context.get("run_id")
+        if directory is None or run_id is None:
+            raise ValueError("Execution artifacts require a managed Target archive")
+        artifact_archive = Archive(Path(directory), run_id)
     request = dict(
         run_id=context.get("run_id", "standalone"),
         execution_id=execution_id,
@@ -326,12 +369,22 @@ async def run_task(
         result_paths=(
             [patch_result] if patch_result is not None else ["workspace"] if worker_operation == "edit" else []
         ),
-        gateway_ref=adapter.llm_config["model_name"],
+        gateway_ref=policy.get("gateway_binding", adapter.llm_config["model_name"]),
+        **request_options(policy),
+        **({"worker_history": True} if history_query is not None else {}),
     )
     if deadline <= time.time():
         raise TimeoutError("Sandbox execution deadline reached before dispatch")
     client, stopping = client_from_environment(), threading.Event()
-    job = asyncio.create_task(asyncio.to_thread(client.execute, request, cancelled=stopping.is_set))
+    job = asyncio.create_task(
+        asyncio.to_thread(
+            client.execute,
+            request,
+            cancelled=stopping.is_set,
+            **({"artifact_archive": artifact_archive} if artifact_archive is not None else {}),
+            **({"history_query": history_query} if history_query is not None else {}),
+        )
+    )
     try:
         observed = await asyncio.shield(job)
     except asyncio.CancelledError as exc:
@@ -363,6 +416,7 @@ async def run_task(
         if not observed.get("cleanup_confirmed"):
             raise ValueError("Worker cleanup is not confirmed")
     result = observed["result"]
+    execution_artifacts = observed.get("archived_execution_artifacts", {})
     audit = json.loads(decode_files(result["audit"])["corsi-gateway-audit.json"])
     usage = collect_usage(audit["records"]) if audit["records"] else UsageStats(usage_unknown=True)
     usage.latency_ms = round((time.monotonic() - started) * 1000, 3)
@@ -404,6 +458,9 @@ async def run_task(
             mounts=int(source_artifact is not None) + int(workspace_task is not None),
             model_only_network=True,
             resources=observed["resources"],
+            **({"container_resources": observed["container_resources"]} if "container_resources" in observed else {}),
+            **({"failure_kind": result["failure_kind"]} if "failure_kind" in result else {}),
+            **({"execution_artifacts": execution_artifacts} if execution_artifacts else {}),
             removed=observed["cleanup_confirmed"],
             **(dict(parent=parent, input_digest=input_digest) if worker_operation else {}),
         )
@@ -414,6 +471,8 @@ async def run_task(
             records=audit["records"],
             violations=audit["violations"],
             max_calls=audit.get("max_calls", payload.get("max_calls")),
+            **({"budget_exhausted": True} if audit.get("budget_exhausted") else {}),
+            **{key: audit[key] for key in ("role_budget_rejections", "task_budget_rejections") if key in audit},
         )
     )
     records = audit["records"]
@@ -423,6 +482,8 @@ async def run_task(
     ]
     task_error = value.get("error") or ""
     errors = [task_error] if task_error else []
+    if audit.get("budget_exhausted"):
+        errors.append("Model call budget exhausted")
     if gateway_errors:
         errors.append("TrustedModelGateway: " + "; ".join(gateway_errors))
     can_settle = not failed and patch_result is not None and observed["cleanup_confirmed"] is True
@@ -431,6 +492,8 @@ async def run_task(
         if stop:
             steps.append(dict(type=stop_event, reason=stop))
             errors.clear()
+    if execution_artifacts and not execution_artifacts["manifest"]["complete"]:
+        errors.append("Required execution evidence is incomplete")
     if patch_result is not None and not errors:
         patch = decode_files(result["files"]).get(patch_result)
         if patch is None or patch == b"\x00":

@@ -78,9 +78,23 @@ def details(directory, report):
             if fact["context"]["purpose"] in ("target_usage", "worker_usage") and fact.get("model")
         }
     )
+    generations = [
+        dict(
+            attempt_id=node["node_id"],
+            snapshot_id=node["snapshot_id"],
+            **node["generation"],
+            decision_evaluations=node.get("decision_evaluations", []),
+            **({"search_decision": node["search_decision"]} if "search_decision" in node else {}),
+        )
+        for node in report.get("evolution_tree", {}).get("nodes", [])
+        if node.get("generation")
+    ]
     return dict(
         cost_groups=costs,
         selected_changes=changes,
+        generations=generations,
+        selected_evaluation=report.get("selected_evaluation"),
+        **({"selected_search": report["selected_search"]} if "selected_search" in report else {}),
         model_identities=[dict(purpose=purpose, provider=provider, model=model) for purpose, provider, model in models],
         budget_semantics="observed soft limit; no hard monetary cap",
         full_skillopt=False,

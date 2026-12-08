@@ -14,7 +14,7 @@ def read_selected(stream, snapshot_id, select):
 
     decoder = json.JSONDecoder()
     buffer = ""
-    limit = 16 * 1024 * 1024
+    metadata_limit = 16 * 1024 * 1024
 
     def fill():
         nonlocal buffer
@@ -22,16 +22,17 @@ def read_selected(stream, snapshot_id, select):
         if not chunk:
             raise SnapshotError("Truncated or invalid snapshot JSON")
         buffer += chunk
-        if len(buffer) > limit:
-            raise SnapshotError("Snapshot record exceeds projection limit (16 MiB)")
+        if len(buffer) > metadata_limit:
+            raise SnapshotError("Snapshot metadata exceeds projection limit (16 MiB)")
 
     def token(value):
         nonlocal buffer
-        while len(buffer) < len(value):
+        length = len(value)
+        while len(buffer) < length:
             fill()
         if not buffer.startswith(value):
             raise SnapshotError("Expected canonical snapshot JSON")
-        buffer = buffer[len(value):]
+        buffer = buffer[length:]
 
     def value():
         nonlocal buffer
@@ -45,6 +46,36 @@ def read_selected(stream, snapshot_id, select):
         if raw.encode("utf-8") != _canonical(result):
             raise SnapshotError("Noncanonical snapshot record")
         return result
+
+    def content(digest, selected):
+        nonlocal buffer
+        decoded = bytearray() if selected else None
+        error = "Invalid or noncanonical Base64"
+        alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+        while True:
+            end = buffer.find('"')
+            final = end >= 0
+            if not final:
+                # Keep the last quartet until the closing quote confirms padding is final.
+                end = max(0, (len(buffer) // 4 - 1) * 4)
+                if not end:
+                    fill()
+                    continue
+            block = buffer[:end]
+            pattern = r"[A-Za-z0-9+/]*={0,2}" if final else r"[A-Za-z0-9+/]*"
+            if len(block) % 4 or re.fullmatch(pattern, block) is None:
+                raise SnapshotError(error)
+            if block.endswith("==") and alphabet.index(block[-3]) & 15:
+                raise SnapshotError(error)
+            if block.endswith("=") and not block.endswith("==") and alphabet.index(block[-2]) & 3:
+                raise SnapshotError(error)
+            encoded = block.encode("ascii")
+            digest.update(encoded)
+            if decoded is not None:
+                decoded.extend(base64.b64decode(encoded, validate=True))
+            buffer = buffer[end:]
+            if final:
+                return bytes(decoded) if decoded is not None else None
 
     try:
         token('{"files":{')
@@ -67,30 +98,19 @@ def read_selected(stream, snapshot_id, select):
                 raise SnapshotError("File/directory path conflict")
             names.add(name)
             previous = name
-            token(":")
-            entry = value()
-            if (
-                not isinstance(entry, dict)
-                or set(entry) != {"content", "executable"}
-                or not isinstance(entry["executable"], bool)
-            ):
-                raise SnapshotError("Invalid snapshot file record")
-            encoded = entry["content"]
-            alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
-            encoding_error = "Invalid or noncanonical Base64"
-            if not isinstance(encoded, str) or len(encoded) % 4:
-                raise SnapshotError(encoding_error)
-            if re.fullmatch(r"[A-Za-z0-9+/]*={0,2}", encoded) is None:
-                raise SnapshotError(encoding_error)
-            if encoded.endswith("=="):
-                if len(encoded) < 4 or alphabet.index(encoded[-3]) & 15:
-                    raise SnapshotError(encoding_error)
-            elif encoded.endswith("="):
-                if len(encoded) < 4 or alphabet.index(encoded[-2]) & 3:
-                    raise SnapshotError(encoding_error)
-            digest.update(_canonical(name) + b":" + _canonical(entry))
-            if select(name):
-                files[name] = FileState(base64.b64decode(encoded, validate=True), entry["executable"])
+            prefix = ':{"content":"'
+            token(prefix)
+            digest.update(_canonical(name) + prefix.encode())
+            decoded = content(digest, select(name))
+            suffix = '","executable":'
+            token(suffix)
+            executable = value()
+            if not isinstance(executable, bool):
+                raise SnapshotError("Invalid snapshot executable bit")
+            token("}")
+            digest.update(suffix.encode() + _canonical(executable) + b"}")
+            if decoded is not None:
+                files[name] = FileState(decoded, executable)
         token(',"parent_id":')
         parent = value()
         token(',"root_id":')

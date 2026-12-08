@@ -507,6 +507,22 @@ def test_dsh_limit_requires_native_settlement_and_trusted_billing():
     assert dsh.workspace_patch_stop(steps, ledger, 1) == "output_limit"
 
 
+def test_dsh_role_gateway_settles_only_the_global_physical_limit():
+    steps = [dict(type="dsh_workspace_settled", finish_reason="error")]
+    ledger = dict(
+        violations=[],
+        records=[dict(error=None, usage=dict(total_tokens=2))],
+        role_budget_rejections={"reader": {"reason": "model_role_call_budget", "count": 1}},
+    )
+    assert dsh.workspace_patch_stop(steps, ledger, 1) is None
+    ledger.update(budget_exhausted=True, task_budget_rejections={"default": 1})
+    assert dsh.workspace_patch_stop(steps, ledger, 1) == "physical_call_limit"
+    assert dsh.workspace_patch_stop(steps, ledger, 2) is None
+    assert dsh.workspace_patch_stop([], ledger, 1) is None
+    assert dsh.workspace_patch_stop(steps, dict(ledger, records=[dict(usage=None)]), 1) is None
+    assert dsh.workspace_patch_stop(steps, dict(ledger, violations=["policy violation"]), 1) is None
+
+
 def test_jiuwen_output_limit_requires_native_settlement_and_trusted_billing():
     steps = [dict(type="jiuwen_workspace_settled", reason="pending_gateway_stop")]
     usage = dict(prompt_tokens=10, completion_tokens=32, total_tokens=42)
@@ -550,6 +566,14 @@ def test_swebench_retries_interruptions_during_response(stage, kind, status):
     trace = [dict(type="model_usage", error_stage=stage, error_kind=kind, status_code=status)]
     assert classify_failure("gateway error", trace, scoreable_workspace=True) == "transient"
     assert classify_failure("gateway error", trace) == "execution"
+
+
+def test_model_request_deadline_classification_uses_the_configured_policy():
+    record = dict(type="model_usage", error_stage="response_headers", error_kind="timeout")
+    assert classify_failure("gateway error", [record], model_request_timeout=5) == "model_request_timeout"
+    record["request_policy"] = {"model_request_timeout": 3}
+    assert classify_failure("gateway error", [record]) == "model_request_timeout"
+    assert classify_failure("gateway error", [record], scoreable_workspace=True) == "transient"
 
 
 def test_swebench_certificate_error_stays_permanent():

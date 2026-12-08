@@ -78,6 +78,30 @@ Harness 的工作区回调解释后端原生终态。Broker 确认容器回收�
 
 旧直接 socket 路径不因此获得 Broker 保证；当前沙箱不回退旧路径。旧运行缺少归属证据时，不伪造资源标签或清理回执。清理只恢复资源、结果与审计交接，不恢复容器内调用栈。必要事实包括固定请求摘要、镜像 ID、实际档位、资源标签/ID、状态时间、退出状态、审计引用与残留。
 
+### 容器资源与角色策略
+
+`create` 可携带 `container_resources`、`model_request_timeout` 和 `model_roles`。Broker 校验部署上限后才创建 Task，并在回执中提供有效规格。省略容器规格时沿用内存和进程数默认值与部署约束。请求截止时间继续由 Task 生命周期执行。
+
+需显式资源和角色能力的运行通过 `health` 验证 `task_resources_v1` 和 `model_role_policy_v1`。网关只执行请求已声明且部署批准的角色绑定。角色省略 `upstream` 时使用 Task 默认上游，声明别名时使用部署配置的模型、地址和凭据。角色可指定 `temperature`，随 Task 已选的 Chat Completions、Responses 或 Messages 协议发送。部署凭据仅供网关使用。显式上游或采样参数要求 `model_role_upstreams_v1`。一次物理请求在派发前占用共享额度，有角色子额度时同时占用该角色额度。网关回执区分额度耗尽与上游超时，Task 回执区分执行到期、OOM 和非零退出。
+
+共享额度仍可用时，角色子额度拒绝返回 HTTP 429、`model_role_call_budget` 和 `model_role`。网关在 `role_budget_rejections` 中按角色累记原因和次数，被拒请求不进入物理调用计量。只在共享额度用尽且拒绝请求时设置 `budget_exhausted`，具名角色策略同时在 `task_budget_rejections` 记录请求角色和次数。角色用量根据网关实际派发的模型与角色归档。适配器交付成功输出与编辑工作区时保留角色拒绝明细。
+
+### 执行产物
+
+自动 Broker 可从 `CORSI_BROKER_ROLE_UPSTREAMS_FILE` 指定的 YAML 加载角色别名、模型地址和凭据环境变量名；未设文件时兼容原环境映射。
+
+具备 `execution_artifacts_v1` 的 Broker 接受 `execution_artifacts` 映射。每次执行采集合并日志和最多八个相对于 `/tmp/task` 的普通文件，单项默认保留开头最多 64 MiB。运行与部署的产物限额接受字节数或正整数乘积，解析后按字节校验。部署可以设置 `CORSI_BROKER_MAX_ARTIFACT_BYTES`，Target 可通过 `max_artifact_bytes` 申请部署额度内的单项字节上限。显式申请要求 Broker 提供 `artifact_size_limit_v1`，超出部署额度的申请在派发前拒绝。产物超过留存上限时，清单记录原始长度、保留长度、保留前缀的摘要及原因 `size_limit`。可选产物截断可随成功结果归档。内联日志、文件及消息保护继续使用既有传输上限。Broker 在启动 Task 前连接输出流。采集连接中断时清单报告已保留的日志前缀。缺失、截断、执行中断及留存过期分别记录。必需文件证据不完整时，该次评测不得标为完整。
+
+`artifact` 使用既有执行身份认证，单次读取最多 1 MiB。确认资源清理后仍可重试下载。归档校验长度和摘要并发布私有清单后，客户端调用 `release_artifacts`。在缺少确认时，资源清理确认后的留存期为 24 小时。已提交评测引用永久清单和已发布文件，Archive 按记录 ID、路径及字节范围读取。摘要用于内容校验，访问资格由记录关联和授权控制。
+
+### 编辑 Worker 历史查询
+
+`worker_history_v1` 仅允许显式绑定的 LiteAgent 容器编辑执行。为 NativeOptimize 启用该查询时，本地和外部 Broker 都须在运行准备阶段通过能力核对。Broker 以现有执行身份认证，核对正在运行的 Task 归属、固定路径和请求序号。单次请求最多 16 KiB，响应最多 128 KiB。响应先写入内容再发布就绪标记，已发布响应可按原序号重试。查询由调用侧通过既有 HistoryService 处理。快照查询返回当前 Scope 可读路径或脱敏文本，执行证据查询返回 Benchmark 显式发布的 Train 文本页。编辑 Worker 仍通过有界 mailbox 消费响应，归档目录和 Broker 凭据留在受信宿主。
+
+### 外部 Target 原始容器任务
+
+Target 类可通过 `broker_requirements(config)` 声明 `container_image`、`gateway_binding`、`max_calls` 和适用于原始 Chat Task 的附加能力。组件检查验证声明并冻结在既有组件身份记录中。外部部署的 `health` 需提供 `external_tasks_v1`、镜像许可及所选网关额度。缺能力或镜像许可时不派发。原始 Task 的 `max_calls` 由 Broker 依据网关配置校验并由可信网关执行。注册 Harness 继续沿用自己的载荷和预算。
+
 ## 5. 验证入口
 
 | 检查 | 入口 |

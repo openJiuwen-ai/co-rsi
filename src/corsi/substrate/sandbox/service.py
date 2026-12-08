@@ -36,6 +36,9 @@ def handler(broker):
                     "logs",
                     "delete",
                     "health",
+                    "artifact",
+                    "release_artifacts",
+                    "worker_history",
                 }:
                     raise ValueError("Unsupported Broker operation")
                 if self.headers.get("Transfer-Encoding"):
@@ -56,6 +59,15 @@ def handler(broker):
                     result = broker.create(request)
                 elif operation == "health" and set(request) == {"run_id", "execution_id"}:
                     result = broker.health() if hasattr(broker, "health") else {}
+                elif operation == "artifact":
+                    if set(request) != {"run_id", "execution_id", "artifact_id", "offset", "limit"}:
+                        raise ValueError("Unexpected Broker artifact arguments")
+                    result = broker.artifact(**request)
+                elif operation == "worker_history":
+                    required = {"run_id", "execution_id", "sequence"}
+                    if not required <= request.keys() <= required | {"response"}:
+                        raise ValueError("Unexpected Worker history arguments")
+                    result = broker.worker_history(**request)
                 else:
                     if set(request) != {"run_id", "execution_id"}:
                         raise ValueError("Unexpected Broker control arguments")
@@ -101,7 +113,13 @@ def expire(broker, stopped):
                 record = json.loads(path.read_text())
             except (OSError, ValueError):
                 continue
-            if not isinstance(record, dict) or record.get("cleanup_confirmed"):
+            if not isinstance(record, dict):
+                continue
+            if record.get("cleanup_confirmed"):
+                try:
+                    broker.expire_artifacts(record)
+                except OSError:
+                    pass  # Retry removal on the next sweep.
                 continue
             deadline = record.get("deadline")
             if type(deadline) not in (int, float) or not deadline <= time.time():

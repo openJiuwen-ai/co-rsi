@@ -8,7 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from time import monotonic
 from urllib.parse import urlsplit
 
-from corsi.substrate.sandbox.gateways.chat import LIMIT, Gateway, network_error_type
+from corsi.substrate.sandbox.gateways.chat import LIMIT, Gateway, QuotaExceeded, network_error_type
 
 
 class MessagesBudgetExhausted(ValueError):
@@ -19,8 +19,7 @@ class MessagesGatewayStopped(ValueError):
     """A valid request arrived after upstream generation had already stopped."""
 
 
-def _read_stream(response, connection, timeout):
-    deadline = monotonic() + timeout
+def _read_stream(response, connection, deadline):
     body, data, usage, finish = bytearray(), [], {}, None
     started = stopped = False
     while True:
@@ -79,7 +78,7 @@ def _normalized_usage(value):
     )
 
 
-def _request_body(request, llm, *, claude=False):
+def _request_body(request, llm, *, claude=False, default_model=None):
     allowed = {"messages", "system", "temperature", "stop_sequences", "tools"}
     controlled = {"model", "stream", "max_tokens", "thinking", "output_config"}
     if claude:
@@ -89,7 +88,7 @@ def _request_body(request, llm, *, claude=False):
         raise ValueError(error)
     if request.get("stream") is not True or not isinstance(request.get("messages"), list):
         raise ValueError(error)
-    if request.get("model") != llm["model_name"]:
+    if request.get("model") not in (llm["model_name"], default_model or llm["model_name"]):
         raise ValueError(error)
     tools = request.get("tools", [])
     tool_fields = {"name", "description", "input_schema", "defer_loading"}
@@ -106,6 +105,8 @@ def _request_body(request, llm, *, claude=False):
     effort = llm.get("reasoning_effort")
     body = {key: request[key] for key in allowed if key in request}
     body.update(model=llm["model_name"], max_tokens=llm["max_tokens"], stream=True)
+    if "temperature" in llm:
+        body["temperature"] = llm["temperature"]
     if claude:
         if effort not in (None, "none", "low", "medium", "high", "xhigh"):
             raise ValueError("Unsupported trusted Claude reasoning effort")
@@ -126,17 +127,27 @@ def _request_body(request, llm, *, claude=False):
 class MessagesGateway(Gateway):
     def invoke(self, request):
         llm, timeout = self.config["llm"], self.config["timeout"]
-        body = _request_body(request, llm, claude=self.config.get("claude_messages", False))
+        body = _request_body(
+            request,
+            llm,
+            claude=self.config.get("claude_messages", False),
+            default_model=self._base_config["llm"]["model_name"],
+        )
         with self.lock:
             if self.audit["stopped"]:
                 raise MessagesGatewayStopped("Trusted Messages gateway stopped")
-            if len(self.audit["records"]) >= self.config["max_calls"]:
+            if not self.config.get("model_roles") and len(self.audit["records"]) >= self.config["max_calls"]:
+                self.audit["budget_exhausted"] = True
+                self.save()
                 raise MessagesBudgetExhausted("Trusted Messages call limit reached")
+            self.check_quota()
             record = dict(model=body["model"], usage=None, error="incomplete model request")
+            self.annotate_role(record)
             self.audit["records"].append(record)
             self.save()
         status = None
         stage = "request"
+        deadline = monotonic() + timeout
         try:
             parsed = urlsplit(llm["base_url"])
             endpoint = parsed.path.rstrip("/")
@@ -145,6 +156,11 @@ class MessagesGateway(Gateway):
             cls = http.client.HTTPSConnection if parsed.scheme == "https" else http.client.HTTPConnection
             connection = cls(parsed.hostname, parsed.port, timeout=timeout)
             try:
+                connection.connect()
+                remaining = deadline - monotonic()
+                if remaining <= 0:
+                    raise TimeoutError("Messages request deadline reached")
+                connection.sock.settimeout(remaining)
                 connection.request(
                     "POST",
                     f"{endpoint}/messages",
@@ -157,12 +173,16 @@ class MessagesGateway(Gateway):
                     },
                 )
                 stage = "response_headers"
+                remaining = deadline - monotonic()
+                if remaining <= 0:
+                    raise TimeoutError("Messages request deadline reached")
+                connection.sock.settimeout(remaining)
                 response = connection.getresponse()
                 status = response.status
                 if status != 200 or not response.getheader("Content-Type", "").startswith("text/event-stream"):
                     raise ValueError("Messages upstream rejected request")
                 stage = "response_stream"
-                raw, usage, finish = _read_stream(response, connection, timeout)
+                raw, usage, finish = _read_stream(response, connection, deadline)
             finally:
                 connection.close()
         except (OSError, ValueError, KeyError, TypeError, http.client.HTTPException) as exc:
@@ -215,12 +235,16 @@ def handler(gateway):
                     if gateway.config.get("claude_messages", False)
                     else ("/v1/messages",)
                 )
-                if self.path not in paths or self.headers.get("Transfer-Encoding"):
+                path, role = gateway.model_route(self.path, self.headers.get("X-Corsi-Model-Role"))
+                if path not in paths or self.headers.get("Transfer-Encoding"):
                     raise ValueError("Only /v1/messages is permitted")
                 size = int(self.headers.get("Content-Length", "0"))
                 if not 0 < size <= LIMIT:
                     raise ValueError("Invalid Messages request size")
-                status, raw = gateway.invoke(json.loads(self.rfile.read(size)))
+                request = json.loads(self.rfile.read(size))
+                status, raw = gateway.invoke_role(role, request)
+            except QuotaExceeded as exc:
+                status, raw = exc.response()
             except MessagesBudgetExhausted as error:
                 gateway.reject(str(error))
                 status, raw = 403, b'{"error":{"message":"Trusted Messages call limit reached"}}'

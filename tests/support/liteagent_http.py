@@ -16,6 +16,8 @@ def provider(
     failure_status=500,
     failure_code=None,
     transform=None,
+    observe_request=None,
+    observe_headers=None,
     host="127.0.0.1",
     document_requests=None,
     document_response=None,
@@ -49,6 +51,10 @@ def provider(
                 self.wfile.write(payload)
                 return
             requests.append({**body, "_test_path": self.path})
+            if observe_request is not None:
+                observe_request(body)
+            if observe_headers is not None:
+                observe_headers(self.headers)
             if len(requests) <= failures:
                 payload = json.dumps(
                     {

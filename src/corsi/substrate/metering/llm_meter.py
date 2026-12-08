@@ -279,6 +279,7 @@ class UsageMeter:
         normalization=None,
         automatic=False,
         metering="external",
+        role_usage=None,
     ):
         if context.run_id != self.run_id or not call_id:
             raise ValueError("Usage identity does not belong to this run")
@@ -317,6 +318,12 @@ class UsageMeter:
             provider_cost=copy.deepcopy(provider_cost),
             visibility="Model request; SDK internal retries may be unobservable",
         )
+        if role_usage and metering != "none":
+            from corsi.substrate.sandbox.audit import valid_role_usage
+
+            if not valid_role_usage(role_usage):
+                raise ValueError("Invalid model role usage")
+            fact["role_usage"] = copy.deepcopy(role_usage)
         with self._lock:
             old = self._facts.get(call_id) or self._pending.get(call_id)
             if old is not None:

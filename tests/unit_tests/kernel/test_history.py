@@ -6,16 +6,21 @@ import hashlib
 import json
 import time
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
 
-from corsi.contracts.models import FileState, ScopeSpec
+from corsi.contracts.interfaces import OptimizeContext
+from corsi.contracts.models import DiagnosisReport, FileState, OperatorContext, ScopeSpec
+from corsi.kernel.execution.supervisor import ProcessExecutor, decode, encode
 from corsi.kernel.state.history import HistoryService, WorkerHistory
+from corsi.orchestration.runtime import OrchestrationRuntime
 from corsi.substrate.storage._archive_storage import artifact_digest
 from corsi.substrate.storage.scope_guard import ScopeGuard
 from corsi.substrate.storage.snapshot_store import FileRules, SnapshotStore, build_snapshot
 from tests.support.rollout_report import report
+from tests.unit_tests.kernel.runtime_scenarios import make_kernel
 
 
 @pytest.fixture
@@ -82,7 +87,9 @@ def history(tmp_path):
     archive = SimpleNamespace(
         directory=tmp_path,
         run_id="run",
-        history=lambda: copy.deepcopy([dict(event=e) for e in events]),
+        history=lambda: copy.deepcopy(
+            [dict(sequence=i, event=dict(e, record_id=str(i))) for i, e in enumerate(events, 1)]
+        ),
     )
     kernel = SimpleNamespace(
         journal={},
@@ -244,3 +251,194 @@ def test_public_experience_detail_uses_stage_visibility_and_pagination(history):
     assert len(detail["evaluations"][0]["items"]) > 0
     assert "private grading secret" not in text
     assert "private-execution" not in text and "internal/path" not in text
+
+
+class ReadOptimizeHistory:
+    def optimize(self, ctx):
+        query = ctx.history_query.query
+        return [
+            query(dict(kind="candidates", status="rejected_gate")),
+            query(dict(kind="evaluation", evaluation_id="train")),
+            query(dict(kind="evaluation", evaluation_id="val")),
+            query(dict(kind="evaluation", evaluation_id="test")),
+            query(dict(kind="artifact", snapshot_id="sealed", path="known/path")),
+            query(dict(kind="evaluation", evaluation_id="later")),
+        ]
+
+
+def test_optimize_train_visibility_matches_isolated_worker_after_archive_growth(history, tmp_path):
+    original, parent, other_candidate, events = history
+    train = events[2]
+    train.update(attempt_id="a0", snapshot=dict(snapshot_id=other_candidate))
+    ref = train["artifacts"][0]
+    directory = original.kernel.archive.directory
+    path = directory / ref["path"]
+    stored = json.loads(path.read_text())
+    stored["report"]["snapshot_id"] = other_candidate
+    stored["report"]["items"][0].update(
+        public_feedback={"reason": "format mismatch"},
+        failure_facts={"artifact": "private execution log"},
+    )
+    path.write_text(json.dumps(stored))
+    ref["sha256"] = artifact_digest(directory, ref["path"])
+    boundary = len(events)
+    service_args = dict(
+        parent_id=parent,
+        config={},
+        train_feedback_only=True,
+        through_sequence=boundary,
+    )
+    local_service = HistoryService(original.kernel, **service_args)
+    context = OptimizeContext(call_id="edit-A", config={})
+    local = ReadOptimizeHistory().optimize(replace(context, history_query=local_service))
+    events.append(dict(train, evaluation_id="later"))
+    executor = ProcessExecutor(tmp_path / "executions")
+    result = executor.execute(
+        "edit-A",
+        dict(module=__name__, name="ReadOptimizeHistory"),
+        "optimize",
+        [context],
+        timeout=10,
+        history_service=HistoryService(original.kernel, **service_args),
+    )
+    assert result["status"] == "completed", result
+    isolated = decode(result["value"])
+    assert isolated == local
+    (candidate,) = json.loads(isolated[0]["content"])
+    assert candidate["snapshot_id"] == other_candidate != parent
+    assert [row["evaluation_id"] for row in candidate["evaluations"]] == ["train"]
+    public = json.loads(isolated[1]["content"])
+    assert public["items"][0]["public_feedback"] == {"reason": "format mismatch"}
+    assert "private" not in isolated[1]["content"] and "calls" not in public["items"][0]
+    assert all("error" in response for response in isolated[2:])
+
+
+class BoundHistoryOptimize:
+    def __init__(self, history_enabled):
+        self.enabled = history_enabled
+
+    def optimize(self, candidate, diagnosis, ctx):
+        assert self.enabled
+        query = ctx.history_query.query
+        train = json.loads(query(dict(kind="evaluation", evaluation_id="other-train"))["content"])
+        assert train["snapshot_id"] != candidate.parent_id and train["split"] == "train"
+        assert "error" in query(dict(kind="evaluation", evaluation_id="other-val"))
+        candidate.write_bytes("main.py", b"# used non-parent Train\n")
+
+
+def test_bound_optimize_can_use_non_parent_train_feedback(tmp_path):
+    kernel, root = make_kernel(tmp_path)
+    runtime = OrchestrationRuntime(kernel)
+    baseline = runtime.evaluate("root-train", root.snapshot_id, "train")
+    runtime.start("attempt-other", parent=root.snapshot_id)
+    with kernel.snapshots.edit(root, kernel.scope) as checkout:
+        checkout.write_bytes("main.py", b"# other candidate\n")
+        other = kernel.snapshots.create_candidate(root, checkout)
+    runtime.record_candidate(
+        "attempt-other",
+        root.snapshot_id,
+        dict(
+            snapshot_id=other.snapshot.snapshot_id,
+            diff=encode(other.diff),
+        ),
+        baseline,
+    )
+    for split in ("train", "val"):
+        runtime.evaluate(f"other-{split}", other.snapshot.snapshot_id, split, "attempt-other")
+    binding = dict(module=__name__, name="BoundHistoryOptimize", config=dict(history_enabled=True))
+    kernel.operators["optimize"] = kernel.config["operators"]["optimize"] = binding
+    runtime.start("attempt-edit", parent=root.snapshot_id)
+    result = runtime.call(
+        runtime.operators.optimize,
+        key="edit-with-history",
+        stage_input=dict(
+            attempt="attempt-edit",
+            parent=root.snapshot_id,
+            ctx=OperatorContext(call_id="attempt-edit"),
+            diagnosis=DiagnosisReport(root.snapshot_id, "Improve"),
+            history=(),
+        ),
+    )
+    assert kernel.snapshots.load(result["snapshot_id"]).files["main.py"].content == b"# used non-parent Train\n"
+    assert kernel.journal.get("edit-with-history:history-boundary")["sequence"] > 0
+
+
+def test_optimize_history_can_read_visible_train_snapshot(history):
+    service, snapshot, restricted, events = history
+    from corsi.substrate.evaluation.evaluation_records import manual_evaluation_key
+
+    for event in events:
+        if "snapshot" in event:
+            event["snapshot"]["run_id"] = "run"
+    service = HistoryService(service.kernel, config={}, train_feedback_only=True)
+    visible = service.query(dict(kind="snapshot_view", snapshot_id=snapshot))
+    assert json.loads(visible["content"]) == ["main.py", "removed.py"]
+    content = service.query(dict(kind="snapshot_view", snapshot_id=snapshot, path="main.py", limit=6))
+    assert content["content"] == "return" and content["next_offset"] == 6
+    stage = ScopeGuard(ScopeSpec(editable_globs=("**",), no_access_globs=("removed.py",)))
+    events.extend(
+        [
+            dict(
+                kind="evaluation_recorded",
+                purpose="train",
+                evaluation_id="older-manual",
+                snapshot=dict(run_id="run", snapshot_id=restricted),
+            ),
+            dict(
+                kind="runtime_recorded",
+                metadata=dict(key=manual_evaluation_key("older-manual")),
+            ),
+            dict(
+                kind="evaluation_recorded",
+                purpose="train",
+                evaluation_id="foreign",
+                snapshot=dict(run_id="other-run", snapshot_id=restricted),
+            ),
+        ]
+    )
+    edited = HistoryService(service.kernel, config={}, train_feedback_only=True, snapshot_scope=stage)
+    assert json.loads(edited.query(dict(kind="snapshot_view", snapshot_id=snapshot))["content"]) == ["main.py"]
+    for query in [
+        dict(kind="snapshot_view", snapshot_id=restricted),
+        dict(kind="snapshot_view", snapshot_id=snapshot, path="removed.py"),
+        dict(kind="snapshot_view", snapshot_id=snapshot, path="secret.txt"),
+        dict(kind="evaluation", evaluation_id="older-manual"),
+    ]:
+        assert "error" in edited.query(query)
+
+
+def test_execution_projection_is_available_only_to_optimize(history):
+    diagnose, snapshot, _, events = history
+    archive = diagnose.kernel.archive
+    for event in events:
+        if "snapshot" in event:
+            event["snapshot"]["run_id"] = archive.run_id
+    event = next(row for row in events if row.get("evaluation_id") == "train")
+    ref = event["artifacts"][0]
+    path = archive.directory / ref["path"]
+    fact = json.loads(path.read_bytes())
+    item = fact["report"]["items"][0]
+    item["public_feedback"] = {
+        "hint": "ordinary feedback",
+        "execution_artifacts": {"summary": "bounded evidence"},
+    }
+    path.write_text(json.dumps(fact))
+    ref["sha256"] = artifact_digest(archive.directory, ref["path"])
+
+    query = dict(
+        kind="execution_artifacts",
+        evaluation_id="train",
+        task_id=item["task_id"],
+        repetition=item["repetition"],
+        name="summary",
+    )
+    edit = HistoryService(diagnose.kernel, config={}, train_feedback_only=True)
+    diagnose = HistoryService(diagnose.kernel)
+    assert snapshot in edit.train_snapshots
+    assert edit.query(query)["content"] == "bounded evidence"
+    assert "error" in diagnose.query(query)
+    for service in (edit, diagnose):
+        feedback = service.query(dict(kind="evaluation", evaluation_id="train"))
+        assert json.loads(feedback["content"])["items"][0]["public_feedback"] == {
+            "hint": "ordinary feedback",
+        }

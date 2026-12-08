@@ -56,6 +56,7 @@ def runtime():
     kernel = SimpleNamespace(
         journal=SimpleNamespace(get=facts.get, put=put),
         archive=SimpleNamespace(run_id="run", get=starts.get),
+        formal_evaluation_conditions=lambda split, **_: report("root", split=split)["conditions"],
         record_terminal=terminal,
         checkpoint=lambda _: None,
     )

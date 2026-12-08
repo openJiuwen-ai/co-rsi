@@ -152,8 +152,19 @@ class CandidateTree:
                     else:
                         node["snapshot_id"] = value["snapshot_id"]
                         call["snapshot_id"] = value["snapshot_id"]
+            if event["kind"] == "snapshot_recorded":
+                node["snapshot_id"] = event["snapshot"]["snapshot_id"]
+                if "generation" in event:
+                    node["generation"] = event["generation"]
+                    node["parent_snapshot_id"] = event["generation"]["edit_base"]["snapshot_id"]
+                elif node["parent_snapshot_id"] is None:
+                    node["parent_snapshot_id"] = archive._snapshot(event["snapshot"]).parent_id
             if event["kind"] == "attempt_finished":
                 node.update(status=event["status"], reason=event["reason"])
+                if "evaluation_refs" in event:
+                    node["decision_evaluations"] = event["evaluation_refs"]
+                if "search_decision" in event:
+                    node["search_decision"] = event["search_decision"]
                 node["parent_snapshot_id"] = event.get("parent", {}).get("snapshot_id", node["parent_snapshot_id"])
                 node["snapshot_id"] = event.get("candidate", {}).get("snapshot_id", node["snapshot_id"])
             if event["kind"] == "evaluation_recorded":
@@ -166,6 +177,15 @@ class CandidateTree:
             parent = node["parent_snapshot_id"]
             if parent is not None:
                 node["parent_node_id"] = producers.get(parent)
+                if node["snapshot_id"] is not None and hasattr(archive, "run_id"):
+                    node.setdefault(
+                        "generation",
+                        dict(
+                            edit_base=dict(run_id=archive.run_id, snapshot_id=parent),
+                            additional_sources=[],
+                            reference_evaluations=[],
+                        ),
+                    )
 
     @staticmethod
     def _evaluation(node, event):
@@ -210,7 +230,16 @@ class CandidateTree:
                 nodes.append(node)
         return nodes
 
-    def summary(self, *, primary_metric=None, eligible_ids=(), committed_only=True, score_split="val"):
+    def summary(
+        self,
+        *,
+        primary_metric=None,
+        eligible_ids=(),
+        committed_only=True,
+        score_split="val",
+        score_conditions=None,
+        selected_evaluation=None,
+    ):
         """Project public search evidence for selection, with pending rounds opt-in."""
         nodes = (
             self.committed_nodes()
@@ -225,8 +254,14 @@ class CandidateTree:
         scores = {}
         for node in nodes:
             score = None
-            for evaluation in reversed(node["evaluations"]):
+            preferred = [row for row in node["evaluations"] if row["evaluation_id"] == selected_evaluation]
+            for evaluation in preferred or reversed(node["evaluations"]):
                 if evaluation["snapshot_id"] != node["snapshot_id"] or evaluation["purpose"] != score_split:
+                    continue
+                if (
+                    score_conditions is not None
+                    and (evaluation.get("conditions") or {}).get("task_set_id") != score_conditions
+                ):
                     continue
                 if evaluation["complete"]:
                     score = evaluation["metrics"].get(primary_metric)
@@ -265,6 +300,11 @@ class CandidateTree:
                         if type(score) in (int, float) and type(parent_score) in (int, float)
                         else None
                     ),
+                    **{
+                        key: node[key]
+                        for key in ("generation", "decision_evaluations", "search_decision")
+                        if key in node
+                    },
                     evaluations=[
                         dict(
                             evaluation_id=e["evaluation_id"],

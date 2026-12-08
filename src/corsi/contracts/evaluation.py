@@ -32,6 +32,7 @@ class TaskEvalResult(TypedDict):
     scores: dict[str, float]
     calls: list[dict]
     public_feedback: NotRequired[dict]
+    evidence_incomplete: NotRequired[bool]
 
 
 class EvalReport(TypedDict):
@@ -132,6 +133,7 @@ def validate_report(report: dict) -> None:
         raise ValueError("Invalid attempted execution policy")
     complete = (
         bool(expected)
+        and not any(i.get("evidence_incomplete") for i in report["items"])
         and (not conditions.get("require_all_graded", False) or all(i["status"] == "graded" for i in report["items"]))
         and (
             not conditions.get("require_all_attempted", False)

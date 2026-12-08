@@ -3,7 +3,9 @@
 
 from types import SimpleNamespace
 
-from corsi.kernel.evaluation.managed import plan_dispatch
+import pytest
+
+from corsi.kernel.evaluation.managed import plan_dispatch, plan_dispatch_steps
 from corsi.kernel.execution.supervisor import encode
 from corsi.kernel.runtime import Kernel
 
@@ -60,4 +62,14 @@ def test_recovery_reuses_frozen_plan_without_new_load_query():
     request = [dict(evaluation_id="one", snapshot_id="s", split="train")]
     assert plan_dispatch(kernel, request) == value
     assert plan_dispatch(kernel, request) == value
+    assert len(calls) == 1
+
+    cooperative = [dict(evaluation_id="two", snapshot_id="s", split="train")]
+    steps = plan_dispatch_steps(kernel, cooperative)
+    dispatch = next(steps)
+    assert dispatch.args[2:] == ("plan_evaluations", [cooperative])
+    with pytest.raises(StopIteration) as completed:
+        steps.send(dict(status="completed", value=encode(value)))
+    assert completed.value.value == value
+    assert plan_dispatch(kernel, cooperative) == value
     assert len(calls) == 1

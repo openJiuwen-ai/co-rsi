@@ -115,7 +115,7 @@ def collect_usage(executor, archive, meter):
         if not work.done
     }
 
-    from corsi.substrate.sandbox.audit import audit_records, saved_audits
+    from corsi.substrate.sandbox.audit import aggregate_usage, audit_records, role_usage, saved_audits
 
     for path in sorted(executor.directory.glob("*/artifacts/agentic-usage.json")):
         if path.parent.parent.name in active_tokens:
@@ -190,6 +190,7 @@ def collect_usage(executor, archive, meter):
             continue
         for index, row in enumerate(rows):
             raw = row.get("usage") or {}
+            roles = role_usage([row])
             meter.record(
                 execution_id + f":gateway:{index}",
                 CallContext(
@@ -210,6 +211,7 @@ def collect_usage(executor, archive, meter):
                 complete=row.get("usage") is not None,
                 call_count=None if row.get("audit_missing") else 1,
                 scope_id=execution_id,
+                **({"role_usage": roles} if roles else {}),
             )
     for path in sorted(executor.directory.glob("*/usage-starts/*.json")):
         if path.parent.parent.name in active_tokens:
@@ -217,18 +219,29 @@ def collect_usage(executor, archive, meter):
         if (path.parent.parent / "usage" / path.name).exists():
             continue
         receipt = read(path)
+        scopes = []
+        call_id = receipt["call_id"]
+        for scope in saved_audits(path.parent.parent / "sandbox-scopes"):
+            if scope["run_id"] != receipt["context"]["run_id"]:
+                continue
+            execution_id = scope["execution_id"]
+            if execution_id == call_id or execution_id.startswith(f"{call_id}:worker:"):
+                scopes.append(scope)
+        recovered = aggregate_usage(scopes, provider=receipt["provider"], model=receipt["model"])
+        roles = recovered.get("role_usage")
         meter.record(
             receipt["call_id"],
             CallContext(**receipt["context"]),
-            None,
+            recovered["usage"] if roles else None,
             provider=receipt["provider"],
-            model=receipt["model"],
-            complete=False,
+            model=recovered["model"] if roles else receipt["model"],
+            complete=recovered["complete"] if roles else False,
             automatic=True,
             granularity="aggregate",
-            call_count=None,
+            call_count=recovered["call_count"] if roles else None,
             scope_id=receipt["context"].get("scope_id"),
             metering=receipt.get("metering", "external"),
+            **({"role_usage": roles} if roles else {}),
         )
     for path in sorted(executor.directory.glob("*/usage/*.json")):
         if path.parent.parent.name in active_tokens:

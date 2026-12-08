@@ -129,6 +129,14 @@ def test_group_uses_frozen_opponents_and_resumes_native_roles(tmp_path):
             assert composition["accepted"] == [accepted]
             assert composition["owners"] == {"agents/a.txt": "a"}
             assert composition["snapshot_id"] == round["snapshot_id"]
+            generation = run._kernel.archive.get(f"attempt-{index}-group-commit:snapshot")["event"]["generation"]
+            assert generation["edit_base"]["snapshot_id"] == round["parent"]
+            assert generation["additional_sources"] == [
+                dict(
+                    attempt_id=round["decisions"]["a"]["attempt_id"],
+                    snapshot=dict(run_id=result["run_id"], snapshot_id=accepted),
+                )
+            ]
     assert trace.read_bytes().startswith(before)
     assert target_log.read_bytes().startswith(before_merge)
     turns = [json.loads(line) for line in (tmp_path / "turns.jsonl").read_text().splitlines()]

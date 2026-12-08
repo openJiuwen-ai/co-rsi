@@ -3,7 +3,11 @@
 
 from statistics import mean
 
-from corsi.substrate.evaluation.evaluation_records import EvaluationRecorder
+from corsi.substrate.evaluation.evaluation_records import (
+    EvaluationRecorder,
+    manual_evaluation_key,
+    verified_managed_report,
+)
 
 
 def task_scores(report, metric):
@@ -13,15 +17,30 @@ def task_scores(report, metric):
     return {task: mean(scores) for task, scores in groups.items()}
 
 
-def validation_report(kernel, snapshot_id):
+def validation_report(kernel, snapshot_id, *, conditions=None):
+    from corsi.contracts.validation import InvalidEvaluationResult, validate_formal_evaluation
+
+    if conditions is None:
+        conditions = kernel.formal_evaluation_conditions("val")
     records = kernel.archive.query(purpose="val", snapshot=kernel.snapshot_reference(snapshot_id))
-    events = []
-    for row in records:
+    for row in reversed(records):
         event = row["event"]
         metadata = event.get("metadata", {})
-        if metadata.get("complete") and metadata.get("invocation") != "manual":
-            events.append(event)
-    return EvaluationRecorder(kernel.archive).load(events[-1]["evaluation_id"])[-1]["report"]
+        if (
+            not metadata.get("complete")
+            or metadata.get("invocation") == "manual"
+            or kernel.archive.get(f"runtime:{manual_evaluation_key(event['evaluation_id'])}") is not None
+        ):
+            continue
+        try:
+            if metadata.get("imported_from"):
+                report = EvaluationRecorder(kernel.archive).load(event["evaluation_id"])[-1]["report"]
+            else:
+                report = verified_managed_report(kernel.archive, event)
+            return validate_formal_evaluation(report, snapshot_id=snapshot_id, split="val", conditions=conditions)
+        except InvalidEvaluationResult:
+            continue
+    raise InvalidEvaluationResult("Eligible version lacks a formal primary metric from a comparable Validation report")
 
 
 def metric_calls(kernel, *, through=None):

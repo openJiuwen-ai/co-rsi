@@ -3,6 +3,7 @@
 
 import json
 
+from corsi.substrate.sandbox.audit import valid_role_usage
 from corsi.substrate.storage._archive_storage import read_regular
 from corsi.views.reading_view import reading_directory, scoped_reading
 from corsi.views.reporting import committed_prepared, open_committed_archive
@@ -43,8 +44,34 @@ def explain(usage, facts, grading_metering):
             or not cost.get("complete", True)
         )
 
+    roles = {}
+    for fact in facts:
+        attribution = fact.get("role_usage", {})
+        if not valid_role_usage(attribution):
+            continue
+        for role, row in attribution.items():
+            phase = fact["context"]["stage"]
+            model = row.get("model", fact.get("model") or "")
+            summary = roles.setdefault(
+                (phase, role, model),
+                dict(
+                    stage=phase,
+                    role=role,
+                    model=model,
+                    call_count=0,
+                    complete=True,
+                    input_tokens=None,
+                    output_tokens=None,
+                ),
+            )
+            summary["call_count"] += row["call_count"]
+            summary["complete"] &= row["complete"]
+            for key in ("input_tokens", "output_tokens"):
+                if row[key] is not None:
+                    summary[key] = (summary[key] or 0) + row[key]
     return dict(
         deterministic_grading_records=len(selected),
+        **({"model_roles": [summary for _, summary in sorted(roles.items())]} if roles else {}),
         incomplete_usage=max(0, usage.get("incomplete_usage", 0) - sum(not f["usage"]["complete"] for f in selected)),
         unknown_call_counts=max(
             0,

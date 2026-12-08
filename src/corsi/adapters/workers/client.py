@@ -33,6 +33,8 @@ class AgentClient:
 
     @classmethod
     def normalize_config(cls, config, *, base_dir):
+        if "execution_artifacts" in config:
+            raise ValueError("Configure execution_artifacts on a managed Target")
         backend = config.get("backend", "liteagent")
         selected = harness(backend)
         broker_worker = bool(config.get("container_image")) and selected.broker_worker
@@ -78,6 +80,7 @@ class AgentClient:
         files=None,
         editable=None,
         scope=None,
+        history_query=None,
     ):
         if instruction is None:
             if not isinstance(messages, list):
@@ -85,6 +88,9 @@ class AgentClient:
             instruction = "\n".join(message["content"] for message in messages)
         text(instruction, "instruction")
         config = operation_config(self.config, operation)
+        if history_query is not None:
+            if operation != "edit" or config["backend"] != "liteagent" or not config.get("container_image"):
+                raise ValueError("Worker history queries require a Broker LiteAgent edit")
         # Managed preflight runs supervised subprocesses through a synchronous
         # CLI API. Keep it outside this Worker's active asyncio event loop.
         llm = await asyncio.to_thread(native_llm, config)
@@ -94,6 +100,8 @@ class AgentClient:
 
             result = await asyncio.to_thread(workspace_turn, llm, config["timeout"], instruction)
             return redact(result, [llm.get("api_key"), llm.get("base_url")])
+        if history_query is not None:
+            scope_options["history_query"] = history_query
         if config.get("upstream_stream") and not config.get("container_image") and config["backend"] != "liteagent":
             from corsi.adapters.workers.streaming import worker_gateway
 
@@ -149,7 +157,16 @@ class AgentClient:
             return result
         return await self._invoke_worker(llm, operation, instruction, files, editable, **scope_options)
 
-    async def _invoke_worker(self, llm, operation, instruction, files, editable, scope=None):
+    async def _invoke_worker(
+        self,
+        llm,
+        operation,
+        instruction,
+        files,
+        editable,
+        scope=None,
+        history_query=None,
+    ):
         config = operation_config(self.config, operation)
         backend = config["backend"]
         if backend == "liteagent" and config.get("container_image"):
@@ -163,6 +180,9 @@ class AgentClient:
             if backend == "liteagent" and "edit_max_turns" in config:
                 options["scoped_edits"] = True
             worker = create_worker(llm, backend, **options)
+        from corsi.substrate.sandbox.options import broker_options
+
+        worker.broker_options = broker_options(config)
         output, changed, error, cancelled = "", {}, None, None
         try:
             if operation == "ask":
@@ -195,7 +215,12 @@ class AgentClient:
                         permissions.readonly_globs = sorted(p for p in files if guard.resolve(p) != "editable")
                     elif any(guard.resolve(p) not in ("editable", "readonly") for p in files):
                         raise ValueError("Worker received an invisible resource")
-                    await worker.aedit(root, instruction, permissions)
+                    await worker.aedit(
+                        root,
+                        instruction,
+                        permissions,
+                        **({"history_query": history_query} if history_query is not None else {}),
+                    )
                     output = worker.records[-1]["output"] if worker.records else ""
                     changed = tree(root)
             else:

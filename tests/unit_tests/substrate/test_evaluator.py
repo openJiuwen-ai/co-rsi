@@ -76,6 +76,24 @@ def test_failure_score_completes_gate_without_changing_coverage():
     assert operator_feedback(dict(report, split="test")) is None
 
 
+def test_required_execution_evidence_blocks_grading_and_formal_completeness():
+    evaluator, target, benchmark, _ = setup("val")
+    missing = {"name": "result.json", "required": True, "complete": False, "reason": "missing"}
+    target.execute = lambda *args, **kwargs: dict(
+        status="completed",
+        output="valid answer",
+        elapsed=0,
+        artifacts=[],
+        execution_artifacts={"complete": False, "artifacts": [missing]},
+    )
+    result = run(evaluator, split="val")
+    item = result["items"][0]
+    assert benchmark.calls == 0
+    assert not result["complete"] and result["errors"] == 1
+    assert item["evidence_incomplete"] and item["failed_stage"] == "execute"
+    assert item["calls"][0]["failure_facts"]["execution_artifacts"]["artifacts"] == [missing]
+
+
 def test_subset_and_repetitions():
     evaluator, target, _, _ = setup()
     report = run(evaluator, task_ids=("2", "1"), repetitions=3)

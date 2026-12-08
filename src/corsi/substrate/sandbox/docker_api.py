@@ -4,6 +4,7 @@
 import http.client
 import json
 import socket
+from contextlib import contextmanager, suppress
 
 from .payload import MAX_BYTES
 
@@ -22,6 +23,27 @@ class _Connection(http.client.HTTPConnection):
 
 
 class DockerAPI:
+    @contextmanager
+    def stream(self, path, *, method="GET", timeout=30, on_connect=None):
+        connection = _Connection("localhost", timeout=timeout)
+        try:
+            if on_connect is not None:
+                connection.connect()
+                transport = connection.sock
+
+                def interrupt():
+                    with suppress(OSError):
+                        transport.shutdown(socket.SHUT_RDWR)
+
+                on_connect(interrupt)
+            connection.request(method, path)
+            response = connection.getresponse()
+            if not 200 <= response.status < 300:
+                raise DockerError(response.status)
+            yield response
+        finally:
+            connection.close()
+
     @staticmethod
     def request(method, path, body=None, *, archive=False):
         connection = _Connection("localhost", timeout=5)

@@ -150,10 +150,20 @@ def spec(name, log, **config):
     )
 
 
-def make_kernel(directory, *, crash=None, mode="normal", eval_crash=None, token_limit=None, probe=False, **options):
+def make_kernel(
+    directory,
+    *,
+    crash=None,
+    mode="normal",
+    eval_crash=None,
+    token_limit=None,
+    probe=False,
+    root_path="main.py",
+    **options,
+):
     directory = Path(directory)
     store = SnapshotStore(directory, FileRules(lambda _: True, "all"))
-    root = store.save(build_snapshot({"main.py": FileState(b"pass\n")}))
+    root = store.save(build_snapshot({root_path: FileState(b"pass\n")}))
     archive = Archive(directory / "run", "run", snapshots={"run": store})
 
     write = archive.write_json_artifact
@@ -190,7 +200,7 @@ def make_kernel(directory, *, crash=None, mode="normal", eval_crash=None, token_
         ),
         tasks,
         meter=meter,
-        scope=ScopeSpec(("main.py",)),
+        scope=ScopeSpec((root_path,)),
         implementation_id="test-v1",
         checkpoint=options.pop("checkpoint", checkpoint),
         **options,

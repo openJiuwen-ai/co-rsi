@@ -9,6 +9,22 @@ from pathlib import PurePosixPath
 TRANSPORT = "corsi-stream-settlement-v1"
 MAX_BYTES = 16 * 1024 * 1024
 MAX_FILES = 4096
+ARTIFACT_CHUNK = 1024 * 1024
+ARTIFACT_LIMIT = 64 * ARTIFACT_CHUNK
+ARTIFACT_LIMIT_CAPABILITY = "artifact_size_limit_v1"
+ARTIFACT_RETENTION = 24 * 60 * 60
+HISTORY_REQUEST_BYTES = 16 * 1024
+HISTORY_RESPONSE_BYTES = 128 * 1024
+
+
+def artifact_options(value):
+    if not isinstance(value, dict) or len(value) > 8:
+        raise ValueError("execution_artifacts accepts up to eight paths")
+    for path, required in value.items():
+        relative_path(path)
+        if path == "@logs" or len(path) > 512 or not isinstance(required, bool):
+            raise ValueError("Execution artifact paths map to required booleans")
+    return dict(value)
 
 
 def relative_path(value):
@@ -38,15 +54,17 @@ def decode_files(files):
     return result
 
 
-def pack_files(files):
+def pack_files(files, *, directory_name="task"):
     contents = decode_files(files)
+    if "/" in relative_path(directory_name):
+        raise ValueError("Sandbox archive root must be one directory")
     stream = io.BytesIO()
     with tarfile.open(fileobj=stream, mode="w") as archive:
-        directory = tarfile.TarInfo("task")
+        directory = tarfile.TarInfo(directory_name)
         directory.type, directory.mode = tarfile.DIRTYPE, 0o700
         archive.addfile(directory)
         for name, data in contents.items():
-            info = tarfile.TarInfo("task/" + name)
+            info = tarfile.TarInfo(directory_name + "/" + name)
             info.size, info.mode = len(data), 0o600
             archive.addfile(info, io.BytesIO(data))
     return stream.getvalue()

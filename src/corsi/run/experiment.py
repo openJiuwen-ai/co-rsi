@@ -695,7 +695,11 @@ def _validate_config(value, path, sources):
                     role_options[key] = deepcopy(normalized[key])
         budget_fields = ("max_turns", "timeout", "max_calls")
         role_options.update({key: normalized[key] for key in budget_fields if key in normalized})
+        from corsi.substrate.sandbox.options import broker_options
+
+        role_options.update(broker_options(normalized))
         role_info = {
+            **broker_options(normalized),
             "backend": backend,
             "execution": "container" if normalized.get("container_image") else "process",
             "image": normalized.get("container_image"),

@@ -14,9 +14,9 @@ import threading
 import time
 from http.server import ThreadingHTTPServer
 
-from openai import APIStatusError, AsyncOpenAI, DefaultAsyncHttpxClient
+from openai import APIStatusError, APITimeoutError, AsyncOpenAI, DefaultAsyncHttpxClient
 
-from corsi.substrate.sandbox.gateways.chat import LIMIT, Gateway, handler
+from corsi.substrate.sandbox.gateways.chat import LIMIT, Gateway, QuotaExceeded, handler
 
 
 def normalized_usage(value):
@@ -54,8 +54,9 @@ async def read_stream(chunks, deadline, observe):
             end = chunk.find(b"\n", start)
             if end == -1:
                 break
-            line.extend(chunk[start:end + 1])
-            start = end + 1
+            stop = end + 1
+            line.extend(chunk[start:stop])
+            start = stop
             if len(line) > LIMIT:
                 raise ValueError("Responses stream line exceeds bound")
             content = line.rstrip(b"\r\n")
@@ -105,6 +106,8 @@ class ResponsesGateway(Gateway):
     def invoke(self, request, *, start_stream=None, observe_chunk=None):
         try:
             return super().invoke(request, start_stream=start_stream, observe_chunk=observe_chunk)
+        except QuotaExceeded:
+            raise
         except ValueError:
             # A native client may reconnect once after an unknown SSE error code.
             # Refuse that reconnect before another paid request and retain the
@@ -312,6 +315,8 @@ class ResponsesGateway(Gateway):
             stream=True,
             max_output_tokens=max_tokens,
         )
+        if "temperature" in self.config["llm"]:
+            body["temperature"] = self.config["llm"]["temperature"]
         if max_tokens is None:
             del body["max_output_tokens"]
         body["reasoning"] = dict(reasoning)
@@ -334,12 +339,12 @@ class ResponsesGateway(Gateway):
             ),
         )
         with self.lock:
-            if self.closing:
-                raise ValueError("Gateway closing")
+            self.check_quota()
             if self.config.get("role"):
                 record["role"] = self.config["role"]
             if self.config.get("debug_llm_io"):
                 record["debug_request"] = body
+            self.annotate_role(record)
             self.audit["records"].append(record)
             self.idle.clear()
             self.save()
@@ -358,7 +363,11 @@ class ResponsesGateway(Gateway):
             # Settlement classifies the still pending receipt as unknown usage.
             return 502, b'{"error":{"message":"Responses gateway stopped"}}'
         except Exception as exc:
-            record.update(error="Responses transport/protocol failure", error_type=type(exc).__name__)
+            record.update(
+                error="Responses transport/protocol failure",
+                error_type=type(exc).__name__,
+                error_kind="timeout" if isinstance(exc, (TimeoutError, APITimeoutError)) else "transport",
+            )
             return 502, b'{"error":{"message":"Responses gateway failed"}}'
         finally:
             with self.lock:

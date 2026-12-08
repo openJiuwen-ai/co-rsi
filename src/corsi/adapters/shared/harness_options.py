@@ -6,6 +6,7 @@ from pathlib import Path
 
 from corsi.agents.registry import harness, resolve
 from corsi.substrate.configuration import text
+from corsi.substrate.sandbox.options import BROKER_OPTIONS, broker_options
 
 
 def normalize_native(config, base_dir):
@@ -19,10 +20,14 @@ def normalize_native(config, base_dir):
     paths = ("source_dir", "python_executable", "environment")
     if backend == "jiuwenswarm" and worker_execution == "broker" and any(config.get(key) is not None for key in paths):
         raise ValueError("JiuwenSwarm Broker Worker uses its Task image, not host backend paths")
-    shared_keys = ("backend", "worker_execution", *paths)
+    shared_keys = ("backend", "worker_execution", *paths, *BROKER_OPTIONS)
     backend_options = {key: value for key, value in config.items() if key not in shared_keys}
     result = resolve(selected.normalize)(backend_options, base_dir=base_dir)
     result.update(backend=backend, **{key: config.get(key) for key in paths})
+    managed = broker_options(config)
+    if managed and not result.get("container_image"):
+        raise ValueError("Broker resource and model options require a container image")
+    result.update(managed)
     if worker_execution is not None:
         if worker_execution == "broker" and not result.get("container_image"):
             raise ValueError("JiuwenSwarm Broker Worker requires a container_image")

@@ -49,6 +49,7 @@ class Context:
     turn: int = 0
     state: dict = field(default_factory=dict)
     tool_history: list = field(default_factory=list)
+    role_calls: dict = field(default_factory=dict)
 
     @property
     def identity(self):
@@ -211,7 +212,8 @@ class LiteAgent(BaseAgent):
                 schemas = [{"type": "function", "function": tool.schema} for tool in allowed_tools]
                 inputs.tools = [ToolInfo(**tool.schema) for tool in allowed.values()] or None
                 ctx.trace.event("model_turn", **ctx.identity, turn=ctx.turn)
-                inputs.response = await ctx.model_call(
+                model = ctx.role_calls.get(ctx.agent_id, ctx.model_call)
+                inputs.response = await model(
                     messages,
                     tools=schemas or None,
                 )
@@ -315,12 +317,17 @@ async def run(
     editable_paths=None,
     conversation_history=None,
     session_id=None,
+    worker_history_deadline=None,
 ):
     resources = workspace.load(workspace_dir)
     if enable_file_tools:
         from corsi.agents.liteagent.resources.tools.files import attach
 
         attach(resources, Path(working_dir), editable_paths=editable_paths)
+    if worker_history_deadline is not None:
+        from corsi.agents.liteagent.runtime.history_tool import attach_history
+
+        attach_history(resources, worker_history_deadline)
     history = conversation_history or []
     if conversation_history is not None and any(
         not isinstance(row, dict)
@@ -342,6 +349,10 @@ async def run(
         max_turns,
         TurnBudget(max_turns),
     )
+    ctx.role_calls = {
+        role: model_call(dict(llm_config, base_url=address))
+        for role, address in llm_config.get("role_addresses", {}).items()
+    }
     if session_id:
         trace.event("session", session_id=session_id)
     instance = LiteAgent(AgentCard(id="liteagent", name="liteagent"))

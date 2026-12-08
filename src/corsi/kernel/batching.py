@@ -3,13 +3,14 @@
 
 from corsi.contracts.validation import InvalidEvaluationResult, InvalidOperatorOutput
 from corsi.kernel.execution.supervisor import ExecutionFailed, decode, encode
+from corsi.kernel.scheduling import ExecutionRequest
 from corsi.substrate.metering.llm_meter import BudgetExhausted
 from corsi.substrate.storage.snapshot_store import ScopeViolation
 
 FAILURES = (ExecutionFailed, InvalidOperatorOutput, InvalidEvaluationResult, ScopeViolation)
 
 
-def _policy(kernel, key, spec, method, args, validate):
+def policy_steps(kernel, key, spec, method, args, validate):
     saved = kernel.journal.get(key)
     if saved is not None:
         validate(saved)
@@ -25,14 +26,9 @@ def _policy(kernel, key, spec, method, args, validate):
     if result is None:
         result = kernel.executor.recover(execution_id)
         if result is None:
-            result = kernel.executor.execute(
-                execution_id,
-                spec,
-                method,
-                decode(arguments["args"]),
-                timeout=kernel.config["stage_timeout"],
-                deadline=kernel.deadline,
-                cancelled=kernel.cancelled,
+            result = yield ExecutionRequest(
+                (execution_id, spec, method, decode(arguments["args"])),
+                dict(timeout=kernel.config["stage_timeout"], deadline=kernel.deadline, cancelled=kernel.cancelled),
             )
         result = kernel.journal.put(f"{key}:execution", result)
     if result["status"] != "completed":

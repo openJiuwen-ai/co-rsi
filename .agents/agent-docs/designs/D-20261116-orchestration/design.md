@@ -8,6 +8,7 @@ modules:
 - orchestration
 files:
 - src/corsi/orchestration/runtime.py
+- src/corsi/orchestration/search.py
 - src/corsi/orchestration/operators.py
 - library/common/orchestrators/default.py
 - library/common/orchestrators/composite.py
@@ -66,6 +67,7 @@ Orchestrator 安排演进步骤，Operator 执行阶段策略，框架通过受�
 ```text
 .
 ├── src/corsi/orchestration/runtime.py
+├── src/corsi/orchestration/search.py
 ├── src/corsi/orchestration/operators.py
 ├── library/common/orchestrators/default.py
 ├── library/common/orchestrators/tree_exploration.py
@@ -89,6 +91,18 @@ Recipe 指定算法入口与阶段绑定。Registry 按阶段解释短名，也�
 默认策略以同一 Gate 主指标选择父本和比较候选，语法 Filter 先拦截结构错误，再支付正式评估成本。训练采样由 Rollout 声明，按案例可选全量、轮内批次或 EpochBatchSampler。文本 patch、Native Worker、Agentic 或连续会话是 Optimize 的不同实现，均通过同一候选工作区交付。
 
 以 SearchQA 默认演进为例，Select 取得父本，Rollout 选择 Train 批次，Diagnose 据反馈定位问题，Optimize 编辑小范围文件。Filter 通过后编排请求 Gate 报告。某题判分重试读取原 Target 输出；进程随后中断时，编排以原 key 重进，用已提交的候选、筛选结果及评估继续，Gate 决策由框架保存后候选进入可选集合。 [案例配方](../../../../examples/searchqa_harness/searchqa.yaml) · [默认编排](../../../../library/common/orchestrators/default.py) · [评估](../D-20261105-evaluation/design.md) · [恢复](../D-20261105-kernel-runtime/design.md)
+
+### 按完成交付的搜索
+
+`runtime.search` 以算法指定的名称打开决策流。根请求、完成交付和编号决策保存在现有运行 Journal 中。交付记录引用执行或评测已经提交的结果，按调度器观察到的顺序保存逻辑键。算法在收到完成集合后计算新状态，可以用决策序号下的稳定子键调用既有受管算子。
+
+一次决策同时提交已消费键、算法状态、后继请求和已放弃的键。提交后才准许后继进入调度。在恢复期间，编排层按决策顺序重建待处理集合，执行层按原身份核对物理调用。如果最近的交付尚未形成决策，编排层重放已记录的完成集合。已放弃工作的迟到结果仍通过原执行和评测路径归档、计量，决策流从待处理集合中移除这些键。
+
+### 候选来源与正式选用
+
+候选生成沿用 Optimize 的单一编辑基线。编排器登记实际采用的来源尝试，并用独立引用登记参考过的 Train 评测。相同快照内容可以出现在不同生成记录中。ArtifactGroup 合成记录关联实际应用的角色生成，角色仍各自保留通过 Gate 的评测引用。顶层编排可提交算法裁决，内核以已提交的 Optimize 对齐候选，并按冻结任务、计划与逐项事实核对评测。搜索关系保存在尝试终态，最终搜索选版单独引用其依据。重放比较已冻结的裁决，恢复按原调用键复用 Optimize 和评测。
+
+运行时从冻结任务和评分配置构造正式比较条件，查验已归档报告和逐项聚合。默认选优只使用满足完整 Validation 条件的报告。ArtifactGroup 由冻结轮计划给出座次任务，OPRO 使用完整 Train。剪枝、组装和扩展规则继续由算法维护。
 
 ## 原生方法与交付
 

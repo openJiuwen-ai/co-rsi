@@ -77,6 +77,7 @@ class LiteAgentWorker:
         broker_owned=False,
         on_event=None,
         scoped_edits=False,
+        worker_history=False,
     ):
         validate_execution_options(llm_config, max_turns, timeout)
         require_chat_completions(llm_config)
@@ -94,6 +95,7 @@ class LiteAgentWorker:
         self.max_calls = max_calls
         self.upstream_stream = upstream_stream
         self.on_event = on_event
+        self.worker_history = worker_history
 
     def _secrets(self):
         return [self.llm_config.get("api_key"), self.llm_config.get("base_url")]
@@ -158,6 +160,7 @@ class LiteAgentWorker:
                         timeout=self.timeout,
                         max_calls=self.max_calls,
                         upstream_stream=self.upstream_stream,
+                        worker_history=self.worker_history,
                         editable_paths=record.get("editable_rules", record.get("editable_paths")),
                     ),
                     system_prompt_append=_instructions(editing=stage is not None),
@@ -229,6 +232,8 @@ async def run_container_worker(payload, question, working, on_event):
     operation = payload["worker_operation"]
     if operation not in ("ask", "edit"):
         raise ValueError("Unsupported LiteAgent Worker operation")
+    if payload.get("worker_history") and operation != "edit":
+        raise ValueError("Worker history requires an edit")
     worker = LiteAgentWorker(
         payload["config"],
         max_turns=payload["max_turns"],
@@ -237,6 +242,7 @@ async def run_container_worker(payload, question, working, on_event):
         isolated=True,
         broker_owned=True,
         on_event=on_event,
+        worker_history=payload.get("worker_history", False),
     )
     record = worker.new_record(operation)
     if operation == "edit":

@@ -28,7 +28,7 @@ def construct(spec):
     return instance
 
 
-def plan_dispatch(kernel, requests):
+def plan_dispatch_steps(kernel, requests):
     """Optional Benchmark-owned batch assignment; the kernel only schedules waves.
 
     Plans are journaled before target execution, so recovery never reassigns an
@@ -37,7 +37,7 @@ def plan_dispatch(kernel, requests):
     import hashlib
     import json
 
-    from corsi.kernel.batching import _policy
+    from corsi.kernel.batching import policy_steps
     from corsi.kernel.execution.supervisor import encode
 
     cls = importlib.import_module(kernel.benchmark["module"])
@@ -59,7 +59,31 @@ def plan_dispatch(kernel, requests):
             if any(type(assignment.get(key)) is not int or assignment[key] < 0 for key in ("wave", "phase")):
                 raise ValueError(error)
 
-    return _policy(kernel, key, kernel.benchmark, "plan_evaluations", [requests], validate)
+    return (yield from policy_steps(kernel, key, kernel.benchmark, "plan_evaluations", [requests], validate))
+
+
+def plan_dispatch(kernel, requests):
+    with contextlib.closing(plan_dispatch_steps(kernel, requests)) as steps:
+        try:
+            request = next(steps)
+            steps.send(kernel.executor.execute(*request.args, **request.kwargs))
+        except StopIteration as completed:
+            return completed.value
+    raise RuntimeError("Dispatch policy yielded more than one execution")
+
+
+def evaluation_waves(requests, assignments):
+    """Yield indexed evaluation requests in Benchmark dispatch order."""
+    rows = [{key: value for key, value in request.items() if key != "dispatch_group"} for request in requests]
+    if assignments is None:
+        yield list(enumerate(rows))
+        return
+    groups = {}
+    for index, (row, hint) in enumerate(zip(rows, assignments, strict=True)):
+        row["evaluation_dispatch"] = hint
+        groups.setdefault((hint["wave"], hint["phase"]), []).append((index, row))
+    for _, group in sorted(groups.items()):
+        yield group
 
 
 def recipe_bindings(config, prepared, directory, run_id, root_id):
@@ -91,7 +115,8 @@ class ManagedEvaluation:
     @contextlib.contextmanager
     def bind_snapshot(self, snapshot_id: str, split: str):
         binder = getattr(self.target, "bind_snapshot", None)
-        if not callable(binder):
+        # Cancelled recovery only reads receipts for previously started episodes.
+        if self.cancelled() or not callable(binder):
             yield
             return
         with binder(snapshot_id, split) as session_info:
@@ -117,6 +142,11 @@ class ManagedEvaluation:
                 and (result.get("execution") or {}).get("termination_reason") == "timeout"
             )
             facts = dict(result.get("facts") or {})
+            for imported in result.get("sandbox_artifacts", ()):
+                refs = facts.setdefault("artifacts", [])
+                refs.extend(ref for ref in imported["references"] if ref not in refs)
+                if "execution_artifacts" not in facts or not imported["manifest"]["complete"]:
+                    facts["execution_artifacts"] = imported["manifest"]
             audits = result.get("sandbox_audits") or []
             broker_interrupted = False
             if audits:
@@ -199,7 +229,8 @@ class ManagedEvaluation:
         from corsi.kernel.scheduling import ExecutionRequest
 
         args = [snapshot_id, task] if stage == "execute" else [task, output]
-        spec = self.target_spec if stage == "execute" else self.benchmark_spec
+        active_target_spec = self._bound_session_spec or self.target_spec
+        spec = active_target_spec if stage == "execute" else self.benchmark_spec
         result = yield ExecutionRequest(
             (
                 execution_id,

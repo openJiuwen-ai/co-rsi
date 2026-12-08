@@ -412,7 +412,7 @@ def execute(
                     environment = broker_environment
                 else:
                     with stage(root, "broker"):
-                        runtime.enter_context(broker_environment(checked.config))
+                        runtime.enter_context(broker_environment(checked.execution_config))
             if not evaluate_only:
                 from corsi.run.native_methods import preflight
 

@@ -1,6 +1,7 @@
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Managed execution, durable facts and POSIX ownership for evolution."""
 
+import contextlib
 import copy
 import dataclasses
 import hashlib
@@ -37,7 +38,7 @@ from corsi.kernel.execution.supervisor import (
 )
 from corsi.kernel.execution.worker_model import collect_usage
 from corsi.kernel.state.journal import Journal
-from corsi.substrate.evaluation.evaluation_records import EvaluationRecorder
+from corsi.substrate.evaluation.evaluation_records import EvaluationRecorder, manual_evaluation_key
 from corsi.substrate.evaluation.evaluator import Evaluator, operator_feedback
 from corsi.substrate.metering.llm_meter import BudgetExhausted, UsageMeter, UsageRecorder
 from corsi.substrate.storage._archive_storage import artifact_digest
@@ -47,12 +48,20 @@ from corsi.substrate.storage.scope_guard import ScopeGuard
 from corsi.substrate.storage.snapshot_store import CandidateDirectory, ScopeViolation
 from corsi.substrate.telemetry.runtime_logging import emit, logged_run
 
-from .scheduling import ExecutionRequest
+from .scheduling import CallBatch, ExecutionRequest
 
 _TRAIN_RECOVERY_SOURCE = re.compile(r"(attempt-(?:0|[1-9][0-9]*)):train")
 _TRAIN_RECOVERY_DESTINATION = re.compile(r"attempt-(?:0|[1-9][0-9]*):train:recovery:[1-9][0-9]*")
 _AHE_VALIDATION_SOURCE = re.compile(r"ahe:validation:(root|[a-f0-9]{64})")
 _AHE_VALIDATION_DESTINATION = re.compile(r"ahe:validation:(?:root|[a-f0-9]{64}):recovery:[1-9][0-9]*")
+
+
+def _require_evaluation_facility(report):
+    if any(
+        item.get("failure_kind") in ("configuration", "facility") or any(call.get("fatal") for call in item["calls"])
+        for item in report["items"]
+    ):
+        raise RuntimeError(f"Shared evaluation facility failed: {report['evaluation_id']}")
 
 
 def operator_class(spec):
@@ -377,6 +386,22 @@ class Kernel:
                     experiences=args[-1].experiences,
                     config=binding["config"],
                 )
+        if stage == "optimize" and self.operators[role].get("config", {}).get("history_enabled", False):
+            from corsi.kernel.state.history import HistoryService
+
+            boundary_key = f"{key}:history-boundary"
+            boundary = self.journal.get(boundary_key)
+            if boundary is None:
+                records = self.archive.history()
+                boundary = self.journal.put(boundary_key, {"sequence": records[-1]["sequence"] if records else 0})
+            history_service = HistoryService(
+                self,
+                parent_id=parent.snapshot_id,
+                config=self.operators[role]["config"],
+                train_feedback_only=True,
+                snapshot_scope=effective_scope_guard,
+                through_sequence=boundary["sequence"],
+            )
         effective_timeout = (
             self.config.get("stage_overrides", {}).get(stage, {}).get("timeout", self.config["stage_timeout"])
         )
@@ -415,6 +440,8 @@ class Kernel:
             workspace = None
             fresh = started is None
             if fresh:
+                if self.coordinator.cancellation_requested():
+                    raise BudgetExhausted("cancelled")
                 if stage_deadline is None:
                     raise ExecutionUncertain("Stage start time cannot be established")
                 if time.time() >= stage_deadline:
@@ -534,7 +561,7 @@ class Kernel:
                     raise BudgetExhausted("budget_exhausted")
                 if result.get("fatal"):
                     raise RuntimeError(result["reason"])
-                if result.get("cancelled") or self._stop():
+                if result.get("cancelled") or self.coordinator.cancellation_requested() or self._stop():
                     raise BudgetExhausted(self._stop() or "cancelled")
                 can_retry = result.get("retryable") and self._can_retry_stage(role)
                 if can_retry and "timeout" not in (result.get("status"), result.get("reason")):
@@ -794,7 +821,8 @@ class Kernel:
             **options,
         )
         limit = options.get("parallelism") or decode(self.config["evaluation_options"]).get("parallelism", 1)
-        return self._drive_evaluations([request], limit)[0]
+        with self.coordinator.logical_call("evaluation", evaluation_id):
+            return self._drive_evaluations([request], limit)[0]
 
     def evaluate_many(self, requests, *, parallelism):
         """Drive a group of managed evaluations under the requested parallelism."""
@@ -816,25 +844,57 @@ class Kernel:
             or parallelism > min(self.coordinator.call_limit, self.coordinator.execution_limit)
         ):
             raise ValueError("Shared rollout parallelism exceeds managed capacity")
-        return self._drive_evaluations(requests, parallelism)
+        with contextlib.ExitStack() as stack:
+            for evaluation_id in ids:
+                stack.enter_context(self.coordinator.logical_call("evaluation", evaluation_id))
+            return self._drive_evaluations(requests, parallelism)
 
     def _drive_evaluations(self, requests, limit):
-        from corsi.kernel.evaluation.managed import plan_dispatch
+        from corsi.kernel.evaluation.managed import evaluation_waves, plan_dispatch
 
+        reports = [None] * len(requests)
         assignments = plan_dispatch(self, requests) if requests else None
-        if assignments is None:
-            rows = [{k: v for k, v in request.items() if k != "dispatch_group"} for request in requests]
-            return self._drive_evaluation_wave(rows, limit)
-        groups, reports = {}, [None] * len(requests)
-        for index, (request, hint) in enumerate(zip(requests, assignments, strict=True)):
-            row = {k: v for k, v in request.items() if k != "dispatch_group"}
-            row["evaluation_dispatch"] = hint
-            groups.setdefault((hint["wave"], hint["phase"]), []).append((index, row))
-        for _, group in sorted(groups.items()):
-            result = self._drive_evaluation_wave([r for _, r in group], limit)
+        for group in evaluation_waves(requests, assignments):
+            result = self._drive_evaluation_wave([row for _, row in group], limit)
             for (index, _), report in zip(group, result, strict=True):
                 reports[index] = report
         return reports
+
+    def submitted_evaluation_steps(self, evaluation_id, snapshot_id, split, attempt, task_ids, **options):
+        request = dict(
+            evaluation_id=evaluation_id,
+            snapshot_id=snapshot_id,
+            split=split,
+            attempt=attempt,
+            task_ids=task_ids,
+            **options,
+        )
+        with self.coordinator.logical_call("evaluation", evaluation_id):
+            return (yield from self._submitted_evaluation(request))
+
+    def _submitted_evaluation(self, request):
+        from corsi.kernel.evaluation.managed import evaluation_waves, plan_dispatch_steps
+
+        limit = request.get("parallelism") or decode(self.config["evaluation_options"]).get("parallelism", 1)
+        try:
+            assignments = yield from plan_dispatch_steps(self, [request])
+        except ExecutionFailed as error:
+            if error.result.get("cancelled"):
+                raise BudgetExhausted("cancelled") from error
+            raise
+        groups = evaluation_waves([request], assignments)
+        ((_, row),) = next(groups)
+        with contextlib.closing(self._evaluation_report_steps(**row, _cooperative=True)) as steps:
+            try:
+                batch = next(steps)
+            except StopIteration as completed:
+                return completed.value
+            items = yield CallBatch(batch, limit)
+            try:
+                steps.send(items)
+            except StopIteration as completed:
+                return completed.value
+            raise RuntimeError("Evaluation yielded more than one item batch")
 
     def _drive_evaluation_wave(self, requests, limit):
         from corsi.substrate.storage.run_events import event_context
@@ -843,7 +903,7 @@ class Kernel:
         shared_stop = [False]
         try:
             for index, request in enumerate(requests):
-                steps = self._evaluation_steps(**request, _shared_stop=shared_stop)
+                steps = self._evaluation_report_steps(**request, _shared_stop=shared_stop)
                 generators.append(steps)
                 try:
                     batch = next(steps)
@@ -871,7 +931,55 @@ class Kernel:
             for steps in generators:
                 steps.close()
 
-    def _evaluation_steps(
+    def _evaluation_evaluator(
+        self,
+        *,
+        invocation=None,
+        tasks_override=None,
+        evaluation_dispatch=None,
+        cancelled=lambda: False,
+    ):
+        from corsi.kernel.evaluation.managed import ManagedEvaluation
+
+        benchmark = self.benchmark
+        if evaluation_dispatch is not None:
+            benchmark = dict(
+                benchmark,
+                runtime=dict(benchmark["runtime"], evaluation_dispatch=evaluation_dispatch),
+            )
+        calls = ManagedEvaluation(self.executor, self.target, benchmark, cancelled)
+
+        def parallel_items(factories, *, limit):
+            from corsi.substrate.storage.run_events import event_context
+
+            context = dict(event_context.get())
+            return self.coordinator.run_calls(factories, limit=limit, contexts=[context for _ in factories])
+
+        return Evaluator(
+            self.tasks if tasks_override is None else tasks_override,
+            calls.target,
+            calls.benchmark,
+            EvaluationRecorder(self.archive, invocation=invocation),
+            prepared=benchmark["prepared"],
+            primary_metric=self.config["primary_metric"],
+            usage_meter=self.meter,
+            call_runner=calls,
+            parallel_runner=parallel_items,
+        )
+
+    def formal_evaluation_conditions(self, split, *, task_ids=None, tasks_override=None):
+        """Build the frozen scoring conditions without dispatching an evaluation."""
+        options = decode(self.config["evaluation_options"])
+        evaluator = self._evaluation_evaluator(tasks_override=tasks_override)
+        condition_keys = ("repetitions", "seed", "execution_timeout", "grading_timeout")
+        return evaluator.conditions(
+            split,
+            task_ids=task_ids,
+            include_execution_inputs=tasks_override is not None,
+            **{key: options[key] for key in condition_keys if key in options},
+        )
+
+    def _evaluation_report_steps(
         self,
         evaluation_id,
         snapshot_id,
@@ -887,15 +995,15 @@ class Kernel:
         evaluation_dispatch=None,
         accept_completed_on_stop=False,
         recover_from=None,
+        _cooperative=False,
     ):
         from corsi.checkpoint.state import report_for
-        from corsi.kernel.evaluation.managed import ManagedEvaluation
 
         if _TRAIN_RECOVERY_DESTINATION.fullmatch(evaluation_id):
             raise ValueError("Evaluation ID is reserved for managed Train recovery")
         if _AHE_VALIDATION_DESTINATION.fullmatch(evaluation_id):
             raise ValueError("Evaluation ID is reserved for AHE Validation recovery")
-        key = "manual-evaluation:" + hashlib.sha256(evaluation_id.encode()).hexdigest()
+        key = manual_evaluation_key(evaluation_id)
         if invocation != "manual" and self.journal.get(key) is not None:
             raise ValueError("Evaluation ID belongs to an explicit evaluation")
         if recover_from is not None:
@@ -924,32 +1032,15 @@ class Kernel:
                 evaluation_id, recover_from = binding["destination"], evaluation_id
 
         def cancelled():
-            return self.cancelled() or bool(_shared_stop and _shared_stop[0])
-
-        benchmark = self.benchmark
-        if evaluation_dispatch is not None:
-            benchmark = dict(
-                benchmark,
-                runtime=dict(benchmark["runtime"], evaluation_dispatch=evaluation_dispatch),
+            return (
+                self.cancelled() or self.coordinator.cancellation_requested() or bool(_shared_stop and _shared_stop[0])
             )
-        calls = ManagedEvaluation(self.executor, self.target, benchmark, cancelled)
 
-        def parallel_items(factories, *, limit):
-            from corsi.substrate.storage.run_events import event_context
-
-            context = dict(event_context.get())
-            return self.coordinator.run_calls(factories, limit=limit, contexts=[context for _ in factories])
-
-        evaluator = Evaluator(
-            self.tasks if tasks_override is None else tasks_override,
-            calls.target,
-            calls.benchmark,
-            EvaluationRecorder(self.archive, invocation=invocation),
-            prepared=benchmark["prepared"],
-            primary_metric=self.config["primary_metric"],
-            usage_meter=self.meter,
-            call_runner=calls,
-            parallel_runner=parallel_items,
+        evaluator = self._evaluation_evaluator(
+            invocation=invocation,
+            tasks_override=tasks_override,
+            evaluation_dispatch=evaluation_dispatch,
+            cancelled=cancelled,
         )
         if _shared_stop is not None:
 
@@ -979,6 +1070,7 @@ class Kernel:
                 task_ids,
             )
             if inherited is not None:
+                _require_evaluation_facility(inherited)
                 return inherited
         report = yield from evaluator.iterate(
             run_id=self.archive.run_id,
@@ -990,12 +1082,10 @@ class Kernel:
             include_execution_inputs=tasks_override is not None,
             run_deadline=deadline if deadline is not None else self.deadline,
             cancelled=cancelled,
+            _cooperative=_cooperative,
             **options,
         )
-        if any(item.get("failure_kind") in ("configuration", "facility") for item in report["items"]) or any(
-            call.get("fatal") for item in report["items"] for call in item["calls"]
-        ):
-            raise RuntimeError(f"Shared evaluation facility failed: {evaluation_id}")
+        _require_evaluation_facility(report)
         if split == "val" and recover_from is not None and not report["complete"]:
             raise RuntimeError(f"AHE Validation recovery is incomplete: {evaluation_id}")
         if attempt is not None and not (accept_completed_on_stop and report["complete"]):
@@ -1075,7 +1165,12 @@ class Kernel:
         self.snapshots.save(root)
         if self.trainer is not None:
             self._ensure_model_catalog_seed(root)
-        return self.orchestrator.run(runtime, root.snapshot_id)
+        try:
+            result = self.orchestrator.run(runtime, root.snapshot_id)
+            self.coordinator.require_idle()
+            return result
+        finally:
+            self.coordinator.close()
 
     def _prepare_train_recovery(self, request):
         from library.common.orchestrators.default import DefaultOrchestrator
@@ -1316,7 +1411,7 @@ class Kernel:
         final = self.journal.get("run:finished")
         if split == "test" and (final is None or snapshot_id not in final["versions"]):
             raise ValueError("Select a final eligible version after evolution finishes")
-        key = "manual-evaluation:" + hashlib.sha256(evaluation_id.encode()).hexdigest()
+        key = manual_evaluation_key(evaluation_id)
         request = dict(evaluation_id=evaluation_id, snapshot_id=snapshot_id, split=split)
         previous = self.journal.get(key)
         if previous is not None and previous != request:
@@ -1332,6 +1427,7 @@ class Kernel:
         recorder = EvaluationRecorder(self.archive, invocation="manual")
         facts = recorder.load(evaluation_id)
         if facts and facts[-1]["kind"] == "report":
+            _require_evaluation_facility(facts[-1]["report"])
             emit("evaluation_reused", evaluation_id=evaluation_id)
             return facts[-1]["report"]
         initialized = self.journal.get("run")
@@ -1432,26 +1528,14 @@ class Kernel:
         return self._versions(versions)
 
     def _versions(self, versions):
-        from corsi.kernel.evaluation.facts import task_scores
+        from corsi.kernel.evaluation.facts import task_scores, validation_report
 
         metric = self.config["primary_metric"]
+        conditions = self.formal_evaluation_conditions("val") if metric is not None else None
         results = []
         for order, snapshot_id in enumerate(versions):
-            score = None
-            if metric is not None:
-                records = self.archive.query(purpose="val", snapshot=self._ref(snapshot_id))
-                reports = []
-                for row in records:
-                    event = row["event"]
-                    metadata = event.get("metadata", {})
-                    if metadata.get("complete") and metadata.get("invocation") != "manual":
-                        reports.append(event)
-                if not reports or metric not in reports[-1]["metrics"]:
-                    raise ValueError("Eligible version lacks a formal primary metric")
-                score = reports[-1]["metrics"][metric]
-            report = None
-            if metric is not None:
-                report = EvaluationRecorder(self.archive).load(reports[-1]["evaluation_id"])[-1]["report"]
+            report = None if metric is None else validation_report(self, snapshot_id, conditions=conditions)
+            score = report["metrics"][metric] if report is not None else None
             results.append(
                 VersionSummary(
                     snapshot_id,
@@ -1673,6 +1757,7 @@ class Kernel:
         return self._finish_selected(reason, versions, selected, **extra)
 
     def _finish_selected(self, reason, versions, selected, **extra):
+        self.coordinator.require_idle()
         return self.journal.put(
             "run:finished",
             dict(

@@ -173,6 +173,11 @@ def test_real_archive_reports_and_acceptance_share_the_commit_marker(tmp_path):
     assert archive.accepted_versions() == [ref(child)]
     assert public["evolution_tree"]["nodes"][1]["parent_snapshot_id"] == root.snapshot_id
     assert public["evolution_tree"]["nodes"][1]["eligible"]
+    assert public["evolution_tree"]["nodes"][1]["generation"] == dict(
+        edit_base=ref(root), additional_sources=[], reference_evaluations=[]
+    )
+    assert public["evolution_tree"]["nodes"][1]["decision_evaluations"] == evaluations
+    assert "generation" not in archive.get("candidate")["event"]
     assert [(item["evaluation_id"], item["valid"]) for item in public["evaluations"]] == [
         ("v0", 2),
         ("v1", 2),

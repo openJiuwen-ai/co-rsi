@@ -163,7 +163,7 @@ def _open_run(
             )
             try:
                 if not resume and execution_environment is not None:
-                    log_stack.enter_context(execution_environment(checked.config))
+                    log_stack.enter_context(execution_environment(checked.execution_config))
                 yield prepared
             finally:
                 prepared.close()

@@ -32,6 +32,7 @@ from corsi.contracts.evaluation import validate_comparable as validate_comparabl
 from corsi.substrate.metering.llm_meter import BudgetExhausted, CallContext
 from corsi.substrate.preparation import execution_artifact_references
 from corsi.substrate.process.supervision import ExecutionUncertain as ExecutionUncertain
+from corsi.substrate.sandbox.audit import valid_role_usage
 from corsi.substrate.storage._archive_storage import artifact_digest
 from corsi.substrate.telemetry.runtime_logging import emit
 
@@ -110,6 +111,7 @@ def _billing_receipt(value):
         "granularity": lambda field: field in ("aggregate", "detail"),
         "call_count": lambda field: field is None or (type(field) is int and field >= 0),
         "usage": lambda field: field is None or isinstance(field, dict),
+        "role_usage": valid_role_usage,
         "normalization": lambda field: (
             field is None
             or (
@@ -192,6 +194,9 @@ def _execution_result(result, task, snapshot_id, target, *, spec=None):
         payload=payload,
         artifacts=result.get("artifacts", []),
     )
+    manifest = result.get("execution_artifacts")
+    if _incomplete_execution_manifest(manifest):
+        raise AdapterError("Required execution evidence is incomplete", fatal=True, facts=result)
     if "result_artifacts" in result:
         scoring["result_artifacts"] = execution_artifact_references(result)
     if "answer" in result:
@@ -206,6 +211,10 @@ def _execution_result(result, task, snapshot_id, target, *, spec=None):
         elif "answer" not in scoring or "git_patch" in named:
             raise ValueError("Target requires a text result")
     return scoring
+
+
+def _incomplete_execution_manifest(manifest):
+    return manifest is not None and (not isinstance(manifest, dict) or manifest.get("complete") is not True)
 
 
 def _validate_execution_artifacts(directory, references):
@@ -243,6 +252,8 @@ def operator_feedback(report: dict) -> dict | None:
             if item.get("failed_stage") == "grade":
                 item["reason"] = "Grading failed; private grading diagnostics withheld"
             item["calls"] = [call for call in item["calls"] if call["stage"] == "execute"]
+            if isinstance(item.get("public_feedback"), dict):
+                item["public_feedback"].pop("execution_artifacts", None)
         return feedback
     visible = {
         key: copy.deepcopy(report[key])
@@ -474,6 +485,7 @@ class Evaluator:
         include_execution_inputs=False,
         recover_from: str | None = None,
         cancelled=lambda: False,
+        _cooperative=False,
     ):
         """Schedule an evaluation, optionally reusing committed grades for a continuing run."""
         from corsi.compatibility import SPLITS
@@ -482,9 +494,9 @@ class Evaluator:
         recovery = recovery if recovery is not None else Recovery()
         if type(parallelism) is not int or parallelism < 1:
             raise ValueError("Evaluation parallelism must be a positive integer")
-        if parallelism > 1 and (self.parallel_runner is None or not hasattr(self.call_runner, "iterate")):
+        self._parallel_mode = parallelism > 1 or _cooperative
+        if self._parallel_mode and (self.parallel_runner is None or not hasattr(self.call_runner, "iterate")):
             raise ValueError("Parallel evaluation requires a managed cooperative runner")
-        self._parallel_mode = parallelism > 1
         tasks = self._conditions_tasks(split, task_ids)
         execution_timeout = self.target.execution_timeout if execution_timeout is None else execution_timeout
         grading_timeout = self.grading_timeout if grading_timeout is None else grading_timeout
@@ -710,6 +722,7 @@ class Evaluator:
             not_started=statuses.count("not_started"),
             complete=(
                 bool(items)
+                and not any(item.get("evidence_incomplete") for item in items)
                 and (not conditions.get("require_all_graded", False) or graded_count == len(items))
                 and (
                     not conditions.get("require_all_attempted", False)
@@ -868,6 +881,23 @@ class Evaluator:
                         raise ValueError("Grading requires a TaskScore with scores and artifact references")
                     if "public_feedback" in result and not isinstance(result["public_feedback"], dict):
                         raise ValueError("Public grading feedback must be an explicit object")
+                    feedback = result.get("public_feedback", {})
+                    if "execution_artifacts" in feedback:
+                        publications = feedback.pop("execution_artifacts")
+                        if task.split == "train":
+                            if not isinstance(publications, dict) or any(
+                                not name.strip() or not isinstance(content, str)
+                                for name, content in publications.items()
+                            ):
+                                raise ValueError("Public execution evidence must map names to text")
+                            from corsi.substrate.telemetry.log_redaction import redact_text, secrets_from
+
+                            secrets = secrets_from()
+                            feedback["execution_artifacts"] = {
+                                name: redact_text(content, secrets)
+                                for name, content in publications.items()
+                                if redact_text(name, secrets) == name
+                            }
                     if "token_usage" in result:
                         billing, valid_billing = _billing_receipt(result["token_usage"])
                         if not valid_billing or not isinstance(result["token_usage"], dict):
@@ -968,6 +998,7 @@ class Evaluator:
                     normalization=report_usage.get("normalization"),
                     complete=report_usage.get("complete", True) is True,
                     metering=metering,
+                    **({"role_usage": report_usage["role_usage"]} if report_usage.get("role_usage") else {}),
                 )
             if failure is None:
                 if stage == "execute":
@@ -986,8 +1017,13 @@ class Evaluator:
                 return False
             terminal_failure = failure.cancelled or failure.fatal
             if terminal_failure or not failure.retryable or retries >= recovery.max_retries:
+                manifest = failure.facts.get("execution_artifacts")
+                if stage == "execute" and _incomplete_execution_manifest(manifest):
+                    item["evidence_incomplete"] = True
                 if stage == "grade" and isinstance(failure.facts.get("public_feedback"), dict):
-                    item["public_feedback"] = _json(failure.facts["public_feedback"])
+                    feedback = _json(failure.facts["public_feedback"])
+                    feedback.pop("execution_artifacts", None)
+                    item["public_feedback"] = feedback
                 item.update(
                     status="cancelled" if failure.cancelled else "error",
                     reason=str(failure),

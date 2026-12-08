@@ -5,18 +5,44 @@ Run this trusted service inside a Linux container. Its clients use HTTP on all
 host platforms; only this service is permitted to mount the Docker socket.
 """
 
+import base64
 import hashlib
 import hmac
 import json
 import math
 import os
+import shutil
 import threading
 import time
 from pathlib import Path, PurePosixPath
 from urllib.parse import quote, urlencode
 
 from .docker_api import DockerAPI, DockerError
-from .payload import audit_from_logs, decode_files, pack_files, relative_path, unpack_files
+from .execution_artifacts import collect, start_log_capture
+from .options import (
+    RESOURCE_DEFAULTS,
+    broker_options,
+    deployment_artifact_limit,
+    deployment_resources,
+    docker_resources,
+    effective_artifact_limit,
+    effective_resources,
+    resource_options,
+)
+from .payload import (
+    ARTIFACT_CHUNK,
+    ARTIFACT_LIMIT,
+    ARTIFACT_LIMIT_CAPABILITY,
+    ARTIFACT_RETENTION,
+    HISTORY_REQUEST_BYTES,
+    HISTORY_RESPONSE_BYTES,
+    audit_from_logs,
+    decode_files,
+    pack_files,
+    relative_path,
+    unpack_files,
+    validate_call_budget,
+)
 
 
 class BrokerUncertain(RuntimeError):
@@ -40,7 +66,16 @@ def validate_request(request):
         "result_paths",
         "gateway_ref",
     }
-    if not isinstance(request, dict) or set(request) != required:
+    optional = {
+        "container_resources",
+        "model_request_timeout",
+        "model_roles",
+        "execution_artifacts",
+        "worker_history",
+        "max_artifact_bytes",
+        "max_calls",
+    }
+    if not isinstance(request, dict) or not required <= request.keys() <= required | optional:
         raise ValueError("Invalid sandbox request fields")
     for key in ("run_id", "execution_id", "task_id", "image", "gateway_ref"):
         if not isinstance(request[key], str) or not request[key] or len(request[key]) > 512:
@@ -54,26 +89,61 @@ def validate_request(request):
         raise ValueError("Invalid sandbox argv")
     if any(not isinstance(value, str) or "\x00" in value or len(value) > 65536 for value in argv):
         raise ValueError("Invalid sandbox argv")
-    decode_files(request["files"])
+    files = decode_files(request["files"])
+    if "worker_history" in request:
+        task = json.loads(files.get("corsi-task-request.json", "{}"))
+        history_enabled = (
+            request["worker_history"] is True and isinstance(task, dict) and task.get("worker_history") is True
+        )
+        if not history_enabled or task.get("backend") != "liteagent" or task.get("worker_operation") != "edit":
+            raise ValueError("Worker history is only available to the bound LiteAgent edit")
     if not isinstance(request["result_paths"], list) or len(request["result_paths"]) > 64:
         raise ValueError("Invalid sandbox result manifest")
     for path in request["result_paths"]:
         relative_path(path)
+    if "max_calls" in request and (type(request["max_calls"]) is not int or request["max_calls"] < 1):
+        raise ValueError("Invalid Task model call limit")
+    broker_options(request)
     return request
 
 
+def _mark_interrupted_files(artifacts):
+    for row in artifacts:
+        if row["required"] and row["complete"]:
+            row.update(complete=False, reason="task_interrupted")
+
+
 class Broker:
-    def __init__(self, directory, secret, gateways, images, *, engine=None):
+    def __init__(
+        self, directory, secret, gateways, images, *, engine=None, resource_limits=None, max_artifact_bytes=None
+    ):
         if not isinstance(secret, str) or len(secret) < 32:
             raise ValueError("Broker requires a random authentication secret")
         self.directory = Path(directory)
         self.directory.mkdir(parents=True, exist_ok=True, mode=0o700)
         (self.directory / "runs").mkdir(exist_ok=True, mode=0o700)
         self.secret, self.gateways = secret, gateways
+        self.resource_limits = (
+            deployment_resources()
+            if resource_limits is None
+            else resource_options(dict(RESOURCE_DEFAULTS, **resource_limits))
+        )
+        self.max_artifact_bytes = (
+            deployment_artifact_limit()
+            if max_artifact_bytes is None
+            else effective_artifact_limit({}, max_artifact_bytes)
+        )
         self.images = dict(images) if isinstance(images, dict) else dict.fromkeys(images)
         self.engine = engine if engine is not None else DockerAPI()
         self.lock = threading.RLock()
         self.execution_locks = {}
+        self.log_captures = {}
+
+    def health(self):
+        return dict(
+            capabilities=["execution_artifacts_v1", ARTIFACT_LIMIT_CAPABILITY],
+            max_artifact_bytes=self.max_artifact_bytes,
+        )
 
     def _lock(self, run_id, execution_id):
         with self.lock:
@@ -154,7 +224,8 @@ class Broker:
             "image_id",
             "cleanup_confirmed",
         )
-        return {key: record[key] for key in fields}
+        optional = ("container_resources", "max_artifact_bytes")
+        return {key: record[key] for key in fields} | {key: record[key] for key in optional if key in record}
 
     @staticmethod
     def task_mounts(request):
@@ -162,6 +233,7 @@ class Broker:
 
     def create(self, request):
         request = validate_request(request)
+        resources_config = effective_resources(request.get("container_resources", {}), self.resource_limits)
         with self._lock(request["run_id"], request["execution_id"]):
             key = self._key(request["run_id"], request["execution_id"])
             digest = hashlib.sha256(json.dumps(request, sort_keys=True).encode()).hexdigest()
@@ -173,8 +245,14 @@ class Broker:
                 if previous["status"] == "creating":
                     raise BrokerUncertain("Interrupted creation requires owned-resource cleanup")
                 return self._view(previous)
+            if "execution_artifacts" in request:
+                artifact_limit = effective_artifact_limit(request, self.max_artifact_bytes)
             if request["image"] not in self.images or request["gateway_ref"] not in self.gateways:
                 raise ValueError("Sandbox image or gateway is not allowed")
+            gateway = dict(self.gateways[request["gateway_ref"]], warn_unknown_usage=True)
+            if "max_calls" in request:
+                validate_call_budget(None, request["max_calls"], gateway["max_calls"])
+                gateway["max_calls"] = request["max_calls"]
             if time.time() >= request["deadline"]:
                 raise TimeoutError("Sandbox deadline reached before creation")
             image_ref = self.images[request["image"]] or request["image"]
@@ -190,6 +268,11 @@ class Broker:
             }
             fields = ("run_id", "execution_id", "task_id", "profile", "deadline", "result_paths", "gateway_ref")
             record = {key: request[key] for key in fields}
+            if "execution_artifacts" in request:
+                record["execution_artifacts"] = request["execution_artifacts"]
+                record["max_artifact_bytes"] = artifact_limit
+            if request.get("worker_history"):
+                record["worker_history"] = True
             record.update(
                 digest=digest,
                 image_id=image,
@@ -198,6 +281,7 @@ class Broker:
                 created_at=time.time(),
                 resources=dict(task=name, gateway=name + "-gateway", network=name + "-network"),
                 cleanup_confirmed=False,
+                container_resources=resources_config,
             )
             self._save(key, record)
             resources = record["resources"]
@@ -221,7 +305,6 @@ class Broker:
                 from .gateways import chat
 
                 code = Path(chat.__file__).read_text()
-                gateway = dict(self.gateways[request["gateway_ref"]], warn_unknown_usage=True)
                 base = dict(
                     Image=image,
                     Cmd=[],
@@ -300,8 +383,7 @@ class Broker:
                             NetworkMode=resources["network"],
                             CapDrop=["ALL"],
                             SecurityOpt=["no-new-privileges"],
-                            Memory=2 * 1024**3,
-                            PidsLimit=512,
+                            **docker_resources(resources_config),
                             Init=True,
                             **({"Mounts": mounts} if mounts else {}),
                             LogConfig={
@@ -340,6 +422,14 @@ class Broker:
                 raise BrokerUncertain("Sandbox gateway is not healthy")
             record["status"] = "starting"
             self._save(key, record)
+            if "execution_artifacts" in record:
+                self.log_captures[key] = start_log_capture(
+                    self.engine,
+                    record["resources"]["task"],
+                    self._artifact_directory(key),
+                    timeout=max(30, record["deadline"] - time.time() + 5),
+                    limit=record.get("max_artifact_bytes", ARTIFACT_LIMIT),
+                )
             self.engine.json("POST", f"/containers/{record['resources']['task']}/start")
             record["status"] = "running"
             self._save(key, record)
@@ -368,6 +458,7 @@ class Broker:
                 return self._view(record)
             if record["status"] == "starting" and state.get("Status") == "created":
                 raise BrokerUncertain("Task start was not confirmed")
+            self._finish_log_capture(key)
             from datetime import datetime
 
             from .payload import MAX_BYTES
@@ -378,13 +469,22 @@ class Broker:
                 if finished.timestamp() > record["deadline"]:
                     record["timed_out"] = True
 
-            logs = self.engine.request(
-                "GET",
-                f"/containers/{record['resources']['task']}/logs?stdout=1&stderr=1&tail=10000",
-            )
+            artifacts = None
+            if "execution_artifacts" in record:
+                logs, artifacts = collect(
+                    self.engine,
+                    record["resources"]["task"],
+                    self._artifact_directory(key),
+                    record["execution_artifacts"],
+                    limit=record.get("max_artifact_bytes", ARTIFACT_LIMIT),
+                )
+            else:
+                logs = self.engine.request(
+                    "GET",
+                    f"/containers/{record['resources']['task']}/logs?stdout=1&stderr=1&tail=10000",
+                )
             if len(logs) > MAX_BYTES:
                 raise ValueError("Sandbox logs exceed limit")
-            import base64
 
             files = {}
             for path in record["result_paths"]:
@@ -416,8 +516,148 @@ class Broker:
                     timed_out=record.get("timed_out", False),
                 ),
             )
+            if state.get("OOMKilled"):
+                record["result"]["failure_kind"] = "container_oom"
+            elif record.get("timed_out"):
+                record["result"]["failure_kind"] = "execution_timeout"
+            elif state["ExitCode"] != 0:
+                record["result"]["failure_kind"] = "task_exit"
+            if artifacts is not None:
+                record["result"]["execution_artifacts"] = artifacts
+                if record.get("timed_out") or record.get("task_interrupted"):
+                    _mark_interrupted_files(artifacts)
+                if any(row["required"] and not row["complete"] for row in artifacts):
+                    record["result"].setdefault("failure_kind", "evidence_incomplete")
             self._save(key, record)
             return dict(self._view(record), result=record["result"])
+
+    def _artifact_directory(self, key):
+        return self.directory / (key + ".artifacts")
+
+    def worker_history(self, run_id, execution_id, *, sequence, response=None):
+        """Relay only the fixed mailbox of the owned editing Task."""
+        if type(sequence) is not int or not 1 <= sequence <= 9999:
+            raise ValueError("Invalid Worker history sequence")
+        with self._lock(run_id, execution_id):
+            _, record = self._load(run_id, execution_id)
+            if not record.get("worker_history"):
+                raise ValueError("Worker history was not bound to this execution")
+            if record["status"] != "running" or time.time() >= record["deadline"]:
+                return {}
+            if not self._owned(record, "task")["State"].get("Running"):
+                return {}
+            root = f"/containers/{record['resources']['task']}/archive"
+            stem = f"{sequence:04d}"
+            mailbox = root + "?path=/tmp/task/history/"
+            name = stem + ".request.json"
+            if response is not None:
+                if not isinstance(response, dict):
+                    raise ValueError("Expected Worker history result")
+                data = json.dumps(response, ensure_ascii=False, allow_nan=False).encode()
+                if len(data) > HISTORY_RESPONSE_BYTES:
+                    raise ValueError("Worker history reply exceeds limit")
+                for path in ("/tmp/task", "/tmp/task/history"):
+                    with self.engine.stream(root + "?path=" + path, method="HEAD") as stat:
+                        info = json.loads(base64.b64decode(stat.headers["X-Docker-Container-Path-Stat"]))
+                        if info["linkTarget"] or not info["mode"] & (1 << 31):
+                            raise ValueError("Invalid Worker history mailbox")
+                try:
+                    with self.engine.stream(mailbox + name, method="HEAD") as stat:
+                        info = json.loads(base64.b64decode(stat.headers["X-Docker-Container-Path-Stat"]))
+                        if info["linkTarget"] or not 0 < info["size"] <= HISTORY_REQUEST_BYTES:
+                            raise ValueError("Invalid pending Worker history request")
+                    if sequence > 1:
+                        previous = f"{sequence - 1:04d}.response.ready"
+                        with self.engine.stream(mailbox + previous, method="HEAD"):
+                            pass
+                except DockerError as error:
+                    if error.status == 404:
+                        raise ValueError("No matching Worker history request") from error
+                    raise
+                ready = stem + ".response.ready"
+                try:
+                    with self.engine.stream(mailbox + ready, method="HEAD"):
+                        return {}  # A retry can follow a completed PUT whose HTTP reply was lost.
+                except DockerError as error:
+                    if error.status != 404:
+                        raise
+                # Docker extracts the complete reply before publishing the last tar member.
+                files = {stem + ".response.json": base64.b64encode(data).decode(), ready: ""}
+                self.engine.request(
+                    "PUT",
+                    root + "?path=/tmp/task",
+                    pack_files(files, directory_name="history"),
+                    archive=True,
+                )
+                return {}
+            try:
+                with self.engine.stream(mailbox + name) as stream:
+                    raw = stream.read(HISTORY_REQUEST_BYTES + 10240 + 1)
+            except DockerError as error:
+                if error.status == 404:
+                    return {}
+                raise
+            if len(raw) > HISTORY_REQUEST_BYTES + 10240:
+                raise ValueError("Worker history request archive exceeds limit")
+            value = base64.b64decode(unpack_files(raw, name)[name], validate=True)
+            if len(value) > HISTORY_REQUEST_BYTES:
+                raise ValueError("Worker history request exceeds limit")
+            return {"query": json.loads(value)}
+
+    def _finish_log_capture(self, key):
+        active = self.log_captures.get(key)
+        if active is None:
+            return
+        thread, cancel = active
+        thread.join(timeout=5)
+        if thread.is_alive():
+            cancel()
+            thread.join(timeout=1)
+            if thread.is_alive():
+                raise BrokerUncertain("Task output capture has not closed")
+        self.log_captures.pop(key)
+
+    def artifact(self, run_id, execution_id, *, artifact_id, offset, limit):
+        if any(type(value) is not int for value in (artifact_id, offset, limit)):
+            raise ValueError("Invalid artifact range")
+        if artifact_id < 0 or offset < 0 or not 1 <= limit <= ARTIFACT_CHUNK:
+            raise ValueError("Invalid artifact range")
+        with self._lock(run_id, execution_id):
+            key, record = self._load(run_id, execution_id)
+            rows = record.get("result", {}).get("execution_artifacts", record.get("interrupted_artifacts", ()))
+            if not record["cleanup_confirmed"] or record.get("artifacts_released"):
+                raise ValueError("Execution artifacts are unavailable")
+            if artifact_id >= len(rows) or rows[artifact_id]["sha256"] is None:
+                raise ValueError("Unknown execution artifact")
+            size = rows[artifact_id]["retained_bytes"]
+            if offset > size:
+                raise ValueError("Invalid artifact offset")
+            with (self._artifact_directory(key) / str(artifact_id)).open("rb") as stream:
+                stream.seek(offset)
+                return dict(data=base64.b64encode(stream.read(min(limit, size - offset))).decode())
+
+    def release_artifacts(self, run_id, execution_id, *, expired=False):
+        with self._lock(run_id, execution_id):
+            key, record = self._load(run_id, execution_id)
+            if not record["cleanup_confirmed"] or "execution_artifacts" not in record:
+                raise ValueError("Execution artifacts cannot be released")
+            if expired and time.time() - record.get("artifacts_retained_at", time.time()) < ARTIFACT_RETENTION:
+                return {}
+            if not record.get("artifacts_released"):
+                record["artifacts_released"] = True
+                record["artifacts_expired"] = expired
+                self._save(key, record)
+            directory = self._artifact_directory(key)
+            if directory.exists():
+                shutil.rmtree(directory)
+            return dict(artifacts_released=True)
+
+    def expire_artifacts(self, record):
+        retained_at = record.get("artifacts_retained_at")
+        if retained_at is not None and time.time() - retained_at >= ARTIFACT_RETENTION:
+            scope = record["run_id"], record["execution_id"]
+            if not record.get("artifacts_released") or self._artifact_directory(self._key(*scope)).exists():
+                self.release_artifacts(*scope, expired=True)
 
     def logs(self, run_id, execution_id):
         with self._lock(run_id, execution_id):
@@ -425,6 +665,12 @@ class Broker:
             return dict(
                 self._view(record),
                 result=record.get("result"),
+                **(
+                    {"interrupted_artifacts": record["interrupted_artifacts"]}
+                    if "interrupted_artifacts" in record
+                    else {}
+                ),
+                **({"artifacts_expired": True} if record.get("artifacts_expired") else {}),
                 interrupted_audit=record.get("interrupted_audit"),
                 audit_missing=record.get("audit_missing", False),
             )
@@ -476,13 +722,36 @@ class Broker:
             if record["cleanup_confirmed"]:
                 return self._view(record)
             task = self._owned(record, "task", absent=True)
-            if task is not None and task["State"].get("Running"):
+            interrupted = task is not None and task["State"].get("Running")
+            if interrupted:
+                if "execution_artifacts" in record:
+                    record["task_interrupted"] = True
+                    self._save(key, record)
                 self.engine.json("POST", f"/containers/{record['resources']['task']}/kill")
                 cleanup_deadline = time.monotonic() + 5
                 while self._owned(record, "task")["State"].get("Running"):
                     if time.monotonic() >= cleanup_deadline:
                         raise BrokerUncertain("Task termination was not confirmed")
                     time.sleep(0.05)
+            task_started = task is not None and task["State"].get("Status") != "created"
+            if (
+                task_started
+                and "execution_artifacts" in record
+                and not any(field in record for field in ("result", "interrupted_artifacts"))
+            ):
+                self._finish_log_capture(key)
+                _, rows = collect(
+                    self.engine,
+                    record["resources"]["task"],
+                    self._artifact_directory(key),
+                    record["execution_artifacts"],
+                    limit=record.get("max_artifact_bytes", ARTIFACT_LIMIT),
+                    inline=False,
+                )
+                if any(record.get(reason) for reason in ("task_interrupted", "timed_out", "gateway_failed")):
+                    _mark_interrupted_files(rows)
+                record["interrupted_artifacts"] = rows
+                self._save(key, record)
             if self._capture_interrupted_gateway_audit(record):
                 self._save(key, record)
             for role in ("task", "gateway", "network"):
@@ -494,5 +763,8 @@ class Broker:
                 if self._owned(record, role, absent=True) is not None:
                     raise BrokerUncertain("Sandbox deletion was not confirmed")
             record.update(status="deleted", cleanup_confirmed=True)
+            self.log_captures.pop(key, None)
+            if "execution_artifacts" in record:
+                record["artifacts_retained_at"] = time.time()
             self._save(key, record)
             return self._view(record)

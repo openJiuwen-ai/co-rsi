@@ -11,6 +11,7 @@ files:
 - library/common/orchestrators/default.py
 - library/common/orchestrators/composite.py
 - src/corsi/orchestration/runtime.py
+- src/corsi/orchestration/search.py
 - src/corsi/orchestration/operators.py
 - library/algorithms/gepa/orchestrator.py
 - library/common/orchestrators/multi_candidate.py
@@ -168,9 +169,33 @@ map 在完成时立即保存单项结果，其他项继续推进，返回顺序�
 
 批次完成后，batch:<batch_key>:result 只保存有序调用 key 与状态，不复制每项业务结果，也不计算或保存批次耗时投影。已有批次结果中的历史时间字段保持原样读取，恢复仅核对 key 与状态。正式调用和执行事实保留原时间；统计口径与展示留待后续设计。
 
+### 12.3 异步句柄
+
+- `submit_call` 和 `submit_evaluation` 在当前格式的运行中排队并立即返回句柄。调用和评测沿用各自的稳定标识、输入核对、归档记录和停止约束。同一逻辑标识已有执行在途时，重叠执行报身份冲突。
+- `wait_any(handles)` 接受当前运行中的非空句柄集合，驱动调度器，返回集合内最先被确认完成的一个句柄。编排器从待处理集合移除已处理的句柄。`handle.result()` 在完成后返回 `CallResult`。算子业务失败保存在 `CallResult.error`，设施和预算异常由 `result()` 抛出。
+- `cancel(handle)` 返回是否接受了新的取消请求。未派发的物理执行可撤销。已启动执行通过监督器取消，并等待现有执行路径归档结果和用量。取消与自然完成竞争时，先产生的物理结果仍可归档。取消终态的 `result()` 抛出 `CancelledError`。终止确认失败时由 `result()` 抛出执行异常。
+- 句柄、完成交付顺序和取消请求只在当前进程中有效。发布运行终态前须等待在途句柄结束。同步 `map` 继续按输入顺序返回。
+
+### 12.4 恢复搜索决策
+
+- `runtime.search(name, initial)` 冻结根请求及其顺序。恢复使用相同根请求。一个流内的工作键唯一，后继请求保留类型、输入和逻辑键，由现有受管接口执行。
+- `search.wait_completed()` 先记录当前实际交付的完成集合及其顺序，再返回结果。恢复同一次未提交的决策时，只交付这个集合，后续完成的活跃工作留给下一次决定。
+- `search.commit(state=..., successors=..., cancel=...)` 在同一条记录中提交当前交付的全部键、算法状态、后继请求与放弃的待处理键。决策编号单调增加。恢复跳过已提交的决策计算，按原身份派发或核对后继。
+- `search.call_for_decision(child_key, ...)` 以流、决策序号和子键标识受管调用。已提交的子调用结果可以复用。启动后的中断仍按执行结束证明、重试资格和剩余期限处置。
+- 放弃只适用于尚未消费的待处理请求。迟到结果保留原执行计量，之后的完成交付排除该请求。`search.drain_cancelled()` 在结束前等待取消的结算，并传播执行终态确认失败。
+
 ## 13 方法终态和最终选择
 
 完成判据以可完整读取的报告和 `selected_version` 为前提。`attempt_limit`、`evaluation_only` 适用标准入口；方法正常搜索终态由冻结的编排解释。GEPA 接受 `epoch_limit` 或 `metric_budget`，ACE 接受 `stream_finished`，AHE 接受 `max_steps` 或 `target_score`。预算保护停止和取消不视为正常完成。已有选中版本的 deadline 终态可在允许的入口触发最终审计，原停止原因仍保留。最终审计、可比报告和冻结迁移从正式选择事实出发，各自核对其条件。 [当前终态判定](../../../src/corsi/run/native_methods.py) · [CLI](S-12-unified-cli.md#310-experiment-执行模式与最终留出)
+
+### 13.1 生成记录与正式评测依据
+
+- `record_candidate` 的 `parent` 必须是候选快照的编辑基线，并与尝试已登记的父本一致。`additional_sources` 使用已记录的生成尝试 ID，`reference_evaluations` 使用当前运行非手工 Train 评测 ID。一个尝试的重复提交必须保留原快照与原声明。
+- 顶层编排通过 `commit_candidate_decision` 提交一项候选裁决。候选必须来自同一尝试已成功提交且通过 Scope 校验的 Optimize，并已有生成记录。算法声明状态、原因、具名挂载、候选侧评测及独立参照。挂载目标必须已有生成记录。重复提交必须与冻结裁决一致。
+- 搜索证据可使用冻结任务集中的 Train 子集或完整 Validation，由同一运行的受管评测提供。框架验证已提交的计划、逐项结果、聚合和归档摘要。候选侧必须匹配该尝试及候选，参照侧必须评测其他版本。手工评测及封存 Test 不能进入裁决。编排的评测与报告读取入口封存 Test。
+- `finish_candidate_search` 只接受已有算法裁决的输出尝试，所选评测须属于被选尝试的候选侧证据。顶层编排决定哪些状态或关系可进入搜索输出，结果以 `selected_search` 公布，无需增加正式 Gate 晋升。
+- 默认 Gate、Validation 排名及显式 `finish_selected(..., selected_evaluation=...)` 核对正式报告的版本、split、完整任务及内容身份、重复、评分条件和逐项聚合。Train 正式选择和 Train 比较按对应完整 Train 条件核对。ArtifactGroup 用冻结的座次任务全集校验成对评测。
+- 允许算法依自身策略提交已保留的版本。提交时未提供正式选优评测的，结果保留其算法选择事实。生成记录的参考评测不能充当正式裁决依据。
 
 ## 14 群体产物编排
 

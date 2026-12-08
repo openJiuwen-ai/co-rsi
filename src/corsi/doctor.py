@@ -629,7 +629,7 @@ def diagnose(
         with model_call_cap(broker_config.get("max_calls")):
             broker = (
                 readiness(
-                    config,
+                    resolved.execution_config,
                     offline=offline,
                     cancelled=cancelled,
                     experiment=experiment_config,

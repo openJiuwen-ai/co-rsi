@@ -36,9 +36,11 @@ class ModelCalls(Protocol):
     """Model access already bound to substrate-owned usage attribution."""
 
     async def invoke(self, **kwargs) -> object:
+        """Invoke the bound model and attribute usage to this operation."""
         ...
 
     def stream(self, **kwargs) -> AsyncIterator[object]:
+        """Stream output from the model bound to this operation."""
         ...
 
 
@@ -85,6 +87,7 @@ class TrainProbe(Protocol):
     """
 
     def run(self, snapshot_id: str, task_ids: tuple[str, ...]) -> EvalReport:
+        """Evaluate the supplied snapshot on the selected Train tasks."""
         ...
 
 
@@ -105,6 +108,7 @@ class HistoryQuery(Protocol):
     """
 
     def query(self, request: dict) -> dict:
+        """Read the requested evidence visible to this operator."""
         ...
 
 
@@ -117,6 +121,7 @@ class OptimizeContext(OperatorContext):
     ask: Callable[[str], str] | None = None
     model_catalog: ModelCatalogReadPort | None = None
     trainer: TrainerPort | None = None
+    history_query: HistoryQuery | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -254,4 +259,5 @@ class PairedGateOperator(Protocol):
         pairwise: dict,
         ctx: OperatorContext,
     ) -> Decision:
+        """Decide admission using both gate reports and their pairwise comparison."""
         ...

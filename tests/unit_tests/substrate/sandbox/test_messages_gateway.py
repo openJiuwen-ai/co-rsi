@@ -3,6 +3,7 @@
 
 import http.client
 import json
+import time
 from io import BytesIO
 
 import pytest
@@ -121,3 +122,44 @@ def test_claude_wire_uses_broker_model_policy_and_drops_cli_metadata():
     request["tools"] = [{"name": "search", "type": "web_search_20250305", "input_schema": {}}]
     with pytest.raises(ValueError, match="candidate-defined tool schemas"):
         _request_body(request, llm, claude=True)
+
+
+def test_messages_headers_and_body_share_the_request_deadline(tmp_path):
+    def answer(http):
+        raw = wire_events(
+            dict(type="message_start", message=dict(usage=dict(input_tokens=12))),
+            dict(type="message_delta", delta=dict(stop_reason="end_turn"), usage=dict(output_tokens=7)),
+            dict(type="message_stop"),
+        )
+        time.sleep(0.35)
+        http.send_response(200)
+        http.send_header("Content-Type", "text/event-stream")
+        http.send_header("Content-Length", str(len(raw)))
+        http.end_headers()
+        time.sleep(0.35)
+        http.wfile.write(raw)
+
+    with provider([answer]) as (url, requests):
+        gateway = MessagesGateway(
+            dict(
+                llm=dict(model_name="fixture", api_key="fixture", base_url=url, max_tokens=16),
+                timeout=0.5,
+                max_calls=1,
+            ),
+            tmp_path / "audit.json",
+        )
+        status, _ = gateway.invoke(dict(model="fixture", stream=True, messages=[]))
+    assert status == 502 and len(requests) == 1
+    (record,) = gateway.audit["records"]
+    assert record["error_kind"] == "timeout" and record["usage"] is None
+
+
+def test_named_messages_role_uses_effective_model_and_temperature():
+    from corsi.substrate.sandbox.gateways.messages import _request_body
+
+    llm = dict(model_name="research", max_tokens=24, temperature=0.3)
+    request = dict(model="task-default", stream=True, messages=[], temperature=1.0)
+    body = _request_body(request, llm, default_model="task-default")
+    assert (body["model"], body["max_tokens"], body["temperature"]) == ("research", 24, 0.3)
+    with pytest.raises(ValueError, match="Invalid Messages request"):
+        _request_body(dict(request, model="unapproved"), llm, default_model="task-default")

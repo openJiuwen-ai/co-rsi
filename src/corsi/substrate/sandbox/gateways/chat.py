@@ -18,6 +18,7 @@ import ssl
 import sys
 import threading
 import time
+from contextvars import ContextVar
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -43,6 +44,21 @@ def network_error_type(error):
         if isinstance(error, exception):
             return label
     return None
+
+
+class QuotaExceeded(ValueError):
+    """The trusted gateway declined a request before upstream dispatch."""
+
+    def __init__(self, *, role=None):
+        super().__init__("Model role call budget exhausted" if role else "Model call budget exhausted")
+        self.role = role
+        self.reason = "model_role_call_budget" if role else "model_call_budget"
+
+    def response(self):
+        error = dict(message=str(self), type=self.reason)
+        if self.role is not None:
+            error["model_role"] = self.role
+        return 429, json.dumps(dict(error=error)).encode()
 
 
 def request_message_audit(messages, tools=None):
@@ -235,7 +251,8 @@ def read_chat_stream(response, timeout, observe_usage=None, observe_chunk=None):
 class Gateway:
     def __init__(self, config, audit_path, *, audit_output=None):
         self.audit_output = audit_output
-        self.config = config
+        self._base_config = config
+        self._role_config = ContextVar("gateway_model_role", default=None)
         self.audit_path = Path(audit_path) if audit_path is not None else None
         self.lock = threading.RLock()
         self.request_lock = threading.Lock()
@@ -247,6 +264,86 @@ class Gateway:
         self.audit = dict(records=[], violations=[], stopped=False, max_calls=config["max_calls"])
         self._session_prefixes = {}
         self.save()
+
+    @property
+    def config(self):
+        return self._role_config.get() or self._base_config
+
+    @staticmethod
+    def model_route(path, header):
+        if not path.startswith("/roles/"):
+            return path, header
+        role, separator, subpath = path.removeprefix("/roles/").partition("/")
+        if not separator or not role or header not in (None, role):
+            raise ValueError("Invalid model role route")
+        return "/" + subpath, role
+
+    def invoke_role(self, role, request, **options):
+        if role is None:
+            return self.invoke(request, **options)
+        selected = self._base_config.get("model_roles", {}).get(role)
+        if selected is None:
+            raise ValueError("Model role is not allowed")
+        llm = dict(self._base_config["llm"])
+        if "upstream" in selected:
+            upstream = self._base_config["role_upstreams"][selected["upstream"]]
+            limit = llm["max_tokens"]
+            llm.update(upstream)
+            llm["max_tokens"] = min(limit, upstream["max_tokens"]) if limit is not None else upstream["max_tokens"]
+        llm.update({key: selected[key] for key in ("reasoning_effort", "max_tokens", "temperature") if key in selected})
+        effective = dict(
+            self._base_config,
+            llm=llm,
+            model_role=role,
+            timeout=selected.get("model_request_timeout", self._base_config["timeout"]),
+        )
+        token = self._role_config.set(effective)
+        try:
+            return self.invoke(request, **options)
+        finally:
+            self._role_config.reset(token)
+
+    def check_quota(self):
+        # Callers hold the gateway lock until the request is reserved in the audit.
+        exhausted = len(self.audit["records"]) >= self._base_config["max_calls"]
+        if exhausted:
+            self.audit["budget_exhausted"] = True
+            if self._base_config.get("model_roles"):
+                role = self.config.get("model_role", "default")
+                rejections = self.audit.setdefault("task_budget_rejections", {})
+                rejections[role] = rejections.get(role, 0) + 1
+                self.save()
+                raise QuotaExceeded()
+            self.save()
+        if exhausted or self.closing or self.audit["stopped"]:
+            raise ValueError("Trusted model request budget exhausted or gateway stopped")
+
+        role = self.config.get("model_role")
+        limit = self.config.get("model_roles", {}).get(role, {}).get("max_calls")
+        if limit is not None and sum(row.get("model_role") == role for row in self.audit["records"]) >= limit:
+            rejection = QuotaExceeded(role=role)
+            by_role = self.audit.setdefault("role_budget_rejections", {})
+            entry = by_role.setdefault(role, dict(reason=rejection.reason, count=0))
+            entry["count"] += 1
+            self.save()
+            raise rejection
+
+    def annotate_role(self, record):
+        role = self.config.get("model_role")
+        if role is not None or self._base_config.get("model_roles"):
+            record["model_role"] = role or "default"
+            if self._base_config.get("binding"):
+                record["gateway_binding"] = self._base_config["binding"]
+            record["request_policy"] = dict(
+                model_request_timeout=self.config["timeout"],
+                max_tokens=self.config["llm"]["max_tokens"],
+                reasoning_effort=self.config["llm"].get("reasoning_effort"),
+            )
+            if "temperature" in self.config["llm"]:
+                record["request_policy"]["temperature"] = self.config["llm"]["temperature"]
+            upstream = self._base_config.get("model_roles", {}).get(role, {}).get("upstream")
+            if upstream is not None:
+                record["request_policy"]["upstream"] = upstream
 
     def save(self):
         with self.lock:
@@ -366,8 +463,7 @@ class Gateway:
     def invoke(self, request, *, start_stream=None, observe_chunk=None, session_id=None):
         with self.request_lock:
             with self.lock:
-                if self.closing or self.audit["stopped"] or len(self.audit["records"]) >= self.config["max_calls"]:
-                    raise ValueError("Trusted model request budget exhausted or gateway stopped")
+                self.check_quota()
             options = dict(start_stream=start_stream, observe_chunk=observe_chunk)
             if session_id is not None:
                 options["session_id"] = session_id
@@ -444,6 +540,8 @@ class Gateway:
             )
             options = self.config["llm"].get("extra_body") or {}
             body.update(options)
+            if "temperature" in self.config["llm"]:
+                body["temperature"] = self.config["llm"]["temperature"]
             if body["max_tokens"] is None:
                 del body["max_tokens"]
             if self.config.get("upstream_stream"):
@@ -471,6 +569,7 @@ class Gateway:
                 record["role"] = self.config["role"]
             if self.config.get("debug_llm_io"):
                 record["debug_request"] = body
+            self.annotate_role(record)
             self.audit["records"].append(record)
             self.idle.clear()
             self.save()
@@ -497,6 +596,8 @@ class Gateway:
                 with self.lock:
                     if self.closing or time.monotonic() >= deadline:
                         raise TimeoutError("Worker stopped before model dispatch")
+                if getattr(connection, "sock", None) is not None:
+                    connection.sock.settimeout(max(0.001, deadline - time.monotonic()))
                 connection.request(
                     "POST",
                     path,
@@ -744,7 +845,7 @@ def handler(gateway, token=None):
 
             try:
                 session_id = None
-                path = self.path
+                path, role = Gateway.model_route(self.path, self.headers.get("X-Corsi-Model-Role"))
                 if gateway.config.get("capture_rl_trajectories") and path.startswith("/sessions/"):
                     _, _, session_id, suffix = path.split("/", 3)
                     if (
@@ -762,12 +863,17 @@ def handler(gateway, token=None):
                 if not 0 < size <= LIMIT:
                     raise ValueError("Invalid model request size")
                 data = json.loads(self.rfile.read(size))
+                if role is not None and not gateway.config.get("model_roles"):
+                    raise ValueError("Model role is not allowed")
+                invoke = (
+                    gateway.invoke if role is None else (lambda request, **kw: gateway.invoke_role(role, request, **kw))
+                )
                 if isinstance(data, dict) and data.get("stream") and gateway.config.get("downstream_sse"):
-                    status, raw = gateway.invoke(data, start_stream=start_stream, observe_chunk=observe_chunk)
+                    status, raw = invoke(data, start_stream=start_stream, observe_chunk=observe_chunk)
                 else:
-                    status, raw = (
-                        gateway.invoke(data, session_id=session_id) if session_id is not None else gateway.invoke(data)
-                    )
+                    status, raw = invoke(data, session_id=session_id) if session_id is not None else invoke(data)
+            except QuotaExceeded as exc:
+                status, raw = exc.response()
             except (ValueError, TypeError):
                 gateway.reject("Invalid request or trusted model budget exhausted")
                 status, raw = (

@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 import time
+from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -55,6 +56,27 @@ def setup(tmp_path, tasks):
         parallel_runner=coordinator.run_calls,
     )
     return evaluator, facts, trace, coordinator
+
+
+def test_cooperative_execute_receives_snapshot_session(tmp_path, monkeypatch):
+    task = Task("train", "train", "train", {"data": 1})
+    evaluator, _, _, _ = setup(tmp_path, [task])
+    runner = evaluator.call_runner
+    session = {"session_id": "bound-session"}
+
+    @contextmanager
+    def bind_snapshot(snapshot_id, split):
+        yield dict(session, snapshot_id=snapshot_id, split=split)
+
+    monkeypatch.setattr(runner.target, "bind_snapshot", bind_snapshot, raising=False)
+    with runner.bind_snapshot("candidate", "train"):
+        steps = runner.iterate("execute", task, None, "candidate", 5, "physical-call")
+        try:
+            request = next(steps)
+        finally:
+            steps.close()
+        assert request.args[1]["runtime"]["bound_session"] == dict(session, snapshot_id="candidate", split="train")
+    assert runner._bound_session_spec is None
 
 
 def peak(path):

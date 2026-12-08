@@ -9,30 +9,74 @@ import random
 import time
 from pathlib import Path
 
+from corsi.contracts.models import FileAccess, validate_relative_path
 from corsi.substrate.evaluation.evaluator import operator_feedback
 from corsi.substrate.storage._archive_storage import artifact_digest, read_regular
+from corsi.substrate.telemetry.log_redaction import redact_text, secrets_from
 
 
 class HistoryService:
-    def __init__(self, kernel, *, parent_id=None, experiences=(), config=None, proposal_paths=None):
+    def __init__(
+        self,
+        kernel,
+        *,
+        parent_id=None,
+        experiences=(),
+        config=None,
+        proposal_paths=None,
+        train_feedback_only=False,
+        through_sequence=None,
+        snapshot_scope=None,
+    ):
         self.kernel = kernel
         self.parent_id = parent_id
         self.proposal_paths = proposal_paths
+        self.train_feedback_only = train_feedback_only
+        self.snapshot_scope = snapshot_scope
         config = kernel.operators["diagnose"]["config"] if config is None else config
         self.max_queries = config.get("history_max_queries", 8)
         self.max_chars = config.get("history_max_chars", 12000)
         # Freeze the catalogue for this stage; queries cannot observe later events.
-        self.events = [
-            row["event"]
-            for row in kernel.archive.history()
-            if row["event"].get("metadata", {}).get("invocation") != "manual"
-        ]
-        self.snapshots = {e["snapshot"]["snapshot_id"] for e in self.events if e["kind"] == "snapshot_recorded"}
-        self.evaluations = {
-            e["evaluation_id"]: e
-            for e in self.events
-            if e["kind"] == "evaluation_recorded" and e["purpose"] in ("train", "val")
-        }
+        self.events = []
+        self.snapshots = set()
+        self.evaluations = {}
+        purposes = ("train",) if train_feedback_only else ("train", "val")
+        for row in kernel.archive.history():
+            event = row["event"]
+            if event.get("metadata", {}).get("invocation") == "manual":
+                continue
+            if through_sequence is not None and row["sequence"] > through_sequence:
+                continue
+            self.events.append(event)
+            if event["kind"] == "snapshot_recorded":
+                self.snapshots.add(event["snapshot"]["snapshot_id"])
+            elif event["kind"] == "evaluation_recorded" and event["purpose"] in purposes:
+                self.evaluations[event["evaluation_id"]] = event
+        self.train_snapshots = set()
+        if train_feedback_only:
+            from corsi.substrate.evaluation.evaluation_records import manual_evaluation_key
+
+            runtime_keys = {
+                event.get("metadata", {}).get("key") for event in self.events if event["kind"] == "runtime_recorded"
+            }
+            run_id = kernel.archive.run_id
+            local_evaluations = {}
+            for key, event in self.evaluations.items():
+                if event.get("metadata", {}).get("invocation") is not None:
+                    continue
+                if event["snapshot"].get("run_id", run_id) == run_id and manual_evaluation_key(key) not in runtime_keys:
+                    local_evaluations[key] = event
+            self.evaluations = local_evaluations
+            recorded_here = {
+                event["snapshot"]["snapshot_id"]
+                for event in self.events
+                if event["kind"] == "snapshot_recorded" and event["snapshot"].get("run_id") == run_id
+            }
+            self.train_snapshots = recorded_here & {
+                event["snapshot"]["snapshot_id"]
+                for event in self.evaluations.values()
+                if event["snapshot"].get("run_id") == run_id
+            }
         visible_attempts = {e["attempt_id"] for e in self.events if e["kind"] == "experience_recorded"}
         inherited = kernel.journal.get("branch:state")
         if inherited:
@@ -43,10 +87,11 @@ class HistoryService:
     def _candidates(self, request):
         from corsi.kernel.state.candidates import CandidateTree
 
+        status = request.get("status")
         nodes = CandidateTree(self.kernel.archive, events=self.events).query(
             scope=request.get("scope", "all"),
             anchor=request.get("anchor", self.parent_id),
-            status=request.get("status"),
+            status=None if self.train_feedback_only else status,
         )
         # The model gets public search facts, never raw stage artifacts or Gate reasons.
         fields = (
@@ -61,16 +106,31 @@ class HistoryService:
             "source_attempt",
             "promoted",
         )
-        return [
-            dict(
-                {key: n[key] for key in fields if key in n},
-                evaluations=[
-                    {k: e[k] for k in ("evaluation_id", "snapshot_id", "purpose", "complete", "metrics")}
-                    for e in n["evaluations"]
-                ],
-            )
-            for n in nodes
-        ]
+        candidates = []
+        for node in nodes:
+            decision = node.get("search_decision", {})
+            if status is not None and node["status"] != status:
+                if not self.train_feedback_only or decision.get("status") != status:
+                    continue
+            candidate = {key: node[key] for key in fields if key in node}
+            if self.train_feedback_only and "search_decision" in node:
+                candidate["search_status"] = decision["status"]
+            candidate["evaluations"] = self._candidate_evaluations(node)
+            candidates.append(candidate)
+        return candidates
+
+    def _candidate_evaluations(self, node):
+        fields = ("evaluation_id", "snapshot_id", "purpose", "complete", "metrics")
+        evaluations = []
+        for evaluation in node["evaluations"]:
+            if self.train_feedback_only:
+                if evaluation["purpose"] != "train":
+                    continue
+                event = self.evaluations.get(evaluation["evaluation_id"])
+                if event is None or event["snapshot"]["snapshot_id"] != evaluation["snapshot_id"]:
+                    continue
+            evaluations.append({key: evaluation[key] for key in fields})
+        return evaluations
 
     def _proposals(self, request):
         current = self._report(self.evaluations[request["compare_to"]])
@@ -190,7 +250,7 @@ class HistoryService:
             raise ValueError("Unknown run snapshot")
         return self.kernel.snapshots.view(self.kernel.snapshots.load(snapshot_id), self.kernel.scope).files
 
-    def _report(self, event):
+    def _read_report(self, event):
         # Read only committed report artifacts; EvaluationRecorder.load can repair
         # unfinished persistence, which is deliberately not a query capability.
         token = hashlib.sha256(repr((self.kernel.archive.run_id, event["evaluation_id"])).encode()).hexdigest()
@@ -212,7 +272,81 @@ class HistoryService:
             raise ValueError(mismatch)
         if report["snapshot_id"] != event["snapshot"]["snapshot_id"] or report["split"] != event["purpose"]:
             raise ValueError(mismatch)
+        return report
+
+    def _report(self, event):
+        report = self._read_report(event)
+        if self.train_feedback_only:
+            visible = {key: report[key] for key in ("evaluation_id", "snapshot_id", "split", "complete", "metrics")}
+            visible["items"] = [
+                {
+                    key: item[key]
+                    for key in ("task_id", "repetition", "status", "scores", "public_feedback")
+                    if key in item
+                }
+                for item in report["items"]
+            ]
+            for item in visible["items"]:
+                feedback = item.get("public_feedback")
+                if isinstance(feedback, dict):
+                    item["public_feedback"] = {
+                        key: value for key, value in feedback.items() if key != "execution_artifacts"
+                    }
+            return visible
         return operator_feedback(report)
+
+    def _snapshot_view(self, request):
+        snapshot = request["snapshot_id"]
+        if snapshot not in self.train_snapshots:
+            raise ValueError("Snapshot is outside the recorded Train sources")
+        scope = self.kernel.scope
+        edit_scope = scope if self.snapshot_scope is None else self.snapshot_scope
+        if "path" in request:
+            path = request["path"]
+            validate_relative_path(path)
+            readable = (FileAccess.EDITABLE, FileAccess.READONLY)
+            if any(guard.resolve(path) not in readable for guard in (scope, edit_scope)):
+                raise ValueError("Path is outside the readable Optimize Scope")
+            return redact_text(self._view(snapshot)[path].decode("utf-8", "replace"), secrets_from())
+        return sorted(edit_scope.visible_paths(self._view(snapshot), warn=False))
+
+    def _execution_artifacts(self, request):
+        event = self.evaluations[request["evaluation_id"]]
+        outside_train_sources = (
+            event["purpose"] != "train"
+            or event["snapshot"]["snapshot_id"] not in self.train_snapshots
+            or event["snapshot"].get("run_id") != self.kernel.archive.run_id
+        )
+        if outside_train_sources or event.get("metadata", {}).get("invocation") is not None:
+            raise ValueError("Execution evidence requires a recorded Train source")
+        report = self._read_report(event)
+        task_id, repetition = request["task_id"], request["repetition"]
+        if type(repetition) is not int or repetition < 0:
+            raise ValueError("Invalid execution evidence repetition")
+        for item in report["items"]:
+            if item["task_id"] == task_id and item["repetition"] == repetition:
+                break
+        else:
+            raise ValueError("Unknown execution evidence item")
+        if item["status"] != "graded":
+            raise ValueError("Execution evidence requires a completed grading result")
+        feedback = item.get("public_feedback")
+        publications = feedback.get("execution_artifacts", {}) if isinstance(feedback, dict) else {}
+        if not isinstance(publications, dict):
+            raise ValueError("Invalid public execution evidence")
+        secrets = secrets_from()
+        if "name" in request:
+            name = request["name"]
+            if not isinstance(name, str) or not isinstance(publications.get(name), str):
+                raise ValueError("Unknown public execution artifact")
+            if redact_text(name, secrets) != name:
+                raise ValueError("Invalid public execution artifact name")
+            return redact_text(publications[name], secrets)
+        return sorted(
+            name
+            for name, content in publications.items()
+            if isinstance(content, str) and redact_text(name, secrets) == name
+        )
 
     def _public_experience(self, attempt_id):
         row = self.experiences[attempt_id]
@@ -255,6 +389,12 @@ class HistoryService:
             if not isinstance(request, dict):
                 raise ValueError("Expected a query object")
             kind = request.get("kind")
+            edit_queries = ("snapshot_view", "execution_artifacts")
+            if self.train_feedback_only:
+                if kind not in ("candidates", "evaluation", *edit_queries):
+                    raise ValueError("Only published Train history is available during editing")
+            elif kind in edit_queries:
+                raise ValueError("This history query requires Optimize")
             keys = {
                 "list": set(),
                 "files": {"snapshot_id"},
@@ -266,8 +406,14 @@ class HistoryService:
                 "experience_detail": {"attempt_id"},
                 "candidates": set(),
                 "proposals": {"paths", "compare_to"},
+                "snapshot_view": {"snapshot_id"},
+                "execution_artifacts": {"evaluation_id", "task_id", "repetition"},
             }
             options = {"scope", "anchor", "status"} if kind in ("candidates", "proposals") else set()
+            if kind == "snapshot_view":
+                options.add("path")
+            if kind == "execution_artifacts":
+                options.add("name")
             if kind == "experience_list":
                 options.add("status")
             if kind == "proposals":
@@ -295,10 +441,14 @@ class HistoryService:
                 raise ValueError(invalid)
             if offset < 0 or not 1 <= limit <= max_chars:
                 raise ValueError(invalid)
-            if any(not isinstance(request[k], str) or not request[k] for k in keys[kind] - {"paths"}):
+            if any(not isinstance(request[k], str) or not request[k] for k in keys[kind] - {"paths", "repetition"}):
                 raise ValueError("Expected nonempty query identifiers")
             if kind == "candidates":
                 value = self._candidates(request)
+            elif kind == "snapshot_view":
+                value = self._snapshot_view(request)
+            elif kind == "execution_artifacts":
+                value = self._execution_artifacts(request)
             elif kind == "proposals":
                 value = self._proposals(request)
             elif kind == "list":
@@ -355,11 +505,12 @@ class HistoryService:
                     experience = event["experience"]
                     value.append({key: experience[key] for key in fields if key in experience})
             text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+            end = offset + limit
             return dict(
                 kind=kind,
-                content=text[offset:offset + limit],
+                content=text[offset:end],
                 total_chars=len(text),
-                next_offset=offset + limit if offset + limit < len(text) else None,
+                next_offset=end if end < len(text) else None,
             )
         except (ValueError, KeyError, TypeError, OSError) as exc:
             return dict(error=f"History query unavailable: {type(exc).__name__}")
@@ -374,11 +525,12 @@ class HistoryService:
 
 
 class WorkerHistory:
-    def __init__(self, directory, deadline):
+    def __init__(self, directory, deadline, *, ready_marker=False):
         self.directory = Path(directory) / "history"
         self.directory.mkdir(exist_ok=True)
         self.deadline = deadline
         self.sequence = 0
+        self.ready_marker = ready_marker
 
     def query(self, request):
         from corsi.kernel.execution.supervisor import publish, read
@@ -386,8 +538,9 @@ class WorkerHistory:
         self.sequence += 1
         path = self.directory / f"{self.sequence:04d}.request.json"
         response = self.directory / f"{self.sequence:04d}.response.json"
+        ready = response.with_suffix(".ready") if self.ready_marker else response
         publish(path, request)
-        while not response.exists():
+        while not ready.exists():
             if time.time() >= self.deadline:
                 raise TimeoutError("History query stage deadline expired")
             time.sleep(0.02)

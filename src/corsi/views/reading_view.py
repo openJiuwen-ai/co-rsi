@@ -8,6 +8,7 @@ restricted to committed references and the public reader's supporting files.
 import hashlib
 import json
 import os
+import shutil
 import stat
 import tempfile
 from contextlib import contextmanager
@@ -43,7 +44,8 @@ class _Source:
                     os.close(descriptor)
         return self.fds[key]
 
-    def read(self, relative):
+    @contextmanager
+    def open(self, relative):
         validate_relative_path(relative)
         parts = relative.split("/")
         descriptor = os.open(
@@ -54,6 +56,10 @@ class _Source:
         with os.fdopen(descriptor, "rb") as stream:
             if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
                 raise ValueError("Reading view requires a regular file: " + relative)
+            yield stream
+
+    def read(self, relative):
+        with self.open(relative) as stream:
             return stream.read()
 
     def files(self, relative):
@@ -144,7 +150,11 @@ class _Reading:
                 validate_relative_path(name)
                 destination = view / name
                 destination.parent.mkdir(parents=True, exist_ok=True)
-                destination.write_bytes(reader.read(name))
+                if name.startswith("execution-artifacts/"):
+                    with reader.open(name) as origin, destination.open("wb") as output:
+                        shutil.copyfileobj(origin, output, length=1024 * 1024)
+                else:
+                    destination.write_bytes(reader.read(name))
             if not reader.read("archive.jsonl").startswith(prefix):
                 raise ValueError("Committed source history changed during reading")
         finally:

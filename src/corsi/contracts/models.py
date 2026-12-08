@@ -31,6 +31,7 @@ class AttemptStatus(StrEnum):
     ADMITTED = "admitted"
     UPDATED = "updated"
     EVALUATED = "evaluated"
+    SEARCH_DECIDED = "search_decided"
     PROMOTED = "promoted"
     REJECTED_FILTER = "rejected_filter"
     REJECTED_GATE = "rejected_gate"

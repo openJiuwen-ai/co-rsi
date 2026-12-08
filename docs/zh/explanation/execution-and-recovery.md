@@ -33,6 +33,8 @@ Worker 打印“编辑完成”表示观察到了进度。保存的执行结果�
 
 **结果保存了吗？** 清理完成后仍要检查是否有已校验和持久化的结果。已保存的 Target 输出只需补判分，已提交的评测项与最终报告可直接复用。评测或计量写入失败时，`retry_pending()` 只重试持久化。模型包装器的 `ModelResultPersistenceError` 携带原结果或异常。远端用量缺少已留存证据时保持未知。 [评测记录](../../../src/corsi/substrate/evaluation/evaluation_records.py) · [计量写入](../../../src/corsi/substrate/metering/llm_meter.py)
 
+搜索放弃已启动的工作时，Worker 已发布的有效回执仍会在确认清理后归档并结算用量。已取消的搜索请求保持取消，编排器只从已交付且消费的结果决定后继步骤。
+
 Archive 写入失败后，`reload()` 重新检查状态。仅尾行损坏时，可显式使用 `repair_tail()` 保留原尾行并生成修复记录。中间记录损坏或结构无效会报错。 [归档实现](../../../src/corsi/substrate/storage/archive.py) · [归档恢复测试](../../../tests/unit_tests/substrate/test_archive.py)
 
 ## 用归档核对恢复结果

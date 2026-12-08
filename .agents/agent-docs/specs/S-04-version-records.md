@@ -93,6 +93,10 @@ CandidateTree 保留按角色索引的 stages 摘要，并以 call_schema_versio
 
 只读打开归档时，查询不创建目录、不重新同步或修复文件，追加与产物写入均被拒绝。该模式可返回有效记录前缀和无法解析的尾行偏移；中间损坏及完整记录的语义错误仍然报错。只读报告的输出规则见 [S-12](S-12-unified-cli.md)。
 
+### 3.6 候选生成
+
+带 `generation` 的候选记录关联一个尝试和一个快照。`edit_base` 须与快照父本一致。`additional_sources` 引用先前生成的尝试和快照。`reference_evaluations` 引用已归档的非手工 Train 评测。正式比较依据由终态 `evaluation_refs` 或运行的 `selected_evaluation` 记录。算法裁决使用 `search_decided` 终态和 `search_decision`。其 `attachments` 将算法关系名关联到先前已生成的尝试及快照，编辑基线与来源记录仍由 `generation` 提供。候选侧与其他版本的评测分别保存在 `candidate_evaluations` 和 `reference_evaluations`。最终搜索结果使用 `selected_search`，包含选中尝试和用于选择的候选侧评测引用。历史单父本记录读作只有编辑基线的生成，既有快照标识和归档内容保持原样。
+
 ## 4. 生命周期与跨模块交接
 
 以下条款定义操作顺序、持久化完成点和失败后的责任归属。

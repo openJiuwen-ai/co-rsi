@@ -420,8 +420,8 @@ class SnapshotStore:
     def materialize_selected(self, snapshot_id, select, *, workspace_parent=None):
         """Validate the entire stored identity, decoding/materializing selected files only.
 
-        Canonical records written by save are streamed one file at a time. Invalid,
-        noncanonical or oversized records fail before exposing a workspace.
+        Canonical records written by save are checked in chunks. Invalid or
+        noncanonical records fail before exposing a workspace.
         """
         from corsi.substrate.storage.snapshot_projection import read_selected
 

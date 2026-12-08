@@ -287,13 +287,14 @@ class Orchestrator:
                         key=attempt + ":gate",
                         stage_input=dict(row["common"], parent_report=baseline, child_report=child),
                     )
-                    runtime.conclude_gate(
+                    runtime.conclude_group_gate(
                         attempt,
                         parent,
                         candidate,
                         decision,
                         (baseline, child),
                         accept=decision.accepted,
+                        group_tasks=tasks,
                     )
             except FAILURES as exc:
                 runtime.fail(attempt, str(exc))

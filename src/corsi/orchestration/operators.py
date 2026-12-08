@@ -1,6 +1,7 @@
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Stage bindings: business input adaptation and substrate-owned validation."""
 
+import contextlib
 import dataclasses
 import json
 from functools import partial
@@ -47,6 +48,7 @@ class OperatorBindings:
             self._validate_rollout,
             self._complete_rollout,
             role=self._roles.get("rollout"),
+            complete_steps=self._complete_rollout_steps,
         )
         self.diagnose = bind("diagnose", self._diagnose, self._validate_diagnose, role=self._roles.get("diagnose"))
         self.optimize = bind(
@@ -96,6 +98,14 @@ class OperatorBindings:
         )
 
     def _complete_rollout(self, plan, item, key):
+        with contextlib.closing(self._complete_rollout_steps(plan, item, key, cooperative=False)) as steps:
+            try:
+                next(steps)
+            except StopIteration as completed:
+                return completed.value
+        raise RuntimeError("Synchronous rollout completion yielded a scheduling request")
+
+    def _complete_rollout_steps(self, plan, item, key, *, cooperative=True):
         kernel = self.kernel
         if item.get("defer_evaluation"):
             return plan
@@ -116,12 +126,15 @@ class OperatorBindings:
                 )
         else:
             evaluation_id = f"{item['attempt']}:train" if key == f"{item['attempt']}:rollout" else f"{key}:train"
-            report = kernel.evaluate(
+            request = (
                 item.get("evaluation_id", evaluation_id),
                 item["parent"],
                 "train",
                 item.get("evaluation_attempt", item["attempt"]),
                 plan.task_ids,
+            )
+            report = (
+                (yield from kernel.submitted_evaluation_steps(*request)) if cooperative else kernel.evaluate(*request)
             )
         validate_train_feedback(report, parent_id=item["parent"], conditions=report["conditions"])
         return report

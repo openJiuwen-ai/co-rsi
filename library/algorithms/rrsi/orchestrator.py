@@ -279,6 +279,7 @@ def run_rrsi(runtime, root, baseline, config):
             reason,
             versions,
             incumbent,
+            selected_evaluation=incumbent_report,
             search=dict(
                 algorithm="rrsi",
                 completed_rounds=start + len(decisions),

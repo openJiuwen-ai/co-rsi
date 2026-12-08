@@ -6,6 +6,7 @@ import json
 import os
 import stat
 import tempfile
+from contextlib import contextmanager
 from pathlib import Path
 
 from corsi.contracts.models import validate_relative_path
@@ -46,7 +47,9 @@ def _publish_windows(temporary, destination, *, replace):
     if not move(str(temporary), str(destination), flags):
         error = ctypes.get_last_error()
         if not replace and error in {80, 183}:
-            if read_regular(destination.parent, destination.name) == temporary.read_bytes():
+            if artifact_digest(destination.parent, destination.name) == artifact_digest(
+                temporary.parent, temporary.name
+            ):
                 return
             raise ValueError(f"Existing artifact differs: {destination}")
         raise ctypes.WinError(error)
@@ -83,22 +86,41 @@ def checked_path(root: Path, relative: str, *, create_parents: bool = False) -> 
     return path
 
 
-def read_regular(root: Path, relative: str) -> bytes:
+@contextmanager
+def open_regular(root: Path, relative: str):
     path = checked_path(root, relative)
     descriptor = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0), mode=0o600)
     with os.fdopen(descriptor, "rb") as stream:
         if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
             raise ValueError(f"Not a regular file: {path}")
+        yield stream
+
+
+def read_regular(root: Path, relative: str) -> bytes:
+    with open_regular(root, relative) as stream:
         return stream.read()
 
 
 def durable_publish(path: Path, data: bytes, *, replace: bool = False) -> None:
+    publish_chunks(path, (data,), replace=replace)
+
+
+def publish_chunks(path, chunks, *, replace=False, expected=None):
     temporary = None
     try:
         with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".archive-", delete=False) as stream:
             temporary = Path(stream.name)
-            if stream.write(data) != len(data):
-                raise OSError("Incomplete temporary-file write")
+            digest, length = hashlib.sha256(), 0
+            for data in chunks:
+                if expected is not None and length + len(data) > expected[0]:
+                    raise ValueError("Execution artifact length or digest mismatch")
+                if stream.write(data) != len(data):
+                    raise OSError("Incomplete temporary-file write")
+                digest.update(data)
+                length += len(data)
+            checksum = digest.hexdigest()
+            if expected is not None and (length, checksum) != expected:
+                raise ValueError("Execution artifact length or digest mismatch")
             stream.flush()
             os.fsync(stream.fileno())
         if os.name == "nt":
@@ -109,18 +131,20 @@ def durable_publish(path: Path, data: bytes, *, replace: bool = False) -> None:
             try:
                 os.link(temporary, path)
             except FileExistsError:
-                if read_regular(path.parent, path.name) != data:
+                if artifact_digest(path.parent, path.name) != checksum:
                     raise ValueError(f"Existing artifact differs: {path}") from None
                 with path.open("rb") as stream:
                     os.fsync(stream.fileno())
         sync_directory(path.parent)
+        return checksum
     finally:
         if temporary is not None:
             temporary.unlink(missing_ok=True)
 
 
 def artifact_digest(root: Path, relative: str) -> str:
-    return hashlib.sha256(read_regular(root, relative)).hexdigest()
+    with open_regular(root, relative) as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
 _SECRET_KEYS = frozenset(

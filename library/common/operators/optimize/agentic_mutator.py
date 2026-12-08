@@ -100,13 +100,27 @@ def normalize(config):
     for key in ("max_product_bytes", "max_log_bytes"):
         integer(result[key], key, 1)
     agent = agentic_cli.normalize_agent(result["agent"])
-    sandbox = fields(result["sandbox"], {"profile": "process", "image": None, "gateway_ref": None})
+    from corsi.substrate.sandbox.options import BROKER_OPTIONS, broker_options
+
+    raw_sandbox = result["sandbox"]
+    if not isinstance(raw_sandbox, dict):
+        raise ValueError("Expected sandbox options mapping")
+    policy = broker_options(raw_sandbox)
+    if "execution_artifacts" in policy:
+        raise ValueError("Configure execution_artifacts on a managed Target")
+    if "gateway_binding" in policy:
+        raise ValueError("Agentic sandbox uses gateway_ref for its model binding")
+    sandbox = fields(
+        {key: value for key, value in raw_sandbox.items() if key not in BROKER_OPTIONS},
+        {"profile": "process", "image": None, "gateway_ref": None},
+    )
     if sandbox["profile"] not in ("process", "container"):
         raise ValueError("sandbox.profile must be process or container; restricted is not enabled")
     if sandbox["profile"] == "container":
         text(sandbox["image"], "sandbox.image")
         text(sandbox["gateway_ref"], "sandbox.gateway_ref")
-    elif sandbox["image"] is not None or sandbox["gateway_ref"] is not None:
+        sandbox.update(policy)
+    elif sandbox["image"] is not None or sandbox["gateway_ref"] is not None or policy:
         raise ValueError("Process profile does not accept container configuration")
     result["sandbox"] = sandbox
     result["agent"] = agent

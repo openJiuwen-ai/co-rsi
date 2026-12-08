@@ -5,6 +5,7 @@ import asyncio
 import json
 import os
 import sys
+import time
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -107,6 +108,10 @@ async def execute_candidate(
         "protocol": "chat_completions",
         "llm_max_retries": llm.get("llm_max_retries", 1),
     }
+    if model_address == "http://model-egress:8080/v1":
+        roles = json.loads(os.environ.get("CORSI_TASK_MODEL_ROLES", "[]"))
+        if roles:
+            client["role_addresses"] = {role: f"http://model-egress:8080/roles/{role}/v1" for role in roles}
     web = config.get("web", {})
     request = {
         "question": prompt,
@@ -121,6 +126,8 @@ async def execute_candidate(
         "session_id": session_id,
         "conversation_history": history,
     }
+    if config.get("worker_history"):
+        request["worker_history_deadline"] = time.time() + timeout
     secrets = _secrets((config, client))
     if config.get("jev_token"):
         secrets.append(config["jev_token"])

@@ -10,6 +10,7 @@ from corsi.contracts.models import ArtifactRef, OperatorContext, ScopeSpec, Scop
 from corsi.contracts.validation import InvalidOperatorOutput
 from corsi.kernel.execution.supervisor import encode
 from corsi.kernel.hotfix import RoundConfiguration
+from corsi.kernel.scheduling import Coordinator
 from corsi.orchestration.operators import OperatorBindings
 from corsi.orchestration.runtime import BoundOperator, OrchestrationRuntime
 from corsi.substrate.storage.scope_guard import ScopeGuard
@@ -45,12 +46,6 @@ def test_managed_artifact_checks_the_exact_committed_source(tmp_path, scenario, 
     if scenario == "uncommitted":
         facts["call:producer:terminal"] = {"status": "failed"}
 
-    def run_calls(factories, *, contexts):
-        (factory,) = factories
-        with pytest.raises(StopIteration) as completed:
-            next(factory())
-        return [completed.value.value]
-
     def operator_steps(attempt, stage, args, validate, **kwargs):
         yield from ()
         return validate(args[0].inputs)
@@ -64,7 +59,7 @@ def test_managed_artifact_checks_the_exact_committed_source(tmp_path, scenario, 
             model=None,
             operators=operators,
             events=None,
-            coordinator=SimpleNamespace(run_calls=run_calls),
+            coordinator=Coordinator(None),
             operator_steps=operator_steps,
             runtime_schema_version=0,
             stop_reason=lambda: None,
