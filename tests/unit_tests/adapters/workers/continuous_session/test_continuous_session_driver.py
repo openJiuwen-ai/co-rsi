@@ -150,6 +150,70 @@ def test_shipped_recipe_fragment_resolves_jiuwen_without_dispatch(recipe_config,
     assert not (tmp_path / "model.jsonl").exists()
 
 
+@pytest.mark.parametrize(
+    ("module_prefix", "frozen"),
+    [
+        ("corsi.", "f54de572270d36b816966059b6cf0f252db2999893b3c56db8f0831d32fd7822"),
+        ("", "5f2ea218e01b003921f03e15624410fb6c8a43b908e5cdcd99a00fcbc956ceab"),
+        ("corsi.", "b6482f9dc3f532bc05c408116fd341547c9634eb0d3eeadf3fbb056bd8eb7d17"),
+        ("", "0f49831602b64bd09b036f2d4fa2b45c7bac9f9836b90d8a37f597bf9a40d4e0"),
+        ("", "7bc00ce3e12204a3093143807248e1ebdd5e12ef7744be1ce69dc9e4ffb16a25"),
+        ("corsi.", "7bc00ce3e12204a3093143807248e1ebdd5e12ef7744be1ce69dc9e4ffb16a25"),
+        ("", "604c6656a0d7d8fd2774a97a92511a905adccf4bbfde38d7718d44670f4715a2"),
+        ("corsi.", "604c6656a0d7d8fd2774a97a92511a905adccf4bbfde38d7718d44670f4715a2"),
+        ("", "8cb1e5bf18444c3a2f05d047526958cb44183373dfcc11b1b861e2b27de3cea8"),
+        ("corsi.", "8cb1e5bf18444c3a2f05d047526958cb44183373dfcc11b1b861e2b27de3cea8"),
+        ("", "e384ed16df26f630422bfec8d26c29fe2cdaf25bb31934cffc8ba36386b1313c"),
+        ("corsi.", "e384ed16df26f630422bfec8d26c29fe2cdaf25bb31934cffc8ba36386b1313c"),
+        ("corsi.", "4df6dab6c53b53b9702ad5c2a4ae95b53cc93319414377d623751b77461ecfcc"),
+    ],
+    ids=[
+        "pre-relocation",
+        "upstream-relocated",
+        "swebench-pre-relocation",
+        "swebench-relocated",
+        "pre-workspace-contract",
+        "pre-workspace-contract-alias",
+        "workspace-pr",
+        "workspace-pr-alias",
+        "upstream-formatted",
+        "upstream-formatted-alias",
+        "upstream-published",
+        "upstream-published-alias",
+        "pre-ruff-alias",
+    ],
+)
+def test_relocated_jiuwen_driver_loads_frozen_binding(tmp_path, module_prefix, frozen):
+    from library.common.operators.optimize.continuous_session_mutator import (
+        normalize_session,
+    )
+
+    driver, current = resolve_driver("jiuwenswarm")
+    previous = dict(current, module=module_prefix + current["module"])
+    old, _ = resolve_driver("jiuwenswarm", previous)
+    assert type(old) is type(driver)
+    archived = dict(
+        directory=str(tmp_path),
+        scope_id="archive-scope-0001",
+        backend="jiuwenswarm",
+        model="fixture",
+        input_fingerprint="a" * 64,
+        adapter=previous,
+        bundle_digest=frozen,
+        driver=dict(
+            source_dir=str(tmp_path),
+            core_source_dir=str(tmp_path),
+            api_key_env="TEST_KEY",
+            base_url_env="TEST_URL",
+        ),
+    )
+    restored = normalize_session(archived, base_dir=None)
+    assert restored["adapter"] == previous
+    assert restored["bundle_digest"] == frozen
+    with pytest.raises(ValueError, match="implementation changed"):
+        normalize_session(dict(archived, bundle_digest="0" * 64), base_dir=None)
+
+
 def test_container_session_sends_driver_name_supported_by_old_images(tmp_path, monkeypatch):
     import json
     from types import SimpleNamespace

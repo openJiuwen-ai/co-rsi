@@ -63,6 +63,14 @@ class SourceArtifactTarget:
         )
         return artifact, (self.core_file,)
 
+    def prepare_peripherals(self, root, destination, source_paths):
+        return stage_peripheral_snapshot(
+            root,
+            destination,
+            source_paths,
+            self.materialize_peripherals,
+        )
+
     async def arun_task(self, materialized_dir, task_prompt, working_dir, ctx=None):
         root = Path(materialized_dir)
         started = monotonic()
@@ -77,11 +85,10 @@ class SourceArtifactTarget:
         except (OSError, ValueError, RuntimeError) as error:
             return "", [], UsageStats(usage_unknown=True), str(error)
         with TemporaryDirectory(prefix=f"corsi-{self.name}-peripherals-") as temporary:
-            peripherals = stage_peripheral_snapshot(
+            peripherals = self.prepare_peripherals(
                 root,
                 Path(temporary) / "peripherals",
                 source_paths,
-                self.materialize_peripherals,
             )
             return await run_task(
                 self,

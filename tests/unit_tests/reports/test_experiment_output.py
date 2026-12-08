@@ -121,6 +121,28 @@ def test_available_pool_is_distinct_from_configured_sample_and_private_members(d
     assert "PRIVATE_MEMBER_ID" not in text
 
 
+def test_swebench_summary_uses_committed_counts_without_opening_the_private_manifest(directory, report, monkeypatch):
+    meta = output.metadata(directory)
+    meta["experiment"]["config"]["benchmark"] = dict(use="swebench", config=dict(source="swebench_lite_v1"))
+    output.publish(directory, "reports/experiment.json", json.dumps(meta))
+    manifest = "input/dataset/manifest.json"
+    output.publish(directory, manifest, '[{"split": "train", "instance": {"patch": "private"}}]')
+    read = output.read_regular
+
+    def public_inputs_only(root, relative):
+        assert relative != manifest
+        return read(root, relative)
+
+    monkeypatch.setattr(output, "read_regular", public_inputs_only)
+    monkeypatch.setattr(output, "read_report", lambda _: report)
+    output.summarize(directory)
+
+    summary = (directory / "README.md").read_text()
+    assert "swebench" in summary
+    assert "已准备题量 4/4/8" in summary
+    assert "输入清单格式无法识别" not in summary
+
+
 @pytest.mark.parametrize("condition", ["missing", "incomplete", "wrong_snapshot", "early_stop", "truncated"])
 def test_missing_or_incomplete_final_is_not_a_zero_score(directory, report, monkeypatch, condition):
     if condition == "missing":

@@ -117,22 +117,31 @@ class ManagedEvaluation:
                 and (result.get("execution") or {}).get("termination_reason") == "timeout"
             )
             facts = dict(result.get("facts") or {})
-            if result.get("sandbox_audits"):
+            audits = result.get("sandbox_audits") or []
+            broker_interrupted = False
+            if audits:
                 from corsi.substrate.sandbox.audit import aggregate_usage
 
                 # Failed business execution does not erase a completed model bill.
                 component = self.benchmark if (self.last_execution or {}).get("method") == "grade" else self.target
                 facts["token_usage"] = aggregate_usage(
-                    result["sandbox_audits"],
+                    audits,
                     provider=getattr(component, "usage_provider", ""),
                     model=getattr(component, "usage_model", ""),
                 )
-                facts["sandbox_audits"] = result["sandbox_audits"]
+                facts["sandbox_audits"] = audits
+                broker_interrupted = (
+                    result.get("failure_kind") == "ConnectionRefusedError"
+                    and (self.last_execution or {}).get("method") in ("execute", "execute_with_recovery")
+                    and facts["token_usage"]["complete"]
+                    and all(not (scope.get("audit") or {}).get("violations") for scope in audits)
+                )
             raise AdapterError(
                 result.get("reason", "execution failed"),
-                retryable=result.get("retryable", False) or bounded_timeout,
+                retryable=result.get("retryable", False) or bounded_timeout or broker_interrupted,
                 fatal=result.get("fatal", False),
                 cancelled=result.get("cancelled", False),
+                wait=result.get("wait", 0),
                 facts=facts,
             )
         return decode(result["value"])

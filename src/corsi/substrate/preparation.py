@@ -3,6 +3,7 @@
 
 import hashlib
 import os
+import re
 import time
 from pathlib import Path
 from typing import TypedDict
@@ -22,6 +23,27 @@ class TargetRuntime(TypedDict):
     conditions: dict
 
 
+def execution_artifact_references(result):
+    """Validate named Target outputs against the execution's published artifacts."""
+    references = result.get("result_artifacts", {})
+    if not isinstance(references, dict):
+        raise ValueError("Named execution artifacts require a mapping")
+    published = result.get("artifacts", [])
+    if not isinstance(published, list):
+        raise ValueError("Execution artifacts require a list")
+    for name, reference in references.items():
+        if not isinstance(name, str) or not name.strip() or not isinstance(reference, dict):
+            raise ValueError("Invalid named execution artifact")
+        if reference.keys() != {"path", "sha256"} or reference not in published:
+            raise ValueError("Invalid named execution artifact")
+        path, digest = reference["path"], reference["sha256"]
+        valid_path = isinstance(path, str) and path.startswith(("agent-outputs/", "target-outputs/"))
+        valid_digest = isinstance(digest, str) and re.fullmatch(r"[0-9a-f]{64}", digest)
+        if not valid_path or not valid_digest:
+            raise ValueError("Invalid named execution artifact")
+    return references
+
+
 class ScoringContext:
     def __init__(self, prepared, config, *, directory, run_id, root_id, evaluation_dispatch=None):
         self.directory, self.run_id, self.root_id = Path(directory), run_id, root_id
@@ -37,6 +59,15 @@ class ScoringContext:
         data = read_regular(self.directory, path)
         if hashlib.sha256(data).hexdigest() != digest:
             raise ValueError("Benchmark artifact digest changed")
+        return data
+
+    def read_execution_artifact(self, result, name):
+        reference = execution_artifact_references(result).get(name)
+        if reference is None:
+            raise ValueError(f"Missing named execution artifact: {name}")
+        data = read_regular(self.directory, reference["path"])
+        if hashlib.sha256(data).hexdigest() != reference["sha256"]:
+            raise ValueError("Execution artifact digest changed")
         return data
 
     def write_artifact(self, path, value):

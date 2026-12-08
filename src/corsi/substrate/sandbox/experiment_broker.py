@@ -18,12 +18,17 @@ from corsi.substrate.sandbox.broker import Broker, BrokerUncertain, validate_req
 from corsi.substrate.sandbox.docker_api import DockerAPI, DockerError
 from corsi.substrate.sandbox.payload import (
     TRANSPORT,
-    audit_from_logs,
     decode_files,
     validate_call_budget,
 )
 from corsi.substrate.sandbox.service import handler
 from corsi.substrate.sandbox.service_network import service_routes
+from corsi.substrate.sandbox.task_workspace import (
+    LEGACY_CAPABILITIES,
+    WORKSPACE_CAPABILITY,
+    validate_workspace_harness,
+    workspace_request,
+)
 
 RESPONSES_ENTRYPOINT = "corsi.substrate.sandbox.gateways.responses"
 CHAT_ENTRYPOINT = "corsi.substrate.sandbox.gateways.chat"
@@ -41,6 +46,8 @@ RESPONSES_STOP_ENTRYPOINTS = (
 CAPABILITIES = (
     "jiuwenswarm_source_artifact",
     "jiuwenswarm_worker",
+    WORKSPACE_CAPABILITY,
+    *LEGACY_CAPABILITIES,
     "jiuwenswarm_sse",
     "physical_max_calls",
     "responses_sse",
@@ -144,8 +151,20 @@ class ExperimentBroker(Broker):
             from corsi.agents.registry import harness, resolve
 
             selected = harness(task.get("backend", "liteagent"))
+            mounts = []
             if selected.artifact_mounts:
-                return resolve(selected.artifact_mounts)(task.get("source_artifact"))
+                mounts.extend(resolve(selected.artifact_mounts)(task.get("source_artifact")))
+            workspace, _, legacy = workspace_request(task)
+            if workspace is not None:
+                from corsi.substrate.sandbox.git_workspace import workspace_mounts
+
+                validate_workspace_harness(
+                    selected,
+                    worker="worker_operation" in task or task.get("worker") is True,
+                )
+                mounts.extend(workspace_mounts(workspace, legacy=legacy))
+            if mounts:
+                return mounts
         return super().task_mounts(request)
 
     def capabilities(self):
@@ -348,12 +367,7 @@ class ExperimentBroker(Broker):
             audit = json.loads(decode_files(record["result"]["audit"])["corsi-gateway-audit.json"])
             if pending(audit):
                 record.setdefault("settlement_deadline", time.time() + self.settlement_seconds)
-                self._owned(record, "gateway")
-                raw = self.engine.request(
-                    "GET",
-                    f"/containers/{record['resources']['gateway']}/logs?stdout=1&stderr=0&tail=1",
-                )
-                audit = json.loads(decode_files(audit_from_logs(raw))["corsi-gateway-audit.json"])
+                audit = json.loads(decode_files(self._gateway_audit(record))["corsi-gateway-audit.json"])
             if pending(audit) and time.time() < record["settlement_deadline"]:
                 record["result"]["audit"] = encoded_audit(audit)
                 self._save(key, record)

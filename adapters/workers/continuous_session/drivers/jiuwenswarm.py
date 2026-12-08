@@ -312,6 +312,8 @@ async def _run_turn(cfg, turn, workspace, prompt_file, state_dir):
             raise ValueError("Native configuration changed; start a new session scope")
         config_path.write_text(config_text, encoding="utf-8")
         env = dict(os.environ)
+        # SWE-bench opts into compact traces through its Target launch context.
+        env.pop("CORSI_JIUWEN_COMPACT_OBSERVATIONS", None)
         env.update(
             JIUWENSWARM_DATA_DIR=str(data),
             JIUWENSWARM_CONFIG_DIR=str(data / "config"),

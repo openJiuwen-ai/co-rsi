@@ -7,6 +7,7 @@ import hmac
 import io
 import json
 import os
+import re
 import secrets
 import shutil
 import socket
@@ -158,6 +159,15 @@ def image(target, platform, root, digest, cancelled, offline, *, probe):
                     shutil.copy2(root / path, destination)
                 if source_digest(context) != digest:
                     raise RuntimeError("CO-RSI sources changed during build preparation. Retry with stable sources.")
+                build_contexts = []
+                source_cache = os.environ.get("CORSI_JIUWENSWARM_SOURCE_CACHE")
+                if target == "jiuwenswarm" and source_cache:
+                    cache_dir = Path(source_cache).expanduser().resolve()
+                    if not (cache_dir / "jiuwenswarm").is_dir():
+                        raise RuntimeError(
+                            f"JiuwenSwarm source cache is missing its jiuwenswarm repository: {cache_dir}"
+                        )
+                    build_contexts = ["--build-context", f"jiuwenswarm-source-cache={cache_dir}"]
                 run_supervised(
                     [
                         "docker",
@@ -174,6 +184,7 @@ def image(target, platform, root, digest, cancelled, offline, *, probe):
                         f"org.opencontainers.image.version={release}",
                         "--tag",
                         ref,
+                        *build_contexts,
                         context,
                     ],
                     timeout=3600,
@@ -266,6 +277,19 @@ def bind_mount(source, target, *, readonly=False):
     return output.getvalue().removesuffix("\n")
 
 
+def artifact_mount_args(stores):
+    """Mount verified controller directories under the paths used by the Docker Engine."""
+    args = []
+    for name, directory in sorted(stores.items()):
+        if not re.fullmatch(r"CORSI_[A-Z0-9_]+_ARTIFACTS", name):
+            raise ValueError(f"Invalid Broker artifact store name: {name}")
+        path = Path(directory)
+        if not path.is_absolute() or path != path.resolve(strict=True) or not path.is_dir():
+            raise ValueError(f"Broker artifact store must be a canonical directory: {name}")
+        args.extend(("--mount", bind_mount(path, path, readonly=True), "-e", f"{name}={path}"))
+    return args
+
+
 def owned_container(name, identity):
     container_id = docker("container", "ls", "-a", "--filter", f"name=^/{name}$", "--format", "{{.ID}}")
     if not container_id:
@@ -315,7 +339,11 @@ def prepare(images, capabilities, policy, *, pinned=None, offline=False, probe=F
     """Return the endpoint and non-secret provenance for a locally managed Broker."""
     if cancelled():
         raise InterruptedError("Broker preparation cancelled")
+    stores = policy.get("artifact_stores", {})
     engine_id, platform, docker_socket = engine()
+    if probe and any(not Path(directory).exists() for directory in stores.values()):
+        return None
+    mounts = artifact_mount_args(stores)
     root = runtime_dir(probe=probe)
     with nullcontext() if probe else locked(root, cancelled):
         key_path = root / "identity.key"
@@ -407,6 +435,7 @@ def prepare(images, capabilities, policy, *, pinned=None, offline=False, probe=F
                     bind_mount(files, "/run/corsi-broker", readonly=True),
                     "--mount",
                     f"type=volume,source={volume},target=/state",
+                    *mounts,
                     "-e",
                     "CORSI_BROKER_BIND=0.0.0.0",
                     "-e",

@@ -316,8 +316,8 @@ def environment_checks(
     )
     missing_inputs = []
     results.extend(input_resource_checks(config, input_resources, generated=generated_resources, resume=resume))
-    if planned and (data_plan or {}).get("kind") == "qa_splits":
-        status, reason = "pass", "User QA input files verified during planning"
+    if planned and (data_plan or {}).get("kind") in ("qa_splits", "local_manifest"):
+        status, reason = "pass", "Local dataset inputs verified during planning"
     elif planned:
         import hashlib
 
@@ -491,8 +491,13 @@ def diagnose(
             )
     except Exception as exc:
         from corsi.kernel.recipe import RecipeError
+        from corsi.run.experiment import MissingManagedEnvironment
 
-        reason = str(exc) if isinstance(exc, RecipeError) else f"Invalid input ({type(exc).__name__})"
+        reason = (
+            str(exc)
+            if isinstance(exc, (RecipeError, MissingManagedEnvironment))
+            else f"Invalid input ({type(exc).__name__})"
+        )
         checks.append(
             check(
                 "config.data",
@@ -617,9 +622,22 @@ def diagnose(
                 generated_resources=plan.get("generated_resources", ()) if plan else (),
             )
         )
-        from corsi.run.broker_environment import readiness
+        from corsi.run.broker_environment import model_call_cap, readiness
 
-        broker = readiness(config, offline=offline, cancelled=cancelled) if scope_ok else []
+        experiment_config = plan["resolved"]["config"] if plan else {}
+        broker_config = experiment_config.get("broker", {})
+        with model_call_cap(broker_config.get("max_calls")):
+            broker = (
+                readiness(
+                    config,
+                    offline=offline,
+                    cancelled=cancelled,
+                    experiment=experiment_config,
+                    dataset_cache=dataset_cache,
+                )
+                if scope_ok
+                else []
+            )
         if broker:
             for item in checks:
                 if item["id"] == "container.runtime" and item["reason"] == (
@@ -627,6 +645,10 @@ def diagnose(
                 ):
                     item.update(status="skip", required=False, reason="See broker.readiness", remediation="")
             checks.extend(broker)
+        if plan is not None and scope_ok:
+            from corsi.run.swebench_reference import broker_readiness
+
+            checks.extend(broker_readiness(plan["resolved"]["config"]))
     else:
         for name in (
             "container.runtime",

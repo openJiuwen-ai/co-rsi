@@ -3,6 +3,8 @@
 
 import http.client
 import json
+import socket
+import ssl
 import urllib.request
 
 import pytest
@@ -36,15 +38,20 @@ def test_chat_gateway_preserves_upstream_path_prefix(tmp_path):
 
 
 @pytest.mark.parametrize(
-    "fault,kind,stage",
+    "fault,kind,stage,network_error",
     [
-        ("timeout", "timeout", "response_headers"),
-        ("connection", "transport", "request"),
-        ("json", "invalid_json", "response_json"),
-        ("partial", "http_protocol", "response_body"),
+        ("timeout", "timeout", "response_headers", "timeout"),
+        ("dns", "transport", "request", "dns"),
+        ("certificate", "transport", "request", "tls_certificate"),
+        ("connection", "transport", "request", "connection_refused"),
+        ("disconnect", "http_protocol", "response_headers", "remote_disconnect"),
+        ("json", "invalid_json", "response_json", None),
+        ("partial", "http_protocol", "response_body", "incomplete_read"),
     ],
 )
-def test_transport_diagnostics_are_safe_and_usage_remains_unknown(tmp_path, monkeypatch, fault, kind, stage):
+def test_transport_diagnostics_are_safe_and_usage_remains_unknown(
+    tmp_path, monkeypatch, fault, kind, stage, network_error
+):
     secret = "gateway-diagnostic-secret"
 
     class Response:
@@ -63,12 +70,18 @@ def test_transport_diagnostics_are_safe_and_usage_remains_unknown(tmp_path, monk
         @staticmethod
         def request(*args):
             if fault == "connection":
-                raise ConnectionError(secret)
+                raise ConnectionRefusedError(111, secret)
+            if fault == "dns":
+                raise socket.gaierror(-3, secret)
+            if fault == "certificate":
+                raise ssl.SSLCertVerificationError(1, secret)
 
         @staticmethod
         def getresponse():
             if fault == "timeout":
                 raise TimeoutError(secret)
+            if fault == "disconnect":
+                raise http.client.RemoteDisconnected(secret)
             return Response()
 
         def close(self):
@@ -93,6 +106,9 @@ def test_transport_diagnostics_are_safe_and_usage_remains_unknown(tmp_path, monk
     assert status == 502 and gateway.audit["stopped"]
     assert record["usage"] is None and record["error_kind"] == kind and record["error_stage"] == stage
     assert record["elapsed_ms"] >= 0
+    assert record.get("network_error_type") == network_error
+    if fault == "connection":
+        assert record["network_errno"] == 111
     if fault in ("json", "partial"):
         assert record["status_code"] == 200
     assert secret not in json.dumps(gateway.audit) and secret.encode() not in response

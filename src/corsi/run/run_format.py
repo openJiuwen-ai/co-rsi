@@ -20,7 +20,8 @@ def _expect(path, actual, expected):
         raise ValueError(f"{path}: expected {expected!r}, got {actual!r}")
 
 
-def validate(directory, identity):
+def validate(directory, identity, *, legacy_record_format=None):
+    """Validate the current format, or an explicitly supported historical read."""
     marker = directory / FORMAT_FILE
     if marker.exists() or marker.is_symlink():
         try:
@@ -30,7 +31,9 @@ def validate(directory, identity):
         if not isinstance(data, dict):
             raise ValueError(f"{FORMAT_FILE}: expected an object, got {type(data).__name__}")
         _expect(f"{FORMAT_FILE}.schema_version", data.get("schema_version"), 1)
-        _expect(f"{FORMAT_FILE}.record_format", data.get("record_format"), RECORD_FORMAT)
+        record_format = data.get("record_format")
+        if legacy_record_format is None or record_format != legacy_record_format:
+            _expect(f"{FORMAT_FILE}.record_format", record_format, RECORD_FORMAT)
         release = data.get("framework_version")
         if not isinstance(release, str) or not release:
             raise ValueError(f"{FORMAT_FILE}.framework_version: expected a version string, got {release!r}")

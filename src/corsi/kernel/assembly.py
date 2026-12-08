@@ -10,7 +10,7 @@ import time
 import uuid
 from pathlib import Path
 
-from corsi.contracts.benchmark import Task, validate_metrics
+from corsi.contracts.benchmark import Task, execution_spec, validate_execution_input, validate_metrics
 from corsi.contracts.models import FileAccess, ScopeSpec
 from corsi.kernel.component_identity import recipe_identity
 from corsi.kernel.execution.supervisor import ExecutionFailed, ProcessExecutor, decode
@@ -215,6 +215,22 @@ def _validate_prepared(value, directory, config):
             raise RunConflict("Expected a condition mapping: " + key)
     check_references(conditions["execution"], public)
     check_references(conditions["grading"], {**public, **private})
+    try:
+        spec = execution_spec(conditions["execution"])
+        for task in tasks:
+            validate_execution_input(spec, task.execution_input)
+            check_references(task.execution_input, public)
+        if "workspace" in spec:
+            target = config["target"]["adapter"]
+            target_type = importlib.import_module(target["module"])
+            for part in target["name"].split("."):
+                target_type = getattr(target_type, part)
+            validate_spec = getattr(target_type, "validate_execution_spec", None)
+            if not callable(validate_spec):
+                raise ValueError("Selected Target does not support a Git workspace")
+            validate_spec(target["config"], spec)
+    except ValueError as exc:
+        raise RunConflict(str(exc)) from exc
     for paths, prefix in ((public, "preparation/public/"), (private, "preparation/private/")):
         if any(not path.startswith(prefix) for path in paths):
             raise RunConflict("Prepared Benchmark artifact has the wrong visibility")
@@ -376,7 +392,8 @@ class PreparedRun:
     def orchestrator_use(self):
         return self._identity["config"]["orchestrator"]["use"]
 
-    def run(self):
+    def run(self, *, recover_train=None, recover_ahe_validation=None):
+        """Run evolution, optionally continuing a pending Train or AHE Validation evaluation."""
         self._check()
         flow = self._identity["config"]["orchestrator"]
         from corsi.orchestration.assembly import required_training_splits
@@ -389,7 +406,12 @@ class PreparedRun:
         required_split = "train" if train_only else "val"
         if not any(task.split == required_split for task in self._kernel.tasks):
             raise ValueError(f"Evolution requires {required_split} tasks; Test-only runs require evaluate_frozen()")
-        return self._kernel.run_owned(self._root, initialization=self._identity)
+        return self._kernel.run_owned(
+            self._root,
+            initialization=self._identity,
+            recover_train=recover_train,
+            recover_ahe_validation=recover_ahe_validation,
+        )
 
     def evaluate_frozen(self):
         """Evaluate only this run's frozen root on Test, without evolution."""
@@ -427,11 +449,12 @@ class PreparedRun:
 
         return OrchestrationRuntime(self._kernel).evolution_tree(committed_only=committed_only)
 
-    def audit(self, snapshot_id, *, evaluation_id="test-audit"):
+    def audit(self, snapshot_id, *, evaluation_id="test-audit", recover_from=None):
+        """Audit a final version, optionally inheriting graded items from a prior Test audit."""
         self._check()
         if not any(task.split == "test" for task in self._kernel.tasks):
             return dict(status="not_started", reason="no_test_tasks")
-        return self._kernel.audit_owned(snapshot_id, evaluation_id=evaluation_id)
+        return self._kernel.audit_owned(snapshot_id, evaluation_id=evaluation_id, recover_from=recover_from)
 
 
 def _assemble(

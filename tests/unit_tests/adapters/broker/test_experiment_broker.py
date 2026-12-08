@@ -2,6 +2,7 @@
 """C transport extends the Broker; the original ownership checks stay real."""
 
 import base64
+import hashlib
 import json
 import time
 from types import SimpleNamespace
@@ -14,6 +15,78 @@ from corsi.substrate.sandbox.experiment_broker import ExperimentBroker
 from corsi.substrate.sandbox.payload import TRANSPORT
 from tests.support.paths import PROJECT
 from tests.support.sandbox_broker import SECRET, Engine, request, service
+
+
+@pytest.mark.parametrize("result_kind", ["legacy", "text", "git_patch"])
+def test_git_workspace_request_mounts_both_verified_artifacts(tmp_path, monkeypatch, result_kind):
+    from corsi.agents.jiuwenswarm import source
+    from corsi.substrate.sandbox import git_workspace
+
+    def publish(environment, name):
+        root = tmp_path / name
+        root.mkdir()
+        content = name.encode()
+        key = hashlib.sha256(content).hexdigest()
+        receipt = dict(key=key, sha256=key)
+        (root / f"{key}.json").write_text(json.dumps(receipt))
+        artifact = root / f"{key}.tar.gz"
+        artifact.write_bytes(content)
+        monkeypatch.setenv(environment, str(root))
+        return receipt, artifact
+
+    candidate, candidate_archive = publish("CORSI_JIUWENSWARM_SOURCE_ARTIFACTS", "candidate")
+    frozen, frozen_archive = publish(git_workspace.LEGACY_WORKSPACE_STORE, "frozen")
+    workspace, workspace_archive = publish(git_workspace.WORKSPACE_STORE, "workspace")
+    broker = ExperimentBroker(tmp_path, SECRET, {}, ["local:test"], engine=Engine())
+    payload = dict(backend="jiuwenswarm-source", source_artifact=candidate)
+    if result_kind == "legacy":
+        payload["swebench_workspace"] = dict(artifact=frozen, base_commit="a" * 40)
+        workspace_archive, target = frozen_archive, git_workspace.LEGACY_WORKSPACE_ARCHIVE
+    else:
+        payload["execution"] = dict(workspace={"kind": "git"}, result={"kind": result_kind})
+        payload["execution_input"] = {"workspace": dict(artifact=workspace, base_commit="a" * 40)}
+        target = git_workspace.WORKSPACE_ARCHIVE
+
+    def mounts(task):
+        data = base64.b64encode(json.dumps(task).encode()).decode()
+        return broker.task_mounts({"files": {"corsi-task-request.json": data}})
+
+    assert mounts(payload) == [
+        dict(Type="bind", Source=str(candidate_archive), Target=str(source.ARTIFACT), ReadOnly=True),
+        dict(Type="bind", Source=str(workspace_archive), Target=target, ReadOnly=True),
+    ]
+    with pytest.raises(ValueError, match="supported Harness Target"):
+        mounts(dict(payload, worker_operation="edit"))
+    workspace_archive.write_bytes(b"changed")
+    with pytest.raises(ValueError, match="artifact content differs from receipt"):
+        mounts(payload)
+
+
+def test_gateway_audit_uses_complete_latest_docker_log_record(tmp_path):
+    class FragmentedEngine(Engine):
+        def request(self, method, path, body=None, **kwargs):
+            if "-gateway/logs?" not in path:
+                return super().request(method, path, body, **kwargs)
+            audit = dict(records=[{"id": n} for n in range(24)], violations=[], stopped=False)
+            message = json.dumps({"corsi_gateway_audit": audit}).encode() + b"\n"
+
+            def frame(data):
+                return b"\x01\x00\x00\x00" + len(data).to_bytes(4, "big") + data
+
+            tail = frame(message[100:])
+            return tail if path.endswith("tail=1") else frame(message[:100]) + tail
+
+    engine = FragmentedEngine()
+    gateway = dict(llm=dict(api_key="fixture", model_name="model"), max_calls=24, timeout=5)
+    broker = ExperimentBroker(tmp_path, SECRET, {"model": gateway}, ["local:test"], engine=engine)
+    # Use the test fixture's trusted base Broker to prepare the owned resources.
+    from corsi.substrate.sandbox.broker import Broker
+
+    Broker.create(broker, request())
+    broker.start("run", "execution")
+    result = Broker.wait(broker, "run", "execution")["result"]
+    encoded = result["audit"]["corsi-gateway-audit.json"]
+    assert len(json.loads(base64.b64decode(encoded))["records"]) == 24
 
 
 def test_public_broker_policy_loads_runtime_references_without_model_calls(monkeypatch):
@@ -37,6 +110,33 @@ def test_public_broker_policy_loads_runtime_references_without_model_calls(monke
     assert gateways["synthetic-model"]["llm"]["max_tokens"] == 65536
     assert gateways["synthetic-model"]["max_calls"] == 11
     assert gateways["synthetic-model"]["timeout"] == 900
+
+
+def test_swebench_dsh_policy_uses_anthropic_environment(monkeypatch, tmp_path):
+    import yaml
+
+    from corsi.run.broker_environment import local_request, model_call_cap, requirements
+    from corsi.run.experiment import plan_experiment
+    from corsi.run.swebench_reference import child_config
+
+    monkeypatch.setenv("OPENAI_API_KEY", "chat-key")
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://provider.invalid")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "messages-key")
+    monkeypatch.setenv("ANTHROPIC_BASE_URL", "https://provider.invalid/anthropic")
+    monkeypatch.setenv("MODEL_NAME", "synthetic-model")
+    parent = yaml.safe_load((PROJECT / "experiments/swebench/jiuwenswarm-trace-comparison-smoke.yaml").read_bytes())
+    child = tmp_path / "reference.yaml"
+    child.write_text(yaml.safe_dump(child_config(parent)))
+    plan = plan_experiment(child, tmp_path / "input")
+    with model_call_cap(parent["broker"]["max_calls"]):
+        images, capabilities, policy = local_request(list(requirements(plan["recipe"])))
+
+    assert images == {"corsi-dsh:0.2.2rc2"}
+    assert "messages_sse" in capabilities
+    gateway = policy["gateways"]["synthetic-model"]
+    assert gateway["llm"]["api_key"] == "messages-key"
+    assert gateway["llm"]["base_url"] == "https://provider.invalid/anthropic"
+    assert gateway["max_calls"] == 24
 
 
 @pytest.mark.parametrize(

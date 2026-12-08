@@ -15,12 +15,17 @@ def normalize_ahe(config):
             use_debugger=True,
             debugger_max_tasks=90,
             max_evidence_chars=30000,
+            select_on_validation=False,
         ),
     )
     for key in ("max_steps", "debugger_max_tasks", "max_evidence_chars"):
         integer(result[key], key, 1)
     if not isinstance(result["use_debugger"], bool):
         raise ConfigurationError("use_debugger", "Expected a boolean")
+    if not isinstance(result["select_on_validation"], bool):
+        raise ConfigurationError("select_on_validation", "Expected a boolean")
+    if "select_on_validation" not in config:
+        result.pop("select_on_validation")
     if type(result["target_score"]) not in (int, float) or not math.isfinite(result["target_score"]):
         raise ConfigurationError("target_score", "Expected a finite score")
     return result
@@ -31,6 +36,8 @@ def prepare(config, *, operators, tasks, model, **requirements):
     train_ids = [t.task_id for t in tasks if t.split == "train"]
     if not train_ids or len(set(train_ids)) != len(train_ids):
         raise ValueError("AHE requires nonempty unique Train tasks")
+    if config.get("select_on_validation") and not any(t.split == "val" for t in tasks):
+        raise ValueError("AHE Validation selection requires Validation tasks")
     if config["use_debugger"] and model is None:
         raise ValueError("AHE use_debugger requires a worker model")
     if operators["optimize"].get("config", {}).get("optimization_object", {}).get("kind") != "harness":

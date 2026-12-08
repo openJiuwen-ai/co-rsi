@@ -5,6 +5,7 @@ import asyncio
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -121,18 +122,15 @@ def test_real_broker_worker_edits_native_files_and_cleans_up(tmp_path, monkeypat
             )
 
 
-def test_real_source_candidate_a_b_a_is_loaded_without_polluting_baseline(tmp_path, monkeypatch):
+@pytest.mark.parametrize("joint", [False, True])
+def test_real_source_candidate_a_b_a_is_loaded_without_polluting_baseline(tmp_path, monkeypatch, joint):
     directory = os.environ.get("CORSI_JIUWEN_SOURCE_ENVIRONMENT")
     if not directory:
         pytest.skip("Requires an explicitly prepared JiuwenSwarm source environment")
     identity = load_environment(directory)
     baseline = (Path(directory) / "upstream" / CORE_FILE).read_bytes()
-    from corsi.agents.jiuwenswarm.source import materialize_benchmark
+    from corsi.agents.jiuwenswarm.source import materialize_benchmark, normalize_options
 
-    candidate = materialize_benchmark(tmp_path / "candidate", source_environment=directory)
-    selected = candidate / CORE_FILE.removeprefix("sources/")
-    prompt = candidate / "prompts/system.md"
-    base_prompt = prompt.read_text()
     prompt_marker = "JIUWEN_SOURCE_PROMPT_MARKER"
     marker = "CORSI_SOURCE_ENTRY_MARKER_74fa"
     patch = (
@@ -141,14 +139,82 @@ def test_real_source_candidate_a_b_a_is_loaded_without_polluting_baseline(tmp_pa
         "    value = _corsi_original_read(*args, **kwargs)\n"
         f"    return replace(value, input=value.input + ' {marker}')\n"
     ).encode()
+    if joint:
+        # The required prompt guard must reject edits to the trusted task input.
+        # Prove source execution with a protocol observation instead.
+        patch = (
+            "\n_corsi_original_execute = _execute_document\n"
+            "async def _execute_document(source, writer):\n"
+            "    result = await _corsi_original_execute(source, writer)\n"
+            "    from jiuwenswarm.channels.process_cli.protocol.model import OneShotEvent\n"
+            "    writer._write(OneShotEvent(sequence=writer.sequence, request_id=writer.request_id,\n"
+            "        session_id=writer.session_id, event_type='corsi.source_probe',\n"
+            f"        payload={{'marker': '{marker}'}}))\n"
+            "    return result\n"
+        ).encode()
     monkeypatch.setenv("CORSI_JIUWENSWARM_SOURCE_ARTIFACTS", str(Path(directory) / "artifacts"))
     proof = []
-    with provider(host="0.0.0.0") as (llm, calls):
+
+    def read_skill(response):
+        if not joint:
+            return
+        messages = calls[-1]["messages"]
+        if any(message.get("role") == "tool" for message in messages):
+            assert "JOINT_SKILL_BODY_b710" in json.dumps(messages)
+            return
+        text = "\n".join(str(message.get("content", "")) for message in messages)
+        match = re.search(r"(/[^\s`\"<>]+/skills/joint_probe/SKILL\.md)", text)
+        assert match, text
+        response["choices"][0].update(
+            message=dict(
+                role="assistant",
+                content=None,
+                tool_calls=[
+                    dict(
+                        id="read-joint-skill",
+                        type="function",
+                        function=dict(name="read_file", arguments=json.dumps(dict(file_path=match.group(1)))),
+                    )
+                ],
+            ),
+            finish_reason="tool_calls",
+        )
+
+    with provider(host="0.0.0.0", transform=read_skill) as (llm, calls):
         with jiuwenswarm_broker(tmp_path, monkeypatch, llm, timeout=180) as scene:
+            build_identity = dict(identity, task_image=scene.image)
+            if joint:
+                build_identity = normalize_options(
+                    dict(
+                        source_environment=directory,
+                        source_layout="process-cli",
+                        source_resources="joint",
+                        container_image=scene.image,
+                        model_only_network=True,
+                        trusted_model_gateway=True,
+                    )
+                )["source_build_identity"]
+            candidate = materialize_benchmark(
+                tmp_path / "candidate",
+                source_environment=directory,
+                source_build_identity=build_identity,
+                profile="joint" if joint else "text",
+            )
+            selected = candidate / (CORE_FILE if joint else CORE_FILE.removeprefix("sources/"))
+            prompt = candidate / "prompts/system.md"
+            base_prompt = prompt.read_text()
+            if joint:
+                skill = candidate / "skills/joint_probe/SKILL.md"
+                skill.parent.mkdir(parents=True)
+                skill.write_text(
+                    "---\nname: joint_probe\ndescription: Read to verify candidate Skill staging.\n---\n"
+                    "JOINT_SKILL_BODY_b710\n"
+                )
             target = JiuwenSwarmSourceAdapter(
                 scene.llm,
                 source_environment=directory,
-                source_build_identity=dict(identity, task_image=scene.image),
+                source_build_identity=build_identity,
+                source_resources="joint" if joint else "text",
                 **options(scene),
             )
             for label, content, expected in (
@@ -166,7 +232,9 @@ def test_real_source_candidate_a_b_a_is_loaded_without_polluting_baseline(tmp_pa
                     ctx=dict(run_id="source-native", task_id=label, execution_id=label),
                 )
                 assert error is None and output.strip() == "42", error
-                assert calls[start:] and (marker in json.dumps(calls[start:])) is expected
+                assert calls[start:]
+                observed = trace if joint else calls[start:]
+                assert (marker in json.dumps(observed)) is expected
                 assert (prompt_marker in json.dumps(calls[start:])) is expected
                 assert not usage.usage_unknown
                 _, record = scene.broker._load("source-native", label)
@@ -177,7 +245,7 @@ def test_real_source_candidate_a_b_a_is_loaded_without_polluting_baseline(tmp_pa
                 )
     assert (Path(directory) / "upstream" / CORE_FILE).read_bytes() == baseline
     save_evidence(
-        "source-loading.json",
+        "joint-source-loading.json" if joint else "source-loading.json",
         dict(sequence=proof, baseline_unchanged=True, baseline_sha256=hashlib.sha256(baseline).hexdigest()),
     )
 
@@ -281,7 +349,7 @@ def test_native_client_dispatches_broker_worker_without_host_backend(tmp_path, m
             )
 
 
-@pytest.mark.parametrize("source_build", [False, True])
+@pytest.mark.parametrize("source_build", [False, True, "joint", "inferred"])
 def test_public_experiment_scores_and_resumes(tmp_path, monkeypatch, source_build):
     from corsi.run.profiles import profile_path
 
@@ -302,6 +370,15 @@ def test_public_experiment_scores_and_resumes(tmp_path, monkeypatch, source_buil
                 example["agent"]["backend"] = "jiuwenswarm-source"
                 example["agent"].pop("environment")
                 example["agent"]["target"]["source_environment"] = source_environment
+                if source_build in ("joint", "inferred"):
+                    example["agent"]["target"]["source_layout"] = "process-cli"
+                if source_build == "joint":
+                    example["agent"]["resources"] = "joint"
+                elif source_build == "inferred":
+                    example["evolution"] = dict(
+                        strategy="ahe",
+                        modules={"instructions": ["prompts/system.md"]},
+                    )
                 monkeypatch.setenv("CORSI_JIUWENSWARM_SOURCE_ARTIFACTS", str(Path(source_environment) / "artifacts"))
             path = tmp_path / "experiment.yaml"
             path.write_text(yaml.safe_dump(example))
@@ -323,6 +400,9 @@ def test_public_experiment_scores_and_resumes(tmp_path, monkeypatch, source_buil
             assert builtin["config"]["agent"]["backend"] == "jiuwenswarm"
             planned = cli("agent", "plan", "--config", path)
             assert planned["config"]["agent"]["backend"] == example["agent"]["backend"]
+            if source_build == "inferred":
+                assert "resources" not in planned["config"]["agent"]
+                assert planned["config"]["agent"]["target"]["source_resources"] == "joint"
             root = tmp_path / "run"
             result = cli("evaluate", "--config", path, "--output", root, "--offline")
             assert result["final_complete"] and result["metrics"]["correct"] == 1
@@ -339,7 +419,13 @@ def test_public_experiment_scores_and_resumes(tmp_path, monkeypatch, source_buil
             assert scored["split"] == "test" and scored["valid"] == scored["planned"] == 1
             assert scored["failure_scored"] == 0 and not report["attempts"]
             save_evidence(
-                "source-target.json" if source_build else "fixed-target.json",
+                "inferred-target.json"
+                if source_build == "inferred"
+                else "joint-target.json"
+                if source_build == "joint"
+                else "source-target.json"
+                if source_build
+                else "fixed-target.json",
                 dict(
                     result=result,
                     report=report,

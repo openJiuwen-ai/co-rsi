@@ -29,6 +29,12 @@ BENCHMARKS = {
             dataset="adapters.benchmarks.searchqa.data:TEXT_DATASET",
         ),
     },
+    "swebench": Registration(
+        "adapters.benchmarks.swebench.benchmark",
+        "SWEBench",
+        "repository_patch",
+        dataset="adapters.benchmarks.swebench.data:SWEBENCH",
+    ),
     "cannbench": {
         variant: Registration(
             "adapters.benchmarks.cannbench.benchmark",

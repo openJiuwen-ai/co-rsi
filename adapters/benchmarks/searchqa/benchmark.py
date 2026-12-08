@@ -1,7 +1,6 @@
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Prepare and grade SearchQA from pinned or local data."""
 
-from dataclasses import asdict
 from pathlib import Path
 
 from adapters.benchmarks.searchqa.data import verified_splits, verify_local_dataset
@@ -41,7 +40,7 @@ def _split_tasks(splits, grading_modes):
             groups.add(row["group"])
             contents.add(content_id)
             task = Task(row["task_id"], content_id, split, public)
-            tasks.append(asdict(task))
+            tasks.append(task.to_record())
             references[task.task_id] = dict(
                 content_id=content_id,
                 split=split,

@@ -1,0 +1,72 @@
+agent:
+  backend: jiuwenswarm
+  target:
+    container_image: corsi-jiuwenswarm:latest
+    max_calls: 24
+    max_tokens: 32768
+    max_turns: 24
+    model_only_network: true
+    prompt_profile: native
+    reasoning_effort: high
+    timeout: 540
+    trusted_model_gateway: true
+    upstream_stream: true
+  resources: swebench_resources
+  components:
+    prompt:
+    - prompts/system.md
+    skill:
+    - skills/repository_repair/SKILL.md
+benchmark:
+  use: swebench
+  config:
+    source: swebench_lite_v1
+    seed: 42
+    counts:
+      train: 2
+      val: 1
+      test: 1
+    instances:
+      train:
+      - astropy__astropy-14995
+      - sympy__sympy-13177
+      val:
+      - astropy__astropy-12907
+      test:
+      - astropy__astropy-7746
+evaluation:
+  execution_timeout: 600
+  grading_timeout: 1500
+  recovery:
+    initial_delay: 1
+    max_delay: 10
+    max_retries: 2
+  repetitions: 1
+  total_timeout: 28800
+loop:
+  budget: {}
+  max_attempts: 0
+  max_retries: 0
+  run_seed: 42
+  stage_timeout: 28800
+  total_timeout: 129600
+mode: baseline
+name: swebench-jiuwenswarm-baseline-smoke
+orchestrator:
+  operators: {}
+  use: evaluation
+schema_version: 3
+system_prompt: Repair the reported functional bug in the repository workspace. Apply
+  the selected repository_repair guidance in your instructions. Use list_files, read_file
+  and write_file to inspect and edit relevant source. Keep the patch focused and read
+  the changed region after editing. The official tests run separately. Briefly state
+  the changes and the checks you performed. Use only the workspace tools list_files,
+  read_file and write_file. Shell, bash, terminal and test tools are unavailable.
+  After checking the changed source, finish without requesting any other tool.
+training: null
+
+artifact_stores:
+  CORSI_SWEBENCH_WORKSPACE_ARTIFACTS:
+    dataset_cache: workspaces
+broker:
+  max_calls: 24

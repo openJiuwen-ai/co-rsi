@@ -396,17 +396,14 @@ class Broker:
                 basename = path.rsplit("/", 1)[-1]
                 values = unpack_files(raw, basename)
                 for name, value in values.items():
-                    target = path + name[len(basename):]
+                    target = path + name.removeprefix(basename)
                     if target in files:
                         raise ValueError("Overlapping sandbox result paths")
                     files[target] = value
                     if sum(len(v) for v in files.values()) > MAX_BYTES * 2:
                         raise ValueError("Combined sandbox result payload exceeds limit")
             decode_files(files)
-            raw = self.engine.request(
-                "GET", f"/containers/{record['resources']['gateway']}/logs?stdout=1&stderr=0&tail=1"
-            )
-            audit = audit_from_logs(raw)
+            audit = self._gateway_audit(record)
             if record.get("gateway_failed"):
                 raise BrokerUncertain("Model gateway failed during execution")
             record.update(
@@ -432,11 +429,20 @@ class Broker:
                 audit_missing=record.get("audit_missing", False),
             )
 
-    def _interrupted_gateway_audit(self, record):
+    def _gateway_audit(self, record):
+        """Read the newest audit even when Docker split it into log fragments."""
         self._owned(record, "gateway")
         name = record["resources"]["gateway"]
-        raw = self.engine.request("GET", f"/containers/{name}/logs?stdout=1&stderr=0&tail=1")
-        return audit_from_logs(raw)
+        for tail in (1, 8, 64, 512):
+            raw = self.engine.request("GET", f"/containers/{name}/logs?stdout=1&stderr=0&tail={tail}")
+            try:
+                return audit_from_logs(raw, require_latest=True)
+            except ValueError:
+                continue
+        raise ValueError("Latest gateway audit is unavailable")
+
+    def _interrupted_gateway_audit(self, record):
+        return self._gateway_audit(record)
 
     def _capture_interrupted_gateway_audit(self, record):
         if "result" in record or "interrupted_audit" in record:

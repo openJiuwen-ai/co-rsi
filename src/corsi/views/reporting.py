@@ -42,13 +42,13 @@ def _evaluation_report(directory, event):
     return report
 
 
-def open_committed_archive(directory, *, run_id=None):
+def open_committed_archive(directory, *, run_id=None, legacy_record_format=None):
     from corsi.run.run_format import validate
 
     directory = Path(directory).resolve()
     if not directory.is_dir():
         raise FileNotFoundError(directory)
-    validate(directory, None)
+    validate(directory, None, legacy_record_format=legacy_record_format)
     with (directory / "archive.jsonl").open("rb") as stream:
         first = stream.readline()
     if not first.endswith(b"\n"):
@@ -123,7 +123,7 @@ def read_report(directory):
     for row in rows:
         event = row["event"]
         key = event.get("metadata", {}).get("key")
-        eligible = event["kind"] == "runtime_recorded" and key is not None
+        eligible = event["kind"] == "runtime_recorded" and isinstance(key, str)
         if eligible and (key in report_keys or key.startswith(("manual-evaluation:", "hotfix:round:"))):
             reference = event["artifacts"][0]
             value = json.loads(read_regular(directory, reference["path"]))

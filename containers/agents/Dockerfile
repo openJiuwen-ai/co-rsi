@@ -28,9 +28,15 @@ RUN corsi agent check --format json
 ENTRYPOINT ["/opt/corsi-env/bin/corsi"]
 CMD ["--help"]
 
+FROM scratch AS jiuwenswarm-source-cache
 FROM framework AS jiuwenswarm
 RUN --mount=type=cache,target=/root/.cache/uv \
-    corsi agent setup --backend jiuwenswarm --directory /opt/corsi-backends/jiuwenswarm --format json
+    --mount=type=bind,from=jiuwenswarm-source-cache,target=/opt/corsi-source-cache,readonly \
+    set --; \
+    if [ -d /opt/corsi-source-cache/jiuwenswarm ]; then \
+        set -- --source-cache /opt/corsi-source-cache; \
+    fi; \
+    corsi agent setup --backend jiuwenswarm --directory /opt/corsi-backends/jiuwenswarm --format json "$@"
 RUN corsi agent check --backend jiuwenswarm --environment /opt/corsi-backends/jiuwenswarm --format json
 # Tasks run with -B in fresh containers: retain read-only import caches in the
 # image rather than parsing the large native dependency tree for every question.

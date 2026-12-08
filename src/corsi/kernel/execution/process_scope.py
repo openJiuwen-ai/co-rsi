@@ -13,7 +13,7 @@ import time
 from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
 
-from corsi.substrate.evaluation.evaluator import ExecutionUncertain
+from corsi.substrate.process.supervision import ExecutionUncertain
 
 
 class _BSDInfo(ctypes.Structure):

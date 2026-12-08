@@ -1,0 +1,55 @@
+# Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
+"""SWE-bench data and JiuwenSwarm resources shipped in the installed wheel."""
+
+import os
+import subprocess
+
+import pytest
+
+
+def test_installed_wheel_exposes_swebench_resources(tmp_path):
+    python = os.environ.get("CORSI_INSTALLED_PYTHON")
+    if not python:
+        pytest.skip("Set CORSI_INSTALLED_PYTHON to an interpreter with the built wheel installed")
+    environment = dict(os.environ, PYTHONPATH="")
+    environment.pop("PYTHONHOME", None)
+    program = """
+from importlib.resources import files
+from pathlib import Path
+
+import corsi
+from corsi.adapters.benchmarks.binding import resolve_type
+from corsi.adapters.benchmarks.registration import registration
+from corsi.agents import registry
+from corsi.agents.jiuwenswarm import release_identity
+from corsi.substrate.sandbox.git_workspace import export_patch
+from corsi.substrate.sandbox.task_workspace import main as workspace_task_main
+
+assert 'site-packages' in Path(corsi.__file__).parts
+assert callable(export_patch)
+assert callable(workspace_task_main)
+assert callable(registry.resolve(registry.harness('jiuwenswarm').workspace_entry))
+for backend in ('dsh', 'jiuwenswarm', 'jiuwenswarm-source'):
+    assert callable(registry.resolve(registry.harness(backend).workspace_patch_stop))
+assert release_identity()["runtime_version"] == "2"
+benchmark = resolve_type(dict(use='swebench', config=dict(manifest='manifest.json')))
+assert benchmark.__name__ == 'SWEBench'
+provider = registration('swebench').dataset_provider()
+plan = provider.plan_dataset(dict(source='swebench_lite_v1'), {})
+assert plan['data']['benchmark'] == 'swebench'
+assert set(plan['data']['files']) == {'test.parquet'}
+agent = files('corsi.agents.jiuwenswarm')
+for resource in ('source/layouts.yaml', 'source/exclusions.yaml',
+                 'swebench/skills/repository_repair/SKILL.md'):
+    assert agent.joinpath(resource).is_file(), resource
+"""
+    result = subprocess.run(
+        [python, "-c", program],
+        cwd=tmp_path,
+        env=environment,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr

@@ -6,9 +6,41 @@ import ctypes
 import os
 import signal
 import sys
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
+from contextvars import ContextVar
 from ctypes import wintypes
 from pathlib import Path
+
+_BYPASS_CHILD_LOOPBACK_PROXY = ContextVar("bypass_child_loopback_proxy", default=False)
+_LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "::1")
+
+
+@contextmanager
+def bypass_child_loopback_proxy():
+    """Let supervised children reach a trusted loopback service directly."""
+    token = _BYPASS_CHILD_LOOPBACK_PROXY.set(True)
+    try:
+        yield
+    finally:
+        _BYPASS_CHILD_LOOPBACK_PROXY.reset(token)
+
+
+def _child_environment(env):
+    if not _BYPASS_CHILD_LOOPBACK_PROXY.get():
+        return env
+    result = dict(env)
+    for key, fallback in (("NO_PROXY", "no_proxy"), ("no_proxy", "NO_PROXY")):
+        configured = env.get(key, env.get(fallback, ""))
+        if configured.strip() == "*":
+            result[key] = configured
+            continue
+        existing = (item.strip() for item in configured.split(","))
+        result[key] = ",".join(dict.fromkeys((*filter(None, existing), *_LOOPBACK_HOSTS)))
+    return result
+
+
+class ExecutionUncertain(RuntimeError):
+    """A previous call cannot yet be proven terminated and safe to resume."""
 
 
 def _windows_api():
@@ -306,6 +338,7 @@ class ProcessRun:
             raise ValueError("Output limit must be a positive integer")
         if on_stdout is not None and (output_limit is None or merge_stderr):
             raise ValueError("Streaming stdout requires a separate bounded pipe")
+        env = _child_environment(env)
         self.fail_on_output_limit = fail_on_output_limit
         try:
             self.scope = _Scope()
@@ -398,8 +431,6 @@ class ProcessRun:
                         os.close(descriptor)
                 self._parent_pipe = None
             if self.cleanup_error:
-                from corsi.substrate.evaluation.evaluator import ExecutionUncertain
-
                 raise ExecutionUncertain("Agent cleanup unconfirmed: " + self.cleanup_error)
             # Retain closed identities, but never signal a reused historical group.
             if self.process is not None and env.get("CORSI_EXECUTION_SCOPES") and os.name != "nt":

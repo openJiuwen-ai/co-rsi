@@ -21,6 +21,19 @@ from corsi.substrate.sandbox.payload import (
     relative_path,
     stdout_bytes,
 )
+from corsi.substrate.sandbox.task_workspace import (
+    EXECUTION_CONTEXT,
+    LEGACY_CAPABILITIES,
+    LEGACY_PATCH_RESULT,
+    LEGACY_STOP_EVENT,
+    LEGACY_WORKSPACE,
+    PATCH_EXPORT_ERROR,
+    PATCH_RESULT,
+    WORKSPACE_CAPABILITY,
+    WORKSPACE_CONTEXT,
+    WORKSPACE_STOP_EVENT,
+    validate_workspace_harness,
+)
 
 TASK_BOOTSTRAP = """import os
 from pathlib import Path
@@ -53,6 +66,12 @@ class ExperimentClient(BrokerClient):
                 self.required_capabilities.add("liteagent_jev_service")
         if backend == "jiuwenswarm" and task.get("worker_operation") is not None:
             self.required_capabilities.add("jiuwenswarm_worker")
+        if "execution" in task:
+            self.required_capabilities.add(WORKSPACE_CAPABILITY)
+        elif LEGACY_WORKSPACE in task:
+            self.required_capabilities.add(LEGACY_CAPABILITIES[0])
+            if backend == "jiuwenswarm-source":
+                self.required_capabilities.add(LEGACY_CAPABILITIES[1])
         if selected.wire_api == "responses":
             self.required_capabilities.update(("responses_sse", "physical_max_calls", "responses_tool_policy"))
         if selected.wire_api == "messages":
@@ -136,13 +155,25 @@ async def run_task(
 
         source = RESOURCES
     root = checked_directory(Path(source))
-    validation_options = (
-        {"prompt_profile": getattr(adapter, "prompt_profile", None)}
-        if backend in {"jiuwenswarm", "jiuwenswarm-source"}
-        else {}
-    )
+    if context is None:
+        context = {}
+    workspace_task = context.get(WORKSPACE_CONTEXT)
+    execution = context.get(EXECUTION_CONTEXT)
+    patch_result = None
+    if workspace_task is not None:
+        validate_workspace_harness(selected, worker=worker_operation is not None)
+        if execution is None:
+            patch_result = LEGACY_PATCH_RESULT
+        elif execution["result"]["kind"] == "git_patch":
+            patch_result = PATCH_RESULT
+    validation_options = {}
+    if backend in {"jiuwenswarm", "jiuwenswarm-source"}:
+        validation_options["prompt_profile"] = getattr(adapter, "prompt_profile", None)
     if worker_operation is None:
-        resolve(selected.container_validate)(root, **validation_options)
+        validator = selected.container_validate
+        if workspace_task is not None and selected.workspace_validate:
+            validator = selected.workspace_validate
+        resolve(validator)(root, **validation_options)
     elif not selected.broker_worker or worker_operation not in ("ask", "edit"):
         raise ValueError("Invalid Broker Worker operation")
     if not isinstance(question, str) or not question.strip():
@@ -164,7 +195,6 @@ async def run_task(
                     raise _worker_scope_limit(f"the {MAX_BYTES}-byte workspace limit")
                 raise ValueError("Sandbox resources exceed the payload limit")
             files[name] = base64.b64encode(data).decode()
-    context = context or {}
     execution_id = context.get("execution_id") or os.environ.get("CORSI_EXECUTION_ID") or uuid.uuid4().hex
     if worker_operation is not None:
         parent = os.environ.get("CORSI_WORKER_PARENT")
@@ -200,16 +230,22 @@ async def run_task(
         enable_file_tools=getattr(adapter, "enable_file_tools", False),
         upstream_stream=adapter.upstream_stream,
     )
-    if context.get("jev_port") is not None:
+    jev_port = context.get("jev_port")
+    if jev_port is not None:
         if backend != "liteagent" or worker_operation is not None:
             raise ValueError("Live JEV service requires a LiteAgent Target")
-        payload["jev_service"] = dict(
-            port=context["jev_port"],
-            token=context["jev_token"],
-            model_id=context["jev_model_id"],
-        )
+        try:
+            token, model_id = context["jev_token"], context["jev_model_id"]
+        except KeyError as exc:
+            raise ValueError("Live JEV service requires a token and a model ID") from exc
+        payload["jev_service"] = dict(port=jev_port, token=token, model_id=model_id)
     if getattr(adapter, "runtime_identity", None) is not None:
         payload["runtime_identity"] = adapter.runtime_identity
+    if workspace_task is not None:
+        if execution is None:
+            payload[LEGACY_WORKSPACE] = workspace_task
+        else:
+            payload.update(execution=execution, execution_input={"workspace": workspace_task})
     if source_artifact is not None:
         payload["source_artifact"] = source_artifact
     if worker_operation is not None:
@@ -219,7 +255,7 @@ async def run_task(
     max_calls = getattr(adapter, "max_calls", None)
     if selected.wire_api == "responses":
         payload["allow_web_search"] = getattr(adapter, "allow_web_search", False)
-    if backend != "liteagent" or max_calls is not None or worker_operation is not None:
+    if backend != "liteagent" or any(value is not None for value in (max_calls, worker_operation, workspace_task)):
         payload.update(
             backend=backend,
             deadline=deadline,
@@ -229,17 +265,25 @@ async def run_task(
         from corsi.agents.jiuwenswarm.runner import prompt_profile_identity
 
         payload["prompt_profile"] = adapter.prompt_profile
-        payload["prompt_profile_identity"] = prompt_profile_identity(adapter.prompt_profile)
+        profile_identity = getattr(adapter, "profile_identity", None)
+        payload["prompt_profile_identity"] = (
+            profile_identity if profile_identity is not None else prompt_profile_identity(adapter.prompt_profile)
+        )
     entry = selected.container_entry
     if worker_operation and selected.container_worker_entry:
         entry = selected.container_worker_entry
-    entry_module, entry_function = entry.split(":")
-    entry_code = f"from {entry_module} import {entry_function} as main"
     archived_entries = selected.archived_container_entries if entry == selected.container_entry else ()
     if entry.startswith(("adapters.targets.", "adapters.workers.")):
         archived_entries = ("corsi." + entry, *archived_entries)
-    if archived_entries:
-        entries = (entry, *archived_entries)
+    entries = (entry, *archived_entries)
+    if workspace_task is not None:
+        workspace_entry = "corsi.substrate.sandbox.task_workspace:main"
+        # An explicit execution contract requires its matching Task image.
+        entries = (workspace_entry, *entries) if execution is None else (workspace_entry,)
+    if len(entries) == 1:
+        module, function = entries[0].split(":")
+        entry_code = f"from {module} import {function} as main"
+    else:
         candidates = [tuple(value.split(":")) for value in entries]
         entry_code = (
             "from importlib import import_module\n"
@@ -261,6 +305,8 @@ async def run_task(
     if worker_operation == "edit":
         # Broker collects this path even when the Task image lacks the registered entry.
         entry_code = "Path('/tmp/task/workspace').mkdir(exist_ok=True)\n" + entry_code
+    if patch_result is not None:
+        entry_code = f"Path('/tmp/task/{patch_result}').write_bytes(b'\\x00')\n" + entry_code
     encoded_task = json.dumps(payload).encode()
     if editing and len(encoded_task) > MAX_BYTES:
         raise _worker_scope_limit(f"the {MAX_BYTES}-byte serialized Task limit")
@@ -277,7 +323,9 @@ async def run_task(
             TASK_BOOTSTRAP + entry_code + "\nmain()\n",
         ],
         files={"corsi-task-request.json": base64.b64encode(encoded_task).decode()},
-        result_paths=["workspace"] if worker_operation == "edit" else [],
+        result_paths=(
+            [patch_result] if patch_result is not None else ["workspace"] if worker_operation == "edit" else []
+        ),
         gateway_ref=adapter.llm_config["model_name"],
     )
     if deadline <= time.time():
@@ -335,9 +383,12 @@ async def run_task(
     if not isinstance(value.get("output"), str) or not isinstance(value.get("steps"), list):
         raise ValueError("Invalid sandbox task output")
     trusted_types = ("model_usage", "trusted_model_gateway", "task_container")
+    stop_event = LEGACY_STOP_EVENT if execution is None else WORKSPACE_STOP_EVENT
     steps = []
     for step in value["steps"]:
         if isinstance(step, dict) and step.get("type") not in trusted_types:
+            if workspace_task is not None and step.get("type") in (LEGACY_STOP_EVENT, WORKSPACE_STOP_EVENT):
+                step = dict(step, type=stop_event)
             steps.append(step)
     steps.extend(dict(type="model_usage", agent_id="trusted-gateway", **r) for r in audit["records"])
     steps.append(
@@ -348,7 +399,9 @@ async def run_task(
             run_id=observed["run_id"],
             name=observed["resources"]["task"],
             image_id=observed["image_id"],
-            mounts=int(source_artifact is not None),
+            exit_code=result["exit_code"],
+            timed_out=result["timed_out"],
+            mounts=int(source_artifact is not None) + int(workspace_task is not None),
             model_only_network=True,
             resources=observed["resources"],
             removed=observed["cleanup_confirmed"],
@@ -368,9 +421,24 @@ async def run_task(
     gateway_errors = audit["violations"] + [
         row["error"] for row in records if row.get("error") and not (recovered and row.get("retryable_timeout") is True)
     ]
-    errors = [value["error"]] if value.get("error") else []
+    task_error = value.get("error") or ""
+    errors = [task_error] if task_error else []
     if gateway_errors:
         errors.append("TrustedModelGateway: " + "; ".join(gateway_errors))
+    can_settle = not failed and patch_result is not None and observed["cleanup_confirmed"] is True
+    if can_settle and selected.workspace_patch_stop and not task_error.startswith(PATCH_EXPORT_ERROR):
+        stop = resolve(selected.workspace_patch_stop)(steps, audit, max_calls)
+        if stop:
+            steps.append(dict(type=stop_event, reason=stop))
+            errors.clear()
+    if patch_result is not None and not errors:
+        patch = decode_files(result["files"]).get(patch_result)
+        if patch is None or patch == b"\x00":
+            errors.append("Repository Target did not export a patch")
+        elif patch_result == PATCH_RESULT:
+            context[PATCH_RESULT] = patch
+        else:
+            context["model_patch"] = patch.decode("utf-8")
     if worker_operation == "edit" and not errors:
         from corsi.adapters.workers.container import restore_workspace
 

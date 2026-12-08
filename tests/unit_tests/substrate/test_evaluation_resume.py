@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from corsi.adapters.targets.harness.agent import AgentTarget
 from corsi.contracts.benchmark import AdapterError, Task
 from corsi.kernel.assembly import create_run, resume_run
 from corsi.kernel.evaluation.managed import ManagedEvaluation
@@ -17,8 +18,10 @@ from corsi.substrate.evaluation.evaluator import (
     Recovery,
     operator_feedback,
 )
+from corsi.substrate.metering.external_usage import UsageStats
 from corsi.substrate.metering.llm_meter import CallContext, UsageMeter, UsageRecorder
 from corsi.substrate.storage.archive import EventValidationError
+from corsi.substrate.storage.snapshot_store import FileRules, SnapshotStore
 from corsi.views.reporting import read_report
 from tests.support.benchmark import evaluation_prepared
 from tests.support.evaluation import Benchmark, Target
@@ -425,6 +428,68 @@ def test_resume_uses_saved_output_and_completed_items(tmp_path):
     assert kernel.archive.history() == before
     with pytest.raises(ValueError, match="identity conflicts"):
         evaluate(make_evaluator(kernel.archive, target, benchmark), root, repetitions=2)
+
+
+def test_swebench_resume_preserves_grades_and_backs_off_after_gateway_failure(tmp_path, monkeypatch):
+    kernel, root = make_kernel(tmp_path)
+    directory = kernel.archive.directory
+    SnapshotStore(directory, FileRules(lambda _: True, "target-fixture")).save(root)
+    monkeypatch.setenv("MODEL_NAME", "fixture")
+    target = AgentTarget(
+        directory,
+        "run",
+        dict(
+            backend="jiuwenswarm",
+            container_image="fixture",
+            worker_execution="broker",
+            model_only_network=True,
+            trusted_model_gateway=True,
+        ),
+    )
+    calls, waits = [], []
+
+    class TaskAdapter:
+        def run_task(self, candidate, prompt, working, *, ctx):
+            task_id = ctx["task_id"]
+            calls.append(task_id)
+            if task_id == "b" and calls.count("b") <= 2:
+                trace = [
+                    dict(type="model_usage", error_kind="transport", error_stage="request"),
+                    dict(type="task_container", removed=True),
+                ]
+                return "", trace, UsageStats(usage_unknown=True), "gateway failed"
+            return "answer", [], UsageStats(2, 1, 3, llm_calls=1), None
+
+    monkeypatch.setattr(target, "_adapter", lambda *_: TaskAdapter())
+    tasks = tuple(Task(key, key, "val", dict(prompt=key, swebench_workspace={})) for key in "ab")
+    benchmark = Benchmark()
+    options = dict(
+        run_id="run", evaluation_id="val", snapshot_id=root.snapshot_id, split="val", recovery=Recovery(max_retries=2)
+    )
+
+    def run(recorder, now):
+        return Evaluator(
+            tasks,
+            target,
+            benchmark,
+            recorder,
+            prepared=evaluation_prepared(benchmark, tasks),
+            wall_clock=lambda: now,
+            sleep=waits.append,
+            jitter=lambda *_: 0,
+        ).evaluate(**options)
+
+    recorder = InterruptRecorder(kernel.archive, lambda fact: fact["kind"] == "recovery")
+    with pytest.raises(Crash):
+        run(recorder, 100)
+    assert calls == ["a", "b"] and benchmark.calls == 1 and waits == []
+    kernel.archive.reload()
+    recorder = EvaluationRecorder(kernel.archive)
+    report = run(recorder, 105)
+    assert report["complete"] and report["valid"] == 2
+    assert calls == ["a", "b", "b", "b"] and benchmark.calls == 2
+    assert waits == [10, 45]
+    assert [fact["wait"] for fact in recorder.load("val") if fact["kind"] == "recovery"] == [15, 45]
 
 
 class NoLaunch:

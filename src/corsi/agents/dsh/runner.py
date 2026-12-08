@@ -102,7 +102,7 @@ def _stage(source, private, tools_enabled):
     return patch, receipts
 
 
-def run_task(question, source, working, private, *, llm, expected, timeout, tools_enabled, artifact=None):
+def run_task(question, source, working, private, *, llm, expected, timeout, tools_enabled, artifact=None, settle=None):
     output, steps, error = "", [], None
     try:
         home = private / "dsh"
@@ -161,6 +161,9 @@ def run_task(question, source, working, private, *, llm, expected, timeout, tool
                 session_id="corsi-task",
             )
         steps.extend(dict(type="runtime_event", agent_id="dsh", record=event) for event in result.events)
+        if settle is not None:
+            settle()
+            steps.append(dict(type="dsh_workspace_settled", finish_reason=result.finish_reason))
         if result.finish_reason != "completed":
             raise RuntimeError(f"DSH turn ended with {result.finish_reason}: {result.final_response}")
         output = result.final_response

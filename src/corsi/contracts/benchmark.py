@@ -1,5 +1,6 @@
 """Task preparation and scoring contracts for Benchmark implementations."""
 
+import re
 from copy import deepcopy
 from dataclasses import asdict, dataclass
 from math import isfinite
@@ -17,6 +18,56 @@ class Task:
     public_input: dict
     repetition: int = 0
     seed: int | None = None
+    execution_input: dict | None = None
+
+    def to_record(self) -> dict:
+        """Serialize the task without adding an absent execution input to its identity."""
+        record = asdict(self)
+        if self.execution_input is None:
+            record.pop("execution_input")
+        return record
+
+
+def execution_spec(conditions: dict) -> dict:
+    """Read workspace and result requirements from public execution conditions."""
+    if not isinstance(conditions, dict):
+        raise ValueError("Benchmark execution conditions require a mapping")
+    workspace = conditions.get("workspace")
+    if "workspace" in conditions and workspace != {"kind": "git"}:
+        raise ValueError("Unsupported Benchmark execution workspace")
+    result = conditions.get("result", {"kind": "text"})
+    if not isinstance(result, dict) or result.keys() != {"kind"} or result["kind"] not in ("text", "git_patch"):
+        raise ValueError("Unsupported Benchmark execution result")
+    if result["kind"] == "git_patch" and workspace is None:
+        raise ValueError("A Git patch result requires a Git workspace")
+    spec = {"result": dict(result)}
+    if workspace is not None:
+        spec["workspace"] = dict(workspace)
+    return spec
+
+
+def validate_execution_input(spec: dict, binding: dict | None) -> dict | None:
+    """Validate the task's Git receipt and return its workspace descriptor."""
+    if "workspace" not in spec:
+        if binding is not None:
+            raise ValueError("Task execution input requires a declared workspace")
+        return None
+    if not isinstance(binding, dict) or binding.keys() != {"workspace"}:
+        raise ValueError("Task requires a Git workspace execution input")
+    workspace = binding["workspace"]
+    if not isinstance(workspace, dict) or workspace.keys() != {"base_commit", "artifact"}:
+        raise ValueError("Invalid Git workspace execution input")
+    commit = workspace["base_commit"]
+    if not isinstance(commit, str) or not re.fullmatch(r"[0-9a-f]{40}", commit):
+        raise ValueError("Git workspace requires a full base commit")
+    artifact = workspace["artifact"]
+    if (
+        not isinstance(artifact, dict)
+        or artifact.keys() != {"key", "sha256"}
+        or not all(isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value) for value in artifact.values())
+    ):
+        raise ValueError("Invalid Git workspace artifact receipt")
+    return workspace
 
 
 class AdapterError(Exception):
@@ -82,6 +133,7 @@ class ExecutionResult(TypedDict):
     payload: object
     artifacts: list[ArtifactRef]
     answer: NotRequired[str]
+    result_artifacts: NotRequired[dict[str, ArtifactRef]]
 
 
 class TaskScore(TypedDict):
@@ -97,9 +149,11 @@ class BenchmarkPreparationContext(Protocol):
     deadline: float | None
 
     def write_json(self, path: str, value: object) -> ArtifactRef:
+        """Store a JSON value under the public or private preparation namespace."""
         ...
 
     def write_bytes(self, path: str, value: bytes) -> ArtifactRef:
+        """Store bytes under the public or private preparation namespace."""
         ...
 
 
@@ -111,9 +165,15 @@ class BenchmarkContext(Protocol):
     dispatch: dict | None
 
     def read_artifact(self, reference: ArtifactRef) -> bytes:
+        """Read a declared preparation artifact and verify its digest."""
+        ...
+
+    def read_execution_artifact(self, result: ExecutionResult, name: str) -> bytes:
+        """Read and verify one named output from the associated Target execution."""
         ...
 
     def write_artifact(self, path: str, value: bytes) -> ArtifactRef:
+        """Store grading evidence for the active managed call."""
         ...
 
 
@@ -124,6 +184,7 @@ class Benchmark(Protocol):
 
     @classmethod
     def resolve_config(cls, config: dict, *, base_dir: Path) -> dict:
+        """Validate configuration and resolve paths relative to the recipe."""
         ...
 
     @classmethod
@@ -224,7 +285,7 @@ def prepared_benchmark(
         definitions[name] = {**named, **definition}
     return dict(
         schema_version=2,
-        tasks=[asdict(item) if isinstance(item, Task) else deepcopy(item) for item in tasks],
+        tasks=[item.to_record() if isinstance(item, Task) else deepcopy(item) for item in tasks],
         public_artifacts=deepcopy(public_artifacts),
         private_artifacts=deepcopy(private_artifacts),
         conditions=dict(

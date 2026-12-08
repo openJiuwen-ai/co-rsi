@@ -1,10 +1,58 @@
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Trusted usage evidence from a Messages provider response."""
 
+import http.client
+import json
+from io import BytesIO
+
 import pytest
 
-from corsi.substrate.sandbox.gateways.messages import MessagesGateway
+from corsi.substrate.sandbox.gateways.messages import MessagesGateway, handler
 from tests.support.codex_provider import provider, wire_events
+
+
+def test_messages_followup_after_transport_failure_keeps_retryable_audit(tmp_path, monkeypatch):
+    from corsi.adapters.targets.harness.agent import classify_failure
+
+    gateway = MessagesGateway(
+        dict(
+            llm=dict(model_name="fixture", api_key="fixture", base_url="http://fixture", max_tokens=16),
+            timeout=5,
+            max_calls=3,
+        ),
+        tmp_path / "audit.json",
+    )
+
+    def disconnect(*args, **kwargs):
+        raise http.client.RemoteDisconnected("connection closed")
+
+    monkeypatch.setattr(http.client, "HTTPConnection", disconnect)
+    request = dict(model="fixture", stream=True, messages=[])
+    assert gateway.invoke(request)[0] == 502
+    request_handler = handler(gateway)
+    response = request_handler.__new__(request_handler)
+    raw = json.dumps(request).encode()
+    response.path = "/v1/messages"
+    response.headers = {"Content-Length": str(len(raw))}
+    response.rfile = BytesIO(raw)
+    response.wfile = BytesIO()
+    statuses = []
+    response.send_response = statuses.append
+    response.send_header = lambda *_: None
+    response.end_headers = lambda: None
+    response.do_POST()
+
+    assert statuses == [502] and not gateway.audit["violations"]
+    (record,) = gateway.audit["records"]
+    assert (record["error_stage"], record["error_kind"], record["network_error_type"]) == (
+        "request",
+        "http_protocol",
+        "remote_disconnect",
+    )
+    trace = [dict(record, type="model_usage")]
+    assert classify_failure(record["error"], trace, scoreable_workspace=True) == "transient"
+    trace.append(dict(type="trusted_model_gateway", violations=["Messages request violated gateway policy"]))
+    assert classify_failure(record["error"], trace, scoreable_workspace=True) == "execution"
 
 
 @pytest.mark.parametrize(

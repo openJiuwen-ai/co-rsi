@@ -3,6 +3,7 @@
 
 import json
 import os
+import re
 from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
@@ -23,6 +24,102 @@ CONTINUOUS_SESSION = ("library.common.operators.optimize.continuous_session_muta
 
 BROKER_ENV = "CORSI_BROKER_URL", "CORSI_BROKER_SECRET_FILE"
 _CONNECTION_POLICY = ContextVar("corsi_broker_connection_policy", default=None)
+_ARTIFACT_STORES = ContextVar("corsi_broker_artifact_stores", default=None)
+_MODEL_CALL_CAP = ContextVar("corsi_broker_model_call_cap", default=None)
+
+
+def validate_artifact_stores(stores):
+    if not isinstance(stores, dict):
+        raise ValueError("artifact_stores must be a mapping")
+    for name, declaration in stores.items():
+        if not isinstance(name, str) or not re.fullmatch(r"CORSI_[A-Z0-9_]+_ARTIFACTS", name):
+            raise ValueError("Invalid artifact store environment name")
+        keys = set(declaration) if isinstance(declaration, dict) else set()
+        if keys == {"target_source"} and declaration["target_source"] == "artifacts":
+            continue
+        directory = declaration.get("dataset_cache") if keys == {"dataset_cache"} else None
+        if not isinstance(directory, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", directory):
+            raise ValueError("Artifact stores require an environment name and a cache or source location")
+
+
+@contextmanager
+def model_call_cap(value):
+    token = _MODEL_CALL_CAP.set(value)
+    try:
+        yield
+    finally:
+        _MODEL_CALL_CAP.reset(token)
+
+
+@contextmanager
+def experiment_environment(config, root, dataset_cache):
+    with model_call_cap(config.get("broker", {}).get("max_calls")):
+        with experiment_artifact_stores(config, root, dataset_cache):
+            yield
+
+
+def artifact_store_paths(config, dataset_cache):
+    declarations = config.get("artifact_stores", {})
+    if not declarations:
+        return {}
+    from corsi.adapters.benchmarks.binding import experiment_name
+
+    name = experiment_name(config["benchmark"])
+    cache = Path(dataset_cache or Path.home() / ".cache/corsi" / name)
+    resolved = {}
+    for name, declaration in declarations.items():
+        if "target_source" in declaration:
+            source = config["agent"]["target"].get("source_environment")
+            if not source:
+                raise ValueError(f"Configure agent.target.source_environment for {name}")
+            directory = Path(source) / declaration["target_source"]
+        else:
+            directory = Path(os.environ.get(name) or cache / declaration["dataset_cache"])
+        resolved[name] = str(directory.resolve())
+    return resolved
+
+
+@contextmanager
+def experiment_artifact_stores(config, root, dataset_cache):
+    """Use the same storage directory for dataset preparation and local Broker Tasks."""
+    declarations = config.get("artifact_stores", {})
+    if not declarations:
+        yield
+        return
+    from corsi.substrate.storage._archive_storage import ensure_directory, read_regular
+    from corsi.views.publication import publish
+
+    receipt = "reports/artifact-stores.json"
+    if (root / receipt).is_file():
+        resolved = json.loads(read_regular(root, receipt))
+        if set(resolved) != set(declarations):
+            raise ValueError("Frozen artifact store declarations differ from the experiment")
+    else:
+        resolved = artifact_store_paths(config, dataset_cache)
+        for name, declaration in declarations.items():
+            directory = Path(resolved[name])
+            if "dataset_cache" in declaration:
+                ensure_directory(directory)
+            elif not directory.is_dir():
+                raise ValueError(f"Prepare the declared artifact store for {name}")
+        publish(root, receipt, json.dumps(resolved, indent=2))
+    previous = {name: os.environ.get(name) for name in resolved}
+    for name, directory in resolved.items():
+        if previous[name] is not None and Path(previous[name]).resolve() != Path(directory):
+            raise ValueError(f"Restore the recorded {name} before resuming")
+        if not Path(directory).is_dir():
+            raise ValueError(f"Restore the recorded artifact store for {name}")
+    token = _ARTIFACT_STORES.set(resolved)
+    os.environ.update(resolved)
+    try:
+        yield
+    finally:
+        _ARTIFACT_STORES.reset(token)
+        for name, previous_value in previous.items():
+            if previous_value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = previous_value
 
 
 def hotfix_environment(kernel, role):
@@ -127,7 +224,8 @@ def requirements(config):
 
 def gateway_policy(selected):
     gateways = {}
-    raw_cap = os.environ.get("CORSI_BROKER_MAX_CALLS", "11")
+    configured_cap = _MODEL_CALL_CAP.get()
+    raw_cap = configured_cap or os.environ.get("CORSI_BROKER_MAX_CALLS", "11")
     try:
         cap = int(raw_cap)
         if cap <= 0:
@@ -138,7 +236,7 @@ def gateway_policy(selected):
         worker_cap = cap
         if options.get("worker"):
             requested = options.get("max_calls", options.get("max_turns"))
-            if "CORSI_BROKER_MAX_CALLS" not in os.environ:
+            if configured_cap is None and "CORSI_BROKER_MAX_CALLS" not in os.environ:
                 worker_cap = requested
         check_task_budget(options, worker_cap)
         env_names = {
@@ -208,19 +306,23 @@ def required_capabilities(selected):
 
 
 def local_request(selected):
+    policy = gateway_policy(selected)
+    stores = _ARTIFACT_STORES.get()
+    if stores:
+        policy["artifact_stores"] = stores
     return (
         {item["container_image"] for item, _ in selected},
         required_capabilities(selected),
-        gateway_policy(selected),
+        policy,
     )
 
 
-def external_client():
-    values = [os.environ.get(name) for name in BROKER_ENV]
+def external_client(names=BROKER_ENV):
+    values = [os.environ.get(name) for name in names]
     if not any(values):
         return None
     if not all(values):
-        raise ValueError("Configure both CORSI_BROKER_URL and CORSI_BROKER_SECRET_FILE")
+        raise ValueError("Configure both " + " and ".join(names))
     from corsi.substrate.sandbox.client import BrokerClient
 
     return BrokerClient(values[0], Path(values[1]).read_text().strip())
@@ -264,7 +366,7 @@ def check_task_budget(options, cap):
     validate_call_budget(logical_steps, options.get("max_calls", physical_default), cap)
 
 
-def readiness(config, *, offline, cancelled):
+def readiness(config, *, offline, cancelled, experiment=None, dataset_cache=None):
     from corsi.doctor import check
 
     try:
@@ -283,7 +385,11 @@ def readiness(config, *, offline, cancelled):
             ]
         from corsi.substrate.sandbox.local_broker import prepare
 
-        ready = prepare(*local_request(selected), offline=offline, probe=True, cancelled=cancelled)
+        images, capabilities, policy = local_request(selected)
+        stores = artifact_store_paths(experiment or {}, dataset_cache)
+        if stores:
+            policy["artifact_stores"] = stores
+        ready = prepare(images, capabilities, policy, offline=offline, probe=True, cancelled=cancelled)
     except (OSError, ValueError, RuntimeError, KeyError, TypeError) as exc:
         return [check("broker.readiness", "fail", "Manual setup required", remediation=str(exc))]
     return [

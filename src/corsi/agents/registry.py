@@ -174,6 +174,11 @@ class Harness:
     source_environment_check: str | None = None
     resource_key: str | None = None
     resource_categories: tuple[str, ...] = ()
+    workspace_entry: str | None = None
+    workspace_validate: str | None = None
+    workspace_patch_stop: str | None = None
+    workspace_retry: str | None = None
+    workspace_round_interrupted: str | None = None
 
     @property
     def external(self):
@@ -229,6 +234,7 @@ HARNESSES = {
         resource_check="corsi.agents.codex:check_resources",
     ),
     "dsh": Harness(
+        task_kinds=("text", "repository_patch"),
         resources="corsi.agents.dsh:materialize_benchmark",
         resource_manifest="dsh/resources.yaml",
         resource_key="dsh",
@@ -240,6 +246,8 @@ HARNESSES = {
         normalize="corsi.agents.dsh:normalize_options",
         execution_options="corsi.agents.dsh:execution_options",
         container_entry="adapters.targets.harness.dsh:run_pinned_task",
+        workspace_entry="adapters.targets.harness.dsh:run_in_workspace",
+        workspace_patch_stop="adapters.targets.harness.dsh:workspace_patch_stop",
         archived_container_entries=(
             "corsi.agents.dsh.runner:run_pinned_task",
             "corsi.agents.dsh.container_entry:run_pinned_task",
@@ -346,9 +354,15 @@ HARNESSES = {
         evolution_profiles=("text",),
     ),
     "jiuwenswarm": Harness(
+        task_kinds=("text", "repository_patch"),
         scoped_resource_check="corsi.agents.jiuwenswarm.scoped_resources:validate_scoped_resources",
         chat_sse_capability="jiuwenswarm_sse",
         container_entry="adapters.targets.harness.jiuwenswarm:main",
+        workspace_entry="adapters.targets.harness.jiuwenswarm:run_in_workspace",
+        workspace_validate="adapters.targets.harness.jiuwenswarm:validate_workspace_resources",
+        workspace_patch_stop="adapters.targets.harness.jiuwenswarm:workspace_patch_stop",
+        workspace_retry="adapters.targets.harness.jiuwenswarm:workspace_retry",
+        workspace_round_interrupted="adapters.targets.harness.jiuwenswarm:workspace_round_interrupted",
         archived_container_entries=(
             "corsi.agents.jiuwenswarm.runner:main",
             "corsi.agents.jiuwenswarm.container_entry:main",
@@ -356,8 +370,8 @@ HARNESSES = {
         container_validate="corsi.agents.jiuwenswarm:validate_container_resources",
         instruction_file="prompts/system.md",
         evolution_paths=("prompts/system.md",),
-        resource_profiles=("text", "resources"),
-        evolution_profiles=("text", "resources"),
+        resource_profiles=("text", "resources", "swebench_resources"),
+        evolution_profiles=("text", "resources", "swebench_resources"),
         normalize="corsi.agents.jiuwenswarm:normalize_options",
         execution_options="corsi.agents.jiuwenswarm:execution_options",
         resources="corsi.agents.jiuwenswarm:materialize_benchmark",
@@ -379,7 +393,9 @@ HARNESSES = {
         no_access=("config/**", "components.yaml"),
     ),
     "jiuwenswarm-source": Harness(
+        task_kinds=("text", "repository_patch"),
         scoped_resource_check="corsi.agents.jiuwenswarm.scoped_resources:validate_scoped_resources",
+        resource_profiles=("text", "joint", "swebench_source"),
         resources="corsi.agents.jiuwenswarm.source:materialize_benchmark",
         task="corsi.agents.jiuwenswarm.runner:JiuwenSwarmSourceAdapter",
         resource_manifest="jiuwenswarm/resources.yaml",
@@ -390,6 +406,11 @@ HARNESSES = {
         environment_setup="corsi.agents.jiuwenswarm.source.build:setup_environment",
         source_environment_check="corsi.agents.jiuwenswarm.source:load_environment",
         container_entry="adapters.targets.harness.jiuwenswarm:run_source_task",
+        workspace_entry="adapters.targets.harness.jiuwenswarm:run_source_in_workspace",
+        workspace_validate="adapters.targets.harness.jiuwenswarm:validate_source_workspace_resources",
+        workspace_patch_stop="adapters.targets.harness.jiuwenswarm:workspace_patch_stop",
+        workspace_retry="adapters.targets.harness.jiuwenswarm:workspace_retry",
+        workspace_round_interrupted="adapters.targets.harness.jiuwenswarm:workspace_round_interrupted",
         archived_container_entries=(
             "corsi.agents.jiuwenswarm.runner:run_source_task",
             "corsi.agents.jiuwenswarm.source:run_source_task",
@@ -398,11 +419,11 @@ HARNESSES = {
         artifact_mounts="corsi.agents.jiuwenswarm.source:task_mounts",
         chat_sse_capability="jiuwenswarm_sse",
         instruction_file="prompts/system.md",
-        resource_target_options=("source_environment",),
+        resource_target_options=("source_environment", "source_build_identity"),
         preserve_instruction=True,
         model_api=False,
         no_access=("components.yaml",) + source_no_access("jiuwenswarm"),
-        evolution_profiles=("text",),
+        evolution_profiles=("text", "joint", "swebench_source"),
     ),
     "codex-source": Harness(
         scoped_resource_check="corsi.agents.codex.source:validate_scoped_resources",

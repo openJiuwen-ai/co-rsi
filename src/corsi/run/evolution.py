@@ -144,10 +144,42 @@ def compile_policy(
                 raise ValueError("Instruction methods require only the Target instruction_file editable")
         if policy["strategy"] == "ahe" and any(not ahe_path_allowed(profile, path) for path in paths):
             raise ValueError("Executable/config resources require trusted_model_gateway")
+        readonly = [p for name in policy["readonly_components"] for p in declarations[name]]
+        fixed = ["components.yaml"]
+        if backend == "jiuwenswarm-source" and policy["strategy"] == "ahe":
+            from corsi.agents.jiuwenswarm.source import (
+                BEHAVIOR_LAYOUT,
+                TREE_LAYOUT,
+                source_paths,
+                subtree_exclusions,
+                subtree_layout,
+            )
+            from corsi.run.harness import source_layout_identity
+
+            target = profile.get("target", profile.get("agent", {}).get("target", {}))
+            identity = source_layout_identity(target)
+            layout = identity.get("source_layout")
+            subtree = subtree_layout(identity)
+            if subtree is not None or layout == TREE_LAYOUT:
+                fixed.extend(subtree["exclude"] if subtree is not None else subtree_exclusions())
+                if subtree is not None:
+                    available = ScopeGuard(ScopeSpec(declarations.get("code", ()), [], fixed))
+                    writes = ScopeGuard(ScopeSpec(paths, [], fixed))
+                    readonly = sorted(
+                        set(readonly)
+                        | {
+                            path
+                            for path in source_paths(identity)
+                            if available.resolve(path) == "editable" and writes.resolve(path) != "editable"
+                        }
+                    )
+            elif layout == BEHAVIOR_LAYOUT or isinstance(layout, dict):
+                declared_sources = set(source_paths(identity)).intersection(declarations.get("code", ()))
+                readonly = sorted(set(readonly) | declared_sources.difference(paths))
         compiled = scope(
             paths,
-            [p for name in policy["readonly_components"] for p in declarations[name]],
-            ["components.yaml"],
+            readonly,
+            fixed,
         )
         if method_operators is None:
             return compiled, operators

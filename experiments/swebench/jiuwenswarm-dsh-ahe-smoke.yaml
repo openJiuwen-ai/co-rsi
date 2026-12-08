@@ -1,0 +1,193 @@
+agent:
+  backend: jiuwenswarm-source
+  components: &source_components
+    prompt:
+    - prompts/system.md
+    skill:
+    - skills/repository_repair/SKILL.md
+    code:
+    - sources/jiuwenswarm/jiuwenswarm/channels/process_cli/machine_entry.py
+    - sources/jiuwenswarm/jiuwenswarm/channels/process_cli/machine_io.py
+    - sources/jiuwenswarm/jiuwenswarm/agents/harness/common/prompt/**
+    - sources/jiuwenswarm/jiuwenswarm/agents/harness/code/prompt/**
+    - sources/jiuwenswarm/jiuwenswarm/agents/harness/work/prompt/**
+    - sources/jiuwenswarm/jiuwenswarm/server/runtime/agent_adapter/user_turn.py
+    - sources/jiuwenswarm/jiuwenswarm/channels/process_cli/machine_result.py
+  resources: swebench_source
+  target:
+    container_image: corsi-jiuwenswarm:latest
+    max_calls: 24
+    max_tokens: 32768
+    max_turns: 24
+    model_only_network: true
+    prompt_profile: native
+    reasoning_effort: high
+    timeout: 540
+    trusted_model_gateway: true
+    upstream_stream: true
+    source_layout: harness-subtrees
+    source_environment: /opt/corsi-backends/jiuwenswarm-source/source
+  worker:
+    execution: process
+    edit_max_turns: 30
+    edit_timeout: 1200
+    api_key_env: OPENAI_API_KEY
+    base_url_env: OPENAI_BASE_URL
+    max_retry_tokens: null
+    max_tokens: 32768
+    max_turns: 1
+    model_api: chat_completions
+    model_env: WORKER_MODEL_NAME
+    reasoning_effort: high
+    timeout: 600
+    upstream_stream: true
+benchmark:
+  use: swebench
+  config:
+    source: swebench_lite_v1
+    seed: 42
+    counts:
+      train: 2
+      val: 1
+      test: 1
+    instances:
+      train:
+      - sympy__sympy-12419
+      - sympy__sympy-20154
+      val:
+      - django__django-12470
+      test:
+      - pytest-dev__pytest-11143
+evaluation:
+  execution_timeout: 600
+  grading_timeout: 1500
+  recovery:
+    initial_delay: 1
+    max_delay: 10
+    max_retries: 3
+  repetitions: 1
+  total_timeout: 28800
+evolution:
+  strategy: ahe
+  editable_components:
+  - code
+  readonly_components:
+  - prompt
+  - skill
+  modules:
+    process_cli:
+    - sources/jiuwenswarm/jiuwenswarm/channels/process_cli/machine_entry.py
+    - sources/jiuwenswarm/jiuwenswarm/channels/process_cli/machine_io.py
+    prompt_construction:
+    - sources/jiuwenswarm/jiuwenswarm/agents/harness/common/prompt/**
+    - sources/jiuwenswarm/jiuwenswarm/agents/harness/code/prompt/**
+    - sources/jiuwenswarm/jiuwenswarm/agents/harness/work/prompt/**
+    turn_context_and_skill_selection:
+    - sources/jiuwenswarm/jiuwenswarm/server/runtime/agent_adapter/user_turn.py
+    answer_assembly:
+    - sources/jiuwenswarm/jiuwenswarm/channels/process_cli/machine_result.py
+  edit_budget: 8
+  max_evidence_chars: 60000
+  objective: Improve reusable repository repair behavior using paired Train evidence.
+loop:
+  budget:
+    cost_limit: null
+    token_limit: null
+  max_attempts: 2
+  max_retries: 0
+  run_seed: 42
+  stage_timeout: 28800
+  total_timeout: 129600
+mode: evolution
+name: swebench-jiuwenswarm-dsh-ahe-smoke
+orchestrator:
+  config:
+    max_steps: 2
+    target_score: 1.0
+    use_debugger: true
+    debugger_max_tasks: 2
+    max_evidence_chars: 60000
+  operators:
+    diagnose:
+      config:
+        declarations: *source_components
+        policy:
+          strategy: component_rca
+          editable_components: [code]
+          readonly_components: [prompt, skill]
+          max_evidence_chars: 60000
+      module: library.domains.swebench.operators.diagnose.swebench_ahe
+      name: SwebenchAHEDebugger
+    filter:
+      module: library.domains.swebench.operators.filter.jiuwenswarm_source_prompt_guard
+      name: JiuwenSourcePromptGuard
+      config:
+        required_entries:
+          sources/jiuwenswarm/jiuwenswarm/channels/process_cli/machine_entry.py: true
+          sources/jiuwenswarm/jiuwenswarm/channels/process_cli/machine_io.py: true
+    optimize:
+      config:
+        optimization_object: {kind: harness}
+        workspace_rounds: 14
+        workspace_diagnosis_chars: 60000
+        objective: >-
+          Improve reusable repository repair behavior using the Train diagnosis.
+          Inspect the AHE workspace and select the source file or files that own the observed behavior.
+          SWE-bench launches agent.work.normal. Trace the affected behavior to a consumer in
+          this mode and name that execution path in the final manifest. The shared agent identity
+          prompt and the Process CLI user-turn envelope are observed in the first model request.
+          Code-mode prompt sections and Work plan-mode prompts are inactive here. Use the complete
+          workspace as context and choose a change that reaches an active consumer.
+          Prefer a runtime behavior change that can be checked from tool or model observations.
+          Verify the type and public interface of each value the edit changes. PromptSection
+          content is a language-to-text mapping. Use its normal constructor and rendering APIs.
+          Consider the transition from inspection to editing when the evidence supports it.
+          Preserve the public Process CLI protocol, tool permissions, execution budgets and normal
+          termination. Keep the system prompt and repository skill fixed. Do not hardcode task
+          identifiers, repositories or answers. Decline the edit if the evidence does not support
+          a change within the editable source modules.
+      module: library.algorithms.ahe.operators.optimize.ahe_liteagent_mutator
+      name: AHELiteAgentMutator
+      workspace:
+        max_operations: 8
+    rollout:
+      config:
+        batch_size: 2
+        num_epochs: 2
+        seed: 42
+      module: library.common.operators.rollout.epoch_batch
+      name: EpochBatchSampler
+  use: ahe
+schema_version: 3
+system_prompt: Repair the reported functional bug in the repository workspace. Apply
+  the selected repository_repair guidance in your instructions. Use list_files, read_file
+  and write_file to inspect and edit relevant source. Keep the patch focused and read
+  the changed region after editing. The official tests run separately. Briefly state
+  the changes and the checks you performed. Use only the workspace tools list_files,
+  read_file and write_file. Shell, bash, terminal and test tools are unavailable.
+  After checking the changed source, finish without requesting any other tool.
+training: null
+trace_reference:
+  target:
+    container_image: corsi-dsh:0.2.2rc2
+    api_key_env: ANTHROPIC_API_KEY
+    base_url_env: ANTHROPIC_BASE_URL
+    reasoning_effort: high
+    max_calls: 24
+    max_tokens: 32768
+    timeout: 540
+    model_only_network: true
+    trusted_model_gateway: true
+    upstream_stream: true
+  system_prompt: >-
+    Repair the reported functional bug in the repository workspace. Inspect relevant
+    source, make a focused edit, and check the resulting diff before finishing.
+    The official tests run separately. Briefly state the changes and checks performed.
+
+artifact_stores:
+  CORSI_SWEBENCH_WORKSPACE_ARTIFACTS:
+    dataset_cache: workspaces
+  CORSI_JIUWENSWARM_SOURCE_ARTIFACTS:
+    target_source: artifacts
+broker:
+  max_calls: 24

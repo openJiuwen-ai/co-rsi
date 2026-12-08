@@ -179,7 +179,13 @@ def _final(report, config=None):
     return None
 
 
-def _pool(root):
+def _pool(root, benchmark):
+    from corsi.adapters.benchmarks.binding import experiment_name
+
+    if experiment_name(benchmark) in ("swebench", "SWEBench"):
+        # The private instance list has no QA pool metadata. Display prepared
+        # task counts from the archive without opening the grading inputs.
+        return []
     path = root / "input/dataset/manifest.json"
     if not path.exists():
         return []
@@ -303,7 +309,7 @@ def _render(root, meta, report, error):
         evolution,
         recent,
         failure=failure,
-        pool=_pool(root),
+        pool=_pool(root, config["benchmark"]),
         has_changes=has_changes,
         usage_context=usage_context,
         composition=meta["experiment"].get("composition"),

@@ -8,7 +8,15 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from time import monotonic
 from urllib.parse import urlsplit
 
-from corsi.substrate.sandbox.gateways.chat import LIMIT, Gateway
+from corsi.substrate.sandbox.gateways.chat import LIMIT, Gateway, network_error_type
+
+
+class MessagesBudgetExhausted(ValueError):
+    """A valid request arrived after the settled physical-call limit."""
+
+
+class MessagesGatewayStopped(ValueError):
+    """A valid request arrived after upstream generation had already stopped."""
 
 
 def _read_stream(response, connection, timeout):
@@ -120,12 +128,15 @@ class MessagesGateway(Gateway):
         llm, timeout = self.config["llm"], self.config["timeout"]
         body = _request_body(request, llm, claude=self.config.get("claude_messages", False))
         with self.lock:
-            if self.audit["stopped"] or len(self.audit["records"]) >= self.config["max_calls"]:
-                raise ValueError("Trusted Messages budget exhausted or gateway stopped")
+            if self.audit["stopped"]:
+                raise MessagesGatewayStopped("Trusted Messages gateway stopped")
+            if len(self.audit["records"]) >= self.config["max_calls"]:
+                raise MessagesBudgetExhausted("Trusted Messages call limit reached")
             record = dict(model=body["model"], usage=None, error="incomplete model request")
             self.audit["records"].append(record)
             self.save()
         status = None
+        stage = "request"
         try:
             parsed = urlsplit(llm["base_url"])
             endpoint = parsed.path.rstrip("/")
@@ -145,16 +156,35 @@ class MessagesGateway(Gateway):
                         "anthropic-version": "2023-06-01",
                     },
                 )
+                stage = "response_headers"
                 response = connection.getresponse()
                 status = response.status
                 if status != 200 or not response.getheader("Content-Type", "").startswith("text/event-stream"):
                     raise ValueError("Messages upstream rejected request")
+                stage = "response_stream"
                 raw, usage, finish = _read_stream(response, connection, timeout)
             finally:
                 connection.close()
-        except (OSError, ValueError, KeyError, TypeError, http.client.HTTPException):
+        except (OSError, ValueError, KeyError, TypeError, http.client.HTTPException) as exc:
             with self.lock:
-                record.update(status_code=status, error="Messages upstream transport or protocol failure")
+                kind = (
+                    "timeout"
+                    if isinstance(exc, TimeoutError)
+                    else "http_protocol"
+                    if isinstance(exc, http.client.HTTPException)
+                    else "transport"
+                    if isinstance(exc, OSError)
+                    else "invalid_response"
+                )
+                record.update(
+                    status_code=status,
+                    error="Messages upstream transport or protocol failure",
+                    error_stage=stage,
+                    error_kind=kind,
+                )
+                detail = network_error_type(exc)
+                if detail is not None:
+                    record["network_error_type"] = detail
                 self.audit["stopped"] = True
                 self.save()
             return 502, b'{"error":{"message":"Trusted Messages gateway failed"}}'
@@ -191,6 +221,11 @@ def handler(gateway):
                 if not 0 < size <= LIMIT:
                     raise ValueError("Invalid Messages request size")
                 status, raw = gateway.invoke(json.loads(self.rfile.read(size)))
+            except MessagesBudgetExhausted as error:
+                gateway.reject(str(error))
+                status, raw = 403, b'{"error":{"message":"Trusted Messages call limit reached"}}'
+            except MessagesGatewayStopped:
+                status, raw = 502, b'{"error":{"message":"Trusted Messages gateway stopped"}}'
             except (ValueError, TypeError):
                 gateway.reject("Messages request violated gateway policy")
                 status, raw = (403, b'{"error":{"message":"Trusted Messages policy rejected request"}}')

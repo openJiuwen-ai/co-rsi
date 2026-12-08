@@ -68,7 +68,7 @@ files:
 
 配置相关检查在没有输入时为 skip，因前置失败无法判断时为 blocked。静态检查与主动探测分别记录状态，通过检查项的 mode=static/active 区分；同一 ID 可以分别保留两种模式。不能用静态 pass 表示主动探测通过。kind=configuration/environment 交给 CLI 判断错误类别，不携带退出码映射。
 
-doctor 选择 Broker Task 时用 `broker.readiness` 报告本机 Broker 是否通过认证及能力检查、执行时能否自动准备或是否需要人工处理。就绪检查读取 Docker Engine 和已有服务状态。镜像构建、拉取和服务启动由执行命令触发。支持认证就绪接口的外部 Broker 返回协议、能力和模型调用限额，宿主核对所选 Task 的要求。缺少派发前限额或所需能力的旧外部 Broker 需要升级。
+doctor 选择 Broker Task 时用 `broker.readiness` 报告本机 Broker 是否通过认证及能力检查、执行时能否自动准备或是否需要人工处理。就绪检查读取 Docker Engine 和已有服务状态。镜像构建、拉取和服务启动由执行命令触发。支持认证就绪接口的外部 Broker 返回协议、能力和模型调用限额，宿主核对所选 Task 的要求。缺少派发前限额或所需能力的旧外部 Broker 需要升级。SWE-bench 双轨迹配方使用在线 DSH 参考时，`broker.dsh_reference` 单独核对参考侧的本机 Messages 配置与调用上限，或检查显式外部 Broker 的认证、能力和调用上限。
 
 ### 3.1 输入资源的检查依据
 

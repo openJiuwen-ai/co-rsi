@@ -1,8 +1,6 @@
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """One embedded Test task for checking a fixed Harness installation."""
 
-from dataclasses import asdict
-
 from corsi.adapters.benchmarks.pinned_data import digest, encode
 from corsi.contracts.benchmark import AdapterError, Task, metric, prepared_benchmark
 from corsi.substrate.configuration import fields
@@ -44,7 +42,7 @@ class HelloWorld:
     def prepare(cls, config, context):
         public = {"prompt": "请仅输出 Hello World"}
         task = Task("hello-world", digest(encode(public)), "test", public)
-        tasks = [asdict(task)]
+        tasks = [task.to_record()]
         answers = {
             task.task_id: dict(
                 content_id=task.content_id,

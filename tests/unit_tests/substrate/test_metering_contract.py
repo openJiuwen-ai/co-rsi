@@ -88,39 +88,40 @@ def test_unpriced_cost_limit_is_durably_disabled(recipe_config, tmp_path, token_
 
 
 @pytest.mark.parametrize("required", [True, False])
-def test_snapshot_harness_usage_requirement_is_independent(tmp_path, required):
-    from contextlib import nullcontext
+def test_snapshot_harness_usage_requirement_is_independent(tmp_path, monkeypatch, required):
     from types import SimpleNamespace
 
+    from corsi.adapters.targets.harness import agent
     from corsi.adapters.targets.harness.legacy import SnapshotHarness
-    from corsi.contracts.benchmark import AdapterError
+    from corsi.contracts.benchmark import AdapterError, Task
     from corsi.substrate.metering.external_usage import UsageStats
+    from corsi.substrate.storage.snapshot_store import (
+        FileRules,
+        FileState,
+        SnapshotStore,
+        build_snapshot,
+    )
 
-    harness = object.__new__(SnapshotHarness)
+    store = SnapshotStore(tmp_path, FileRules(lambda _: True, "test"))
+    snapshot = store.save(build_snapshot({"prompts/system.md": FileState(b"system")}))
+    harness = SnapshotHarness(tmp_path, "run", dict(backend="liteagent", failure_policy="stop", max_tokens=16))
     harness.requires_usage = required
-    harness.config = dict(
-        backend="liteagent", provider="fixture", failure_policy="stop", max_tokens=16, max_retry_tokens=16
-    )
-    harness.run_id = "run"
     adapter = SimpleNamespace(run_task=lambda *args, **kwargs: ("answer", [], UsageStats(usage_unknown=True), None))
-    store = SimpleNamespace(materialize=lambda snapshot: nullcontext(tmp_path))
-    archive = SimpleNamespace(write_json_artifact=lambda path, value: dict(path=path))
-    task = SimpleNamespace(task_id="task", content_id="content", repetition=0)
-    args = (
-        adapter,
-        store,
-        SimpleNamespace(snapshot_id="snapshot"),
-        archive,
-        task,
-        "question",
-        dict(api_key="placeholder", base_url="http://local", model_name="fixture", max_tokens=16),
-    )
+    monkeypatch.setattr(agent, "create_target", lambda *args, **kwargs: adapter)
+    monkeypatch.setenv("OPENAI_API_KEY", "fixture-key")
+    monkeypatch.setenv("OPENAI_BASE_URL", "http://fixture.invalid/v1")
+    monkeypatch.setenv("MODEL_NAME", "fixture")
+    task = Task("task", "content", "test", {"prompt": "question"})
+
     if required:
-        with pytest.raises(AdapterError, match="usage incomplete"):
-            harness._execute(*args)
+        with pytest.raises(AdapterError, match="usage incomplete") as failure:
+            harness.execute(snapshot.snapshot_id, task, timeout=5)
+        assert failure.value.facts["status"] == "failed"
+        assert failure.value.facts["token_usage"]["complete"] is False
     else:
-        result = harness._execute(*args)
+        result = harness.execute(snapshot.snapshot_id, task, timeout=5)
         assert result["status"] == "completed"
+        assert result["answer"] == "answer"
         assert result["token_usage"]["complete"] is False
 
 

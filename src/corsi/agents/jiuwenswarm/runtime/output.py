@@ -6,15 +6,60 @@ writer coalesces adjacent text fragments; it retains the original writer's
 identity, sequence, error handling and terminal-result implementation.
 """
 
+import json
 from copy import deepcopy
 from dataclasses import is_dataclass, replace
 
 TEXT_TYPES = frozenset(("chat.reasoning", "chat.delta"))
 TEXT_BLOCK_BYTES = 8 * 1024
+TOOL_EVENT_TYPES = frozenset(("chat.tool_call", "chat.tool_update", "chat.tool_result"))
 _CHUNK_METADATA = frozenset(("content", "timestamp", "output_order"))
+_OMITTED_PROMPT = "[duplicate model prompt omitted from observation]"
 
 
-def projecting_writer(base, *, measure_event, make_observation, block_bytes=TEXT_BLOCK_BYTES):
+def compact_tool_value(value, *, depth=0):
+    """Bound a tool observation without changing the live tool result."""
+    if depth == 6:
+        return "[observation truncated]"
+    if isinstance(value, str):
+        return value if len(value) <= 768 else value[:768] + " [observation truncated]"
+    if isinstance(value, list):
+        return [compact_tool_value(item, depth=depth + 1) for item in value[:24]]
+    if isinstance(value, dict):
+        result = {}
+        for key, item in list(value.items())[:24]:
+            if key == "arguments" and isinstance(item, str):
+                try:
+                    arguments = json.loads(item)
+                except ValueError:
+                    pass
+                else:
+                    result[key] = json.dumps(compact_tool_value(arguments, depth=depth + 1))
+                    continue
+            result[key] = compact_tool_value(item, depth=depth + 1)
+        return result
+    return value
+
+
+def omit_observed_prompt(kind, payload):
+    """Omit repeated model prompt text without touching usage fields."""
+    if kind == "chat.llm_call_start" and "prompt" in payload:
+        return dict(payload, prompt=_OMITTED_PROMPT)
+    if kind == "chat.usage_metadata":
+        metadata = payload.get("metadata")
+        usage = metadata.get("usage_metadata") if isinstance(metadata, dict) else None
+        if isinstance(usage, dict) and "prompt" in usage:
+            return dict(
+                payload,
+                metadata=dict(
+                    metadata,
+                    usage_metadata=dict(usage, prompt=_OMITTED_PROMPT),
+                ),
+            )
+    return payload
+
+
+def projecting_writer(base, *, measure_event, make_observation, block_bytes=TEXT_BLOCK_BYTES, compact_swebench=False):
     """Adapt the fixed writer seam without changing any upstream source file.
 
     ``measure_event(writer, event, sequence)`` uses the pinned native codec;
@@ -49,6 +94,10 @@ def projecting_writer(base, *, measure_event, make_observation, block_bytes=TEXT
                 },
             )
 
+            if compact_swebench:
+                self._projection["tool_observations_compacted"] = 0
+                self._projection["model_prompts_omitted"] = 0
+
         @property
         def projection(self):
             return deepcopy(self._projection)
@@ -81,6 +130,16 @@ def projecting_writer(base, *, measure_event, make_observation, block_bytes=TEXT
             self._projection["input_event_wire_bytes"] += measure_event(self, event, self._input_sequence)
             self._input_sequence += 1
             self._projection["input_events"] += 1
+            if compact_swebench and isinstance(event.payload, dict):
+                if event.event_type in TOOL_EVENT_TYPES:
+                    projected = compact_tool_value(event.payload)
+                    counter = "tool_observations_compacted"
+                else:
+                    projected = omit_observed_prompt(event.event_type, event.payload)
+                    counter = "model_prompts_omitted"
+                if projected != event.payload:
+                    self._projection[counter] += 1
+                    event = replace(event, payload=projected)
             payload = event.payload
             content = payload.get("content") if isinstance(payload, dict) else None
             if event.event_type in TEXT_TYPES and isinstance(content, str):

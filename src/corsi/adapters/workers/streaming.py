@@ -9,6 +9,7 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from corsi.substrate.process.supervision import bypass_child_loopback_proxy
 from corsi.substrate.sandbox.gateways.chat import Gateway, handler
 
 
@@ -80,14 +81,15 @@ def worker_gateway(llm, max_calls, timeout, *, downstream_sse=False, settlement_
             thread = threading.Thread(target=server.serve_forever, kwargs=dict(poll_interval=0.01), daemon=True)
             thread.start()
             try:
-                yield (
-                    dict(
-                        llm,
-                        base_url=f"http://127.0.0.1:{server.server_port}/v1",
-                        api_key="worker-local-placeholder",
-                    ),
-                    gateway.audit,
-                )
+                with bypass_child_loopback_proxy():
+                    yield (
+                        dict(
+                            llm,
+                            base_url=f"http://127.0.0.1:{server.server_port}/v1",
+                            api_key="worker-local-placeholder",
+                        ),
+                        gateway.audit,
+                    )
             finally:
                 gateway.stop_dispatch()
                 server.shutdown()

@@ -10,8 +10,11 @@ import time
 
 import pytest
 
-from corsi.kernel.execution.supervisor import ExecutionUncertain
-from tests.unit_tests.kernel.runtime_scenarios import make_kernel
+from corsi.contracts.benchmark import AdapterError, Task
+from corsi.kernel.assembly import PreparedRun
+from corsi.kernel.execution.supervisor import ExecutionUncertain, decode
+from corsi.substrate.evaluation.evaluation_records import EvaluationRecorder
+from tests.unit_tests.kernel.runtime_scenarios import Target, make_kernel
 
 
 def launch(directory, **options):
@@ -265,3 +268,178 @@ def test_logical_stage_deadline_survives_scheduler_crash(tmp_path, monkeypatch):
     assert kernel.journal.get("attempt-0:diagnose:deadline") == timing
     assert kernel.journal.get("attempt-0:diagnose:start:1") is None
     assert "diagnose" not in (tmp_path / "ops.log").read_text()
+
+
+@pytest.mark.usefixtures("direct_evaluation")
+def test_recover_incomplete_test_audit_only_evaluates_missing_items(tmp_path, monkeypatch):
+    kernel, root = make_kernel(tmp_path, primary_metric="score")
+    kernel.tasks += tuple(Task(t, t, "test", {"input": t}) for t in ("test-2", "test-3"))
+    result = kernel.run(root)
+    selected = result["selected_version"]
+    evaluation_log = tmp_path / "eval.log"
+    execute = Target.execute
+    failing = True
+
+    def target(self, snapshot_id, task, *, timeout):
+        if task.task_id == "test-2" and failing:
+            raise AdapterError("Target unavailable", fatal=True)
+        response = execute(self, snapshot_id, task, timeout=timeout)
+        response["token_usage"]["complete"] = True
+        return response
+
+    monkeypatch.setattr(Target, "requires_usage", True, raising=False)
+    monkeypatch.setattr(Target, "execute", target)
+    with pytest.raises(RuntimeError, match="facility failed: test-audit"):
+        kernel.audit(selected)
+    source = kernel.archive.evaluation("test-audit")
+    source_report = EvaluationRecorder(kernel.archive).load("test-audit")[-1]["report"]
+    assert [item["status"] for item in source_report["items"]] == ["graded", "error", "not_started"]
+    with pytest.raises(ValueError, match="distinct evaluation IDs"):
+        kernel.audit(selected, recover_from="test-audit")
+    with pytest.raises(ValueError, match="selected version"):
+        kernel.audit(root.snapshot_id, evaluation_id="recovered-test", recover_from="test-audit")
+    with pytest.raises(ValueError, match="committed source"):
+        kernel.audit(selected, evaluation_id="recovered-test", recover_from="unrecorded")
+    with pytest.raises(RuntimeError, match="facility failed: manual-test"):
+        kernel.evaluate_owned(selected, "test", evaluation_id="manual-test", initialization={})
+    with pytest.raises(ValueError, match="incomplete Test audit"):
+        kernel.audit(selected, evaluation_id="recovered-test", recover_from="manual-test")
+    with pytest.raises(ValueError, match="belongs to another request"):
+        kernel.audit(selected, evaluation_id="manual-test", recover_from="test-audit")
+
+    failing = False
+    dispatched = len(evaluation_log.read_text().splitlines())
+    run = PreparedRun(kernel, root, {})
+    recovered = run.audit(selected, evaluation_id="recovered-test", recover_from="test-audit")
+    assert recovered["complete"] and recovered["recovered_from"] == "test-audit"
+    assert recovered["conditions_id"] == source_report["conditions_id"]
+    assert recovered["items"][0] == source_report["items"][0]
+    assert recovered["metrics"] == {"score": 1.0}
+    assert evaluation_log.read_text().splitlines()[dispatched:] == [
+        "execute:test-2",
+        "grade:test-2",
+        "execute:test-3",
+        "grade:test-3",
+    ]
+    assert kernel.archive.evaluation("test-audit") == source
+    assert EvaluationRecorder(kernel.archive).load("test-audit")[-1]["report"] == source_report
+    assert kernel.run(root) == result
+    before = evaluation_log.read_text()
+    assert kernel.audit(selected, evaluation_id="recovered-test", recover_from="test-audit") == recovered
+    assert evaluation_log.read_text() == before
+
+
+@pytest.mark.usefixtures("direct_evaluation")
+def test_recover_managed_train_preserves_rollout_and_resumes_after_binding(tmp_path, monkeypatch):
+    kernel, root = make_kernel(tmp_path, mode="no_change", primary_metric="score")
+    more_tasks = tuple(Task(t, t, "train", {"input": t}) for t in ("train-2", "train-3"))
+    kernel.tasks += more_tasks
+    evaluation_log = tmp_path / "eval.log"
+    ops_log = tmp_path / "ops.log"
+    source_id, destination = "attempt-0:train", "attempt-0:train:recovery:1"
+    recover_train = source_id, destination
+    recovery_key = f"train-recovery:{source_id}"
+    execute = Target.execute
+    failing = True
+
+    def target(self, snapshot_id, task, *, timeout):
+        if task.task_id == "train-2" and failing:
+            raise AdapterError("Target unavailable", fatal=True)
+        response = execute(self, snapshot_id, task, timeout=timeout)
+        response["token_usage"]["complete"] = True
+        return response
+
+    monkeypatch.setattr(Target, "requires_usage", True, raising=False)
+    monkeypatch.setattr(Target, "execute", target)
+    identity = dict(
+        config={"orchestrator": {"use": "default"}},
+        started_at=time.time(),
+        deadline=time.time() + 300,
+    )
+    run = PreparedRun(kernel, root, identity)
+    with pytest.raises(ValueError, match="requires an existing evolution run"):
+        run.run(recover_train=recover_train)
+    with pytest.raises(RuntimeError, match="facility failed: attempt-0:train$"):
+        run.run()
+    source = kernel.archive.evaluation(source_id)
+    original_facts = EvaluationRecorder(kernel.archive).load(source_id)
+    train = original_facts[-1]["report"]
+    baseline = kernel.archive.evaluation("baseline")
+    rollout_plan = kernel.journal.get("attempt-0:rollout")
+    assert [item["status"] for item in train["items"]] == ["graded", "error", "not_started"]
+    assert kernel.journal.get("call:attempt-0:rollout:terminal") is None
+    assert ops_log.read_text().splitlines() == ["select", "rollout"]
+    with pytest.raises(ValueError, match="distinct recovery ID"):
+        run.run(recover_train=(source_id, "test-audit"))
+
+    def reject_invalid_source(self, plan):
+        assert plan["recovered_from"] == source_id and plan["attempt_id"] == "attempt-0"
+        raise ValueError("source evaluation facts do not match")
+
+    before = evaluation_log.read_text().splitlines()
+    with monkeypatch.context() as invalid:
+        invalid.setattr(EvaluationRecorder, "recovery_items", reject_invalid_source)
+        with pytest.raises(ValueError, match="source evaluation facts do not match"):
+            run.run(recover_train=recover_train)
+    assert kernel.journal.get(recovery_key) is None
+    assert kernel.archive.evaluation(destination) is None
+    assert evaluation_log.read_text().splitlines() == before
+
+    def reject_unconfirmed_execution():
+        raise OSError("old execution termination unconfirmed")
+
+    with monkeypatch.context() as unconfirmed:
+        unconfirmed.setattr(kernel.executor, "reconcile", reject_unconfirmed_execution)
+        with pytest.raises(OSError, match="old execution termination unconfirmed"):
+            run.run(recover_train=recover_train)
+    assert kernel.journal.get(recovery_key) is None
+
+    def interrupt_after_binding(*args):
+        assert kernel.journal.get(recovery_key)["destination"] == destination
+        raise OSError("interrupted after selecting the replacement evaluation")
+
+    with monkeypatch.context() as interrupted:
+        interrupted.setattr(kernel.orchestrator.algorithm, "run", interrupt_after_binding)
+        with pytest.raises(OSError, match="interrupted after selecting"):
+            run.run(recover_train=recover_train)
+    assert evaluation_log.read_text().splitlines() == before
+    assert kernel.archive.evaluation(destination) is None
+    with pytest.raises(ValueError, match="already selected another destination"):
+        run.run(recover_train=(source_id, f"{source_id}:recovery:2"))
+
+    run.close()
+    kernel.close()
+    kernel, root = make_kernel(tmp_path, mode="no_change", primary_metric="score")
+    kernel.tasks += more_tasks
+    run = PreparedRun(kernel, root, identity)
+    failing = False
+    result = run.run()
+    assert result["reason"] == "attempt_limit"
+    assert ops_log.read_text().splitlines() == ["select", "rollout", "diagnose", "optimize"]
+    assert evaluation_log.read_text().splitlines()[len(before) :] == [
+        "execute:train-2",
+        "grade:train-2",
+        "execute:train-3",
+        "grade:train-3",
+    ]
+    recovered_facts = EvaluationRecorder(kernel.archive).load(destination)
+    recovered = recovered_facts[-1]["report"]
+    assert recovered["complete"] and recovered["recovered_from"] == source_id
+    assert recovered["conditions"] == train["conditions"]
+    assert recovered["items"][0] == train["items"][0]
+    assert recovered_facts[0]["run_deadline"] == original_facts[0]["run_deadline"]
+    assert recovered_facts[0]["run_deadline"] == identity["deadline"]
+    assert kernel.journal.get("attempt-0:rollout") == rollout_plan
+    assert kernel.archive.evaluation("baseline") == baseline
+    assert kernel.archive.evaluation(source_id) == source
+    assert EvaluationRecorder(kernel.archive).load(source_id) == original_facts
+    terminal = kernel.journal.get("call:attempt-0:rollout:terminal")
+    assert terminal["status"] == "completed"
+    assert decode(terminal["value"])["evaluation_id"] == destination
+    assert kernel.archive.evaluation(destination)["event"]["call_id"] == "attempt-0:rollout"
+    assert kernel.archive.evaluation(destination)["event"]["attempt_id"] == "attempt-0"
+    with pytest.raises(ValueError, match="reserved for managed Train recovery"):
+        run.audit(result["selected_version"], evaluation_id=f"{source_id}:recovery:2")
+    before = evaluation_log.read_text()
+    assert run.run(recover_train=recover_train) == result
+    assert evaluation_log.read_text() == before

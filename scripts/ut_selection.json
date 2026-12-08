@@ -241,6 +241,20 @@
         "tests/unit_tests/agents/jiuwenswarm/test_jiuwenswarm_profile.py"
       ]
     },
+    "jiuwenswarm-source-layout-binding": {
+      "sources": [
+        "experiments/harness-method-comparison/jiuwenswarm-hotpotqa-subtrees-ahe.yaml",
+        "experiments/swebench/jiuwenswarm-ahe-control-formal.yaml",
+        "experiments/swebench/jiuwenswarm-ahe-control-smoke.yaml",
+        "experiments/swebench/jiuwenswarm-dsh-ahe-formal.yaml",
+        "experiments/swebench/jiuwenswarm-dsh-ahe-smoke.yaml",
+        "src/corsi/agents/jiuwenswarm/source/exclusions.yaml",
+        "src/corsi/agents/jiuwenswarm/source/layouts.yaml"
+      ],
+      "tests": [
+        "tests/unit_tests/agents/jiuwenswarm/test_source_target.py"
+      ]
+    },
     "jiuwenswarm-study-container-paths": {
       "sources": [
         "experiments/harness-method-comparison/jiuwenswarm-aime-component.yaml",
@@ -264,6 +278,14 @@
       ],
       "tests": [
         "tests/unit_tests/experiments/harness_method_comparison/test_jiuwenswarm_paired_conditions.py"
+      ]
+    },
+    "jiuwenswarm-swebench-repair-skill": {
+      "sources": [
+        "src/corsi/agents/jiuwenswarm/swebench/skills/repository_repair/SKILL.md"
+      ],
+      "tests": [
+        "tests/unit_tests/adapters/test_swebench_workspace.py"
       ]
     },
     "kitchen-observation-and-events": {
@@ -644,6 +666,26 @@
         "tests/unit_tests/experiments/harness_method_comparison/test_jiuwenswarm_paired_conditions.py",
         "tests/unit_tests/plugins/rsi_lab/test_catalog_portability.py",
         "tests/unit_tests/reports/test_epoch_coverage.py"
+      ]
+    },
+    "swebench-experiment-inputs": {
+      "sources": [
+        "adapters/benchmarks/swebench/assets/source.json",
+        "experiments/swebench/dsh-baseline.yaml",
+        "experiments/swebench/jiuwenswarm-ahe-control-formal.yaml",
+        "experiments/swebench/jiuwenswarm-ahe-control-smoke.yaml",
+        "experiments/swebench/jiuwenswarm-baseline-smoke.yaml",
+        "experiments/swebench/jiuwenswarm-baseline.yaml",
+        "experiments/swebench/jiuwenswarm-component-smoke.yaml",
+        "experiments/swebench/jiuwenswarm-component.yaml",
+        "experiments/swebench/jiuwenswarm-dsh-ahe-formal.yaml",
+        "experiments/swebench/jiuwenswarm-dsh-ahe-smoke.yaml",
+        "experiments/swebench/jiuwenswarm-source-baseline.yaml",
+        "experiments/swebench/jiuwenswarm-trace-comparison-smoke.yaml",
+        "experiments/swebench/jiuwenswarm-trace-comparison.yaml"
+      ],
+      "tests": [
+        "tests/unit_tests/experiments/test_public_research_recipes.py"
       ]
     },
     "tank-private-role-declaration": {

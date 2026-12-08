@@ -1,0 +1,81 @@
+schema_version: 3
+name: swebench-dsh-baseline
+mode: baseline
+agent:
+  backend: dsh
+  target:
+    container_image: corsi-dsh:0.2.2rc2
+    api_key_env: ANTHROPIC_API_KEY
+    base_url_env: ANTHROPIC_BASE_URL
+    reasoning_effort: high
+    max_calls: 24
+    max_tokens: 32768
+    timeout: 540
+    model_only_network: true
+    trusted_model_gateway: true
+    upstream_stream: true
+benchmark:
+  use: swebench
+  config:
+    source: swebench_lite_v1
+    seed: 42
+    counts:
+      train: 0
+      val: 0
+      test: 24
+    instances:
+      train: []
+      val: []
+      test:
+      - django__django-11179
+      - django__django-15851
+      - django__django-11422
+      - django__django-13315
+      - django__django-11797
+      - django__django-15902
+      - django__django-15400
+      - sympy__sympy-12481
+      - sympy__sympy-13480
+      - sympy__sympy-24152
+      - sympy__sympy-13437
+      - sympy__sympy-16792
+      - sympy__sympy-17022
+      - sympy__sympy-15011
+      - scikit-learn__scikit-learn-15512
+      - scikit-learn__scikit-learn-14092
+      - scikit-learn__scikit-learn-11040
+      - scikit-learn__scikit-learn-13497
+      - scikit-learn__scikit-learn-12471
+      - scikit-learn__scikit-learn-15535
+      - scikit-learn__scikit-learn-14894
+      - pytest-dev__pytest-9359
+      - pytest-dev__pytest-7490
+      - pytest-dev__pytest-11143
+evaluation:
+  execution_timeout: 600
+  grading_timeout: 1500
+  recovery:
+    initial_delay: 1
+    max_delay: 10
+    max_retries: 3
+  repetitions: 1
+  total_timeout: 57600
+loop:
+  budget: {}
+  max_attempts: 0
+  max_retries: 0
+  run_seed: 42
+  stage_timeout: 28800
+  total_timeout: 129600
+orchestrator:
+  use: evaluation
+  operators: {}
+system_prompt: Repair the reported functional bug in the repository workspace. Inspect relevant
+  source, make a focused edit, and check the resulting diff before finishing. The official
+  tests run separately. Briefly state the changes and checks performed.
+training: null
+artifact_stores:
+  CORSI_SWEBENCH_WORKSPACE_ARTIFACTS:
+    dataset_cache: workspaces
+broker:
+  max_calls: 24

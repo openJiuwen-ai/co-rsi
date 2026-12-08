@@ -150,7 +150,18 @@ def save_scope(path, record):
 def capture_audit(client, scope, path, record):
     from .audit import decode_audit
 
-    audit = decode_audit(client.call("logs", scope))
+    observation = client.call("logs", scope)
+    deleted_before_create = (
+        observation.get("task_id") == "cancelled-before-create"
+        and observation.get("status") == "deleted"
+        and observation.get("cleanup_confirmed") is True
+    )
+    if deleted_before_create and observation.get("resources") == {} and observation.get("image_id") is None:
+        # The broker's tombstone prevents a delayed create from admitting this scope.
+        record = dict(record, not_admitted=True)
+        audit = {"records": []}
+    else:
+        audit = decode_audit(observation)
     save_scope(path, dict(record, audit=audit, audit_saved=True))
 
 

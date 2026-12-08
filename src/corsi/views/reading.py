@@ -147,6 +147,8 @@ def overview(
         data = {
             "flashrsi_fixed_v1": "历史固定分割",
             "local": "用户提供的切分",
+            "local_manifest": "用户提供的固定清单",
+            "swebench_lite_v1": "SWE-bench Lite 固定实例",
         }.get((config["benchmark"].get("config") or {}).get("source"), "数据由 Benchmark 准备")
         lines += [
             f"实验选择：{modes.get(composition.get('mode'), md(composition.get('mode')))}；"

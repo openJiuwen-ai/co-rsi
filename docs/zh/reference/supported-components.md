@@ -26,6 +26,7 @@ Benchmark 负责准备任务和评分。选择时确认数据格式、评分协�
 | `jev`（HarnessJevBench 和 DataJevBench） | 选择准确率、概率距离、接口有效率及延迟 | JEV choice 清单与对应模型 | [JEV Recipe](../../../examples/jev_model_rsi/README.md) |
 | AIME（`aime`） | 数学题整数答案评分 | 固定 AIME 题池或对应缓存 | [研究配置](../../../experiments/harness-method-comparison/liteagent-aime-component.yaml) |
 | HotpotQA（`hotpotqa`） | 多跳问答，答案 EM/F1 | HotpotQA JSONL | [实验配置](experiment-config.md) |
+| SWE-bench（`swebench`） | 仓库修复，官方补丁评分 | SWE-bench Lite 固定实例或带摘要的本地清单，Linux 与 Docker | [SWE-bench 双轨迹演进](../../../experiments/swebench/README.md) |
 | MuSiQue（`musique`） | MuSiQue-Ans，答案别名最大 EM/F1 | MuSiQue-Ans JSONL | [实验配置](experiment-config.md) |
 | Natural Questions（`nq`）、TriviaQA（`triviaqa`） | 上下文问答，文本 EM/F1 | MRQA v2 格式 JSONL | [实验配置](experiment-config.md) |
 | CANNBench（`cannbench`，模式 `operator-split` 或 `fixed-operator`） | 官方编译、正确性和性能测量 | 官方测量环境或配方声明的本地替身。阶段具名工具支持 Codex 和隔离 UID 下的 Pi | [CANNBench 案例](../../../examples/cannbench_operator/README.md) |

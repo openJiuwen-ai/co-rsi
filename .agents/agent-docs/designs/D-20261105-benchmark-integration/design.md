@@ -71,7 +71,7 @@ Recipe 和 Experiment 共用 `use`、可选 `variant` 和 `config`。SearchQA �
 | 对象 | 写入方 | 用途与事实来源 |
 | --- | --- | --- |
 | 数据集 manifest | 数据集的 `data.py` | 固定成员顺序、评分协议、原始输入摘要和转换后文件摘要 |
-| Task | Benchmark 运行准备 | 用 `task_id`、`content_id`、`split` 关联任务，`public_input` 供 Target 执行 |
+| Task | Benchmark 运行准备 | 用 `task_id`、`content_id`、`split` 关联任务。`public_input` 提供公开题面，`execution_input` 提供可选的执行环境引用 |
 | 私有判分产物 | Benchmark 经 PreparationContext 写入 | 保存答案与来源；引用带路径和摘要，不放入公开题面 |
 | conditions | Benchmark 运行准备 | 声明 grader/runtime 身份、指标、失败分以及执行和判分条件 |
 | 评估记录与报告 | 评估层 | 保存实际执行、评分、失败及覆盖率；不是适配器内存对象的替代副本 |
@@ -109,6 +109,16 @@ sequenceDiagram
 输入格式、重复成员、摘要或评分协议不一致时，在相应准备步骤报错；部分文件写入不代表准备已提交。判分时答案被修改、任务或输出身份不一致，参考答案型适配器报设施错误，不把它解释为普通答错。答错但成功判分则返回协议规定的分数。
 
 Benchmark 声明指标单位、方向、聚合方式与失败分，评估层按固定计划校验完整性和可比性。重试与终止确认、Train/Validation/Test 的反馈可见性均由相邻模块约束；私有资源的声明不等同于操作系统级隔离保证。
+
+## SWE-bench 工作区与双轨迹
+
+SWE-bench 数据模块读取固定数据修订，或按配置文件解析本地清单路径并核对摘要。研究配方在 `experiments/swebench/` 维护实例名单和切分。Benchmark 准备基础提交归档，在准备结果中声明 Git 工作区和 Git 补丁输出，并把每题的归档回执交给 `Task.execution_input`。Broker 只读挂载归档，Task 底座准备私有 checkout 并把工作目录交给所选 Harness。Target 将生成的补丁作为命名执行工件发布。Benchmark 读取该工件及私有评分材料，执行官方测量。官方 Python 评分入口限制依赖下载的连接和读取时长，使准备失败可在评估预算内重试并复用原补丁。
+
+官方评分器为每个补丁建立独立工作目录。依赖请求遇到临时 HTTP 失败时停止当前准备，避免漏装嵌套依赖。适配器结合依赖准备堆栈和实例日志判断能否重试，限定在已确认尚未启动实例的依赖获取失败，沿用该补丁和评分时限。
+
+实验入口先准备 DSH Train 参考，再将同题已评分轨迹冻结到父运行的 Diagnose。Validation 和 Test 保持独立。固定 Harness 可编辑提示词与 Skill，源码 AHE 配方可选择声明的 Python 子树。对照组沿用相同题目、初始资源和运行预算。[SWE-bench 规约](../../specs/S-38-swebench.md)
+
+源码 AHE 将完整诊断证据留在归档，逐题调试消费带原始轨迹的任务证据。Diagnose 为编辑器投影紧凑的逐题分数、补丁摘要与摘录以及有界动作序列。对照组投影已评分的 JiuwenSwarm 执行，双轨迹组投影同题各侧的行为。投影预留结构化诊断封装所需空间，再使用余额交付调试报告和归因上下文，使 Optimize 能按原始索引定位动作。
 
 ## 6. 契约与历史依据
 

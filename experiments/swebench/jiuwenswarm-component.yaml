@@ -1,0 +1,232 @@
+agent:
+  backend: jiuwenswarm
+  components:
+    prompt:
+    - prompts/system.md
+    skill:
+    - skills/repository_repair/SKILL.md
+  environment: /opt/corsi-backends/jiuwenswarm
+  resources: swebench_resources
+  target:
+    container_image: corsi-jiuwenswarm:latest
+    max_calls: 24
+    max_tokens: 32768
+    max_turns: 24
+    model_only_network: true
+    prompt_profile: native
+    reasoning_effort: high
+    timeout: 540
+    trusted_model_gateway: true
+    upstream_stream: true
+  worker:
+    api_key_env: OPENAI_API_KEY
+    base_url_env: OPENAI_BASE_URL
+    execution: process
+    max_retry_tokens: null
+    max_tokens: 32768
+    max_turns: 1
+    model_api: auto
+    model_env: WORKER_MODEL_NAME
+    reasoning_effort: high
+    timeout: 600
+    upstream_stream: true
+benchmark:
+  use: swebench
+  config:
+    source: swebench_lite_v1
+    seed: 42
+    counts:
+      train: 24
+      val: 12
+      test: 24
+    instances:
+      train:
+      - django__django-12497
+      - django__django-15213
+      - django__django-13658
+      - django__django-16041
+      - django__django-16379
+      - django__django-12589
+      - sympy__sympy-13177
+      - sympy__sympy-22714
+      - sympy__sympy-20590
+      - sympy__sympy-21847
+      - sympy__sympy-21612
+      - sympy__sympy-12419
+      - sympy__sympy-20154
+      - scikit-learn__scikit-learn-25500
+      - scikit-learn__scikit-learn-14983
+      - scikit-learn__scikit-learn-10949
+      - scikit-learn__scikit-learn-13779
+      - scikit-learn__scikit-learn-13142
+      - scikit-learn__scikit-learn-13241
+      - scikit-learn__scikit-learn-10508
+      - pytest-dev__pytest-8365
+      - pytest-dev__pytest-11148
+      - pytest-dev__pytest-7168
+      - pytest-dev__pytest-5413
+      val:
+      - django__django-12125
+      - django__django-12470
+      - django__django-13401
+      - sympy__sympy-13895
+      - sympy__sympy-18621
+      - sympy__sympy-24066
+      - sympy__sympy-14308
+      - scikit-learn__scikit-learn-25570
+      - scikit-learn__scikit-learn-25747
+      - scikit-learn__scikit-learn-13584
+      - pytest-dev__pytest-7373
+      - pytest-dev__pytest-7220
+      test:
+      - django__django-11179
+      - django__django-15851
+      - django__django-11422
+      - django__django-13315
+      - django__django-11797
+      - django__django-15902
+      - django__django-15400
+      - sympy__sympy-12481
+      - sympy__sympy-13480
+      - sympy__sympy-24152
+      - sympy__sympy-13437
+      - sympy__sympy-16792
+      - sympy__sympy-17022
+      - sympy__sympy-15011
+      - scikit-learn__scikit-learn-15512
+      - scikit-learn__scikit-learn-14092
+      - scikit-learn__scikit-learn-11040
+      - scikit-learn__scikit-learn-13497
+      - scikit-learn__scikit-learn-12471
+      - scikit-learn__scikit-learn-15535
+      - scikit-learn__scikit-learn-14894
+      - pytest-dev__pytest-9359
+      - pytest-dev__pytest-7490
+      - pytest-dev__pytest-11143
+evaluation:
+  execution_timeout: 600
+  grading_timeout: 1500
+  recovery:
+    initial_delay: 1
+    max_delay: 10
+    max_retries: 3
+  repetitions: 1
+  total_timeout: 57600
+evolution:
+  edit_budget: 6
+  editable_components:
+  - prompt
+  - skill
+  max_evidence_chars: 120000
+  modules:
+    instructions:
+    - prompts/system.md
+    repository_repair:
+    - skills/repository_repair/SKILL.md
+  objective: Improve reusable repository repair behavior based on evidence across
+    tasks. Keep patches focused and use supported workspace tools. Do not hardcode
+    benchmark tasks or patches.
+  readonly_components: []
+  strategy: component_rca
+loop:
+  budget:
+    cost_limit: null
+    token_limit: null
+  max_attempts: 3
+  max_retries: 0
+  run_seed: 42
+  stage_timeout: 28800
+  total_timeout: 129600
+mode: evolution
+name: swebench-jiuwenswarm-component
+orchestrator:
+  config: {}
+  operators:
+    diagnose:
+      config:
+        declarations:
+          prompt:
+          - prompts/system.md
+          skill:
+          - skills/repository_repair/SKILL.md
+        policy:
+          edit_budget: 6
+          editable_components:
+          - prompt
+          - skill
+          max_evidence_chars: 120000
+          modules:
+            instructions:
+            - prompts/system.md
+            repository_repair:
+            - skills/repository_repair/SKILL.md
+          objective: Improve reusable repository repair behavior based on evidence
+            across tasks. Keep patches focused and use supported workspace tools.
+            Do not hardcode benchmark tasks or patches.
+          readonly_components: []
+          strategy: component_rca
+      module: library.common.operators.diagnose.component_rca
+      name: ComponentDiagnose
+    filter:
+      use: resource_guard
+    gate:
+      config:
+        maximum_token_ratio: 2.0
+        minimum_retention: 1.0
+        quality_metric: resolved
+        require_strict_improvement: true
+      module: library.common.operators.gate.agent_gate
+      name: AgentGate
+    optimize:
+      config:
+        declarations:
+          prompt:
+          - prompts/system.md
+          skill:
+          - skills/repository_repair/SKILL.md
+        policy:
+          edit_budget: 6
+          editable_components:
+          - prompt
+          - skill
+          max_evidence_chars: 120000
+          modules:
+            instructions:
+            - prompts/system.md
+            repository_repair:
+            - skills/repository_repair/SKILL.md
+          objective: Improve reusable repository repair behavior based on evidence
+            across tasks. Keep patches focused and use supported workspace tools.
+            Do not hardcode benchmark tasks or patches.
+          readonly_components: []
+          strategy: component_rca
+        resource_validator: corsi.agents.jiuwenswarm:validate_agent
+      module: library.common.operators.optimize.component_rca
+      name: ComponentOptimize
+    rollout:
+      config:
+        batch_size: 24
+        num_epochs: 3
+        seed: 42
+      module: library.common.operators.rollout.epoch_batch
+      name: EpochBatchSampler
+    select:
+      use: greedy_best
+  use: default
+schema_version: 3
+system_prompt: Repair the reported functional bug in the repository workspace. Apply
+  the selected repository_repair guidance in your instructions. Use list_files, read_file
+  and write_file to inspect and edit relevant source. Keep the patch focused and read
+  the changed region after editing. The official tests run separately. Briefly state
+  the changes and the checks you performed. Use only the workspace tools list_files,
+  read_file and write_file. Shell, bash, terminal and test tools are unavailable.
+  After checking the changed source, finish without requesting any other tool.
+training:
+  batch_size: 24
+  num_epochs: 3
+
+artifact_stores:
+  CORSI_SWEBENCH_WORKSPACE_ARTIFACTS:
+    dataset_cache: workspaces
+broker:
+  max_calls: 24

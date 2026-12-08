@@ -2,6 +2,7 @@
 """Trusted component declarations, resolved before candidate code is executed."""
 
 import re
+from itertools import combinations
 from pathlib import Path
 
 import yaml
@@ -60,13 +61,11 @@ def rules(value=None):
         ScopeGuard(ScopeSpec(paths))
         result[name] = list(paths)
     # Ambiguous file ownership would make permissions and transfer misleading.
-    groups = list(result.values())
-    for i, paths in enumerate(groups):
-        for other in groups[i + 1:]:
-            for left in paths:
-                for right in other:
-                    if _overlap(left, right):
-                        raise ValueError(f"Component paths overlap: {left} and {right}")
+    for paths, other in combinations(result.values(), 2):
+        for left in paths:
+            for right in other:
+                if _overlap(left, right):
+                    raise ValueError(f"Component paths overlap: {left} and {right}")
     return result
 
 
@@ -207,14 +206,16 @@ def validate_evolution_resources(policy, declarations=None, *, allow_subtrees=Fa
     modules = policy["modules"]
     if not isinstance(modules, dict):
         raise ValueError("evolution.modules must map module names to exact file lists")
-    allowed = ScopeGuard(ScopeSpec([path for name in editable for path in declared[name]]))
+    allowed = [path for name in editable for path in declared[name]]
     for name, paths in modules.items():
         valid_name = isinstance(name, str) and bool(name.strip())
         if not valid_name or not isinstance(paths, list) or not paths:
             raise ValueError("Evolution modules require names and nonempty file lists")
         for path in paths:
             validate_relative_path(path)
-            valid_subtree = allow_subtrees and path.endswith("/**") and path.count("*") == 2
-            if ("*" in path and not valid_subtree) or allowed.resolve(path) != "editable":
+            valid_subtree = allow_subtrees and (
+                path == "skills/*/SKILL.md" or (path.endswith("/**") and path.count("*") == 2)
+            )
+            if ("*" in path and not valid_subtree) or not any(_covers(bound, path) for bound in allowed):
                 raise ValueError("Evolution module file is outside editable components")
     return editable, readonly

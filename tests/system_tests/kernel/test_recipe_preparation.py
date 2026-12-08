@@ -19,6 +19,90 @@ from tests.support.recipe import journal, resolve
 
 
 @pytest.mark.usefixtures("local_component_checks")
+def test_swebench_first_prepare_after_resume_uses_frozen_task_protocol(recipe_config, tmp_path, monkeypatch):
+    from adapters.benchmarks.swebench.benchmark import TASK_PROTOCOL
+    from corsi.adapters.benchmarks.pinned_data import digest, encode
+    from corsi.kernel.recipe import ResolvedRecipe
+    from corsi.run.run_format import open_preflighted_run
+
+    row = dict(
+        instance_id="fixture__repo-1", base_commit="a" * 40, repo="fixture/repo", problem_statement="Repair formatting"
+    )
+    artifact = {"key": "b" * 64, "sha256": "c" * 64}
+    (tmp_path / "manifest.json").write_text(
+        json.dumps(
+            [
+                dict(split="test", instance=row, workspace_artifact=artifact),
+            ]
+        ),
+        encoding="utf-8",
+    )
+    recipe_config["orchestrator"] = dict(use="evaluation", operators={})
+    recipe_config["worker"] = None
+    recipe_config["loop"]["max_attempts"] = 0
+    recipe_config["evaluation"].update(
+        primary_metric="resolved",
+        benchmark=dict(use="swebench", config={"manifest": "manifest.json"}),
+    )
+    current = resolve(recipe_config, tmp_path)
+    legacy = current.config
+    frozen_benchmark = legacy["evaluation"]["benchmark"]
+    assert frozen_benchmark["config"].pop("task_protocol") == TASK_PROTOCOL
+    old_recipe = ResolvedRecipe(
+        legacy,
+        current.implementations,
+        base_dir=tmp_path,
+        input_resources=current.input_resources,
+    )
+    directory = tmp_path / "run"
+    original_invoke = assembly._invoke
+
+    def interrupt(records, executor, key, *args, **kwargs):
+        if key == "recipe:benchmark":
+            raise InterruptedError("Benchmark has not been dispatched")
+        return original_invoke(records, executor, key, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(assembly, "_invoke", interrupt)
+        with pytest.raises(InterruptedError, match="Benchmark has not been dispatched"):
+            with open_preflighted_run(directory, checked_recipe=old_recipe, resume=False):
+                pytest.fail("Reached Benchmark preparation before interruption")
+
+    identity_file = directory / assembly.recipe_identity_path()
+    saved_identity = identity_file.read_bytes()
+    run_id = json.loads(saved_identity)["run_id"]
+    records = journal(directory, run_id)
+    assert records.get("recipe:root") is not None
+    assert records.get("recipe:benchmark:execution:0") is None
+
+    with open_preflighted_run(directory, checked_recipe=current, resume=True):
+        records = journal(directory, run_id)
+        args = records.get("recipe:benchmark:execution:0")["args"]
+        assert args[0] == frozen_benchmark
+        prepared = records.get("recipe:benchmark")
+        assert prepared["conditions"]["execution"] == {}
+        (task,) = prepared["tasks"]
+        assert "execution_input" not in task
+        assert task["public_input"] == dict(
+            prompt=row["problem_statement"],
+            repo=row["repo"],
+            base_commit=row["base_commit"],
+            swebench_workspace=dict(base_commit=row["base_commit"], artifact=artifact),
+        )
+        assert task["content_id"] == digest(encode(task["public_input"]))
+        assert prepared["conditions"]["runtime_id"] == digest(
+            encode(
+                [
+                    prepared["conditions"]["grader_id"],
+                    prepared["private_artifacts"][0]["sha256"],
+                    [task],
+                ]
+            )
+        )
+    assert identity_file.read_bytes() == saved_identity
+
+
+@pytest.mark.usefixtures("local_component_checks")
 def test_complete_results_survive_commit_interruptions(recipe_config, tmp_path, monkeypatch):
     recipe = resolve(recipe_config, tmp_path)
     directory = tmp_path / "run"

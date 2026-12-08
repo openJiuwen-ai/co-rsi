@@ -156,6 +156,8 @@ Claude Code 的公开发行物包含 SDK 和 CLI。闭源内核的 `claude-sourc
 
 ### JiuwenSwarm 源码与 Worker
 
+从源码自动构建 JiuwenSwarm 镜像时，可设置 `CORSI_JIUWENSWARM_SOURCE_CACHE`，指向符合 `corsi agent setup --source-cache` 约定的本机 Git 缓存目录。各仓库须包含后端锁定的提交。镜像构建通过只读上下文使用缓存，依赖安装仍受锁文件约束。
+
 固定内核 Target 沿用已有 JiuwenSwarm 环境和原生资源。JiuwenSwarm Worker 默认通过 Broker Task 镜像执行，控制端只需安装 Co-RSI。可在 `agent.worker` 下覆盖镜像与预算。
 
 ```yaml
@@ -182,7 +184,7 @@ corsi agent check --backend jiuwenswarm-source --environment /absolute/private/j
 
 以 [JiuwenSwarm 单题配置](../../../examples/hello_world/jiuwenswarm.yaml)为起点，将 `agent.backend` 改为 `jiuwenswarm-source`，移除 `agent.environment`，将 `system_prompt` 设为空字符串，在 `agent.target.source_environment` 填写上面的外部目录。运行时仍使用同版本的 JiuwenSwarm Task 镜像。Broker 的 `CORSI_JIUWENSWARM_SOURCE_ARTIFACTS` 指向外部目录的 `artifacts`，并让 Broker 与 Docker daemon 通过同一绝对路径只读访问。
 
-首版 Scope 只开放 `sources/jiuwenswarm/jiuwenswarm/channels/process_cli/machine_entry.py`。完整固定基线与该文件的候选覆盖被打包为不可变 Python 源码产物，Core 与依赖保持固定。源码产物准备计入任务时限；相同内容与环境复用产物，已登记产物损坏或缺失时停止。演进时显式选择独立 Worker，源码后端本身没有 Worker 角色。
+默认源码 Target 使用完整项目布局。可通过 `agent.target.source_layout` 选定 `process-cli` 或 `harness-subtrees` 等受限布局，再用 `evolution.modules` 收窄编辑范围。子树配方固定布局外文件与启动所需的 Process CLI 文件，在声明范围内允许增加、修改和删除 Python 文件。源码产物准备计入任务时限，相同内容与环境复用产物，已登记产物损坏或缺失时停止。编辑者通过 `agent.worker` 独立选择。[HotpotQA 子树配方](../../../experiments/harness-method-comparison/README.md#hotpotqa-源码子树演进)
 
 已在 Docker 的 Linux amd64/Python 3.12 环境验证 POSIX 产物锁与恢复、真实 Worker 和源码 A/B/A；模型使用本地 HTTP 替身，不代表真实模型成绩或演进收益。测试入口为 `tests/unit_tests/agents/jiuwenswarm/test_source_target.py` 和 `tests/system_tests/agents/jiuwenswarm/test_jiuwenswarm_unified_harness.py`，后者使用本地模型替身。
 

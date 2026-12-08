@@ -203,7 +203,8 @@ def managed_run(runtime, sequence=1):
     return result, read_json(Path(args[0]["receipt_path"]))
 
 
-def test_two_turns_resume_one_id_and_bind_new_parent(runtime):
+def test_two_turns_resume_one_id_and_bind_new_parent(runtime, monkeypatch):
+    monkeypatch.setenv("CORSI_JIUWEN_COMPACT_OBSERVATIONS", "1")
     first, receipt = run(runtime)
     second, resumed = run(runtime, 2, first["native_session_id"])
     assert first["native_session_id"] == second["native_session_id"]
@@ -211,6 +212,7 @@ def test_two_turns_resume_one_id_and_bind_new_parent(runtime):
     assert receipt["usage"]["total_tokens"] == resumed["usage"]["total_tokens"] == 120
     assert receipt["usage"]["sequence"] == 1 and resumed["usage"]["sequence"] == 2
     assert [r["type"] for r, _ in runtime.calls] == ["run", "query", "query", "run", "query"]
+    assert all("CORSI_JIUWEN_COMPACT_OBSERVATIONS" not in call["env"] for _, call in runtime.calls)
     a, b = [r for r, _ in runtime.calls if r["type"] == "run"]
     assert "session_id" not in a and b["session_id"] == first["native_session_id"]
     assert a["agent"] == b["agent"]
