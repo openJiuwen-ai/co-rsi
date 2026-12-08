@@ -84,14 +84,49 @@ def project_samples(samples, manifest):
     )
 
 
+DEFAULT_BUILD_TIMEOUT_SECONDS = 300
+
+
+def resolve_build_timeout(raw):
+    """Resolve the build timeout from an env value, tolerating malformed input.
+
+    ``subprocess.run(timeout=...)`` treats any value <= 0 as already expired, so a
+    zero or negative override would abort the build instantly and report a bogus
+    ``experiment_build_timeout``. Reject those and fall back to the default, the
+    same way non-numeric input is handled.
+    """
+    try:
+        value = int(raw) if raw is not None else DEFAULT_BUILD_TIMEOUT_SECONDS
+    except (TypeError, ValueError):
+        return DEFAULT_BUILD_TIMEOUT_SECONDS
+    if value <= 0:
+        return DEFAULT_BUILD_TIMEOUT_SECONDS
+    return value
+
+
 def execute(project, output, device):
     project, output = Path(project), Path(output)
     manifest = validate_manifest(json.loads((project / "experiment.json").read_text()))
-    # Only fixed entry names. No caller-provided shell command, host paths or env.
+    # Only fixed entry names. No caller-provided shell command or host paths.
+    # The one accepted env input is CANNBUILD_BUILD_TIMEOUT, which the caller
+    # (measure_experiment) injects into the container via --env after normalising
+    # and capping it against the experiment budget; it is re-validated here
+    # because this script can also be invoked directly inside the image.
     bash = shutil.which("bash")
     if bash is None:
         raise FileNotFoundError("bash executable not found")
-    build = subprocess.run([Path(bash).absolute(), "build.sh"], cwd=project, check=False)
+    build_timeout = resolve_build_timeout(os.environ.get("CANNBUILD_BUILD_TIMEOUT"))
+    try:
+        build = subprocess.run(
+            [Path(bash).absolute(), "build.sh"], cwd=project, check=False, timeout=build_timeout
+        )
+    except subprocess.TimeoutExpired:
+        output.write_text(
+            json.dumps(
+                dict(available=False, reason="experiment_build_timeout", verdict="NO_VERDICT")
+            )
+        )
+        return
     if build.returncode:
         output.write_text(json.dumps(dict(available=False, reason="experiment_build_failed", verdict="NO_VERDICT")))
         return

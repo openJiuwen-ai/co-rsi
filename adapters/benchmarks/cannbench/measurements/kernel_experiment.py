@@ -2,6 +2,7 @@
 """Trusted transport and sandbox policy for Agent-authored kernel microprobes."""
 
 import json
+import os
 import posixpath
 import re
 import shlex
@@ -11,13 +12,14 @@ from pathlib import Path
 
 from adapters.benchmarks.cannbench.client import _format, _ssh, _ssh_binary, dispatch_remote
 from adapters.benchmarks.cannbench.measurements.scripts.run_kernel_experiment import (
+    resolve_build_timeout,
     validate_manifest,
 )
 from corsi.adapters.shared.project_bundle import digest, pack, tree_digest, unpack
 from corsi.substrate.process.command import bash_command, run
 
 
-def sandbox_argv(image, project, tools, output, device, name, *, devices=None, groups=()):
+def sandbox_argv(image, project, tools, output, device, name, *, devices=None, groups=(), build_timeout=None):
     if not re.fullmatch(r"[0-9]{1,2}", device):
         raise ValueError("The platform must select one physical NPU")
     required = {posixpath.join("/dev", f"davinci{device}"), "/dev/davinci_manager"}
@@ -54,6 +56,7 @@ def sandbox_argv(image, project, tools, output, device, name, *, devices=None, g
         "--workdir=/work",
         "--env=HOME=/tmp",
         "--env=ASCEND_RT_VISIBLE_DEVICES=" + device,
+        *(("--env=CANNBUILD_BUILD_TIMEOUT=" + str(build_timeout),) if build_timeout is not None else ()),
         "--entrypoint=bash",
         image,
         "-lc",
@@ -97,7 +100,11 @@ def public_result(value, manifest):
     """Treat probe assertions as untrusted; export only declared numeric metrics."""
     if not isinstance(value, dict) or value.get("available") is not True:
         reason = value.get("reason") if isinstance(value, dict) else None
-        if reason not in {"experiment_build_failed", "experiment_execution_or_contract_failed"}:
+        if reason not in {
+            "experiment_build_failed",
+            "experiment_build_timeout",
+            "experiment_execution_or_contract_failed",
+        }:
             reason = "experiment_unavailable"
         return dict(available=False, reason=reason, verdict="NO_VERDICT", diagnostic_only=True)
     rows = value.get("metrics")
@@ -189,6 +196,12 @@ def measure_experiment(benchmark, bundle, manifest, *, timeout):
         if staged["timed_out"] or staged["code"] != 0:
             raise RuntimeError("Experiment staging unavailable")
     capability = device_capabilities(config, config["device"], remaining())
+    build_timeout = resolve_build_timeout(os.environ.get("CANNBUILD_BUILD_TIMEOUT"))
+    # The inner build timeout must fire before the outer experiment timeout, or
+    # ``subprocess.TimeoutExpired`` never runs and no result.json is produced.
+    # Reserve a margin for the probe itself, and never emit a non-positive value:
+    # ``subprocess.run(timeout<=0)`` expires immediately.
+    build_timeout = min(build_timeout, max(1, int(remaining()) - 5))
     argv = sandbox_argv(
         benchmark.config["profiling"]["experiment_image"],
         values["project"],
@@ -196,6 +209,7 @@ def measure_experiment(benchmark, bundle, manifest, *, timeout):
         values["reports"],
         config["device"],
         "corsi-probe-" + values["nonce"],
+        build_timeout=build_timeout,
         **capability,
     )
     command = " ".join(shlex.quote(v) for v in argv)
