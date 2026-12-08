@@ -12,7 +12,11 @@ import pytest
 
 from adapters.benchmarks.cannbench.measurements.kernel_experiment import public_result, sandbox_argv
 from adapters.benchmarks.cannbench.measurements.profiling import validate_request
-from adapters.benchmarks.cannbench.measurements.scripts.run_kernel_experiment import project_samples
+from adapters.benchmarks.cannbench.measurements.scripts.run_kernel_experiment import (
+    DEFAULT_BUILD_TIMEOUT_SECONDS,
+    project_samples,
+    resolve_build_timeout,
+)
 
 
 def test_isolated_runner_numeric_contract_and_sandbox_policy(tmp_path):
@@ -233,3 +237,32 @@ def test_kernel_experiment_stages_and_executes_verifier_runner(tmp_path, monkeyp
     result = benchmark.measure_experiment(pack(project), manifest, timeout=10)
     assert result["verdict"] == "PASS"
     assert result["metrics"][0]["median"] == 7
+
+
+@pytest.mark.parametrize("raw", [None, "", "abc", "300.5", "0", "-5", "-999", " "])
+def test_build_timeout_rejects_unusable_overrides(raw):
+    """A bad or non-positive override must fall back, not abort the build instantly.
+
+    ``subprocess.run(timeout<=0)`` counts as already expired, so passing ``0`` or a
+    negative value straight through would kill ``build.sh`` before it starts and
+    report a bogus ``experiment_build_timeout``.
+    """
+    assert resolve_build_timeout(raw) == DEFAULT_BUILD_TIMEOUT_SECONDS
+
+
+@pytest.mark.parametrize("raw,expected", [("120", 120), (" 90 ", 90), ("1", 1)])
+def test_build_timeout_accepts_positive_overrides(raw, expected):
+    assert resolve_build_timeout(raw) == expected
+
+
+def test_public_result_keeps_build_timeout_distinct_from_build_failed():
+    """Downstream must be able to tell a hang from a compile error."""
+    manifest = {"schema_version": 1, "hypothesis": "h", "metrics": []}
+    timeout = public_result(dict(available=False, reason="experiment_build_timeout"), manifest)
+    failed = public_result(dict(available=False, reason="experiment_build_failed"), manifest)
+    assert timeout["reason"] == "experiment_build_timeout"
+    assert failed["reason"] == "experiment_build_failed"
+    assert timeout["reason"] != failed["reason"]
+    # Unknown reasons still collapse to the generic value.
+    other = public_result(dict(available=False, reason="something_else"), manifest)
+    assert other["reason"] == "experiment_unavailable"
