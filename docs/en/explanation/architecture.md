@@ -8,6 +8,8 @@ Artifact optimization depends on the agent doing the editing. With a fixed model
 
 Consider a compute kernel. Its source is the artifact. If proposed edits repeatedly fail compilation or miss performance targets, the harness can acquire compilation and profiling skills. Successful interactions can then supply model training data. Once the model has learned the behavior, the combined system can be evaluated under the original conditions and redundant prompt instructions removed.
 
+These three forms of evolution can be combined in one run.
+
 - **Auto-Evolve** improves artifacts such as compute kernels, application code, papers, policy scripts, and static datasets.
 - **Auto-Harness** improves prompts, skills, tools, memory, workflows, and framework source.
 - **Continual Learning** uses fresh trajectories and contamination-controlled data to update lightweight gating models or specialized model weights.
@@ -31,24 +33,28 @@ Operators define policy, the kernel schedules execution, and the substrate enfor
 
 **Operators** implement six stage strategies.
 
-| Stage | Inputs | Output and strategy |
-| --- | --- | --- |
-| Select | Eligible lineage and attempt history | Choose one or more parents using greedy selection, a Pareto frontier, or tree search. |
-| Rollout | Parent, training tasks, cached feedback | Plan sampling and reuse, including full-set evaluation, batches, or epoch sampling with `EpochBatchSampler`. |
-| Diagnose | Parent and training feedback | Produce a structured diagnosis from failure traces and cost bottlenecks, or pass feedback through. |
-| Optimize | Diagnosis and scoped candidate workspace | Produce edits and describe them through a patch, continuous editing session, or hotfix proposal. |
-| Filter | Changes, parent, and stage context | After scope checks, screen candidates by syntax, compilation, duplication, or batch probes. |
-| Gate | Comparable parent and candidate reports | Decide promotion, archival, or fallback using validation scores, retention, and costs. |
+| Stage | Inputs | Output | Decision |
+| --- | --- | --- | --- |
+| Select | Eligible versions and attempt history | One or more parents | Choose a starting point using greedy selection, a Pareto frontier, or tree search. |
+| Rollout | Parent, training task pool, and existing feedback | Sampling plan and feedback to reuse | Select the full training set or a batch, for example with `EpochBatchSampler`. |
+| Diagnose | Parent and training feedback | Structured findings and suggested edits | Examine failure traces and cost bottlenecks, or pass feedback through directly. |
+| Optimize | Diagnosis and scoped candidate workspace | File changes and an account of the edits | Generate a candidate through a patch, a continuous editing session, or a hotfix proposal. |
+| Filter | Candidate changes, parent, and stage context | Precheck decision and rationale | After the kernel checks Scope, screen for syntax or compilation errors, duplicates, or issues found by probing candidates in the same batch. |
+| Gate | Comparable parent and candidate evaluation reports | Promotion, archival, or rollback decision and rationale | Apply admission criteria to independent validation scores, retention on previously solved tasks, and cost. |
 
 **Recipe** binds the evolution object, benchmark, Scope, orchestrator, operators, and resource limits. Preparation resolves implementations and freezes run identity and dataset fingerprints for reproducibility.
 
-Scope remains in force when Filter changes or is disabled. Optimize decides what to change, Worker manages processes, sessions, and workspace handoff, and the kernel decides whether to redispatch after interruption. Benchmark defines individual task scores, while Gate uses quality, retention, and cost to decide admission.
+Three boundaries determine where a change belongs.
+
+- **Scope and Filter.** The substrate enforces file access and editing permissions. Filter screens candidates before formal evaluation. Changing or disabling Filter leaves Scope in force.
+- **Optimize and Worker.** Optimize plans and revises edits. Worker manages backend processes, sessions, and workspace handoff. After an interruption, the kernel decides whether to dispatch the call again.
+- **Benchmark and Gate.** Benchmark defines how to score each task. Gate uses those scores, retention on previously solved tasks, and cost to decide whether to promote a candidate.
 
 ## 4. Extending algorithms through programmable orchestration
 
 ### Search within one layer
 
-The default orchestrator attempts one edit at a time. The multi-candidate orchestrator shares selection, rollout, and diagnosis, then branches at Optimize according to `candidate_count`. Each branch passes through its own precheck, validation, and admission decision.
+The default orchestrator attempts one edit at a time. The multi-candidate orchestrator shares selection, rollout, and diagnosis, then branches at Optimize according to `candidate_count`. Branches A and B in the figure each produce a candidate. Each candidate that passes Filter proceeds to independent validation and then to Gate.
 
 ![Two search flows using the same operators](../images/architecture/orchestrator-search.svg)
 
@@ -74,7 +80,7 @@ Algorithms use common accounting and execution rules so outcomes and costs can b
 
 | Service | Mechanism |
 | --- | --- |
-| Version management | Immutable content snapshots and append-only records link parents, candidates, evidence, and decisions for rapid rollback. Lightweight references decouple large model weights from external content-addressed storage. |
+| Version management | Immutable content snapshots and append-only records link parents, candidates, evidence, and decisions for rapid rollback. Snapshots refer to large model weights by lightweight pointers. The weights reside in an external content-addressed store. |
 | Trajectories and data | Associate execution traces, tool calls, and stage outputs with tasks, versions, and call keys for diagnosis and training data preparation. |
 | Independent evaluation | Separate Train, Validation, and Sealed Test for tasks with reference answers. For open-ended tasks, combine deterministic checks with anonymous comparisons in both presentation orders. |
 | Isolation | Scope controls visibility and actual-diff checks catch unauthorized edits. ExperimentBroker runs container tasks in credential-free sandboxes, with upstream credentials held by a separate model gateway. |
@@ -95,7 +101,7 @@ A recipe can replace external components independently while retaining the orche
 | Dataset, task environment, or scoring protocol | Benchmark | Prepare fixed task splits, deliver isolated environment payloads, and generate comparable evaluation reports. |
 | Fine-tuning, reinforcement learning, or weight merging | Trainer (model evolution extension) | Receive decontaminated training data and a parent model reference, and return updated weight references and compute usage. |
 
-A harness such as LiteAgent, JiuwenSwarm, or Codex can take a Target or Worker role according to its supported interfaces. Inputs, deliverables, and cost attribution distinguish the roles. [Contracts](../../../src/corsi/contracts/) · [Adapters](../../../src/corsi/adapters/)
+A harness such as LiteAgent, JiuwenSwarm, or Codex can take the Target role, the Worker role, or both, according to its supported interfaces. Inputs, deliverables, and cost attribution distinguish the roles. [Contracts](../../../src/corsi/contracts/) · [Adapters](../../../src/corsi/adapters/)
 
 ### Source directories
 
