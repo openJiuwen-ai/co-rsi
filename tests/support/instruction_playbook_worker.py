@@ -20,9 +20,7 @@ class OfflineModel(BaseModel):
                 bullet_tags=[dict(id="prob-00001", tag="helpful")],
             )
         elif "[ACE: curate]" in system:
-            response = dict(
-                operations=[dict(type="ADD", section="general", content="Check edge cases")]
-            )
+            response = dict(operations=[dict(type="ADD", section="general", content="Check edge cases")])
         else:
             resource = data["optimization_object"]
             path = resource["paths"][0]
@@ -50,6 +48,4 @@ class OfflineModel(BaseModel):
                         dict(op="write", path=path, content=content + "\nCheck edge cases\n"),
                     ]
                 )
-        return SimpleNamespace(
-            content=json.dumps(response), usage_metadata=Usage(), response_model="offline"
-        )
+        return SimpleNamespace(content=json.dumps(response), usage_metadata=Usage(), response_model="offline")

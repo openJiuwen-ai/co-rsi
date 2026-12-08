@@ -9,7 +9,9 @@ import pytest
 
 @pytest.mark.usefixtures("local_component_checks")
 def test_prepare_hybrid_workspace_bfcl_v3_validates_all_recipes(
-    tmp_path: Path, monkeypatch, capsys,
+    tmp_path: Path,
+    monkeypatch,
+    capsys,
 ) -> None:
     from experiments.model_harness_rsi.hybrid_coevolution.prepare_hybrid_workspace import main
 
@@ -40,9 +42,15 @@ def test_prepare_hybrid_workspace_bfcl_v3_validates_all_recipes(
     manifest = json.loads((ws_dir / "ablation_manifest.json").read_text(encoding="utf-8"))
     assert manifest["benchmark"] == "bfcl_v3_multi_turn"
     assert set(manifest["recipes"]) == {
-        "G0_NO_JEV", "G0", "G1", "G2", "G3", "G3_SMOKE", "G4", "G4_ROUTER",
+        "G0_NO_JEV",
+        "G0",
+        "G1",
+        "G2",
+        "G3",
+        "G3_SMOKE",
+        "G4",
+        "G4_ROUTER",
     }
     for group, path in manifest["recipes"].items():
         assert Path(path).is_file()
         assert f"[VALIDATED] {group}: {path} " in output
-

@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Turn selected-parent Train evidence into a component diagnosis."""
 
@@ -11,8 +10,8 @@ from types import SimpleNamespace
 from corsi.contracts.interfaces import DiagnoseOperator
 from corsi.orchestration.worker_capability import WorkerText
 from library.algorithms.model_harness_rsi.operators._shared.component_strategy import _Config
-from library.common.operators.diagnose.structured_rca_diagnoser import StructuredRCADiagnoser
 from library.common.operators._shared.evidence import bounded_evidence
+from library.common.operators.diagnose.structured_rca_diagnoser import StructuredRCADiagnoser
 
 
 class _ComponentText(WorkerText):
@@ -143,6 +142,7 @@ def _train(
         text = value[:remaining]
         remaining -= len(text)
         return text if len(text) == len(value) else text + "\n[Train evidence truncated]"
+
     items = []
     disagreement_tasks: list[str] = []
     near_miss_tasks: list[dict] = []
@@ -185,9 +185,7 @@ def _train(
                             answer=str(output.get("answer") or "")[:160],
                         )
                     )
-                evidence = {
-                    key: bounded(output.get(key)) for key in ("task_prompt", "answer", "error")
-                }
+                evidence = {key: bounded(output.get(key)) for key in ("task_prompt", "answer", "error")}
                 if compact_trace:
                     evidence["turns"] = usage.get("llm_calls")
                     evidence["tokens"] = usage.get("total_tokens")
@@ -212,9 +210,7 @@ def _train(
                     continue
                 share = remaining // max(1, len(keys) - index)
                 if key == "trace":
-                    text = bounded_evidence(
-                        value, max(1, share), marker="[Train evidence truncated]"
-                    )
+                    text = bounded_evidence(value, max(1, share), marker="[Train evidence truncated]")
                     output[key] = text
                 elif isinstance(value, str):
                     text = value[:share]
@@ -291,8 +287,7 @@ class ComponentDiagnose(_Config, DiagnoseOperator):
         directive = _build_coevolution_directive(
             handoff=handoff,
             has_disagreement=bool(
-                summary_block.get("disagreement_vs_no_jev")
-                or summary_block.get("near_miss_format_tasks")
+                summary_block.get("disagreement_vs_no_jev") or summary_block.get("near_miss_format_tasks")
             ),
         )
         return StructuredRCADiagnoser(mapping).diagnose(

@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Bound ModelCalls for aggregate native Agent invocations.
 
@@ -15,7 +14,6 @@ from pathlib import Path
 
 from corsi.substrate.metering.llm_meter import CallContext, UsageMeter
 from corsi.substrate.storage._archive_storage import durable_publish, encode_json, ensure_directory
-
 
 external_agent_call = ContextVar("external_agent_call", default=None)
 
@@ -43,9 +41,7 @@ class BoundExternalAgent:
         self.configuration, self.client = configuration, client
         self.context = CallContext(**configuration["context"])
         self.metering = (
-            configuration["model"]
-            .get("client", {})
-            .get("metering", getattr(client, "metering", "external"))
+            configuration["model"].get("client", {}).get("metering", getattr(client, "metering", "external"))
         )
         ensure_directory(self.directory / "usage")
         ensure_directory(self.directory / "usage-starts")

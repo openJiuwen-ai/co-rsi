@@ -86,11 +86,7 @@ def external(tmp_path, monkeypatch):
 
     def inspect(names):
         inspected_names.append(list(names))
-        return [
-            item
-            for item in containers.values()
-            if item["Id"] in names or item["Name"].lstrip("/") in names
-        ]
+        return [item for item in containers.values() if item["Id"] in names or item["Name"].lstrip("/") in names]
 
     def copy(descriptor, target):
         shutil.copytree(source, target, dirs_exist_ok=True)

@@ -10,10 +10,7 @@ PROJECT = Path(__file__).resolve().parents[3]
 ROOT = PROJECT / "tests/fixtures/experiment-composition"
 
 
-def entry(
-    benchmark="searchqa", method="component", mode="evolution", harness="liteagent",
-    dataset="sampled"
-):
+def entry(benchmark="searchqa", method="component", mode="evolution", harness="liteagent", dataset="sampled"):
     if benchmark in ("hotpotqa", "nq", "triviaqa", "musique"):
         dataset = "local"
     return dict(
@@ -44,9 +41,7 @@ def configuration(
 
     with TemporaryDirectory(prefix="corsi-config-") as directory:
         path = Path(directory) / "entry.yaml"
-        path.write_text(
-            yaml.safe_dump(entry(benchmark, method, mode, harness, dataset)), encoding="utf-8"
-        )
+        path.write_text(yaml.safe_dump(entry(benchmark, method, mode, harness, dataset)), encoding="utf-8")
         value = raw_composition(path)["config"]
     patch = canonical_experiment(overrides or {})
     strategy = (patch.get("evolution") or {}).get("strategy")

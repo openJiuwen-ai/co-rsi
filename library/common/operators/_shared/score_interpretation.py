@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Metric and success rules shared by effect/cost operator strategies."""
 
@@ -31,8 +30,7 @@ def direction(ctx):
 def gain(candidate, parent, ctx):
     metric = ctx.config.get("primary_metric")
     return direction(ctx) * (
-        finite(candidate["metrics"].get(metric), metric)
-        - finite(parent["metrics"].get(metric), metric)
+        finite(candidate["metrics"].get(metric), metric) - finite(parent["metrics"].get(metric), metric)
     )
 
 
@@ -49,9 +47,6 @@ def cost(metrics, definitions, name):
 def solved(report, metric, threshold, sign):
     result = {}
     for item in report["items"]:
-        success = (
-            item["status"] == "graded"
-            and sign * finite(item["scores"].get(metric), metric) >= sign * threshold
-        )
+        success = item["status"] == "graded" and sign * finite(item["scores"].get(metric), metric) >= sign * threshold
         result[item["task_id"]] = result.get(item["task_id"], True) and success
     return {task for task, success in result.items() if success}

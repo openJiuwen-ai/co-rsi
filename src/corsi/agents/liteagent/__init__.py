@@ -32,7 +32,8 @@ def benchmark_files(profile):
     if profile != "text" and profile not in NATIVE_PROFILES:
         raise ValueError("Unknown liteagent resource profile")
     return sorted(
-        path for path in [*resource_files(RESOURCES), "components.yaml"]
+        path
+        for path in [*resource_files(RESOURCES), "components.yaml"]
         if profile != "text" or not path.startswith("skills/")
     )
 
@@ -45,19 +46,14 @@ def materialize_benchmark(destination, *, profile="text"):
     if profile == "text":
         shutil.rmtree(root / "skills")
         (root / "agent.yaml").write_text(
-            "prompts: {system: prompts/system.md}\n"
-            "tools: []\nskills: []\nrails: []\nsub_agents: []\n",
+            "prompts: {system: prompts/system.md}\ntools: []\nskills: []\nrails: []\nsub_agents: []\n",
             encoding="utf-8",
         )
     return root
 
 
 def check_resources():
-    return (
-        []
-        if (RESOURCES / "runtime/agent.py").is_file()
-        else ["Built-in liteagent resources are missing"]
-    )
+    return [] if (RESOURCES / "runtime/agent.py").is_file() else ["Built-in liteagent resources are missing"]
 
 
 def __getattr__(name):

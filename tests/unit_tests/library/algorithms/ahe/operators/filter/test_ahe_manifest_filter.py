@@ -39,9 +39,7 @@ def test_resource_and_manifest_checks(rows, source, expect):
             **_filter_inputs({"manifest": {"changes": rows}}),
         ),
     )
-    verdict = AHEManifestFilter().check(
-        parent, candidate, (FileChange("solver.py", "modified"),), {}, ctx
-    )
+    verdict = AHEManifestFilter().check(parent, candidate, (FileChange("solver.py", "modified"),), {}, ctx)
     assert verdict.accepted is (expect is None)
     if expect is not None:
         assert expect in verdict.reason

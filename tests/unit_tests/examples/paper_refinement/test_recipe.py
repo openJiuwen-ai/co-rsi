@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Validate shipped and historical Paper Recipe bindings."""
 
@@ -27,15 +26,18 @@ def test_legacy_paper_component_references_load_as_generic():
     historical = {
         "diagnose": ("library.operators.diagnose.paper", "PaperReviewDiagnoser", {}),
         "optimize": (
-            "library.specialized.paper_artifact.mutator", "PaperSectionMutator",
+            "library.specialized.paper_artifact.mutator",
+            "PaperSectionMutator",
             dict(objective="Focused edits", max_patch_lines=23, evidence_chars=4000),
         ),
         "filter": (
-            "library.domains.paper.paper_filter", "PaperIntegrityGuard",
+            "library.domains.paper.paper_filter",
+            "PaperIntegrityGuard",
             dict(compile=False, cache_dir="paper-cache"),
         ),
         "gate": (
-            "library.domains.paper.paper_gate", "PaperPairedGate",
+            "library.domains.paper.paper_gate",
+            "PaperPairedGate",
             dict(accept_tie=True, l1_min_delta=0.2),
         ),
     }
@@ -46,8 +48,10 @@ def test_legacy_paper_component_references_load_as_generic():
     normalized = normalize_recipe(value, base_dir=SCENARIO)
     operators = normalized.config["orchestrator"]["operators"]
     assert {stage: operators[stage]["name"] for stage in historical} == {
-        "diagnose": "ArtifactDiagnoser", "optimize": "ArtifactPatch",
-        "filter": "TaskFunctionFilter", "gate": "TaskFunctionGate",
+        "diagnose": "ArtifactDiagnoser",
+        "optimize": "ArtifactPatch",
+        "filter": "TaskFunctionFilter",
+        "gate": "TaskFunctionGate",
     }
     diagnose, patch, checks, gate = (operators[stage]["config"] for stage in historical)
     assert diagnose["output_retries"] == 1

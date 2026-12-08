@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Single formal metric, most recent acceptance, then stable snapshot identity."""
 
@@ -14,9 +13,7 @@ def best_version(versions, direction):
         raise OperatorConfigurationError("Unknown optimization direction")
     if not versions:
         raise OperatorConfigurationError("No eligible parent")
-    if any(
-        type(v.val_score) not in (int, float) or not math.isfinite(v.val_score) for v in versions
-    ):
+    if any(type(v.val_score) not in (int, float) or not math.isfinite(v.val_score) for v in versions):
         raise OperatorConfigurationError("Eligible parents require finite formal Validation scores")
     sign = -1 if direction == "maximize" else 1
     return min(versions, key=lambda v: (sign * v.val_score, -v.accepted_order, v.snapshot_id))

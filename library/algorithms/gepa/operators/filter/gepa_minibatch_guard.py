@@ -1,12 +1,11 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """GEPA screening reuses the parent's reflection rollout and common report checks."""
 
 import json
 
 from corsi.substrate.configuration import fields
-from library.common.operators.filter.resource_guard import check_candidate_values
 from library.common.operators.filter.novelty_and_minibatch_guard import NoveltyAndMinibatchGuard
+from library.common.operators.filter.resource_guard import check_candidate_values
 
 
 class GEPAMinibatchGuard(NoveltyAndMinibatchGuard):

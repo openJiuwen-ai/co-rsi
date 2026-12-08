@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Paper task behavior with the managed artifact operators."""
 
@@ -10,9 +9,7 @@ from tests.unit_tests.examples.paper_refinement.revision_cases import summary
 
 pytestmark = pytest.mark.unit
 
-GATE = dict(
-    module="examples.paper_refinement.gate", name="admit", normalize_parameters="normalize_parameters"
-)
+GATE = dict(module="examples.paper_refinement.gate", name="admit", normalize_parameters="normalize_parameters")
 
 
 @pytest.mark.parametrize(
@@ -48,9 +45,7 @@ GATE = dict(
     ],
 )
 def test_gate_rules(child, parent, outcome, kw, prefix, accepted):  # PAPER-V21
-    d = TaskFunctionGate(GATE, kw).decide_paired(
-        summary(**child), summary(**parent), {"outcome": outcome}, None
-    )
+    d = TaskFunctionGate(GATE, kw).decide_paired(summary(**child), summary(**parent), {"outcome": outcome}, None)
     assert d.accepted is accepted and d.reason.startswith(prefix)
     if prefix.startswith(("accept", "reject:tie", "reject:parent", "abstain:pos", "abstain:inv")):
         assert "l2_reference=parent" in d.reason

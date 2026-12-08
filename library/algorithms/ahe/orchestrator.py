@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """AHE flow: retain evaluated edits and carry attribution into the next step."""
 
@@ -60,17 +59,11 @@ def _step(runtime, config, step, current, report, previous, declined, versions):
         ),
     )
     ops = runtime.operators
-    tasks = tuple(
-        TrainTask(t.task_id, json.dumps(t.public_input))
-        for t in runtime.tasks
-        if t.split == "train"
-    )
+    tasks = tuple(TrainTask(t.task_id, json.dumps(t.public_input)) for t in runtime.tasks if t.split == "train")
     report = runtime.call(
         ops.rollout,
         key=f"{attempt}:rollout",
-        stage_input=dict(
-            attempt=attempt, parent=current, tasks=tasks, cached=(), ctx=ctx, report=report
-        ),
+        stage_input=dict(attempt=attempt, parent=current, tasks=tasks, cached=(), ctx=ctx, report=report),
     )
     if {t[0] for t in report["conditions"]["tasks"]} != {t.task_id for t in tasks}:
         raise ValueError("AHE requires full Train rollouts")
@@ -120,9 +113,7 @@ def _step(runtime, config, step, current, report, previous, declined, versions):
         )
         return current, report, previous, declined
     if mutation["snapshot_id"] is None:
-        decline = runtime.artifact(f"{attempt}:optimize", "ahe-declined") or dict(
-            problem="No actual diff"
-        )
+        decline = runtime.artifact(f"{attempt}:optimize", "ahe-declined") or dict(problem="No actual diff")
         runtime.finish_attempt(attempt, "no_change", decline["problem"], parent=current)
         declined = (declined + [dict(step=step, **decline)])[-4:]
     else:
@@ -144,11 +135,7 @@ def _step(runtime, config, step, current, report, previous, declined, versions):
         if check.accepted:
             candidate = mutation["snapshot_id"]
             child = runtime.evaluate(f"{attempt}:candidate-train", candidate, "train", attempt)
-            if (
-                not child["complete"]
-                or not report["complete"]
-                or child["conditions"] != report["conditions"]
-            ):
+            if not child["complete"] or not report["complete"] or child["conditions"] != report["conditions"]:
                 raise ValueError("AHE requires complete comparable full Train evaluations")
             gate_call = f"{attempt}:gate"
             decision = runtime.call(
@@ -223,7 +210,7 @@ class AHEOrchestrator:
             versions = list(state.get("comparison_versions", dict.fromkeys((root, current))))
         target = sign * config["target_score"]
         reason = "target_score" if sign * report["metrics"][metric] >= target else "max_steps"
-        for step in (runtime.rounds("ahe", start, limit=config["max_steps"]) if reason == "max_steps" else ()):
+        for step in runtime.rounds("ahe", start, limit=config["max_steps"]) if reason == "max_steps" else ():
             stop = runtime.stop_reason()
             if stop:
                 reason = stop
@@ -239,16 +226,22 @@ class AHEOrchestrator:
                     best, best_score = current, score
                 evidence = {}
                 if previous is not None:
-                    for field, name in (
-                        ("optimize_call", "ahe-manifest"), ("gate_call", "ahe-attribution")
-                    ):
+                    for field, name in (("optimize_call", "ahe-manifest"), ("gate_call", "ahe-attribution")):
                         call = previous[field]
                         evidence[f"{call}/{name}"] = runtime.checkpoint_artifact(call, name)
                 runtime.commit_round(
-                    "ahe", step,
-                    dict(current=current, previous=previous, declined=declined, best=best,
-                         best_score=best_score, report=report["evaluation_id"], evidence=evidence,
-                         comparison_versions=versions),
+                    "ahe",
+                    step,
+                    dict(
+                        current=current,
+                        previous=previous,
+                        declined=declined,
+                        best=best,
+                        best_score=best_score,
+                        report=report["evaluation_id"],
+                        evidence=evidence,
+                        comparison_versions=versions,
+                    ),
                     versions,
                     baseline="ahe:baseline",
                 )
@@ -261,11 +254,7 @@ class AHEOrchestrator:
                 break
             except FAILURES as exc:
                 runtime.fail(f"attempt-{step}", str(exc))
-                if (
-                    isinstance(exc, ExecutionFailed)
-                    and exc.timed_out
-                    and runtime.stop_reason() == "deadline"
-                ):
+                if isinstance(exc, ExecutionFailed) and exc.timed_out and runtime.stop_reason() == "deadline":
                     reason = "deadline"
                     break
                 raise

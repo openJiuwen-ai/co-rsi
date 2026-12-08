@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Epoch sampling exhausts each training task once per epoch."""
 
@@ -36,10 +35,12 @@ def test_epochs_cover_every_train_task_once_with_tail_and_resume(size, batch):
 @pytest.mark.parametrize("revised_limit", [None, 1, 2, 3])
 def test_hotfix_epoch_extension_requires_a_genuinely_higher_limit(tmp_path, revised_limit):
     from types import SimpleNamespace
+
     from corsi.kernel.hotfix import RoundConfiguration
 
-    kernel = SimpleNamespace(config=dict(max_attempts=2), operators={}, model=None,
-                             archive=SimpleNamespace(directory=tmp_path))
+    kernel = SimpleNamespace(
+        config=dict(max_attempts=2), operators={}, model=None, archive=SimpleNamespace(directory=tmp_path)
+    )
     control = RoundConfiguration(kernel)
     control.attempt_limit_override = revised_limit
     context = control.context("rollout", OperatorContext(call_id="attempt-2"))

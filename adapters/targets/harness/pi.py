@@ -19,21 +19,26 @@ def _execute(request, question, source, working, private, checked, source_build=
         artifact = request["source_artifact"] if source_build else None
         if source_build and artifact is None:
             raise ValueError("Invalid source artifact identity")
-        return asyncio.run(run_task(
-            question, source if operation is None else None, working, private,
-            llm=request["config"], expected=request["runtime_identity"],
-            timeout=request["timeout"], tools_enabled=operation != "ask",
-            artifact=artifact,
-        ))
+        return asyncio.run(
+            run_task(
+                question,
+                source if operation is None else None,
+                working,
+                private,
+                llm=request["config"],
+                expected=request["runtime_identity"],
+                timeout=request["timeout"],
+                tools_enabled=operation != "ask",
+                artifact=artifact,
+            )
+        )
     except Exception as error:
         return runner_failure(error)
 
 
 def run_pinned_task():
-    run_prepared_task(_execute,
-                      error_label="PiTaskSetupError", private_workspace=True)
+    run_prepared_task(_execute, error_label="PiTaskSetupError", private_workspace=True)
 
 
 def run_source_task():
-    run_prepared_task(partial(_execute, source_build=True),
-                      error_label="PiTaskSetupError", private_workspace=True)
+    run_prepared_task(partial(_execute, source_build=True), error_label="PiTaskSetupError", private_workspace=True)

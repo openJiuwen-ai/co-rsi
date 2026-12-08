@@ -9,6 +9,7 @@ from corsi.kernel.runtime import operator_class
 from corsi.run.experiment import load_experiment, plan_experiment
 from tests.support.paths import PROJECT
 
+
 def test_frozen_recipe_uses_same_worker_operation_selection_as_preview(tmp_path):
     path = PROJECT / "experiments/harness-method-comparison/jiuwenswarm-searchqa-ahe.yaml"
     raw = yaml.safe_load(path.read_bytes())

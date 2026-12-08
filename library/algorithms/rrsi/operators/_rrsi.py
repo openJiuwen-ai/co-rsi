@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Shared RRSI rules, evidence validation and metered text exchange.
 
@@ -79,11 +78,7 @@ def finite(value, name):
 
 def measurement(report, config, metric, direction):
     """Never turn failed-trial cost scores or unknown billing into cheap runs."""
-    formal = (
-        report.get("split") == "val"
-        and report.get("complete") is True
-        and report.get("coverage") == 1.0
-    )
+    formal = report.get("split") == "val" and report.get("complete") is True and report.get("coverage") == 1.0
     items = report.get("items")
     if not formal or not items or any(item["status"] != "graded" for item in items):
         raise ValueError("RRSI requires complete, fully graded formal Validation measurements")
@@ -148,11 +143,7 @@ def directives(t, rounds, trajectory, edits, delta, config):
     window = config["stall_window"]
     stalled = t >= window and trajectory[t] - trajectory[t - window] <= delta
     recent = {
-        c: [
-            e["delta_score"]
-            for e in measured
-            if e["component"] == c and t - e["round"] <= config["prune_window"]
-        ]
+        c: [e["delta_score"] for e in measured if e["component"] == c and t - e["round"] <= config["prune_window"]]
         for c in tried
     }
     prune = sorted(c for c, scores in recent.items() if not scores or max(scores) <= 0)
@@ -185,12 +176,8 @@ def validate_edits(edits, feedback):
         if not isinstance(hypothesis, str) or not hypothesis.strip() or len(hypothesis) > 2000:
             raise ValueError("A bounded edit hypothesis is required")
         parse_operations(json.dumps(dict(operations=[operation])))
-        if not any(
-            fnmatch.fnmatchcase(operation["path"], p) for p in feedback["components"][component]
-        ):
+        if not any(fnmatch.fnmatchcase(operation["path"], p) for p in feedback["components"][component]):
             raise ValueError("Edit path does not match the declared component")
-    if feedback.get("reserved_exploration") and not any(
-        e["component"] in feedback["untried"] for e in edits
-    ):
+    if feedback.get("reserved_exploration") and not any(e["component"] in feedback["untried"] for e in edits):
         raise ValueError("Reserved exploration slot must exercise an untried component")
     return edits

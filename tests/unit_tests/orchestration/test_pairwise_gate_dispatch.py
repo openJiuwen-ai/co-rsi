@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Dispatch the configured Gate with two real Validation reports and an optional comparison."""
 
@@ -23,12 +22,8 @@ from tests.support.pairwise_gate import paired_config
     ],
     ids=["parent-win-rejects", "ordinary-gate-fallback"],
 )
-def test_parent_win_reaches_the_configured_gate_method(
-    recipe_config, tmp_path, gate, method, accepted, status
-):
-    recipe = normalize_recipe(
-        paired_config(recipe_config, outcome="parent_win", gate=gate), base_dir=tmp_path
-    )
+def test_parent_win_reaches_the_configured_gate_method(recipe_config, tmp_path, gate, method, accepted, status):
+    recipe = normalize_recipe(paired_config(recipe_config, outcome="parent_win", gate=gate), base_dir=tmp_path)
     directory = tmp_path / "run"
     with create_run(recipe, run_dir=directory) as run:
         kernel = run._kernel
@@ -43,23 +38,33 @@ def test_parent_win_reaches_the_configured_gate_method(
         runtime.start(attempt, parent=parent.snapshot_id)
         baseline = runtime.evaluate("baseline", parent.snapshot_id, "val")
         child, parent_report = runtime.gate_reports(
-            attempt, parent.snapshot_id, candidate.snapshot_id, parent_report=baseline,
+            attempt,
+            parent.snapshot_id,
+            candidate.snapshot_id,
+            parent_report=baseline,
             score_train=False,
         )
         decision = runtime.call(
             runtime.operators.gate,
             key=f"{attempt}:gate",
             stage_input=dict(
-                attempt=attempt, parent=parent.snapshot_id, parent_report=parent_report,
-                child_report=child, ctx=runtime.context(attempt, baseline=baseline),
+                attempt=attempt,
+                parent=parent.snapshot_id,
+                parent_report=parent_report,
+                child_report=child,
+                ctx=runtime.context(attempt, baseline=baseline),
             ),
         )
         assert decision.accepted is accepted
         if method == "decide_paired":
             assert decision.reason == "reject:pairwise=parent_win"
         runtime.conclude_gate(
-            attempt, parent.snapshot_id, candidate.snapshot_id, decision,
-            (parent_report, child), accept=decision.accepted,
+            attempt,
+            parent.snapshot_id,
+            candidate.snapshot_id,
+            decision,
+            (parent_report, child),
+            accept=decision.accepted,
         )
         assert runtime.terminal(attempt)["status"] == status
         assert kernel.journal.get(f"{attempt}:pairwise")["report"]["outcome"] == "parent_win"
@@ -67,6 +72,7 @@ def test_parent_win_reaches_the_configured_gate_method(
     assert comparison["parent"] == parent.snapshot_id
     assert comparison["candidate"] == candidate.snapshot_id
     assert not (tmp_path / "model.jsonl").exists()
+
 
 @pytest.mark.usefixtures("local_component_checks")
 def test_recipe_without_pairwise_keeps_standard_gate_binding(recipe_config, tmp_path):

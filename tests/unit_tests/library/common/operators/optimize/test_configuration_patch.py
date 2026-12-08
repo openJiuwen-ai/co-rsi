@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Trusted YAML declarations and candidate resource boundaries."""
 
@@ -16,9 +15,7 @@ from tests.unit_tests.library.common.operators.resource_responses import Model, 
 def test_configuration_patch_rejected_before_any_write(tmp_path):
     store = SnapshotStore(tmp_path, FileRules(lambda _: True, "test"))
     root = store.save(
-        build_snapshot(
-            {"agent.yaml": FileState(b"tools: [shell]\n"), "skills/main.md": FileState(b"Empty")}
-        )
+        build_snapshot({"agent.yaml": FileState(b"tools: [shell]\n"), "skills/main.md": FileState(b"Empty")})
     )
     response = json.dumps(
         dict(

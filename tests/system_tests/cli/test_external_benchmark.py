@@ -34,10 +34,12 @@ def external_entry(tmp_path, recipe_config):
             cwd = tmp_path / "reader"
             cwd.mkdir(exist_ok=True)
         return subprocess.run(
-            [sys.executable, "-m", "corsi", *map(str, args), "--output", str(directory),
-             "--format", "json"],
-            cwd=cwd, env=dict(os.environ, PYTHONPATH=os.pathsep.join(roots)),
-            capture_output=True, text=True, timeout=45,
+            [sys.executable, "-m", "corsi", *map(str, args), "--output", str(directory), "--format", "json"],
+            cwd=cwd,
+            env=dict(os.environ, PYTHONPATH=os.pathsep.join(roots)),
+            capture_output=True,
+            text=True,
+            timeout=45,
         )
 
     def prepare():
@@ -70,7 +72,9 @@ def test_external_benchmark_public_entry_and_archived_metric(external_entry):
     assert archived["metrics"] == evaluation["metrics"]
     definition = archived["conditions"]["metrics"]["latency"]
     assert (definition["label"], definition["unit"], definition["direction"]) == (
-        "Probe latency", "s", "minimize",
+        "Probe latency",
+        "s",
+        "minimize",
     )
     assert "3 s" in str(formatted_scores(archived))
 
@@ -97,8 +101,7 @@ def test_external_benchmark_rejects_invalid_scores(external_entry, invalid):
     config, entry, prepare, _ = external_entry
     config["evaluation"]["benchmark"]["config"] = {"invalid": invalid}
     root = result(prepare())["root_id"]
-    evaluation = result(entry("evaluate", "--snapshot", root, "--split", "val",
-                              "--evaluation-id", "invalid-score"))
+    evaluation = result(entry("evaluate", "--snapshot", root, "--split", "val", "--evaluation-id", "invalid-score"))
     (item,) = evaluation["items"]
     assert item["status"] == "error" and item["score_source"] == "failure"
     assert evaluation["metrics"] == {"latency": 60}

@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Required profile evidence cannot be supplied by candidate prompt text."""
 
@@ -37,7 +36,7 @@ def write_manifest(tmp_path, *, patch=None, enabled=True):
     manifest = dict(
         schema_version=1,
         profile=guard.PROFILE,
-        profile_version="1",
+        profile_version="2",
         enabled=True,
         agent_id="corsi_target",
         input_sha256=hashlib.sha256(QUESTION.encode()).hexdigest(),
@@ -45,9 +44,7 @@ def write_manifest(tmp_path, *, patch=None, enabled=True):
         data_dir=str(data),
         allowed_sections=sorted(guard.SECTIONS),
         required_sections=sorted(guard.SECTIONS),
-        runtime_files={
-            name: file_record(module / name) for name in ("profile.py", "prompt_guard.py")
-        },
+        runtime_files={name: file_record(module / name) for name in ("profile.py", "prompt_guard.py")},
         extension=file_record(rail),
         extension_config=file_record(extension_config),
     )
@@ -74,7 +71,7 @@ def sections():
 def ready(prompt_guard):
     parts = sections()
     system = "\n\n".join(parts.values())
-    prompt_guard.attest(system, sections=parts, agent_id="corsi_target", profile_version="1")
+    prompt_guard.attest(system, sections=parts, agent_id="corsi_target", profile_version="2")
     return system
 
 
@@ -122,9 +119,7 @@ def test_attestation_is_consumed_once_and_a_rejection_is_sticky(tmp_path):
     assert len(selected_guard.audit["records"]) == 1
 
 
-@pytest.mark.parametrize(
-    "change", ["late_system", "tools", "changed_input", "duplicate_input", "tool_context"]
-)
+@pytest.mark.parametrize("change", ["late_system", "tools", "changed_input", "duplicate_input", "tool_context"])
 def test_post_rail_mutation_or_capability_drift_is_rejected(tmp_path, change):
     selected_guard, _, _ = selected(tmp_path)
     final = messages(ready(selected_guard))
@@ -168,9 +163,7 @@ def test_disabled_extension_is_rejected_even_when_declared_hash_matches(tmp_path
 def test_trusted_files_are_rechecked_before_dispatch(tmp_path):
     selected_guard, _, manifest = selected(tmp_path)
     system = ready(selected_guard)
-    Path(manifest["extension"]["path"]).write_text(
-        "# changed after attestation\n", encoding="utf-8"
-    )
+    Path(manifest["extension"]["path"]).write_text("# changed after attestation\n", encoding="utf-8")
     with pytest.raises(RuntimeError, match="file mismatch"):
         selected_guard.check(messages(system))
     assert selected_guard.audit["records"] == []
@@ -185,7 +178,7 @@ def test_safety_cannot_be_replaced_by_an_untrusted_section_of_the_same_name(tmp_
             "\n\n".join(changed.values()),
             sections=changed,
             agent_id="corsi_target",
-            profile_version="1",
+            profile_version="2",
         )
 
 

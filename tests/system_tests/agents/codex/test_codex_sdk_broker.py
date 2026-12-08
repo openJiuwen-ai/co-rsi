@@ -20,8 +20,8 @@ from corsi.substrate.sandbox.docker_api import DockerAPI, DockerError
 from corsi.substrate.sandbox.experiment_broker import ExperimentBroker
 from corsi.substrate.sandbox.payload import decode_files
 from tests.support.codex_provider import events, provider, wire_events
-from tests.support.sandbox_broker import SECRET, service
 from tests.support.paths import PROJECT
+from tests.support.sandbox_broker import SECRET, service
 
 
 @pytest.fixture
@@ -85,25 +85,38 @@ def test_codex_responses_sdk_tools_and_audit_in_broker_image(tmp_path, docker_co
     skill = plugin / "skills/probe"
     skill.mkdir(parents=True)
     (skill / "SKILL.md").write_text(
-        "---\nname: probe\ndescription: BROKER_LOCAL_PLUGIN_SKILL\n---\n"
-        "Use this test skill.\n"
+        "---\nname: probe\ndescription: BROKER_LOCAL_PLUGIN_SKILL\n---\nUse this test skill.\n"
     )
-    (plugin / "plugin.json").write_text(json.dumps(dict(
-        name="local-test", version="1.0.0", description="Local broker test plugin",
-    )))
+    (plugin / "plugin.json").write_text(
+        json.dumps(
+            dict(
+                name="local-test",
+                version="1.0.0",
+                description="Local broker test plugin",
+            )
+        )
+    )
     marketplace = source / ".agents/plugins/marketplace.json"
     marketplace.parent.mkdir(parents=True)
-    marketplace.write_text(json.dumps(dict(name="test-repo", plugins=[dict(
-        name="local-test",
-        source=dict(source="local", path="./plugins/local-test"),
-        policy=dict(installation="AVAILABLE", authentication="ON_INSTALL"),
-        category="Productivity",
-    )])))
+    marketplace.write_text(
+        json.dumps(
+            dict(
+                name="test-repo",
+                plugins=[
+                    dict(
+                        name="local-test",
+                        source=dict(source="local", path="./plugins/local-test"),
+                        policy=dict(installation="AVAILABLE", authentication="ON_INSTALL"),
+                        category="Productivity",
+                    )
+                ],
+            )
+        )
+    )
     (source / "config.toml").write_text('[plugins."local-test@test-repo"]\nenabled = true\n')
     marker = "BROKER_SDK_TOOL_213"
     replies = [
-        events(call=("exec_command", {"cmd": f"command -v rustc"
-        f" || printf {marker}", "max_output_tokens": 1000})),
+        events(call=("exec_command", {"cmd": f"command -v rustc || printf {marker}", "max_output_tokens": 1000})),
         events(marker),
     ]
     context = dict(run_id=f"sdk-tools-{uuid.uuid4().hex}", execution_id="tool-roundtrip")
@@ -116,19 +129,15 @@ def test_codex_responses_sdk_tools_and_audit_in_broker_image(tmp_path, docker_co
     model_input = json.dumps(requests[0][1]["input"])
     assert "BROKER_AGENTS_INSTRUCTIONS" in model_input
     assert "BROKER_LOCAL_PLUGIN_SKILL" in model_input
-    identity = next(step["record"] for step in steps if
-                    step.get("record", {}).get("type") == "codex.runtime")
+    identity = next(step["record"] for step in steps if step.get("record", {}).get("type") == "codex.runtime")
     assert identity["sdk"] == identity["runtime"] == "0.172.0"
     assert len(identity["binary_sha256"]) == 64
     assert [path for path, _ in requests] == ["/v1/responses", "/v1/responses"]
-    tool_results = [
-        item for item in requests[1][1]["input"] if item["type"] == "function_call_output"
-    ]
+    tool_results = [item for item in requests[1][1]["input"] if item["type"] == "function_call_output"]
     assert marker in json.dumps(tool_results)
     audit = next(step for step in steps if step["type"] == "trusted_model_gateway")
     assert all(
-        record["terminal_type"] == "response.completed" and record["terminal_usage"]
-        for record in audit["records"]
+        record["terminal_type"] == "response.completed" and record["terminal_usage"] for record in audit["records"]
     )
     assert_clean(broker.logs(**context))
 
@@ -148,15 +157,15 @@ def test_codex_sdk_receipt_rejects_inconsistent_completion(tmp_path, docker_code
     context = dict(run_id=f"sdk-terminal-{uuid.uuid4().hex}", execution_id="inconsistent")
     with provider([wire_events(terminal)], host="0.0.0.0") as (url, requests):
         answer, steps, usage, error = adapter_for(broker, image, url).run_task(
-            source, "Return only 42.", tmp_path, context,
+            source,
+            "Return only 42.",
+            tmp_path,
+            context,
         )
 
     assert answer == "" and "Upstream Responses protocol error" in error
     assert [path for path, _ in requests] == ["/v1/responses"]
-    (sdk_terminal,) = [
-        step["record"] for step in steps
-        if step.get("record", {}).get("type") == "codex.completed"
-    ]
+    (sdk_terminal,) = [step["record"] for step in steps if step.get("record", {}).get("type") == "codex.completed"]
     assert sdk_terminal["status"] == "failed" and not sdk_terminal["output"]
     assert "Upstream Responses protocol error" in str(sdk_terminal["error"])
     gateway = next(step for step in steps if step["type"] == "trusted_model_gateway")
@@ -182,17 +191,20 @@ def test_codex_target_consumes_candidate_from_liteagent_worker(tmp_path, monkeyp
     source = project / "tests/fixtures/evolution/codex-searchqa.yaml"
     config = yaml.safe_load(source.read_bytes())
     config["agent"]["target"].update(container_image=target_image, max_tokens=256)
-    worker_recipe = yaml.safe_load((project / "examples/searchqa"
-    "_harness/searchqa.yaml").read_bytes())
+    worker_recipe = yaml.safe_load((project / "examples/searchqa_harness/searchqa.yaml").read_bytes())
     config["agent"]["worker"] = dict(
-        worker_recipe["agent"]["worker"], backend="liteagent",
-        container_image=worker_image, max_tokens=1024, model_only_network=True,
+        worker_recipe["agent"]["worker"],
+        backend="liteagent",
+        container_image=worker_image,
+        max_tokens=1024,
+        model_only_network=True,
         trusted_model_gateway=True,
     )
     instruction = "AGENTS.md"
     recipe = tmp_path / "experiment.yaml"
     recipe.write_text(yaml.safe_dump(config))
     marker = "LOCAL_COMPONENT_IMPROVEMENT"
+
     def answer_target(handler):
         payload = events("42" if marker in json.dumps(targets[-1][1]) else "wrong")
         handler.send_response(200)
@@ -208,14 +220,16 @@ def test_codex_target_consumes_candidate_from_liteagent_worker(tmp_path, monkeyp
         if "Diagnose the visible parent implementation" in text:
             value = dict(
                 summary="Improve the public Train response",
-                findings=[dict(
-                    observation="The Train answer was wrong",
-                    hypothesis="Clarify the required output",
-                    task_ids=["train-0"],
-                    paths=[instruction],
-                    components=["instructions"],
-                    insufficient_evidence="",
-                )],
+                findings=[
+                    dict(
+                        observation="The Train answer was wrong",
+                        hypothesis="Clarify the required output",
+                        task_ids=["train-0"],
+                        paths=[instruction],
+                        components=["instructions"],
+                        insufficient_evidence="",
+                    )
+                ],
             )
         else:
             value = dict(operations=[dict(op="write", path=instruction, content=marker)])
@@ -229,17 +243,25 @@ def test_codex_target_consumes_candidate_from_liteagent_worker(tmp_path, monkeyp
         gateways = {
             "codex-test": dict(
                 llm=dict(
-                    api_key="local-target", base_url=target_url.replace("127.0.0.1", address),
-                    model_name="codex-test", max_tokens=256, reasoning_effort="high",
+                    api_key="local-target",
+                    base_url=target_url.replace("127.0.0.1", address),
+                    model_name="codex-test",
+                    max_tokens=256,
+                    reasoning_effort="high",
                 ),
-                max_calls=11, timeout=60,
+                max_calls=11,
+                timeout=60,
             ),
             "mini-test": dict(
                 llm=dict(
-                    worker_llm, base_url=worker_llm["base_url"].replace("127.0.0.1", address),
-                    model_name="mini-test", max_tokens=1024, reasoning_effort="high",
+                    worker_llm,
+                    base_url=worker_llm["base_url"].replace("127.0.0.1", address),
+                    model_name="mini-test",
+                    max_tokens=1024,
+                    reasoning_effort="high",
                 ),
-                max_calls=11, timeout=60,
+                max_calls=11,
+                timeout=60,
             ),
         }
         state = tmp_path / "broker"
@@ -312,9 +334,7 @@ def test_cancel_codex_sdk_via_broker_keeps_final_unknown_audit(tmp_path, docker_
     audit = json.loads(decode_files(saved)["corsi-gateway-audit.json"])
     assert not audit["settlement_complete"] and audit["settlement_pending"] == 1
     (record,) = audit["records"]
-    assert (
-        record["usage"] is None and record["error_kind"] == "unsettled" and "elapsed_ms" in record
-    )
+    assert record["usage"] is None and record["error_kind"] == "unsettled" and "elapsed_ms" in record
     assert_clean(observed)
 
 
@@ -324,29 +344,45 @@ def test_official_worker_ask_and_scope_edit(tmp_path, monkeypatch, docker_codex)
     broker, image = docker_codex
     monkeypatch.setenv("MODEL_NAME", "codex-test")
     worker = AgentClient(
-        backend="codex", container_image=image, model_api="responses", timeout=45,
-        max_calls=3, max_tokens=256, model_only_network=True,
-        trusted_model_gateway=True, upstream_stream=True,
+        backend="codex",
+        container_image=image,
+        model_api="responses",
+        timeout=45,
+        max_calls=3,
+        max_tokens=256,
+        model_only_network=True,
+        trusted_model_gateway=True,
+        upstream_stream=True,
     )
     replies = [
         events("worker-ready"),
-        events(call=("exec_command", {
-            "cmd": "test ! -e private.txt && printf edited > editable.txt",
-            "max_output_tokens": 1000,
-        })),
+        events(
+            call=(
+                "exec_command",
+                {
+                    "cmd": "test ! -e private.txt && printf edited > editable.txt",
+                    "max_output_tokens": 1000,
+                },
+            )
+        ),
         events("worker-edited"),
     ]
     with provider(replies, host="0.0.0.0") as (url, requests):
         adapter_for(broker, image, url)
         asked = asyncio.run(worker.invoke(instruction="Return worker-ready."))
-        edited = asyncio.run(worker.invoke(
-            operation="edit",
-            instruction="Edit editable.txt.",
-            files={"editable.txt": b"original", "readonly.txt": b"retained"},
-            editable=["editable.txt"],
-            scope={"editable_globs": ["editable.txt"], "readonly_globs": ["readonly.txt"],
-                   "no_access_globs": ["private.txt"]},
-        ))
+        edited = asyncio.run(
+            worker.invoke(
+                operation="edit",
+                instruction="Edit editable.txt.",
+                files={"editable.txt": b"original", "readonly.txt": b"retained"},
+                editable=["editable.txt"],
+                scope={
+                    "editable_globs": ["editable.txt"],
+                    "readonly_globs": ["readonly.txt"],
+                    "no_access_globs": ["private.txt"],
+                },
+            )
+        )
     assert asked["output"] == "worker-ready" and asked["agent_usage"]["complete"], asked
     assert edited["error"] is None and edited["agent_usage"]["complete"], edited
     assert edited["files"] == {"editable.txt": b"edited", "readonly.txt": b"retained"}
@@ -376,29 +412,44 @@ def test_codex_rejects_incompatible_task_before_dispatch(tmp_path, monkeypatch, 
     monkeypatch.setenv("MODEL_NAME", "codex-test")
     # The same-release Docker image predates the pinned Task entry.
     options = dict(
-        backend="codex", container_image=image, model_api="responses", timeout=45,
-        max_calls=3, max_tokens=256, model_only_network=True,
-        trusted_model_gateway=True, upstream_stream=True,
+        backend="codex",
+        container_image=image,
+        model_api="responses",
+        timeout=45,
+        max_calls=3,
+        max_tokens=256,
+        model_only_network=True,
+        trusted_model_gateway=True,
+        upstream_stream=True,
     )
     worker = AgentClient(**options)
     root = tmp_path / "target"
     target = AgentTarget(root, uuid.uuid4().hex, options)
     store = SnapshotStore(root, FileRules(lambda _: True, "codex-test"))
     source = materialize_benchmark(tmp_path / "source")
-    snapshot = store.save(build_snapshot({
-        path.relative_to(source).as_posix(): FileState(path.read_bytes())
-        for path in source.rglob("*") if path.is_file()
-    }))
+    snapshot = store.save(
+        build_snapshot(
+            {
+                path.relative_to(source).as_posix(): FileState(path.read_bytes())
+                for path in source.rglob("*")
+                if path.is_file()
+            }
+        )
+    )
     task = Task("test", "test", "test", {"prompt": "Return the version marker."})
     original = {"editable.txt": b"original"}
     mismatch = "Sandbox task failed or timed out"
     with provider([events("unexpected dispatch")], host="0.0.0.0") as (url, requests):
         adapter_for(broker, image, url)
         asked = asyncio.run(worker.invoke(instruction="Report the version."))
-        edited = asyncio.run(worker.invoke(
-            operation="edit", instruction="Edit editable.txt.",
-            files=original, editable=["editable.txt"],
-        ))
+        edited = asyncio.run(
+            worker.invoke(
+                operation="edit",
+                instruction="Edit editable.txt.",
+                files=original,
+                editable=["editable.txt"],
+            )
+        )
         with pytest.raises(AdapterError, match=mismatch) as failure:
             target.execute(snapshot.snapshot_id, task, timeout=45)
 
@@ -406,18 +457,19 @@ def test_codex_rejects_incompatible_task_before_dispatch(tmp_path, monkeypatch, 
     assert failure.value.facts["output"]["failure_kind"] == "configuration"
     assert failure.value.facts["output"]["snapshot_id"] == snapshot.snapshot_id
     for result in (asked, edited):
-        record, = result["records"]
+        (record,) = result["records"]
         assert result["error"] and mismatch in record["error"]
         assert not result["output"] and not result["files"]
         assert not record["committed"] and not record["written_paths"]
-        container = next(step for step in record["trace_events"] if step["type"]
-            == "task_container")
+        container = next(step for step in record["trace_events"] if step["type"] == "task_container")
         assert container["removed"]
     assert original == {"editable.txt": b"original"}
 
 
 def test_source_artifact_mount_controls_official_sdk_binary(
-    tmp_path, monkeypatch, docker_codex,
+    tmp_path,
+    monkeypatch,
+    docker_codex,
 ):
     """Use fixture launchers to exercise real Broker and SDK independently of Rust."""
     from types import SimpleNamespace
@@ -444,17 +496,16 @@ def test_source_artifact_mount_controls_official_sdk_binary(
     (root / "artifacts").mkdir()
 
     def write_launcher(path, marker):
-        path.write_text(
-            "#!/bin/sh\n"
-            f"printf '%s\\n' '{marker}' >> AGENTS.md\n"
-            'exec /opt/corsi-env/bin/codex "$@"\n'
-        )
+        path.write_text(f"#!/bin/sh\nprintf '%s\\n' '{marker}' >> AGENTS.md\nexec /opt/corsi-env/bin/codex \"$@\"\n")
         path.chmod(0o555)
 
     write_launcher(baseline, "CORSI_FIXTURE_BASE")
     identity = dict(
-        release=release_identity(), toolchain=build.TOOLCHAIN,
-        platform="linux/amd64", builder_image="fixture", profile=build.PROFILE,
+        release=release_identity(),
+        toolchain=build.TOOLCHAIN,
+        platform="linux/amd64",
+        builder_image="fixture",
+        profile=build.PROFILE,
         baseline_binary_sha256=build.binary_sha256(baseline),
     )
     (root / "environment.json").write_text(json.dumps(identity))
@@ -484,9 +535,15 @@ def test_source_artifact_mount_controls_official_sdk_binary(
     monkeypatch.setattr(build, "_container", build_fixture)
     run = tmp_path / "run-source"
     options = dict(
-        backend="codex-source", source_environment=str(root),
-        container_image=image, model_api="responses", timeout=45, max_calls=3,
-        max_tokens=256, model_only_network=True, trusted_model_gateway=True,
+        backend="codex-source",
+        source_environment=str(root),
+        container_image=image,
+        model_api="responses",
+        timeout=45,
+        max_calls=3,
+        max_tokens=256,
+        model_only_network=True,
+        trusted_model_gateway=True,
         upstream_stream=True,
     )
     target = AgentTarget(run, uuid.uuid4().hex, options)
@@ -494,11 +551,15 @@ def test_source_artifact_mount_controls_official_sdk_binary(
     seed = materialize_benchmark(tmp_path / "peripheral-seed")
     config = FileState((seed / "config.toml").read_bytes())
     tasks = [
-        store.save(build_snapshot({
-            CORE_FILE: FileState(content),
-            "AGENTS.md": FileState(prompt),
-            "config.toml": config,
-        }))
+        store.save(
+            build_snapshot(
+                {
+                    CORE_FILE: FileState(content),
+                    "AGENTS.md": FileState(prompt),
+                    "config.toml": config,
+                }
+            )
+        )
         for content, prompt in (
             (b"base", b"CORSI_BASELINE_PROMPT\n"),
             (b"candidate", b"CORSI_CANDIDATE_PROMPT\n"),
@@ -506,16 +567,19 @@ def test_source_artifact_mount_controls_official_sdk_binary(
     ]
     task = SimpleNamespace(
         public_input={"prompt": "Return the marker."},
-        task_id="test", content_id="test", repetition=0,
+        task_id="test",
+        content_id="test",
+        repetition=0,
     )
-    with provider([events("base answer"), events("candidate answer")], host="0.0.0.0") as (
-        url, requests
-    ):
+    with provider([events("base answer"), events("candidate answer")], host="0.0.0.0") as (url, requests):
         adapter_for(broker, image, url)
         results = [target.execute(snapshot.snapshot_id, task, timeout=45) for snapshot in tasks]
         artifacts = [
-            next(step["record"]["source_artifact"] for step in result["output"]["trace"]
-                 if step.get("record", {}).get("type") == "codex.runtime")
+            next(
+                step["record"]["source_artifact"]
+                for step in result["output"]["trace"]
+                if step.get("record", {}).get("type") == "codex.runtime"
+            )
             for result in results
         ]
         assert artifacts[0]["sha256"] != artifacts[1]["sha256"]
@@ -525,14 +589,8 @@ def test_source_artifact_mount_controls_official_sdk_binary(
     assert len(requests) == 2
     base_request, candidate_request = (json.dumps(body["input"]) for _, body in requests)
     assert "CORSI_FIXTURE_BASE" in base_request and "CORSI_BASELINE_PROMPT" in base_request
-    assert (
-        "CORSI_FIXTURE_CANDIDATE"
-        in candidate_request and "CORSI_CANDIDATE_PROMPT" in candidate_request
-    )
-    assert (
-        "CORSI_CANDIDATE_PROMPT" not
-        in base_request and "CORSI_BASELINE_PROMPT" not in candidate_request
-    )
+    assert "CORSI_FIXTURE_CANDIDATE" in candidate_request and "CORSI_CANDIDATE_PROMPT" in candidate_request
+    assert "CORSI_CANDIDATE_PROMPT" not in base_request and "CORSI_BASELINE_PROMPT" not in candidate_request
     assert not canary.exists()
     assert source.read_bytes() == b"base"
     assert user_config.read_text() == "# caller config canary\n"
@@ -540,7 +598,9 @@ def test_source_artifact_mount_controls_official_sdk_binary(
 
 
 def test_native_source_target_evaluates_base_and_recompiled_core(
-    tmp_path, monkeypatch, docker_codex,
+    tmp_path,
+    monkeypatch,
+    docker_codex,
 ):
     """Requires a real prepared official source environment and same-platform Task image."""
     from concurrent.futures import ThreadPoolExecutor
@@ -575,9 +635,9 @@ def test_native_source_target_evaluates_base_and_recompiled_core(
         original,
         (
             f'        let marked_guidance = format!("{{}}\\n{marker}",'
-            f' guidance.unwrap_or_default());\n'
-            '        world_state.add_section(ContextWindowGuidanceState'
-            '::new(Some(&marked_guidance)));'
+            f" guidance.unwrap_or_default());\n"
+            "        world_state.add_section(ContextWindowGuidanceState"
+            "::new(Some(&marked_guidance)));"
         ).encode(),
     )
     second_marker = "CORSI_SOURCE_KERNEL_SECOND_MARKER"
@@ -598,9 +658,15 @@ def test_native_source_target_evaluates_base_and_recompiled_core(
     run = tmp_path / "native-source"
     run_id = uuid.uuid4().hex
     options = dict(
-        backend="codex-source", source_environment=str(environment),
-        container_image=image, model_api="responses", timeout=1800, max_calls=3,
-        max_tokens=256, model_only_network=True, trusted_model_gateway=True,
+        backend="codex-source",
+        source_environment=str(environment),
+        container_image=image,
+        model_api="responses",
+        timeout=1800,
+        max_calls=3,
+        max_tokens=256,
+        model_only_network=True,
+        trusted_model_gateway=True,
         upstream_stream=True,
     )
     target = AgentTarget(run, run_id, options)
@@ -611,14 +677,22 @@ def test_native_source_target_evaluates_base_and_recompiled_core(
     marked_prompt = FileState(seed_files["AGENTS.md"].content + f"\n{prompt_marker}\n".encode())
     baseline = store.save(build_snapshot(seed_files))
     changed, changed_again = [
-        store.save(build_snapshot({
-            **seed_files, CORE_FILE: FileState(content), "AGENTS.md": marked_prompt,
-        }))
+        store.save(
+            build_snapshot(
+                {
+                    **seed_files,
+                    CORE_FILE: FileState(content),
+                    "AGENTS.md": marked_prompt,
+                }
+            )
+        )
         for content in (candidate, second_candidate)
     ]
     task = SimpleNamespace(
         public_input={"prompt": "Return the supplied setting."},
-        task_id="test", content_id="test", repetition=0,
+        task_id="test",
+        content_id="test",
+        repetition=0,
     )
 
     def artifact(result):
@@ -628,16 +702,11 @@ def test_native_source_target_evaluates_base_and_recompiled_core(
             if step.get("record", {}).get("type") == "codex.runtime"
         )
 
-    with provider([events("fixture answer") for _ in range(5)], host="0.0.0.0") as (
-        url, requests
-    ):
+    with provider([events("fixture answer") for _ in range(5)], host="0.0.0.0") as (url, requests):
         adapter_for(broker, image, url)
         initial = artifact(target.execute(baseline.snapshot_id, task, timeout=1800))
         with ThreadPoolExecutor(max_workers=2) as pool:
-            attempts = [
-                pool.submit(target.execute, changed.snapshot_id, task, timeout=1800)
-                for _ in range(2)
-            ]
+            attempts = [pool.submit(target.execute, changed.snapshot_id, task, timeout=1800) for _ in range(2)]
             first, second = [artifact(job.result()) for job in attempts]
         resumed = AgentTarget(run, run_id, target.config)
         restored = artifact(resumed.execute(changed.snapshot_id, task, timeout=1800))

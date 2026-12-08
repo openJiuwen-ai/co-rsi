@@ -74,16 +74,10 @@ def _restore_failure(saved):
         from corsi.substrate.storage.scope_guard import RuleMatch, ScopeViolationDetail
 
         details = tuple(
-            ScopeViolationDetail(
-                **dict(
-                    item, matched_rules=tuple(RuleMatch(**rule) for rule in item["matched_rules"])
-                )
-            )
+            ScopeViolationDetail(**dict(item, matched_rules=tuple(RuleMatch(**rule) for rule in item["matched_rules"])))
             for item in saved["violations"]
         )
-        return ScopeViolation(
-            saved["paths"], violations=details, unmanaged_paths=tuple(saved["unmanaged_paths"])
-        )
+        return ScopeViolation(saved["paths"], violations=details, unmanaged_paths=tuple(saved["unmanaged_paths"]))
     classes = {cls.__name__: cls for cls in _BUSINESS_FAILURES}
     return classes[saved["category"]](saved["reason"])
 
@@ -112,11 +106,7 @@ class OrchestrationRuntime:
         operator binding, input, and input adapter.
         """
         return self._kernel.coordinator.run_calls(
-            [
-                lambda: self._call_steps(
-                    operator, call_input=stage_input, key=key, adapt_inputs=adapt_inputs
-                )
-            ],
+            [lambda: self._call_steps(operator, call_input=stage_input, key=key, adapt_inputs=adapt_inputs)],
             contexts=[self._call_context(key)],
         )[0]
 
@@ -127,9 +117,7 @@ class OrchestrationRuntime:
             raise TypeError("Expected a bound operator")
         role = operator.role or operator.stage
         if "ctx" in call_input:
-            call_input = dict(
-                call_input, ctx=self._kernel.round_configuration.context(role, call_input["ctx"])
-            )
+            call_input = dict(call_input, ctx=self._kernel.round_configuration.context(role, call_input["ctx"]))
         prepared = None if operator.managed_inputs else operator.prepare(call_input)
         attempt = call_input["attempt"] if prepared is None else prepared[0]
         if not self.started(attempt):
@@ -154,9 +142,7 @@ class OrchestrationRuntime:
         self._kernel.journal.put(f"call:{key}:identity", identity)
         self._kernel.journal.put(f"call:{key}:attempt", dict(attempt_id=attempt))
         terminal_key = f"call:{key}:terminal"
-        terminal = (
-            self._kernel.journal.get(terminal_key) if self._kernel.runtime_schema_version else None
-        )
+        terminal = self._kernel.journal.get(terminal_key) if self._kernel.runtime_schema_version else None
         if terminal is not None:
             self._record_call(operator, attempt, key, terminal)
             self._kernel.journal.event(
@@ -165,9 +151,7 @@ class OrchestrationRuntime:
                 action="reused",
                 call_id=key,
                 attempt_id=attempt,
-                artifacts=self._kernel.archive.get(f"runtime:call:{key}:terminal")["event"][
-                    "artifacts"
-                ],
+                artifacts=self._kernel.archive.get(f"runtime:call:{key}:terminal")["event"]["artifacts"],
             )
             if terminal["status"] == "failed":
                 raise _restore_failure(terminal["error"])
@@ -179,18 +163,11 @@ class OrchestrationRuntime:
             self._kernel.active_stage = operator.stage
             if prepared is None:
                 recorded_parent = self.parent(attempt)
-                if (
-                    call_input.get("parent") not in (None, recorded_parent)
-                    and recorded_parent is not None
-                ):
-                    raise InvalidOperatorOutput(
-                        "Input parent differs from the recorded attempt parent"
-                    )
+                if call_input.get("parent") not in (None, recorded_parent) and recorded_parent is not None:
+                    raise InvalidOperatorOutput("Input parent differs from the recorded attempt parent")
                 bound = self._bind_inputs(operator.stage, call_input, key)
                 if adapt_inputs is not None:
-                    bound = dict(
-                        bound, ctx=replace(bound["ctx"], inputs=adapt_inputs(bound["ctx"].inputs))
-                    )
+                    bound = dict(bound, ctx=replace(bound["ctx"], inputs=adapt_inputs(bound["ctx"].inputs)))
                 prepared = operator.prepare(bound)
             _, args, parent = prepared
             value = yield from self._kernel.operator_steps(
@@ -216,16 +193,12 @@ class OrchestrationRuntime:
             if isinstance(exc, ExecutionFailed):
                 error["result"] = encode(exc.result)
             if self._kernel.runtime_schema_version:
-                terminal = self._kernel.journal.put(
-                    terminal_key, dict(status="failed", error=error)
-                )
+                terminal = self._kernel.journal.put(terminal_key, dict(status="failed", error=error))
                 self._record_call(operator, attempt, key, terminal)
             raise
         self._kernel.checkpoint("call:completed")
         if self._kernel.runtime_schema_version:
-            terminal = self._kernel.journal.put(
-                terminal_key, dict(status="completed", value=encode(value))
-            )
+            terminal = self._kernel.journal.put(terminal_key, dict(status="completed", value=encode(value)))
             self._record_call(operator, attempt, key, terminal)
             self._kernel.checkpoint("call:committed")
         return value
@@ -255,34 +228,19 @@ class OrchestrationRuntime:
                         merged[argument] = inherited["value"]
                         continue
             if source is None or source["stage"] not in sources.get(stage, ()):
-                raise InvalidOperatorOutput(
-                    f"Artifact source {ref.call_key} is not visible to {stage}"
-                )
+                raise InvalidOperatorOutput(f"Artifact source {ref.call_key} is not visible to {stage}")
             if source["stage"] == "gate":
                 gate_input = decode(source["input"])
-                if (
-                    not gate_input.get("full_feedback")
-                    or gate_input["child_report"]["split"] != "train"
-                ):
-                    raise InvalidOperatorOutput(
-                        f"Gate source {ref.call_key} is not based on Train feedback"
-                    )
+                if not gate_input.get("full_feedback") or gate_input["child_report"]["split"] != "train":
+                    raise InvalidOperatorOutput(f"Gate source {ref.call_key} is not based on Train feedback")
             terminal = self._kernel.journal.get(f"call:{ref.call_key}:terminal")
             if terminal is None or terminal["status"] != "completed":
-                raise InvalidOperatorOutput(
-                    f"Artifact source {ref.call_key} is not a committed successful call"
-                )
+                raise InvalidOperatorOutput(f"Artifact source {ref.call_key} is not a committed successful call")
             source_value = decode(terminal["value"])
             if stage in ("filter", "gate"):
-                target = (
-                    item["mutation"]["snapshot_id"]
-                    if stage == "filter"
-                    else item["child_report"]["snapshot_id"]
-                )
+                target = item["mutation"]["snapshot_id"] if stage == "filter" else item["child_report"]["snapshot_id"]
                 if source_value.get("snapshot_id") != target:
-                    raise InvalidOperatorOutput(
-                        f"Artifact source {ref.call_key} belongs to a different candidate"
-                    )
+                    raise InvalidOperatorOutput(f"Artifact source {ref.call_key} belongs to a different candidate")
             merged[argument] = self.artifact(ref.call_key, ref.name, required=True)
         return dict(item, ctx=replace(item["ctx"], inputs=merged))
 
@@ -322,21 +280,15 @@ class OrchestrationRuntime:
     @event_operation
     def map(self, operator, *, inputs, keys, batch_key=None, max_concurrency=None):
         inputs, keys = tuple(inputs), tuple(keys)
-        if len(inputs) != len(keys) or any(
-            not isinstance(k, str) or not k or k.startswith("runtime:") for k in keys
-        ):
+        if len(inputs) != len(keys) or any(not isinstance(k, str) or not k or k.startswith("runtime:") for k in keys):
             raise ValueError("Batch inputs require one nonempty key each")
         if len(set(keys)) != len(keys):
             raise ValueError("Batch call keys must be unique")
         if not isinstance(operator, BoundOperator):
             raise TypeError("Expected a bound operator")
-        if not self._kernel.runtime_schema_version and (
-            batch_key is not None or max_concurrency not in (None, 1)
-        ):
+        if not self._kernel.runtime_schema_version and (batch_key is not None or max_concurrency not in (None, 1)):
             raise ValueError("Legacy run uses the original serial map format")
-        if max_concurrency is not None and (
-            type(max_concurrency) is not int or max_concurrency < 1
-        ):
+        if max_concurrency is not None and (type(max_concurrency) is not int or max_concurrency < 1):
             raise ValueError("max_concurrency must be a positive integer")
         if batch_key is None and self._kernel.runtime_schema_version:
             import hashlib
@@ -407,9 +359,7 @@ class OrchestrationRuntime:
                     failure_kind="operator",
                     reason=str(exc),
                     artifacts=artifacts,
-                    metadata=dict(
-                        call_schema_version=1, step_id=key, role=operator.role or operator.stage
-                    ),
+                    metadata=dict(call_schema_version=1, step_id=key, role=operator.role or operator.stage),
                 )
             return CallResult(key, error=exc)
         else:
@@ -449,9 +399,7 @@ class OrchestrationRuntime:
     def started(self, attempt):
         return self._kernel.archive.get(f"{attempt}:start") is not None
 
-    def start(
-        self, attempt, *, parent=None, evolution_round=None, control=False, round_number=None
-    ):
+    def start(self, attempt, *, parent=None, evolution_round=None, control=False, round_number=None):
         fields = {}
         if evolution_round is not None or control:
             fields["metadata"] = dict(evolution_round=evolution_round, control=control)
@@ -462,8 +410,7 @@ class OrchestrationRuntime:
         if parent is not None:
             self.snapshot(parent)
             fields["parent"] = self._kernel.snapshot_reference(parent)
-        self._kernel.journal.event(
-            f"{attempt}:start", "attempt_started", attempt_id=attempt, **fields)
+        self._kernel.journal.event(f"{attempt}:start", "attempt_started", attempt_id=attempt, **fields)
 
     def parent(self, attempt):
         started = self._kernel.archive.get(f"{attempt}:start")
@@ -518,9 +465,7 @@ class OrchestrationRuntime:
             config["forbidden_practice_seeds"] = json.dumps(heldout_seeds)
         return OperatorContext(
             call_id=attempt,
-            config=dict(
-                config, run_id=kernel.archive.run_id, seed=seed, step=int(attempt.split("-")[1])
-            ),
+            config=dict(config, run_id=kernel.archive.run_id, seed=seed, step=int(attempt.split("-")[1])),
         )
 
     def versions(self, ids):
@@ -542,11 +487,7 @@ class OrchestrationRuntime:
             parent=parent,
             ctx=ctx,
             cached=decode(saved["value"]),
-            tasks=tuple(
-                TrainTask(t.task_id, json.dumps(t.public_input))
-                for t in kernel.tasks
-                if t.split == "train"
-            ),
+            tasks=tuple(TrainTask(t.task_id, json.dumps(t.public_input)) for t in kernel.tasks if t.split == "train"),
         )
 
     def record_candidate(self, attempt, parent, mutation, report):
@@ -611,9 +552,7 @@ class OrchestrationRuntime:
         metric = self.config["primary_metric"]
         score = report["metrics"].get(metric)
         if not report["complete"] or type(score) not in (int, float) or not math.isfinite(score):
-            raise InvalidEvaluationResult(
-                "Train selection requires a complete finite primary metric"
-            )
+            raise InvalidEvaluationResult("Train selection requires a complete finite primary metric")
         return score
 
     def record_train_candidate(self, attempt, parent, candidate, report, baseline):
@@ -624,10 +563,7 @@ class OrchestrationRuntime:
         if identity is None or guard is None or not decode(guard["value"]).accepted:
             raise InvalidOperatorOutput("Train candidate requires a recorded passing Filter")
         checked = decode(identity["input"])
-        if (
-            checked["mutation"]["snapshot_id"] != candidate
-            or checked["parent"] != parent
-        ):
+        if checked["mutation"]["snapshot_id"] != candidate or checked["parent"] != parent:
             raise InvalidEvaluationResult("Train evaluation differs from the screened candidate")
         if (
             self.parent(attempt) != parent
@@ -636,8 +572,12 @@ class OrchestrationRuntime:
         ):
             raise InvalidEvaluationResult("Train evaluation differs from the screened candidate")
         self._kernel.record_terminal(
-            attempt, "evaluated", "Complete comparable Train evaluation",
-            parent=parent, candidate=candidate, evaluation_refs=self.evaluation_refs([report]),
+            attempt,
+            "evaluated",
+            "Complete comparable Train evaluation",
+            parent=parent,
+            candidate=candidate,
+            evaluation_refs=self.evaluation_refs([report]),
         )
 
     def retain_update(self, attempt, parent, candidate, reason, *, reports=(), decision=None):
@@ -646,11 +586,7 @@ class OrchestrationRuntime:
         retention_error = "Learning update requires the recorded mutation and passing Filter"
         if mutation is None or decode(mutation["value"])["snapshot_id"] != candidate:
             raise ValueError(retention_error)
-        if (
-            guard is None
-            or not decode(guard["value"]).accepted
-            or self.snapshot(candidate).parent_id != parent
-        ):
+        if guard is None or not decode(guard["value"]).accepted or self.snapshot(candidate).parent_id != parent:
             raise ValueError(retention_error)
         guard_identity = self._kernel.journal.get(f"call:{attempt}:filter:identity")
         if guard_identity is None:
@@ -713,23 +649,34 @@ class OrchestrationRuntime:
         for report in reports:
             self.require_recorded_report(report)
         from corsi.contracts.validation import validate_gate_inputs
-        validate_gate_inputs(child_report, parent_report, candidate_id=candidate,
-                             parent_id=parent, conditions=parent_report["conditions"])
+
+        validate_gate_inputs(
+            child_report,
+            parent_report,
+            candidate_id=candidate,
+            parent_id=parent,
+            conditions=parent_report["conditions"],
+        )
         recorded = decode(identity["input"])
-        if (any(r["split"] != "val" for r in reports)
-                or _identity(recorded["parent_report"]) != _identity(parent_report)
-                or _identity(recorded["child_report"]) != _identity(child_report)):
+        if (
+            any(r["split"] != "val" for r in reports)
+            or _identity(recorded["parent_report"]) != _identity(parent_report)
+            or _identity(recorded["child_report"]) != _identity(child_report)
+        ):
             raise ValueError("Version decision evidence differs from formal Gate input")
-        if (parent_report["snapshot_id"] != parent
-                or child_report["snapshot_id"] != candidate):
+        if parent_report["snapshot_id"] != parent or child_report["snapshot_id"] != candidate:
             raise ValueError("Gate evidence does not match the selected versions")
         if evolution_round is not None and (
             self.snapshot(candidate).parent_id != parent or self.parent(attempt) != parent
         ):
             raise ValueError("Gate candidate ancestry differs from the recorded parent")
-        fields = dict(parent=parent, candidate=candidate,
-            evaluation_refs=[dict(run_id=self._kernel.archive.run_id,
-                evaluation_id=r["evaluation_id"]) for r in reports])
+        fields = dict(
+            parent=parent,
+            candidate=candidate,
+            evaluation_refs=[
+                dict(run_id=self._kernel.archive.run_id, evaluation_id=r["evaluation_id"]) for r in reports
+            ],
+        )
         if evolution_round is not None:
             fields["metadata"] = dict(evolution_round=evolution_round)
         status = ("admitted" if admission else "promoted") if accept else "rejected_gate"
@@ -742,13 +689,12 @@ class OrchestrationRuntime:
     def evolution_tree(self, *, committed_only=True):
         """Read public archive-derived ancestry for either serial or branching runs."""
         from corsi.kernel.state.candidates import CandidateTree
+
         final = self.load_record("run:finished") or {}
         train_search = "selected_evaluation" in final or self.load_record("opro:plan") is not None
         return CandidateTree(self._kernel.archive).summary(
             primary_metric=self.config["primary_metric"],
-            eligible_ids=final["versions"]
-            if "selected_evaluation" in final
-            else self.version_state()["population"],
+            eligible_ids=final["versions"] if "selected_evaluation" in final else self.version_state()["population"],
             committed_only=committed_only,
             score_split="train" if train_search else "val",
         )
@@ -776,22 +722,26 @@ class OrchestrationRuntime:
             if guard is None or not decode(guard["value"]).accepted or identity is None:
                 raise ValueError(retention_error)
             checked = decode(identity["input"])
-            if (
-                checked["parent"] != row["parent"]
-                or checked["mutation"]["snapshot_id"] != row["candidate"]
-            ):
+            if checked["parent"] != row["parent"] or checked["mutation"]["snapshot_id"] != row["candidate"]:
                 raise ValueError("Round candidate differs from its Filter input")
-            prepared.append(self.conclude_gate(attempt, row["parent"], row["candidate"],
-                row["decision"], row["reports"], accept=row["decision"].accepted,
-                admission=True, publish=False, evolution_round=round_id))
+            prepared.append(
+                self.conclude_gate(
+                    attempt,
+                    row["parent"],
+                    row["candidate"],
+                    row["decision"],
+                    row["reports"],
+                    accept=row["decision"].accepted,
+                    admission=True,
+                    publish=False,
+                    evolution_round=round_id,
+                )
+            )
             if row["decision"].accepted:
                 retained.append(row["candidate"])
         for attempt in attempts:
             start = self._kernel.archive.get(f"{attempt}:start")
-            if (
-                start is None
-                or start["event"].get("metadata", {}).get("evolution_round") != round_id
-            ):
+            if start is None or start["event"].get("metadata", {}).get("evolution_round") != round_id:
                 raise ValueError("Attempt has no matching round identity")
             if attempt not in {p["attempt"] for p in prepared}:
                 terminal = self.terminal(attempt)
@@ -801,9 +751,7 @@ class OrchestrationRuntime:
         if selected not in set(self.version_state()["population"]) | set(retained):
             raise ValueError("Selected version must belong to the retained frontier")
         for row in prepared:
-            self._kernel.record_terminal(
-                row["attempt"], row["status"], row["reason"], **row["fields"]
-            )
+            self._kernel.record_terminal(row["attempt"], row["status"], row["reason"], **row["fields"])
         result = self.record(
             key,
             dict(
@@ -966,11 +914,7 @@ class OrchestrationRuntime:
         event = self._kernel.archive.evaluation(report["evaluation_id"])
         if event is not None and event["event"].get("metadata", {}).get("invocation") == "manual":
             raise InvalidEvaluationResult("Manual evaluation is not evolution decision evidence")
-        if (
-            not records
-            or records[-1].get("kind") != "report"
-            or _identity(records[-1]["report"]) != _identity(report)
-        ):
+        if not records or records[-1].get("kind") != "report" or _identity(records[-1]["report"]) != _identity(report):
             raise InvalidEvaluationResult("Decision evidence must match a recorded evaluation")
 
     def evaluation_report(self, evaluation_id):
@@ -1000,15 +944,11 @@ class OrchestrationRuntime:
         source = self._kernel.journal.get(f"call:{call_key}:identity")
         terminal = self._kernel.journal.get(f"call:{call_key}:terminal")
         if terminal is None or terminal["status"] != "completed":
-            raise InvalidOperatorOutput(
-                f"Artifact source {call_key} is not a committed successful call"
-            )
+            raise InvalidOperatorOutput(f"Artifact source {call_key} is not a committed successful call")
         inputs = decode(source["input"])
         return dict(
             stage=source["stage"],
-            train_feedback=bool(
-                inputs.get("full_feedback") and inputs["child_report"]["split"] == "train"
-            ),
+            train_feedback=bool(inputs.get("full_feedback") and inputs["child_report"]["split"] == "train"),
             value=self.artifact(call_key, name, required=True),
         )
 
@@ -1028,9 +968,14 @@ class OrchestrationRuntime:
         if kernel.journal.get(call_key) is None:
             identity = kernel.journal.get(f"call:{call_key}:identity")
             terminal = kernel.journal.get(f"call:{call_key}:terminal")
-            if not (allow_rejected and identity is not None and identity["stage"] == "diagnose"
-                    and terminal is not None and terminal["status"] == "failed"
-                    and terminal["error"]["category"] == "InvalidOperatorOutput"):
+            if not (
+                allow_rejected
+                and identity is not None
+                and identity["stage"] == "diagnose"
+                and terminal is not None
+                and terminal["status"] == "failed"
+                and terminal["error"]["category"] == "InvalidOperatorOutput"
+            ):
                 raise InvalidOperatorOutput(f"Artifact source {call_key} has not been committed")
         record = self._artifact_record(call_key)
         for ref in record["event"]["artifacts"] if record is not None else ():
@@ -1068,10 +1013,7 @@ class OrchestrationRuntime:
         return self._kernel.finish_selected(reason, versions, selected, **fields)
 
     def finish_train_search(self, reason, evaluation_ids):
-        (
-            "Select a version using the baseline and screened Train evaluations "
-            "in submission order."
-        )
+        "Select a version using the baseline and screened Train evaluations in submission order."
         baseline = self.evaluation_report(evaluation_ids[0])
         root = self._kernel.journal.get("run")["root_id"]
         metric = self.config["primary_metric"]
@@ -1092,13 +1034,9 @@ class OrchestrationRuntime:
                 row = self._kernel.archive.evaluation(evaluation_id)
                 imported = row["event"].get("metadata", {}).get("imported_from")
                 if branch is None or not imported:
-                    raise InvalidEvaluationResult(
-                        "Final Train candidate requires recorded screening"
-                    )
+                    raise InvalidEvaluationResult("Final Train candidate requires recorded screening")
             elif event["status"] != "evaluated" or event["candidate"]["snapshot_id"] != candidate:
-                raise InvalidEvaluationResult(
-                    "Final Train evidence differs from screened candidate"
-                )
+                raise InvalidEvaluationResult("Final Train evidence differs from screened candidate")
             versions.append(candidate)
             if sign * score > sign * best_score:
                 best_score, selected, evidence = score, candidate, report
@@ -1107,10 +1045,7 @@ class OrchestrationRuntime:
         )
 
     def evaluation_refs(self, reports):
-        return [
-            dict(run_id=self._kernel.archive.run_id, evaluation_id=r["evaluation_id"])
-            for r in reports
-        ]
+        return [dict(run_id=self._kernel.archive.run_id, evaluation_id=r["evaluation_id"]) for r in reports]
 
     def record_result(self, attempt, stage, result):
         self._kernel.journal.put(f"{attempt}:{stage}", dict(value=encode(result)))
@@ -1169,9 +1104,7 @@ class OrchestrationRuntime:
             result = kernel.snapshots.create_candidate(
                 snapshot,
                 workspace,
-                validate=kernel.validate_candidate_resources
-                if kernel.validate_candidate
-                else None,
+                validate=kernel.validate_candidate_resources if kernel.validate_candidate else None,
             )
         composed = parent if result.snapshot is None else result.snapshot.snapshot_id
         if composed != parent:
@@ -1191,9 +1124,7 @@ class OrchestrationRuntime:
                 parent=parent,
                 candidate=composed,
             )
-        self.record(
-            key + ":composition", dict(snapshot_id=composed, accepted=chosen, owners=owners)
-        )
+        self.record(key + ":composition", dict(snapshot_id=composed, accepted=chosen, owners=owners))
         self.checkpoint("group:lineup-committed")
         return composed
 
@@ -1202,9 +1133,7 @@ def _is_formal_gate_identity(identity: dict | None) -> bool:
     if identity is None or identity.get("stage") != "gate":
         return False
     role = identity.get("role")
-    return role == "gate" or (
-        isinstance(role, str) and role.startswith("stage.") and role.endswith(".gate")
-    )
+    return role == "gate" or (isinstance(role, str) and role.startswith("stage.") and role.endswith(".gate"))
 
 
 class ScopedRuntime:
@@ -1242,9 +1171,7 @@ class ScopedRuntime:
         self._coevolution_handoff = dict(coevolution_handoff) if coevolution_handoff else None
         self.step_index = step_index
         self._prefix = (
-            f"s{step_index}:c{cycle_index}:{stage_id}"
-            if step_index is not None
-            else f"c{cycle_index}:{stage_id}"
+            f"s{step_index}:c{cycle_index}:{stage_id}" if step_index is not None else f"c{cycle_index}:{stage_id}"
         )
         self._attempt_tag = f"-c{cycle_index}-{stage_id}"
         self.operators = OperatorBindings(self._kernel, role_map=role_map, scope_spec=scope_spec)
@@ -1283,7 +1210,6 @@ class ScopedRuntime:
         if isinstance(limit, int):
             ceiling = min(ceiling, limit)
         yield from range(start, ceiling)
-
 
     def _qualify_attempt(self, attempt: str) -> str:
         if not isinstance(attempt, str) or not attempt.startswith("attempt-"):
@@ -1352,7 +1278,10 @@ class ScopedRuntime:
         if report is None:
             return None
         if (report["snapshot_id"], report["split"], report["complete"], report["conditions"]) != (
-            snapshot_id, "val", True, baseline["conditions"],
+            snapshot_id,
+            "val",
+            True,
+            baseline["conditions"],
         ):
             if saved is not None:
                 raise ValueError("Evaluation identity conflicts with its persisted reference")
@@ -1365,7 +1294,9 @@ class ScopedRuntime:
             return baseline
         snapshot = self._kernel.snapshot_reference(snapshot_id)
         promotions = self._kernel.archive.query(
-            kind="attempt_finished", status="promoted", snapshot=snapshot,
+            kind="attempt_finished",
+            status="promoted",
+            snapshot=snapshot,
         )
         for row in promotions:
             event = row["event"]
@@ -1376,10 +1307,8 @@ class ScopedRuntime:
 
     def evaluate(self, key, snapshot_id, split, attempt=None, task_ids=None, **options):
         q_att = self._qualify_attempt(attempt) if isinstance(attempt, str) else attempt
-        if key == "baseline" and snapshot_id == self._initial_run_root:
-            return self._base.evaluate(
-                "baseline", snapshot_id, split, attempt=q_att, task_ids=task_ids, **options
-            )
+        if key == "baseline" and self._initial_run_root is not None and snapshot_id == self._initial_run_root:
+            return self._base.evaluate("baseline", snapshot_id, split, attempt=q_att, task_ids=task_ids, **options)
         qualified = self._qualify_key(key)
         if key == "baseline" and (split, attempt, task_ids, options) == ("val", None, None, {}):
             report = self._prior_validation(qualified, snapshot_id)
@@ -1387,9 +1316,7 @@ class ScopedRuntime:
                 return report
         elif key == "baseline" and self._base.load_record(f"{qualified}-reference") is not None:
             raise ValueError("Evaluation identity conflicts with its persisted reference")
-        return self._base.evaluate(
-            qualified, snapshot_id, split, attempt=q_att, task_ids=task_ids, **options
-        )
+        return self._base.evaluate(qualified, snapshot_id, split, attempt=q_att, task_ids=task_ids, **options)
 
     def terminal(self, attempt):
         q_att = self._qualify_attempt(attempt)
@@ -1471,13 +1398,9 @@ class ScopedRuntime:
             kwargs["parent_report"] = self._prior_validation(f"{qualified}:parent-val", parent)
         return self._base.gate_reports(qualified, parent, candidate, **kwargs)
 
-    def conclude_gate(
-        self, attempt, parent, candidate, decision, reports, *, accept, admission=False
-    ):
+    def conclude_gate(self, attempt, parent, candidate, decision, reports, *, accept, admission=False):
         q_att = self._qualify_attempt(attempt)
-        res = self._base.conclude_gate(
-            q_att, parent, candidate, decision, reports, accept=accept, admission=admission
-        )
+        res = self._base.conclude_gate(q_att, parent, candidate, decision, reports, accept=accept, admission=admission)
         self._observe_terminal(q_att, ("admitted" if admission else "promoted") if accept else "rejected_gate")
         return res
 
@@ -1489,9 +1412,7 @@ class ScopedRuntime:
 
     def retain_update(self, attempt, parent, candidate, reason, *, reports=(), decision=None):
         q_att = self._qualify_attempt(attempt)
-        res = self._base.retain_update(
-            q_att, parent, candidate, reason, reports=reports, decision=decision
-        )
+        res = self._base.retain_update(q_att, parent, candidate, reason, reports=reports, decision=decision)
         self._observe_terminal(q_att, "updated")
         return res
 
@@ -1527,9 +1448,7 @@ class ScopedRuntime:
         return 0, None
 
     def view(self, snapshot_id):
-        return self._kernel.snapshots.view(
-            self._base.snapshot(snapshot_id), self.operators.scope_guard
-        )
+        return self._kernel.snapshots.view(self._base.snapshot(snapshot_id), self.operators.scope_guard)
 
     def select_handoff_version(self, versions: list[str]) -> str:
         if not versions:

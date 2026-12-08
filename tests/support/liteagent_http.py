@@ -30,9 +30,17 @@ def provider(
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             if self.path == "/v1/document" and document_requests is not None:
                 document_requests.append((body, self.headers.get("Authorization")))
-                status, result = document_response(body) if document_response else (200, {
-                    "overall_success": True, "semanticDocument": "Retrieved page evidence",
-                })
+                status, result = (
+                    document_response(body)
+                    if document_response
+                    else (
+                        200,
+                        {
+                            "overall_success": True,
+                            "semanticDocument": "Retrieved page evidence",
+                        },
+                    )
+                )
                 payload = json.dumps(result).encode()
                 self.send_response(status)
                 self.send_header("Content-Type", "application/json")
@@ -70,9 +78,7 @@ def provider(
                             "type": "function",
                             "function": {
                                 "name": "write_file",
-                                "arguments": json.dumps(
-                                    {"path": "editable.txt", "content": "updated"}
-                                ),
+                                "arguments": json.dumps({"path": "editable.txt", "content": "updated"}),
                             },
                         }
                     ],
@@ -110,9 +116,7 @@ def provider(
                 choice = response["choices"][0]
                 delta = dict(choice["message"])
                 if "tool_calls" in delta:
-                    delta["tool_calls"] = [
-                        dict(tool, index=index) for index, tool in enumerate(delta["tool_calls"])
-                    ]
+                    delta["tool_calls"] = [dict(tool, index=index) for index, tool in enumerate(delta["tool_calls"])]
                 chunk = dict(
                     response,
                     object="chat.completion.chunk",
@@ -120,9 +124,7 @@ def provider(
                 )
                 payload = b"data: " + json.dumps(chunk).encode() + b"\n\ndata: [DONE]\n\n"
             self.send_response(200)
-            self.send_header(
-                "Content-Type", "text/event-stream" if streaming else "application/json"
-            )
+            self.send_header("Content-Type", "text/event-stream" if streaming else "application/json")
             self.send_header("Content-Length", str(len(payload)))
             self.end_headers()
             try:
@@ -131,9 +133,7 @@ def provider(
                 pass
 
     server = ThreadingHTTPServer((host, 0), Handler)
-    thread = threading.Thread(
-        target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True
-    )
+    thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
     thread.start()
     try:
         yield (

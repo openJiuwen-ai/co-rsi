@@ -84,12 +84,7 @@ def execution_config(meta):
 
 
 def md(value):
-    return (
-        html.escape(str(value), quote=False)
-        .replace("|", "\\|")
-        .replace("\r", " ")
-        .replace("\n", " ")
-    )
+    return html.escape(str(value), quote=False).replace("|", "\\|").replace("\r", " ").replace("\n", " ")
 
 
 def csv_text(columns, rows):
@@ -100,11 +95,7 @@ def csv_text(columns, rows):
         # Keep numeric cells numeric, but never execute untrusted text in Excel.
         writer.writerow(
             [
-                (
-                    "'" + v
-                    if isinstance(v, str) and v.lstrip().startswith(("=", "+", "-", "@"))
-                    else v
-                )
+                ("'" + v if isinstance(v, str) and v.lstrip().startswith(("=", "+", "-", "@")) else v)
                 for v in (row.get(c, "") for c in columns)
             ]
         )
@@ -181,10 +172,7 @@ def _final(report, config=None):
         if evaluation["split"] != "test" or evaluation.get("complete") is not True:
             continue
         complete_coverage = evaluation.get("coverage") == 1
-        if (
-            not complete_coverage
-            and evaluation.get("conditions", {}).get("require_all_attempted") is not True
-        ):
+        if not complete_coverage and evaluation.get("conditions", {}).get("require_all_attempted") is not True:
             continue
         if evaluation["snapshot_id"] == report.get("selected_version"):
             return evaluation
@@ -217,9 +205,7 @@ def _pool(root):
             + " |"
         )
     eligible = manifest.get("eligible_counts")
-    if isinstance(eligible, dict) and all(
-        type(eligible.get(r)) is int for r in ("train", "val", "test")
-    ):
+    if isinstance(eligible, dict) and all(type(eligible.get(r)) is int for r in ("train", "val", "test")):
         rows.append(
             "| 过滤后可用池 Train / Validation / Test | "
             + " / ".join(str(eligible[r]) for r in ("train", "val", "test"))
@@ -283,8 +269,7 @@ def _render(root, meta, report, error):
     columns = ["evaluation_id", "split", "complete", "valid", "planned", *metrics]
     for e in evaluations:
         failure_rows.extend(
-            dict(evaluation_id=e["evaluation_id"], split=e["split"], **f)
-            for f in e.get("failures", [])
+            dict(evaluation_id=e["evaluation_id"], split=e["split"], **f) for f in e.get("failures", [])
         )
         row = {k: e.get(k, "") for k in columns[:5]}
         if e.get("complete"):
@@ -336,17 +321,12 @@ def _render(root, meta, report, error):
         entry_name = "README.md"
         if (root / entry_name).exists():
             previous = read_regular(root, entry_name).decode("utf-8")
-            if (
-                not previous.startswith("<!-- corsi:experiment-summary:v1 -->")
-                and "> 自动生成" not in previous[:400]
-            ):
+            if not previous.startswith("<!-- corsi:experiment-summary:v1 -->") and "> 自动生成" not in previous[:400]:
                 entry_name = "EXPERIMENT.md"
-                if (root / entry_name).exists() and not read_regular(root, entry_name).decode(
-                    "utf-8"
-                ).startswith("<!-- corsi:experiment-summary:v1 -->"):
-                    raise ValueError(
-                        "Experiment summary cannot overwrite a manually maintained reading page"
-                    )
+                if (root / entry_name).exists() and not read_regular(root, entry_name).decode("utf-8").startswith(
+                    "<!-- corsi:experiment-summary:v1 -->"
+                ):
+                    raise ValueError("Experiment summary cannot overwrite a manually maintained reading page")
         publish(
             root,
             "reports/report.json",

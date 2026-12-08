@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Root-level modules are reserved for shared package infrastructure."""
 
@@ -19,7 +18,11 @@ def test_every_algorithm_has_one_recipe_and_its_own_orchestrator():
 
     algorithms = PROJECT / "library/algorithms"
     assert {path.name for path in algorithms.iterdir() if (path / "recipe.yaml").exists()} == {
-        "gepa", "ace", "ahe", "rrsi", "opro",
+        "gepa",
+        "ace",
+        "ahe",
+        "rrsi",
+        "opro",
     }
     for method in ("gepa", "ace", "ahe", "rrsi", "opro"):
         use = "population" if method == "gepa" else method

@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Validate metered native Worker responses before operator-specific parsing."""
 
@@ -14,12 +13,9 @@ def checked_response(result, *, operation=None):
     errors = [row["error"] for row in records if row.get("error")]
     if result.get("error") or errors:
         reasons = errors or [result["error"]]
-        raise InvalidOperatorOutput(
-            "Resource Worker failed: " + "; ".join(map(str, reasons))[:1000]
-        )
+        raise InvalidOperatorOutput("Resource Worker failed: " + "; ".join(map(str, reasons))[:1000])
     if any(
-        row.get("execution_completed") is False
-        or (operation == "edit" and row.get("committed") is False)
+        row.get("execution_completed") is False or (operation == "edit" and row.get("committed") is False)
         for row in records
     ):
         raise InvalidOperatorOutput("Resource Worker failed: incomplete execution record")

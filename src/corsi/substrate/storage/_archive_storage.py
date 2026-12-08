@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Durable local-file operations shared by archive records and their artifacts."""
 
@@ -13,9 +12,7 @@ from corsi.contracts.models import validate_relative_path
 
 
 def encode_json(value: object) -> bytes:
-    return json.dumps(
-        value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False
-    ).encode("utf-8")
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode("utf-8")
 
 
 def sync_directory(directory: Path) -> None:
@@ -98,9 +95,7 @@ def read_regular(root: Path, relative: str) -> bytes:
 def durable_publish(path: Path, data: bytes, *, replace: bool = False) -> None:
     temporary = None
     try:
-        with tempfile.NamedTemporaryFile(
-            dir=path.parent, prefix=".archive-", delete=False
-        ) as stream:
+        with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".archive-", delete=False) as stream:
             temporary = Path(stream.name)
             if stream.write(data) != len(data):
                 raise OSError("Incomplete temporary-file write")
@@ -149,9 +144,7 @@ def redact(value: object, secrets: tuple[str, ...] = ()) -> object:
     """Redact credential fields and caller-supplied secret values, preserving token counts."""
     if isinstance(value, dict):
         return {
-            key: "[REDACTED]"
-            if key.lower().replace("-", "_") in _SECRET_KEYS
-            else redact(item, secrets)
+            key: "[REDACTED]" if key.lower().replace("-", "_") in _SECRET_KEYS else redact(item, secrets)
             for key, item in value.items()
         }
     if isinstance(value, list):

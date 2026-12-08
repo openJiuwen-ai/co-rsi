@@ -41,52 +41,63 @@ class JiuwenSwarmSessionDriver(SessionDriver):
     capabilities = DriverCapabilities(True, False, False, True)
 
     def normalize_config(self, config):
-        defaults = dict(python_executable=sys.executable, timeout=900, max_turns=30,
-                        max_tokens=4096, preflight_timeout=60, env_names=[], tools=TOOLS, trusted_dirs=[],
-                        allow_local_execution=False, shell_type='auto', instructions=AGENT_INSTRUCTIONS)
-        required = {'source_dir', 'core_source_dir', 'api_key_env', 'base_url_env'}
+        defaults = dict(
+            python_executable=sys.executable,
+            timeout=900,
+            max_turns=30,
+            max_tokens=4096,
+            preflight_timeout=60,
+            env_names=[],
+            tools=TOOLS,
+            trusted_dirs=[],
+            allow_local_execution=False,
+            shell_type="auto",
+            instructions=AGENT_INSTRUCTIONS,
+        )
+        required = {"source_dir", "core_source_dir", "api_key_env", "base_url_env"}
         if not isinstance(config, dict) or set(config) - (required | defaults.keys()) or not required <= set(config):
-            raise ValueError('Invalid Jiuwen session driver fields')
+            raise ValueError("Invalid Jiuwen session driver fields")
         result = dict(defaults, **config)
-        if not isinstance(result['allow_local_execution'], bool) or result['shell_type'] not in ('auto', 'bash'):
-            raise ValueError('Expected explicit local execution flag and auto/bash shell')
-        for key in ('source_dir', 'core_source_dir', 'python_executable'):
+        if not isinstance(result["allow_local_execution"], bool) or result["shell_type"] not in ("auto", "bash"):
+            raise ValueError("Expected explicit local execution flag and auto/bash shell")
+        for key in ("source_dir", "core_source_dir", "python_executable"):
             value = result[key]
             if not isinstance(value, str) or not Path(value).is_absolute():
-                raise ValueError(f'{key} must be an absolute path')
+                raise ValueError(f"{key} must be an absolute path")
             result[key] = str(Path(value).absolute())
-        for key in ('timeout', 'preflight_timeout'):
+        for key in ("timeout", "preflight_timeout"):
             value = result[key]
             if type(value) not in (int, float) or not math.isfinite(value) or value <= 0:
-                raise ValueError(f'{key} must be a finite positive duration')
-        for key in ('max_turns', 'max_tokens'):
+                raise ValueError(f"{key} must be a finite positive duration")
+        for key in ("max_turns", "max_tokens"):
             if result[key] is None:
                 continue
             if type(result[key]) is not int or result[key] < 1:
-                raise ValueError(f'{key} must be a positive integer')
-        if result['max_turns'] is not None and result['max_turns'] > 1000:
-            raise ValueError('max_turns must be at most 1000, matching the pinned Process CLI schema')
-        if not isinstance(result['instructions'], str) or not result['instructions'].strip():
-            raise ValueError('Session instructions must be non-empty')
-        tools = result['tools']
+                raise ValueError(f"{key} must be a positive integer")
+        if result["max_turns"] is not None and result["max_turns"] > 1000:
+            raise ValueError("max_turns must be at most 1000, matching the pinned Process CLI schema")
+        if not isinstance(result["instructions"], str) or not result["instructions"].strip():
+            raise ValueError("Session instructions must be non-empty")
+        tools = result["tools"]
         if (
             not isinstance(tools, list)
-            or any(tool not in (*TOOLS, 'bash') for tool in tools)
+            or any(tool not in (*TOOLS, "bash") for tool in tools)
             or len(set(tools)) != len(tools)
         ):
-            raise ValueError('Session tools must be explicit native file tools or bash')
-        if not isinstance(result['trusted_dirs'], list) or any(
-            not isinstance(path, str) or not Path(path).is_absolute() for path in result['trusted_dirs']):
-            raise ValueError('Native trusted_dirs must be absolute paths')
-        for key in ('api_key_env', 'base_url_env'):
+            raise ValueError("Session tools must be explicit native file tools or bash")
+        if not isinstance(result["trusted_dirs"], list) or any(
+            not isinstance(path, str) or not Path(path).is_absolute() for path in result["trusted_dirs"]
+        ):
+            raise ValueError("Native trusted_dirs must be absolute paths")
+        for key in ("api_key_env", "base_url_env"):
             if not isinstance(result[key], str) or not result[key].isidentifier():
-                raise ValueError(f'{key} accepts an environment variable name, not a value')
-        names = result['env_names']
+                raise ValueError(f"{key} accepts an environment variable name, not a value")
+        names = result["env_names"]
         if not isinstance(names, list) or any(not isinstance(name, str) or not name.isidentifier() for name in names):
-            raise ValueError('env_names accepts environment variable names only')
-        result['env_names'] = sorted(set(names + [result['api_key_env'], result['base_url_env']]))
-        if 'instructions' not in config:
-            result.pop('instructions')  # Preserve existing default session bindings.
+            raise ValueError("env_names accepts environment variable names only")
+        result["env_names"] = sorted(set(names + [result["api_key_env"], result["base_url_env"]]))
+        if "instructions" not in config:
+            result.pop("instructions")  # Preserve existing default session bindings.
         return result
 
     def implementation_files(self):
@@ -100,23 +111,15 @@ class JiuwenSwarmSessionDriver(SessionDriver):
 
     def run_turn(self, turn, workspace, prompt_file, state_dir):
         self.capabilities.validate_policy(turn.get("history_policy", "best_effort"))
-        return asyncio.run(
-            _run_turn(
-                self.normalize_config(turn["driver"]), turn, workspace, prompt_file, state_dir
-            )
-        )
-
+        return asyncio.run(_run_turn(self.normalize_config(turn["driver"]), turn, workspace, prompt_file, state_dir))
 
     async def arun_turn(self, turn, workspace, prompt_file, state_dir):
-        self.capabilities.validate_policy(turn.get('history_policy', 'best_effort'))
-        return await _run_turn(self.normalize_config(turn['driver']), turn, workspace, prompt_file, state_dir)
+        self.capabilities.validate_policy(turn.get("history_policy", "best_effort"))
+        return await _run_turn(self.normalize_config(turn["driver"]), turn, workspace, prompt_file, state_dir)
 
 
 def _receipt(turn, **values):
-    identity = {
-        key: turn[key]
-        for key in ("schema", "scope_id", "binding", "backend", "attempt_id", "sequence")
-    }
+    identity = {key: turn[key] for key in ("schema", "scope_id", "binding", "backend", "attempt_id", "sequence")}
     write_json(Path(turn["receipt_path"]), dict(identity, **values))
 
 
@@ -147,9 +150,7 @@ def _config(source, cfg):
                     "timeout": cfg["timeout"],
                     "verify_ssl": True,
                 },
-                "model_config_obj": {}
-                if cfg["max_tokens"] is None
-                else {"max_tokens": cfg["max_tokens"]},
+                "model_config_obj": {} if cfg["max_tokens"] is None else {"max_tokens": cfg["max_tokens"]},
             }
         ]
     }
@@ -181,8 +182,13 @@ def _session_from_query(stdout, code, request_id):
         raise ValueError("Expected one native session query result")
     row = load_json_strict(lines[0])
     expected = dict(
-        schema_version="0.1", type="query_result", sequence=0, request_id=request_id,
-        operation="session.get", status="completed", exit_code=0,
+        schema_version="0.1",
+        type="query_result",
+        sequence=0,
+        request_id=request_id,
+        operation="session.get",
+        status="completed",
+        exit_code=0,
     )
     if not isinstance(row, dict) or code != 0:
         raise ValueError("Native session query failed or had inconsistent identity")
@@ -344,9 +350,7 @@ async def _run_turn(cfg, turn, workspace, prompt_file, state_dir):
                 # Bound and redact before the shared AgenticMutator archives sidecar files.
                 for name, content in (("stdout", run.stdout), ("stderr", run.stderr)):
                     text = redact_text(content.decode("utf-8", "replace"), secrets)
-                    (state_dir / f"jiuwen-{len(lifecycles)}-{kind}-{name}.txt").write_text(
-                        text, encoding="utf-8"
-                    )
+                    (state_dir / f"jiuwen-{len(lifecycles)}-{kind}-{name}.txt").write_text(text, encoding="utf-8")
 
         async def query(sid):
             request_id = uuid.uuid4().hex
@@ -397,7 +401,7 @@ async def _run_turn(cfg, turn, workspace, prompt_file, state_dir):
         if cfg["shell_type"] == "bash":
             agent_instructions += (
                 ' Set shell_type="bash" explicitly on every bash tool call; '
-                'use the native tool parameter, never the auto shell.'
+                "use the native tool parameter, never the auto shell."
             )
         request = dict(
             schema_version="0.1",
@@ -478,14 +482,13 @@ async def _run_turn(cfg, turn, workspace, prompt_file, state_dir):
                 source="jiuwenswarm.process_cli",
             ),
         )
-        return dict(status="completed", native_session_id=sid, resumed=bool(previous),
-                    answer=upstream.final_answer(_records))
+        return dict(
+            status="completed", native_session_id=sid, resumed=bool(previous), answer=upstream.final_answer(_records)
+        )
     except BaseException as error:
         # A synchronous first-turn failure is recoverable only after our local
         # initialization was removed. Never discard an existing/uncertain session.
-        safe_to_resume = (
-            not dispatched and not previous and _discard_unstarted_native(native, claimed_native)
-        )
+        safe_to_resume = not dispatched and not previous and _discard_unstarted_native(native, claimed_native)
         _receipt(
             turn,
             status="failed",

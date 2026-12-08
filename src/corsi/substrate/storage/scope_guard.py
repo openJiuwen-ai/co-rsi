@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Immutable path permissions, complete violation reports and diagnostics (S_03)."""
 
@@ -81,14 +80,11 @@ class ScopeGuard:
             for pattern in patterns:
                 regex = _compile(pattern)
                 compiled[pattern] = regex
-            rules.extend(
-                (RuleMatch(access, pattern), compiled[pattern]) for pattern in sorted(compiled)
-            )
+            rules.extend((RuleMatch(access, pattern), compiled[pattern]) for pattern in sorted(compiled))
         object.__setattr__(self, "_rules", tuple(rules))
         if not rules:
             warnings.warn(
-                "All Scope rules are empty: all paths are invisible and unmodifiable; "
-                "operator views are empty.",
+                "All Scope rules are empty: all paths are invisible and unmodifiable; operator views are empty.",
                 ScopeWarning,
                 stacklevel=2,
             )
@@ -103,11 +99,7 @@ class ScopeGuard:
 
     def visible_paths(self, paths: Iterable[str], *, warn: bool = True) -> tuple[str, ...]:
         paths = tuple(paths)
-        visible = tuple(
-            path
-            for path in paths
-            if self.resolve(path) in (FileAccess.EDITABLE, FileAccess.READONLY)
-        )
+        visible = tuple(path for path in paths if self.resolve(path) in (FileAccess.EDITABLE, FileAccess.READONLY))
         if not warn or not self._rules:
             return visible
         if paths and not visible:
@@ -215,17 +207,12 @@ def narrow_scope_spec(
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", ScopeWarning)
         root_guard = ScopeGuard(root_scope)
-        stage_edit_guard = ScopeGuard(
-            ScopeSpec(editable_globs=stage_editable, no_access_globs=merged_no_access)
-        )
+        stage_edit_guard = ScopeGuard(ScopeSpec(editable_globs=stage_editable, no_access_globs=merged_no_access))
 
     # For overlapping wildcards (e.g. root 'prompts/**' narrowed to 'prompts/system.md'),
     # keep sibling existing files (e.g. 'prompts/extract.md') visible as readonly.
     for path in snapshot_paths:
-        if (
-            root_guard.resolve(path) == FileAccess.EDITABLE
-            and stage_edit_guard.resolve(path) != FileAccess.EDITABLE
-        ):
+        if root_guard.resolve(path) == FileAccess.EDITABLE and stage_edit_guard.resolve(path) != FileAccess.EDITABLE:
             merged_readonly.add(path)
 
     # Never place an explicitly editable stage rule into readonly_globs.
@@ -236,4 +223,3 @@ def narrow_scope_spec(
         readonly_globs=tuple(sorted(merged_readonly)),
         no_access_globs=merged_no_access,
     )
-

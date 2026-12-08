@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Shared test components for task container."""
 
@@ -44,7 +43,5 @@ def assert_clean():
 def assert_removed(engine, resources):
     for role, name in resources.items():
         with pytest.raises(DockerError) as error:
-            engine.json(
-                "GET", f"/networks/{name}" if role == "network" else f"/containers/{name}/json"
-            )
+            engine.json("GET", f"/networks/{name}" if role == "network" else f"/containers/{name}/json")
         assert error.value.status == 404

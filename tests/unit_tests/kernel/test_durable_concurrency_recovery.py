@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Frozen plans, full call terminals and real bounded executions."""
 
@@ -49,9 +48,10 @@ def test_saved_stage_and_completed_terminal_reuse_one_execution(tmp_path):
     def unexpected_completion(*args):
         pytest.fail("A saved terminal must bypass postprocessing")
 
-    assert OrchestrationRuntime(completed).call(
-        select_operator(unexpected_completion), stage_input=item, key="call"
-    ) == value
+    assert (
+        OrchestrationRuntime(completed).call(select_operator(unexpected_completion), stage_input=item, key="call")
+        == value
+    )
     assert (tmp_path / "ops.log").read_text().splitlines() == ["select"]
 
 
@@ -71,9 +71,7 @@ def test_process_crash_recovers_partial_batch_without_reexecuting_saved_calls(tm
         timeout=15,
     )
     assert process.returncode == 79, process.stderr
-    kernel, root = make_kernel(
-        tmp_path, concurrency=dict(max_operator_calls=3, max_active_workers=3)
-    )
+    kernel, root = make_kernel(tmp_path, concurrency=dict(max_operator_calls=3, max_active_workers=3))
     kernel.operators["select"] = dict(
         module="tests.unit_tests.kernel.concurrency_controls", name="CrashSelect", retry_safe=True
     )

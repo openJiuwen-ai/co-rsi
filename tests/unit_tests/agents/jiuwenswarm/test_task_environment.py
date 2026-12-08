@@ -44,16 +44,26 @@ def test_container_entry_projects_only_native_model_fields_and_fixed_environment
 
         def run_task(self, source, question, working, ctx):
             observed.update(
-                question=question, ctx=ctx, source=(source / "prompts/system.md").read_bytes(),
-                working=working, source_dir=source
+                question=question,
+                ctx=ctx,
+                source=(source / "prompts/system.md").read_bytes(),
+                working=working,
+                source_dir=source,
             )
             return "42", [], UsageStats(), None
 
     monkeypatch.setattr(entry, "checked_environment", environment)
     prepare = task_entry.prepare_task
-    monkeypatch.setattr(task_entry, "prepare_task", lambda payload, **kwargs: prepare(
-        payload, **kwargs, task_root=tmp_path / "work", temporary_root=tmp_path,
-    ))
+    monkeypatch.setattr(
+        task_entry,
+        "prepare_task",
+        lambda payload, **kwargs: prepare(
+            payload,
+            **kwargs,
+            task_root=tmp_path / "work",
+            temporary_root=tmp_path,
+        ),
+    )
     monkeypatch.setattr(native, "JiuwenSwarmAdapter", Adapter)
     task = dict(
         task_payload(),
@@ -84,10 +94,7 @@ def test_container_entry_projects_only_native_model_fields_and_fixed_environment
     assert observed["source"] == (candidate / "prompts/system.md").read_bytes()
     assert result["output"] == "42" and result["error"] is None
     assert set(observed["config"]) == {"api_key", "base_url", "model_name", "max_tokens"}
-    assert (
-        observed["options"]["source_dir"] == metadata["source_dir"]
-        and observed["options"]["allowed_tools"] == ()
-    )
+    assert observed["options"]["source_dir"] == metadata["source_dir"] and observed["options"]["allowed_tools"] == ()
     assert observed["options"]["python_executable"] == metadata["python_executable"]
     assert observed["ctx"]["deadline"] == observed["deadline"] == deadline
 

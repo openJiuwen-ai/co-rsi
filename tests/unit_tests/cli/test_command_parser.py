@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """CLI command grammar and diagnostics through the public main function."""
 
@@ -108,10 +107,7 @@ def test_retired_cli_entries_are_absent_from_help_and_rejected(tmp_path, capsys)
         assert main([name, "--help"]) == 2
     for name in ("run", "report"):
         assert main([name, "--run-dir", str(tmp_path)]) == 2
-    assert (
-        main(["prepare", "--config", "demo.yaml", "--resume", "--output", str(tmp_path)])
-        == 2
-    )
+    assert main(["prepare", "--config", "demo.yaml", "--resume", "--output", str(tmp_path)]) == 2
 
 
 def test_argument_failure_remains_json(capsys):
@@ -120,9 +116,7 @@ def test_argument_failure_remains_json(capsys):
     assert result["checks"][0]["status"] == "fail" and result["exit_code"] == 2
 
 
-def test_cli_does_not_replace_new_configuration_error_with_historical_http_error(
-    tmp_path, monkeypatch, capsys
-):
+def test_cli_does_not_replace_new_configuration_error_with_historical_http_error(tmp_path, monkeypatch, capsys):
     from corsi import cli
 
     def invalid(args, cancelled):
@@ -148,9 +142,6 @@ def test_argument_errors_are_redacted_before_preparation(tmp_path, monkeypatch):
     assert "[redacted]" in error.stderr
     assert not directory.exists()
     assert (
-        command(
-            "prepare", "--recipe", tmp_path / "missing.yaml", "--output", tmp_path / "missing-run"
-        ).returncode
-        == 2
+        command("prepare", "--recipe", tmp_path / "missing.yaml", "--output", tmp_path / "missing-run").returncode == 2
     )
     assert not (tmp_path / "missing-run").exists()

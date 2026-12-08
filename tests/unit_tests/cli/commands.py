@@ -20,13 +20,8 @@ def command(*args, entry="inprocess"):
         with redirect_stdout(out), redirect_stderr(err):
             code = main(argv)
         return subprocess.CompletedProcess(argv, code, out.getvalue(), err.getvalue())
-    prefix = (
-        [sys.executable, "-m", "corsi"]
-        if entry == "module"
-        else [str(Path(sys.executable).parent / "corsi")]
-    )
+    prefix = [sys.executable, "-m", "corsi"] if entry == "module" else [str(Path(sys.executable).parent / "corsi")]
     return subprocess.run(prefix + argv, cwd=PROJECT, capture_output=True, text=True, timeout=30)
-
 
 
 def checked(*args, code=0, **kwargs):
@@ -35,8 +30,5 @@ def checked(*args, code=0, **kwargs):
     return json.loads(result.stdout) if result.stdout.strip() else None
 
 
-
 def contents(directory):
-    return {
-        str(p.relative_to(directory)): p.read_bytes() for p in directory.rglob("*") if p.is_file()
-    }
+    return {str(p.relative_to(directory)): p.read_bytes() for p in directory.rglob("*") if p.is_file()}

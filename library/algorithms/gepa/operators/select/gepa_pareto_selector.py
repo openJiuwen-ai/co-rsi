@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Per-task specialist selection, using the GEPA task frontier."""
 
@@ -36,11 +35,7 @@ class GEPAParetoSelector(SelectOperator):
         while True:
             remaining = (i for i in order if i in active)
             removable = next(
-                (
-                    i
-                    for i in remaining
-                    if all((owners & active) - {i} for owners in front.values() if i in owners)
-                ),
+                (i for i in remaining if all((owners & active) - {i} for owners in front.values() if i in owners)),
                 None,
             )
             if removable is None:

@@ -13,9 +13,8 @@ import yaml
 from corsi.kernel.assembly import create_run, resume_run
 from corsi.kernel.recipe import load_recipe
 from corsi.substrate.metering.llm_meter import UsageRecorder
-from corsi.substrate.reporting import read_report
-from tests.unit_tests.agents.smoke_recipe import prepare
 from tests.support.liteagent_http import provider
+from tests.unit_tests.agents.smoke_recipe import prepare
 
 
 @pytest.mark.usefixtures("local_component_checks")
@@ -25,10 +24,7 @@ def test_promotion_and_rejection_keep_test_out_of_worker(tmp_path, monkeypatch):
     config["loop"]["max_attempts"] = 2
     validation = path.parent / "tasks/val.jsonl"
     # A single Validation task still detects both promotion and Gate leakage.
-    (gate_task,) = [
-        line for line in validation.read_text().splitlines()
-        if json.loads(line)["task_id"] == "gate_json"
-    ]
+    (gate_task,) = [line for line in validation.read_text().splitlines() if json.loads(line)["task_id"] == "gate_json"]
     validation.write_text(gate_task + "\n")
     test = path.parent / "tasks/test.jsonl"
     test.write_text(
@@ -55,9 +51,7 @@ def test_promotion_and_rejection_keep_test_out_of_worker(tmp_path, monkeypatch):
         request = requests[-1]
         messages = request["messages"]
         text = str(messages)
-        can_edit = any(
-            tool["function"]["name"] == "write_file" for tool in request.get("tools", [])
-        )
+        can_edit = any(tool["function"]["name"] == "write_file" for tool in request.get("tools", []))
         choice = response["choices"][0]
         if can_edit and not any(message["role"] == "tool" for message in messages):
             version = len(proposals) + 1
@@ -96,9 +90,7 @@ def test_promotion_and_rejection_keep_test_out_of_worker(tmp_path, monkeypatch):
                 ("1.25 times 2", "2.5"),
                 ("person's name is Lin", '{"name":"Lin"}'),
             ]
-            choice["message"]["content"] = next(
-                (answer for prompt, answer in answers if prompt in text), "wrong"
-            )
+            choice["message"]["content"] = next((answer for prompt, answer in answers if prompt in text), "wrong")
         else:
             choice["message"]["content"] = "wrong"
 
@@ -132,25 +124,25 @@ def test_promotion_and_rejection_keep_test_out_of_worker(tmp_path, monkeypatch):
             assert b"INTEGRATION_VERSION_1" in candidate.files["prompts/system.md"].content
             facts = UsageRecorder(run._kernel.archive).facts()
             assert {fact["context"]["purpose"] for fact in facts} == {
-                "target_usage", "worker_usage", "grading_usage",
+                "target_usage",
+                "worker_usage",
+                "grading_usage",
             }
-            initial_usage = [
-                fact for fact in facts if fact["context"]["attempt_id"] in (None, "attempt-0")
-            ]
+            initial_usage = [fact for fact in facts if fact["context"]["attempt_id"] in (None, "attempt-0")]
             expected_unmetered = {
                 "baseline": 1,
                 "attempt-0:train": 2,
                 "attempt-0:parent-val": 1,
                 "attempt-0:candidate-val": 1,
             }
-            assert Counter(
-                fact["context"]["evaluation_id"]
-                for fact in initial_usage if fact["metering"] == "none"
-            ) == expected_unmetered
-            assert Counter(
-                fact["context"]["evaluation_id"]
-                for fact in initial_usage if not fact["usage"]["complete"]
-            ) == expected_unmetered
+            assert (
+                Counter(fact["context"]["evaluation_id"] for fact in initial_usage if fact["metering"] == "none")
+                == expected_unmetered
+            )
+            assert (
+                Counter(fact["context"]["evaluation_id"] for fact in initial_usage if not fact["usage"]["complete"])
+                == expected_unmetered
+            )
             workers = [fact for fact in facts if fact["context"]["purpose"] == "worker_usage"]
             assert {fact["context"]["stage"] for fact in workers} == {"diagnose", "optimize"}
             assert all(fact["granularity"] == "aggregate" for fact in workers)

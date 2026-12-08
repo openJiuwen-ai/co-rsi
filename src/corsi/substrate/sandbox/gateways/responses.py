@@ -127,18 +127,14 @@ class ResponsesGateway(Gateway):
         # remains in error and in the gateway-generated failure event.
         record.update(
             error=message,
-            finish_reason=(
-                reason if isinstance(reason, str) and reason else "upstream_protocol_error"
-            ),
+            finish_reason=(reason if isinstance(reason, str) and reason else "upstream_protocol_error"),
         )
         with self.lock:
             self._protocol_error = failure
             self.audit["stopped"] = True
         # HTTP 200 is already streaming. Send an explicit *gateway* failure,
         # not the contradictory completed event that the native core accepts.
-        result = dict(
-            id=response.get("id", "corsi_gateway_failure"), status="failed", error=failure
-        )
+        result = dict(id=response.get("id", "corsi_gateway_failure"), status="failed", error=failure)
         if record["terminal_usage"]:
             result["usage"] = response["usage"]
         return 200, json.dumps(dict(type="response.failed", response=result)).encode()
@@ -165,9 +161,7 @@ class ResponsesGateway(Gateway):
                 raise asyncio.CancelledError()
             self._exchange = asyncio.get_running_loop(), asyncio.current_task()
         try:
-            extra = (
-                {"client_metadata": body["client_metadata"]} if "client_metadata" in body else {}
-            )
+            extra = {"client_metadata": body["client_metadata"]} if "client_metadata" in body else {}
             extra.update(self.config["llm"].get("extra_body") or {})
             params = {key: value for key, value in body.items() if key != "client_metadata"}
             llm, timeout = self.config["llm"], self.config["timeout"]
@@ -237,34 +231,27 @@ class ResponsesGateway(Gateway):
             if self.config.get("role"):
                 items = result.get("output")
                 valid = (
-                    valid and result.get("error") is None
-                    and result.get("incomplete_details") is None and isinstance(items, list)
-                    and all(isinstance(item, dict) and item.get("status") in (None, "completed")
-                            for item in items)
+                    valid
+                    and result.get("error") is None
+                    and result.get("incomplete_details") is None
+                    and isinstance(items, list)
+                    and all(isinstance(item, dict) and item.get("status") in (None, "completed") for item in items)
                 )
                 if not valid:
                     record["terminal_usage"] = False
             if not valid:
                 return self._protocol_failure(record, result)
         if terminal["type"] in ("response.failed", "response.incomplete"):
-            record["finish_reason"] = (result.get("incomplete_details") or {}).get(
-                "reason", terminal["type"]
-            )
+            record["finish_reason"] = (result.get("incomplete_details") or {}).get("reason", terminal["type"])
             record["error"] = "Upstream " + terminal["type"]
             # HTTP 200 means the SSE envelope was delivered, not model success.
             # Preserve the native diagnosis; the task gateway stops below.
             return 200, json.dumps(terminal).encode()
         good = terminal["type"] == "response.completed" and result.get("status") == "completed"
         record["finish_reason"] = (
-            "stop"
-            if good
-            else (result.get("incomplete_details") or {}).get("reason", terminal["type"])
+            "stop" if good else (result.get("incomplete_details") or {}).get("reason", terminal["type"])
         )
-        record["error"] = (
-            None
-            if good and record["terminal_usage"]
-            else "Incomplete response or missing provider usage"
-        )
+        record["error"] = None if good and record["terminal_usage"] else "Incomplete response or missing provider usage"
         if record["error"]:
             return 502, b'{"error":{"message":"Incomplete Responses result"}}'
         return 200, json.dumps(terminal).encode()
@@ -294,11 +281,7 @@ class ResponsesGateway(Gateway):
             "safety_identifier",
             "previous_response_id",
         }
-        if (
-            not isinstance(request, dict)
-            or set(request) - allowed
-            or not isinstance(request.get("input"), list)
-        ):
+        if not isinstance(request, dict) or set(request) - allowed or not isinstance(request.get("input"), list):
             raise ValueError("Unsupported Responses request")
         if request.get("stream") is not True:
             raise ValueError("Responses gateway requires streaming")
@@ -346,9 +329,7 @@ class ResponsesGateway(Gateway):
                 wire_api="responses",
                 stream=True,
                 max_tokens=body.get("max_output_tokens"),
-                request_sha256=hashlib.sha256(
-                    json.dumps(body, sort_keys=True).encode()
-                ).hexdigest(),
+                request_sha256=hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest(),
                 tool_count=len(body.get("tools", [])),
             ),
         )
@@ -377,9 +358,7 @@ class ResponsesGateway(Gateway):
             # Settlement classifies the still pending receipt as unknown usage.
             return 502, b'{"error":{"message":"Responses gateway stopped"}}'
         except Exception as exc:
-            record.update(
-                error="Responses transport/protocol failure", error_type=type(exc).__name__
-            )
+            record.update(error="Responses transport/protocol failure", error_type=type(exc).__name__)
             return 502, b'{"error":{"message":"Responses gateway failed"}}'
         finally:
             with self.lock:

@@ -12,8 +12,8 @@ from corsi.substrate.evaluation.evaluator import Recovery
 from corsi.substrate.metering.llm_meter import UsageMeter, UsageRecorder
 from corsi.substrate.storage.archive import Archive
 from corsi.substrate.storage.snapshot_store import FileRules, SnapshotStore
-from tests.unit_tests.substrate.solver_snapshot import solver_snapshot
 from tests.support.benchmark import evaluation_prepared
+from tests.unit_tests.substrate.solver_snapshot import solver_snapshot
 
 
 class Usage:
@@ -35,9 +35,7 @@ class OfflineModel:
             failure = AdapterError("temporary model outage", retryable=True)
             failure.usage_metadata, failure.response_model = Usage(), "offline"
             raise failure
-        return SimpleNamespace(
-            content=self.response, usage_metadata=Usage(), response_model="offline"
-        )
+        return SimpleNamespace(content=self.response, usage_metadata=Usage(), response_model="offline")
 
 
 class Target:
@@ -63,11 +61,7 @@ class Target:
 class Benchmark:
     grading_timeout = 5
     grader_id, runtime_id = "offline-grader-v1", "offline-runtime-v1"
-    metrics = {
-        "score": dict(
-            unit="fraction", direction="maximize", aggregation="mean", zero_is_failure=True
-        )
-    }
+    metrics = {"score": dict(unit="fraction", direction="maximize", aggregation="mean", zero_is_failure=True)}
     failure_scores = None
 
     @classmethod
@@ -104,12 +98,9 @@ def make_kernel(
         "gate": ("simple_hillclimb_gate", "SimpleHillclimbGate"),
     }
     operators = {
-        stage: spec(f"library.common.operators.{stage}.{module}", cls)
-        for stage, (module, cls) in classes.items()
+        stage: spec(f"library.common.operators.{stage}.{module}", cls) for stage, (module, cls) in classes.items()
     }
-    operators["optimize"]["config"] = dict(
-        objective="Return the required result while preserving behavior"
-    )
+    operators["optimize"]["config"] = dict(objective="Return the required result while preserving behavior")
     if response is None:
         response = json.dumps(
             {
@@ -140,9 +131,7 @@ def make_kernel(
             os._exit(79)
 
     tasks = tuple(
-        Task(f"{split}-{kind}", "v1", split, {})
-        for split in ("train", "val", "test")
-        for kind in ("good", "bad")
+        Task(f"{split}-{kind}", "v1", split, {}) for split in ("train", "val", "test") for kind in ("good", "bad")
     )
     kernel = Kernel(
         archive,
@@ -177,4 +166,4 @@ if __name__ == "__main__":
     import sys
 
     kernel, root = make_kernel(sys.argv[1], **json.loads(sys.argv[2]))
-    sys.stdout.write(json.dumps(kernel.run(root)) + "\n")
+    sys.stdout.write(json.dumps(kernel.run(root)) + "\n")  # noqa: TID251 -- subprocess JSON result

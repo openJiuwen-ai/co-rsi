@@ -60,7 +60,7 @@ def prepare_prefix_faithful_rollout_groups(records: list[dict]) -> list[dict]:
         var_r = sum((r - mean_r) ** 2 for r in rollout_rewards) / max(1, len(rollout_rewards))
         std_r = math.sqrt(var_r + 1e-6)
 
-        for rid, reward in zip(rollout_ids, rollout_rewards):
+        for rid, reward in zip(rollout_ids, rollout_rewards, strict=False):
             segs = rollouts[rid]
             total_comp_len = max(1, sum(len(seg["completion_token_ids"]) for seg in segs))
             advantage = (reward - mean_r) / std_r if len(rollout_ids) > 1 else reward
@@ -103,9 +103,7 @@ class VerlAgentRLTrainerAdapter(TrainerAdapter):
             ),
             ("blob_store_dir",),
         )
-        cfg["blob_store_dir"] = str(
-            (Path(base_dir) / text(cfg["blob_store_dir"], "blob_store_dir")).resolve()
-        )
+        cfg["blob_store_dir"] = str((Path(base_dir) / text(cfg["blob_store_dir"], "blob_store_dir")).resolve())
         if cfg["runner_command"] is not None:
             if not isinstance(cfg["runner_command"], list) or any(
                 not isinstance(x, str) for x in cfg["runner_command"]
@@ -194,9 +192,7 @@ class VerlAgentRLTrainerAdapter(TrainerAdapter):
             check=False,
         )
         if proc.returncode != 0:
-            raise RuntimeError(
-                f"verl agent RL runner failed (exit {proc.returncode}): {proc.stderr[-500:]}"
-            )
+            raise RuntimeError(f"verl agent RL runner failed (exit {proc.returncode}): {proc.stderr[-500:]}")
         elapsed_s = max(0.01, time.monotonic() - t0)
 
         staging = Path(tempfile.mkdtemp(prefix="verl-out-", dir=str(self.blob_store.staging_dir)))
@@ -269,6 +265,4 @@ class VerlAgentRLTrainerAdapter(TrainerAdapter):
         job_fingerprint: str,
         slice_scores_hint: dict[str, float] | None,
     ) -> TrainResult:
-        raise UnsupportedTrainingKnobError(
-            "VerlAgentRLTrainerAdapter does not implement weight-space merging"
-        )
+        raise UnsupportedTrainingKnobError("VerlAgentRLTrainerAdapter does not implement weight-space merging")

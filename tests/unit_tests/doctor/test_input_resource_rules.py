@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Input-resource and backend field checks without running a Recipe."""
 
@@ -12,9 +11,7 @@ def test_generated_exemption_exact_and_only_before_preparation(tmp_path):
     before = input_resource_checks({}, resources, generated=generated)
     assert before[0]["status"] == "skip" and not failed(before)
     assert failed(input_resource_checks({}, resources))
-    assert failed(
-        input_resource_checks({}, resources, generated=[dict(generated[0], field="other")])
-    )
+    assert failed(input_resource_checks({}, resources, generated=[dict(generated[0], field="other")]))
     (tmp_path / "future").write_text("{}")
     assert input_resource_checks({}, resources)[0]["status"] == "pass"
     assert input_resource_checks({}, resources, resume=True)[0]["status"] == "skip"
@@ -27,10 +24,7 @@ def test_directory_permissions_and_no_mutation(tmp_path, monkeypatch):
     monkeypatch.setattr(doctor.os, "access", lambda path, mode: False)
     result = input_resource_checks({}, resources)
     assert result[0]["status"] == "fail"
-    assert (
-        result[0]["evidence"]["failures"][0]["reason"]
-        == "Required input is not readable or accessible"
-    )
+    assert result[0]["evidence"]["failures"][0]["reason"] == "Required input is not readable or accessible"
     assert list(tmp_path.iterdir()) == []
 
 

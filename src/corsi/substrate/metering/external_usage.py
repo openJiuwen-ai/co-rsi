@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Validate external model usage counters."""
 
@@ -41,7 +40,8 @@ def collect_usage(calls):
         aliases = (("input_tokens", "prompt_tokens"), ("output_tokens", "completion_tokens"))
         aliases_match = all(
             _token_count(billed.get(source)) and billed.get(source) == valid.get(target)
-            for source, target in aliases if source in billed
+            for source, target in aliases
+            if source in billed
         )
         balanced = None not in (prompt, completion, total) and total == prompt + completion
         if not balanced or not aliases_match:

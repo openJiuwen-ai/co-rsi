@@ -78,9 +78,7 @@ def test_prompt_loading_and_session_isolation(native, candidate, tmp_path, monke
 
     def reply(response):
         text = json.dumps(requests[-1]["messages"])
-        marker = next(
-            (label for label in ("ALPHA", "BETA") if f"CORSI_JIUWEN_{label}" in text), None
-        )
+        marker = next((label for label in ("ALPHA", "BETA") if f"CORSI_JIUWEN_{label}" in text), None)
         response["choices"][0]["message"]["content"] = f"CORSI_JIUWEN_{marker}" if marker else "42"
 
     with provider(transform=reply) as (config, requests):
@@ -104,20 +102,14 @@ def test_prompt_loading_and_session_isolation(native, candidate, tmp_path, monke
             result = target.execute(snapshot.snapshot_id, task, timeout=120)
             output = result["output"]
             assert output["error"] is None and output["answer"].strip() == marker
-            assert (
-                output["snapshot_id"] == snapshot.snapshot_id and output["task_id"] == task.task_id
-            )
+            assert output["snapshot_id"] == snapshot.snapshot_id and output["task_id"] == task.task_id
             assert result["token_usage"]["complete"] and result["token_usage"]["call_count"] == 1
             assert any(marker in json.dumps(request["messages"]) for request in requests[before:])
             steps = output["trace"]
-            terminal = [
-                step["record"] for step in steps if step.get("record", {}).get("type") == "result"
-            ]
+            terminal = [step["record"] for step in steps if step.get("record", {}).get("type") == "result"]
             assert len(terminal) == 1
             sessions.append(terminal[0]["session_id"])
-            life = next(
-                step["lifecycle"] for step in steps if step.get("type") == "process_lifecycle"
-            )
+            life = next(step["lifecycle"] for step in steps if step.get("type") == "process_lifecycle")
             assert life["scope_closed"] and life["process_exited"] and life["cleanup_error"] is None
     assert len(requests) >= 2 and len(set(sessions)) == 2
 
@@ -147,9 +139,7 @@ def test_selected_skill_is_read_and_preserved(native, candidate, tmp_path, label
     with provider(transform=reply) as (config, requests):
         work = tmp_path / "work"
         work.mkdir()
-        output, steps, usage, error = JiuwenSwarmAdapter(config, **native).run_task(
-            candidate, "Calibrate.", work
-        )
+        output, steps, usage, error = JiuwenSwarmAdapter(config, **native).run_task(candidate, "Calibrate.", work)
     assert error is None and output.strip() == marker and not usage.usage_unknown
     assert tree(candidate) == before and len(requests) >= 2
     reads = events(steps, "chat.tool_call")
@@ -190,20 +180,13 @@ def test_worker_ask_edit_readback_and_replay(native, candidate, tmp_path):
                 ["no_access.txt", "agent.yaml", "config/**", "components.yaml"],
             ),
         ) == ["prompts/system.md"]
-        names = [
-            row["payload"]["tool_call"]["name"]
-            for row in events(worker.records[-1]["steps"], "chat.tool_call")
-        ]
+        names = [row["payload"]["tool_call"]["name"] for row in events(worker.records[-1]["steps"], "chat.tool_call")]
         assert names == ["read_file", "write_file", "read_file"]
-        assert all(
-            not row["usage"].usage_unknown and row["error"] is None for row in worker.records
-        )
+        assert all(not row["usage"].usage_unknown and row["error"] is None for row in worker.records)
         phase[0] = "replay"
         work = tmp_path / "replay"
         work.mkdir()
-        output, _, usage, error = JiuwenSwarmAdapter(config, **native).run_task(
-            candidate, "Compute 6 * 7.", work
-        )
+        output, _, usage, error = JiuwenSwarmAdapter(config, **native).run_task(candidate, "Compute 6 * 7.", work)
         assert new_prompt in json.dumps(requests[-1]["messages"])
         assert output.strip() == "42" and error is None and not usage.usage_unknown
     after = tree(candidate)
@@ -310,17 +293,12 @@ def test_fault_cleanup_and_incomplete_usage(native, candidate, tmp_path, case):
                     life, usage = audit["lifecycle"], audit["usage"]
                 else:
                     _, steps, stats, error = await asyncio.wait_for(task, 120)
-                    life = next(
-                        step["lifecycle"]
-                        for step in steps
-                        if step.get("type") == "process_lifecycle"
-                    )
+                    life = next(step["lifecycle"] for step in steps if step.get("type") == "process_lifecycle")
                     usage = asdict(stats)
                     assert error is not None
                     if case == "http_401":
                         assert any(
-                            step.get("record", {}).get("type") == "result"
-                            and step["record"].get("status") == "failed"
+                            step.get("record", {}).get("type") == "result" and step["record"].get("status") == "failed"
                             for step in steps
                         )
                 assert endpoint.seen.is_set()
@@ -348,20 +326,24 @@ def test_public_experiment_recipe_eval_and_resume(native, tmp_path, monkeypatch)
     from tests.unit_tests.run.synthetic_benchmark_plan import install_synthetic_benchmark
 
     install_synthetic_benchmark(monkeypatch)
-    base = (
-        PROJECT / "experiments/harness-method-comparison/jiuwenswarm-searchqa-component-prompt.yaml"
-    )
+    base = PROJECT / "experiments/harness-method-comparison/jiuwenswarm-searchqa-component-prompt.yaml"
     experiment = tmp_path / "experiment.yaml"
     config = yaml.safe_load(base.read_text())
-    config.update(mode="baseline", orchestrator=dict(use="evaluation", operators={}),
-                  training=None, system_prompt="Use the exact answer format"
-                  ". CORSI_EXPERIMENT_PROMPT")
+    config.update(
+        mode="baseline",
+        orchestrator=dict(use="evaluation", operators={}),
+        training=None,
+        system_prompt="Use the exact answer format. CORSI_EXPERIMENT_PROMPT",
+    )
     config.pop("evolution", None)
     config["benchmark"]["config"]["counts"] = dict(train=1, val=1, test=1)
     config["loop"]["max_attempts"] = 0
-    config["agent"] = dict(backend="jiuwenswarm", resources="text",
+    config["agent"] = dict(
+        backend="jiuwenswarm",
+        resources="text",
         environment=os.environ["CORSI_JIUWEN_ENVIRONMENT"],
-        target=dict(max_tokens=1024, max_turns=3, timeout=160, prompt_profile="qa_text_v1"))
+        target=dict(max_tokens=1024, max_turns=3, timeout=160, prompt_profile="qa_text_v1"),
+    )
     experiment.write_text(yaml.safe_dump(config))
     with provider() as (llm, requests):
         for name, key in (
@@ -381,9 +363,7 @@ def test_public_experiment_recipe_eval_and_resume(native, tmp_path, monkeypatch)
         with create_run(recipe, run_dir=run_dir) as run:
             root_id = run.root_id
             result = run.evaluate(root_id, "train", evaluation_id="resource-proof")
-        assert any(
-            "CORSI_EXPERIMENT_PROMPT" in json.dumps(request["messages"]) for request in requests
-        )
+        assert any("CORSI_EXPERIMENT_PROMPT" in json.dumps(request["messages"]) for request in requests)
         assert result["snapshot_id"] == root_id
         previous_calls = len(requests)
         with resume_run(run_dir) as run:
@@ -429,9 +409,7 @@ def test_continuous_session_starts_runtime_and_resumes_history(native, tmp_path,
             base_url_env="TEST_JIUWEN_BASE",
             timeout=90,
         )
-        manager = SessionManager(
-            scope, scope_id="native-runtime-test", binding="a" * 64, backend="jiuwenswarm"
-        )
+        manager = SessionManager(scope, scope_id="native-runtime-test", binding="a" * 64, backend="jiuwenswarm")
         for index in (1, 2):
             work, state = tmp_path / f"work-{index}", tmp_path / f"state-{index}"
             work.mkdir()
@@ -439,9 +417,7 @@ def test_continuous_session_starts_runtime_and_resumes_history(native, tmp_path,
             prompt = state / "TASK.md"
             marker = f"CORSI_CONTINUOUS_TURN_{index}"
             prompt.write_text(f"Reply with 42. Turn marker: {marker}", encoding="utf-8")
-            with manager.turn(
-                attempt_id=f"attempt-{index}", parent_snapshot=str(index) * 64
-            ) as lease:
+            with manager.turn(attempt_id=f"attempt-{index}", parent_snapshot=str(index) * 64) as lease:
                 turn = dict(
                     lease.turn,
                     directory=str(scope),

@@ -24,6 +24,5 @@ class LocalTarget(SnapshotHarness):
         return resolve(harness("liteagent").task)(llm, **options)
 
 
-
 class LocalMethodTarget(LocalTarget):
     """Use the host runner for the offline method experiment."""

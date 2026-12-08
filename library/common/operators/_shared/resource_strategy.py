@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Shared evidence selection and Worker prompting for resource evolution."""
 
@@ -27,14 +26,11 @@ def _ask(ctx, kind, value):
     name = kind + "-" + uuid.uuid4().hex
     ctx.record(name + "-input", value)
     rules = (
-        "Return only JSON selected_indices: distinct zero-based indices, at most budget. "
-        "Prioritize failure fixes."
+        "Return only JSON selected_indices: distinct zero-based indices, at most budget. Prioritize failure fixes."
         if kind == "skill-rank"
         else RULES
     )
-    result = ask_resource_worker(
-        ctx, kind + "\n" + rules + "\n" + json.dumps(value, ensure_ascii=False)
-    )
+    result = ask_resource_worker(ctx, kind + "\n" + rules + "\n" + json.dumps(value, ensure_ascii=False))
     ctx.record(name + "-response", result)
     return result["output"]
 

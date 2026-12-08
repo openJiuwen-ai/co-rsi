@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Recipe configuration, assembly and persistent execution contracts."""
 
@@ -6,13 +5,13 @@ import copy
 import os
 import subprocess
 import sys
+import time
 
 import pytest
 import yaml
 
 from corsi.kernel.recipe import RecipeError, load_recipe, normalize_recipe
 from tests.support.recipe import resolve
-import time
 from tests.support.recipe_components import Target
 
 
@@ -46,9 +45,11 @@ def test_recipe_yaml_uses_its_encoding_under_a_non_utf8_locale(recipe_config, tm
     path.write_text("# 中文配置\n" + yaml.safe_dump(recipe_config), encoding="utf-8")
     result = subprocess.run(
         [
-            sys.executable, "-X", "utf8=0", "-c",
-            "import sys; from corsi.kernel.recipe import load_recipe; "
-            "load_recipe(sys.argv[1], components=False)",
+            sys.executable,
+            "-X",
+            "utf8=0",
+            "-c",
+            "import sys; from corsi.kernel.recipe import load_recipe; load_recipe(sys.argv[1], components=False)",
             str(path),
         ],
         env=dict(os.environ, LC_ALL="C", PYTHONCOERCECLOCALE="0"),
@@ -58,9 +59,7 @@ def test_recipe_yaml_uses_its_encoding_under_a_non_utf8_locale(recipe_config, tm
     assert result.returncode == 0, result.stderr.decode("utf-8", errors="replace")
 
 
-@pytest.mark.parametrize(
-    "content", ["a: 1\na: 2", "true: x", "[]", "a: !!python/object:abc {}", "a: &x [*x]"]
-)
+@pytest.mark.parametrize("content", ["a: 1\na: 2", "true: x", "[]", "a: !!python/object:abc {}", "a: &x [*x]"])
 def test_invalid_yaml_without_side_effects(tmp_path, content):
     path = tmp_path / "recipe.yaml"
     path.write_text(content)
@@ -119,9 +118,7 @@ def test_checker_reports_timeout_at_the_bound_component(recipe_config, tmp_path)
     recipe_config["target"]["adapter"].update(module=__name__, name="SlowTarget")
     with pytest.raises(RecipeError) as raised:
         normalize_recipe(recipe_config, base_dir=tmp_path, validation_timeout=0.5)
-    assert any(
-        e["path"] == "target.adapter" and "timed out" in e["reason"] for e in raised.value.errors
-    )
+    assert any(e["path"] == "target.adapter" and "timed out" in e["reason"] for e in raised.value.errors)
 
 
 @pytest.mark.usefixtures("configuration_checks")
@@ -183,9 +180,7 @@ def test_removed_pricing_profile_is_rejected(recipe_config, tmp_path):
         resolve(recipe_config, tmp_path)
 
 
-def test_runtime_preflight_failure_stops_before_component_checks(
-    recipe_config, tmp_path, monkeypatch
-):
+def test_runtime_preflight_failure_stops_before_component_checks(recipe_config, tmp_path, monkeypatch):
     from corsi.kernel import recipe
     from corsi.kernel.execution import preflight
 
@@ -206,26 +201,20 @@ def test_runtime_preflight_failure_stops_before_component_checks(
 @pytest.mark.usefixtures("configuration_checks")
 @pytest.mark.parametrize("components", [False, True])
 @pytest.mark.parametrize("guardrail", ["resource_guard", "gepa_minibatch_guard"])
-def test_removed_probe_gate_role_is_rejected_before_preparation(
-    recipe_config, tmp_path, guardrail, components
-):
+def test_removed_probe_gate_role_is_rejected_before_preparation(recipe_config, tmp_path, guardrail, components):
     operators = recipe_config["orchestrator"]["operators"]
     operators["filter"] = dict(use=guardrail)
     operators["probe_gate"] = dict(use="simple_hillclimb_gate")
     with pytest.raises(RecipeError) as raised:
         normalize_recipe(recipe_config, base_dir=tmp_path, components=components)
-    assert raised.value.errors == [
-        dict(path="orchestrator.operators.probe_gate", reason="Unknown field")
-    ]
+    assert raised.value.errors == [dict(path="orchestrator.operators.probe_gate", reason="Unknown field")]
     assert not (tmp_path / "prepare.log").exists()
     assert not (tmp_path / "model.jsonl").exists()
 
 
 @pytest.mark.unit
 @pytest.mark.usefixtures("configuration_checks")
-@pytest.mark.parametrize(
-    "value", [dict(max_operator_calls=2, max_active_workers=3), dict(calls=2, executions=3)]
-)
+@pytest.mark.parametrize("value", [dict(max_operator_calls=2, max_active_workers=3), dict(calls=2, executions=3)])
 def test_concurrency_canonical_names_and_historical_aliases(recipe_config, tmp_path, value):
     recipe_config["loop"]["concurrency"] = value
     result = resolve(recipe_config, tmp_path)
@@ -263,19 +252,26 @@ def test_retired_batch_recipe_is_rejected(recipe_config, tmp_path):
         normalize_recipe(recipe_config, base_dir=tmp_path, frozen=True)
 
 
-@pytest.mark.parametrize("module, error", (
-    ("corsi.adapters.benchmarks.context_qa.nq", "ModuleNotFoundError"),
-    ("adapters.benchmarks.nq", "ValueError"),
-))
+@pytest.mark.parametrize(
+    "module, error",
+    (
+        ("corsi.adapters.benchmarks.context_qa.nq", "ModuleNotFoundError"),
+        ("adapters.benchmarks.nq", "ValueError"),
+    ),
+)
 def test_retired_grader_is_rejected_when_wrapped(tmp_path, module, error):
     from corsi.kernel.recipe import ComponentCheck
 
     binding = dict(
-        module="library.algorithms.ace.reflection_grading", name="ACEReflectionBenchmark",
-        config=dict(benchmark=dict(
-            module=module, name="NaturalQuestions",
-            config={"manifest": "dataset/manifest.json"},
-        )),
+        module="library.algorithms.ace.reflection_grading",
+        name="ACEReflectionBenchmark",
+        config=dict(
+            benchmark=dict(
+                module=module,
+                name="NaturalQuestions",
+                config={"manifest": "dataset/manifest.json"},
+            )
+        ),
     )
     result = ComponentCheck().check(binding, "benchmark", tmp_path)
     assert result["error"]["reason"] == f"Component check failed ({error})"

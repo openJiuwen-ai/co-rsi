@@ -10,9 +10,7 @@ from corsi.contracts.models import OperatorContext, VersionSummary
 
 def scripted_runtime(*, candidate="child", guard=True, gate=True):
     """Only script boundary results; production code owns every decision."""
-    ops = SimpleNamespace(
-        **{name: name for name in ("select", "rollout", "diagnose", "optimize", "filter", "gate")}
-    )
+    ops = SimpleNamespace(**{name: name for name in ("select", "rollout", "diagnose", "optimize", "filter", "gate")})
     results = dict(
         select=SimpleNamespace(parent_id="root"),
         rollout={"evidence": "train"},

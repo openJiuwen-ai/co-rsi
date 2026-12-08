@@ -10,8 +10,8 @@ from functools import partial
 from pathlib import Path
 from time import time
 
-from corsi.adapters.shared.task_entry import run_prepared_task
 from adapters.workers.jiuwenswarm import execute_worker
+from corsi.adapters.shared.task_entry import run_prepared_task
 from corsi.agents.jiuwenswarm import runner as native
 from corsi.substrate.json_io import load_json_strict
 from corsi.substrate.process.supervision import ProcessRun
@@ -52,10 +52,9 @@ def checked_environment(deadline):
     environment_error = "Jiuwen Task environment paths differ from its fixed image profile"
     if not isinstance(metadata, dict) or metadata.get("ready") is not True:
         raise ValueError(environment_error)
-    if (
-        metadata.get("source_dir") != str(ENVIRONMENT / "sources/jiuwenswarm")
-        or metadata.get("python_executable") != str(ENVIRONMENT / "venv/bin/python")
-    ):
+    if metadata.get("source_dir") != str(ENVIRONMENT / "sources/jiuwenswarm") or metadata.get(
+        "python_executable"
+    ) != str(ENVIRONMENT / "venv/bin/python"):
         raise ValueError(environment_error)
     return metadata
 
@@ -74,8 +73,7 @@ def preflight(payload, *, source_build=False):
     optional = {"prompt_profile", "prompt_profile_identity", "worker_operation", "runtime_identity"}
     if source_build:
         optional.add("source_artifact")
-    if not isinstance(payload,
-        dict) or not required <= payload.keys() or payload.keys() - required - optional:
+    if not isinstance(payload, dict) or not required <= payload.keys() or payload.keys() - required - optional:
         raise ValueError("Invalid Jiuwen Task payload fields")
     if payload.get("runtime_identity") is not None:
         from corsi.agents.jiuwenswarm import release_identity
@@ -84,18 +82,13 @@ def preflight(payload, *, source_build=False):
             raise ValueError("Jiuwen Task runtime identity differs from its controller")
     if source_build and ("source_artifact" not in payload or "worker_operation" in payload):
         raise ValueError("Jiuwen source Task requires an artifact and cannot provide a Worker")
-    if (source_build
-        or payload.get("worker_operation") is not None) and payload.get("runtime_identity") is None:
+    if (source_build or payload.get("worker_operation") is not None) and payload.get("runtime_identity") is None:
         raise ValueError("New Jiuwen source and Worker Tasks require a frozen runtime identity")
     if payload.get("prompt_profile") not in (None, "native", "qa_text_v1", "qa_skill_v1"):
         raise ValueError("Unsupported Jiuwen Task prompt_profile")
     if payload.get("prompt_profile") in ("qa_text_v1", "qa_skill_v1"):
-        if payload.get("prompt_profile_identity") != native.prompt_profile_identity(
-            payload["prompt_profile"]
-        ):
-            raise ValueError(
-                "Jiuwen Task image prompt profile identity differs from its controller"
-            )
+        if payload.get("prompt_profile_identity") != native.prompt_profile_identity(payload["prompt_profile"]):
+            raise ValueError("Jiuwen Task image prompt profile identity differs from its controller")
     elif payload.get("prompt_profile_identity") is not None:
         raise ValueError("Native Jiuwen Task cannot carry a text profile identity")
     expected_backend = "jiuwenswarm-source" if source_build else "jiuwenswarm"
@@ -107,17 +100,12 @@ def preflight(payload, *, source_build=False):
         if type(payload[name]) is not int or payload[name] <= 0:
             raise ValueError(name + " must be a positive integer")
     for name in ("deadline", "timeout"):
-        if (
-            type(payload[name]) not in (int, float)
-            or not math.isfinite(payload[name])
-            or payload[name] <= 0
-        ):
+        if type(payload[name]) not in (int, float) or not math.isfinite(payload[name]) or payload[name] <= 0:
             raise ValueError("Invalid Jiuwen Task " + name)
     config = payload["config"]
     fields = {"api_key", "base_url", "model_name", "max_tokens"}
     gateway_error = "Jiuwen Task must use the trusted model gateway"
-    if not isinstance(config,
-        dict) or config.keys() - fields - {"reasoning_effort"} or not fields <= config.keys():
+    if not isinstance(config, dict) or config.keys() - fields - {"reasoning_effort"} or not fields <= config.keys():
         raise ValueError(gateway_error)
     if config["api_key"] != "task-local-placeholder" or config["base_url"] != "http://model-egress:8080/v1":
         raise ValueError(gateway_error)
@@ -144,8 +132,7 @@ def execute(payload, question, source, working, private, checked, *, source_buil
         from corsi.agents.jiuwenswarm.source.task import source_runtime
 
         allowed = task_tools(source, payload.get("prompt_profile"))
-        adapter_type, runtime_options = source_runtime(payload["source_artifact"], private,
-            metadata)
+        adapter_type, runtime_options = source_runtime(payload["source_artifact"], private, metadata)
     native.load_agent_resources(source, allowed)
     adapter = adapter_type(
         native_config,
@@ -156,9 +143,7 @@ def execute(payload, question, source, working, private, checked, *, source_buil
         allowed_tools=allowed,
         prompt_profile=payload.get("prompt_profile"),
     )
-    output, steps, usage, error = adapter.run_task(
-        source, question, working, ctx={"deadline": deadline}
-    )
+    output, steps, usage, error = adapter.run_task(source, question, working, ctx={"deadline": deadline})
     if source_build:
         adapter.verify_artifact_tree()
         steps.append(dict(type="source_artifact", artifact=payload["source_artifact"]))

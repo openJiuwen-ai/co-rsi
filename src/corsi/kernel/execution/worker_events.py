@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Import Worker file transport under executor-authorized identities."""
 
@@ -27,9 +26,7 @@ def collect_worker_events(events, directory, context):
     token = hashlib.sha256(execution_id.encode()).hexdigest()
     source = ObservationStream(directory / "observability", context["run_id"])
     try:
-        progress = checked_path(
-            events.archive.directory, f"observability/imports/{token}.json", create_parents=True
-        )
+        progress = checked_path(events.archive.directory, f"observability/imports/{token}.json", create_parents=True)
         cursor = (
             ObservationCursor(
                 **json.loads(
@@ -48,13 +45,9 @@ def collect_worker_events(events, directory, context):
                 break
             for record in records:
                 if any(record.get(key) != value for key, value in context.items()):
-                    raise ValueError(
-                        f"Worker observation identity mismatch: {execution_id}: {record.get('record_id')}"
-                    )
+                    raise ValueError(f"Worker observation identity mismatch: {execution_id}: {record.get('record_id')}")
                 try:
-                    accepted = events.append_observation(
-                        dict(record, observed_at=datetime.now(UTC).isoformat())
-                    )
+                    accepted = events.append_observation(dict(record, observed_at=datetime.now(UTC).isoformat()))
                 except ValueError as exc:
                     raise ValueError(f"Worker observation rejected: {execution_id}: {exc}") from exc
                 if not accepted:

@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Tool: read the RSI evaluation platform catalog (benchmarks, operators, presets)."""
 
@@ -14,8 +13,7 @@ from openjiuwen.core.foundation.tool import Tool, ToolCard
 
 _CORE_PATH = Path(__file__).with_name("rsi_lab_core.py")
 CORE_MODULE_NAME = (
-    "rsi_lab_core_"
-    + hashlib.sha256(str(_CORE_PATH.resolve()).encode() + _CORE_PATH.read_bytes()).hexdigest()[:16]
+    "rsi_lab_core_" + hashlib.sha256(str(_CORE_PATH.resolve()).encode() + _CORE_PATH.read_bytes()).hexdigest()[:16]
 )
 
 

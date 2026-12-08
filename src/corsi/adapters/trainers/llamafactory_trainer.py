@@ -47,9 +47,7 @@ class LLaMAFactoryTrainerAdapter(TrainerAdapter):
             ),
             ("blob_store_dir",),
         )
-        cfg["blob_store_dir"] = str(
-            (Path(base_dir) / text(cfg["blob_store_dir"], "blob_store_dir")).resolve()
-        )
+        cfg["blob_store_dir"] = str((Path(base_dir) / text(cfg["blob_store_dir"], "blob_store_dir")).resolve())
         text(cfg["cli_executable"], "cli_executable")
         text(cfg["template"], "template")
         integer(cfg["save_every_steps"], "save_every_steps", 1)
@@ -102,18 +100,14 @@ class LLaMAFactoryTrainerAdapter(TrainerAdapter):
         out_dir.mkdir(parents=True, exist_ok=True)
 
         dataset_file = data_dir / "train_clean.json"
-        dataset_file.write_text(
-            json.dumps(train_records, ensure_ascii=False, indent=2), encoding="utf-8"
-        )
+        dataset_file.write_text(json.dumps(train_records, ensure_ascii=False, indent=2), encoding="utf-8")
         dataset_info = {
             "corsi_clean_train": {
                 "file_name": "train_clean.json",
                 "formatting": "sharegpt" if "messages" in train_records[0] else "alpaca",
             }
         }
-        (data_dir / "dataset_info.json").write_text(
-            json.dumps(dataset_info, indent=2), encoding="utf-8"
-        )
+        (data_dir / "dataset_info.json").write_text(json.dumps(dataset_info, indent=2), encoding="utf-8")
 
         accumulation = recipe_config.extra_knobs.get("gradient_accumulation_steps", 1)
         integer(accumulation, "gradient_accumulation_steps", 1)
@@ -154,9 +148,7 @@ class LLaMAFactoryTrainerAdapter(TrainerAdapter):
         if parent_ref.format == "peft_lora" and parent_ref.blob_sha256:
             if recipe_config.finetune_type != "lora":
                 raise ValueError("Full training from a PEFT parent requires a merged checkpoint")
-            lf_config["adapter_name_or_path"] = str(
-                self.blob_store.resolve(parent_ref.blob_sha256, verify=True)
-            )
+            lf_config["adapter_name_or_path"] = str(self.blob_store.resolve(parent_ref.blob_sha256, verify=True))
         if recipe_config.finetune_type == "lora":
             lf_config.update(
                 lora_rank=recipe_config.lora_rank,
@@ -187,9 +179,7 @@ class LLaMAFactoryTrainerAdapter(TrainerAdapter):
             check=False,
         )
         if proc.returncode != 0:
-            raise RuntimeError(
-                f"LLaMA-Factory training failed (exit {proc.returncode}): {proc.stderr[-500:]}"
-            )
+            raise RuntimeError(f"LLaMA-Factory training failed (exit {proc.returncode}): {proc.stderr[-500:]}")
         elapsed_s = max(0.01, time.monotonic() - t0)
 
         staging = Path(tempfile.mkdtemp(prefix="lf-out-", dir=str(self.blob_store.staging_dir)))

@@ -35,8 +35,7 @@ class Benchmark(GameBenchmark):
 
     @classmethod
     def cohort_seeds(cls, cohorts, overrides=None):
-        defaults = dict(train=[17], val=list(range(101, 101 + cohorts)),
-                        test=list(range(1009, 1009 + cohorts)))
+        defaults = dict(train=[17], val=list(range(101, 101 + cohorts)), test=list(range(1009, 1009 + cohorts)))
         if overrides is not None:
             if not isinstance(overrides, dict):
                 raise ValueError("seed_sets supports only train, val and test")
@@ -47,8 +46,7 @@ class Benchmark(GameBenchmark):
     def prepare(cls, config, context):
         cohorts = config.get("cohorts", 4)
         seeds = config.get("seed_sets") or cls.cohort_seeds(cohorts)
-        prepared = cls.prepare_game("werewolf", "werewolf-v2", {}, seed_sets=seeds,
-                                    shuffle_test_players=False)
+        prepared = cls.prepare_game("werewolf", "werewolf-v2", {}, seed_sets=seeds, shuffle_test_players=False)
         for task in prepared["tasks"]:
             task["public_input"]["cohort"] = 0
         prepared["conditions"]["execution"] = dict(cohorts=cohorts)
@@ -67,15 +65,20 @@ class DevelopmentBenchmark(Benchmark):
     grader_id = "werewolf-development-proxy-v1"
     metrics = {
         f"{lane['id']}.development_score": metric(
-            f"{lane['id']} development score", "Early faction survival proxy.",
-            unit="score", format="number", failure_score=0,
+            f"{lane['id']} development score",
+            "Early faction survival proxy.",
+            unit="score",
+            format="number",
+            failure_score=0,
         )
         for lane in LANES
     }
 
     def grade(self, task, result, *, timeout):
         payload = result["payload"]
-        if (task.public_input.get("evaluation_purpose") != "development"
-                or payload.get("evaluation_kind") != "development"):
+        if (
+            task.public_input.get("evaluation_purpose") != "development"
+            or payload.get("evaluation_kind") != "development"
+        ):
             raise AdapterError("Development Benchmark accepts only bounded self-tests")
         return dict(scores=payload["development_metrics"], artifacts=[])

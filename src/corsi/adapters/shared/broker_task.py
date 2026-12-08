@@ -54,9 +54,7 @@ class ExperimentClient(BrokerClient):
         if backend == "jiuwenswarm" and task.get("worker_operation") is not None:
             self.required_capabilities.add("jiuwenswarm_worker")
         if selected.wire_api == "responses":
-            self.required_capabilities.update(
-                ("responses_sse", "physical_max_calls", "responses_tool_policy")
-            )
+            self.required_capabilities.update(("responses_sse", "physical_max_calls", "responses_tool_policy"))
         if selected.wire_api == "messages":
             self.required_capabilities.add("messages_sse")
         if backend == "claude":
@@ -76,9 +74,7 @@ class ExperimentClient(BrokerClient):
         while True:
             result = super().call(operation, request)
             if operation == "create" and result.get("corsi_transport") != TRANSPORT:
-                raise SandboxError(
-                    "C transport requires the experiment Broker service; rebuild/recreate Broker"
-                )
+                raise SandboxError("C transport requires the experiment Broker service; rebuild/recreate Broker")
             if operation == "create":
                 capabilities = result.get("corsi_capabilities", [])
                 if (
@@ -86,9 +82,7 @@ class ExperimentClient(BrokerClient):
                     or any(not isinstance(value, str) for value in capabilities)
                     or not getattr(self, "required_capabilities", set()) <= set(capabilities)
                 ):
-                    raise SandboxError(
-                        "Broker lacks required Task transport capabilities; rebuild/recreate Broker"
-                    )
+                    raise SandboxError("Broker lacks required Task transport capabilities; rebuild/recreate Broker")
             if operation != "wait" or "result" in result or not hasattr(self, "wait_deadline"):
                 return result
             # Keep short HTTP polls local until Broker confirms a terminal result.
@@ -97,9 +91,7 @@ class ExperimentClient(BrokerClient):
             if getattr(self, "cancelled", lambda: False)():
                 raise SandboxError("Sandbox execution cancelled during billing settlement")
             if time.monotonic() >= self.wait_deadline:
-                raise SandboxError(
-                    "Broker billing settlement did not finish; retain execution identity"
-                )
+                raise SandboxError("Broker billing settlement did not finish; retain execution identity")
             time.sleep(0.1)
 
 
@@ -118,8 +110,15 @@ def _worker_scope_limit(limit):
 
 
 async def run_task(
-    adapter, source, question, context=None, *, worker_operation=None,
-    source_artifact=None, remaining_timeout=None, worker_scope=None,
+    adapter,
+    source,
+    question,
+    context=None,
+    *,
+    worker_operation=None,
+    source_artifact=None,
+    remaining_timeout=None,
+    worker_scope=None,
 ):
     from corsi.substrate.sandbox.workspace_paths import checked_directory
 
@@ -166,9 +165,7 @@ async def run_task(
                 raise ValueError("Sandbox resources exceed the payload limit")
             files[name] = base64.b64encode(data).decode()
     context = context or {}
-    execution_id = (
-        context.get("execution_id") or os.environ.get("CORSI_EXECUTION_ID") or uuid.uuid4().hex
-    )
+    execution_id = context.get("execution_id") or os.environ.get("CORSI_EXECUTION_ID") or uuid.uuid4().hex
     if worker_operation is not None:
         parent = os.environ.get("CORSI_WORKER_PARENT")
         input_digest = hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()
@@ -178,13 +175,9 @@ async def run_task(
         time.time() + (adapter.timeout if remaining_timeout is None else remaining_timeout),
         float(context.get("deadline", os.environ.get("CORSI_EXECUTION_DEADLINE", "inf"))),
     )
-    llm = dict(
-        adapter.llm_config, api_key="task-local-placeholder", base_url="http://model-egress:8080/v1"
-    )
+    llm = dict(adapter.llm_config, api_key="task-local-placeholder", base_url="http://model-egress:8080/v1")
     if selected.model_api:
-        llm["model_api"] = (
-            llm.get("model_api", selected.wire_api) if worker_operation else selected.wire_api
-        )
+        llm["model_api"] = llm.get("model_api", selected.wire_api) if worker_operation else selected.wire_api
     elif getattr(adapter, "gateway_reasoning_effort", None) is not None:
         llm["reasoning_effort"] = adapter.gateway_reasoning_effort
     if backend == "liteagent":
@@ -211,7 +204,8 @@ async def run_task(
         if backend != "liteagent" or worker_operation is not None:
             raise ValueError("Live JEV service requires a LiteAgent Target")
         payload["jev_service"] = dict(
-            port=context["jev_port"], token=context["jev_token"],
+            port=context["jev_port"],
+            token=context["jev_token"],
             model_id=context["jev_model_id"],
         )
     if getattr(adapter, "runtime_identity", None) is not None:
@@ -231,8 +225,7 @@ async def run_task(
             deadline=deadline,
             max_calls=adapter.max_turns if max_calls is None else max_calls,
         )
-    if backend in {"jiuwenswarm", "jiuwenswarm-source"} and getattr(adapter, "prompt_profile",
-        None) is not None:
+    if backend in {"jiuwenswarm", "jiuwenswarm-source"} and getattr(adapter, "prompt_profile", None) is not None:
         from corsi.agents.jiuwenswarm.runner import prompt_profile_identity
 
         payload["prompt_profile"] = adapter.prompt_profile
@@ -346,9 +339,7 @@ async def run_task(
     for step in value["steps"]:
         if isinstance(step, dict) and step.get("type") not in trusted_types:
             steps.append(step)
-    steps.extend(
-        dict(type="model_usage", agent_id="trusted-gateway", **r) for r in audit["records"]
-    )
+    steps.extend(dict(type="model_usage", agent_id="trusted-gateway", **r) for r in audit["records"])
     steps.append(
         dict(
             type="task_container",
@@ -362,7 +353,6 @@ async def run_task(
             resources=observed["resources"],
             removed=observed["cleanup_confirmed"],
             **(dict(parent=parent, input_digest=input_digest) if worker_operation else {}),
-
         )
     )
     steps.append(
@@ -376,9 +366,7 @@ async def run_task(
     records = audit["records"]
     recovered = bool(records) and not records[-1].get("error")
     gateway_errors = audit["violations"] + [
-        row["error"]
-        for row in records
-        if row.get("error") and not (recovered and row.get("retryable_timeout") is True)
+        row["error"] for row in records if row.get("error") and not (recovered and row.get("retryable_timeout") is True)
     ]
     errors = [value["error"]] if value.get("error") else []
     if gateway_errors:

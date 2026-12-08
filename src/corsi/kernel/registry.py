@@ -4,9 +4,7 @@
 import re
 from dataclasses import dataclass
 
-_STAGES = frozenset(
-    {"select", "rollout", "diagnose", "optimize", "filter", "gate", "experience"}
-)
+_STAGES = frozenset({"select", "rollout", "diagnose", "optimize", "filter", "gate", "experience"})
 
 
 class RegistryError(ValueError):
@@ -38,9 +36,7 @@ class OperatorRegistry:
     def __init__(self) -> None:
         self._entries: dict[tuple[str, str], OperatorEntry] = {}
 
-    def register(
-        self, stage: str, name: str, *, module: str, implementation: str, scope: str = "generic"
-    ) -> None:
+    def register(self, stage: str, name: str, *, module: str, implementation: str, scope: str = "generic") -> None:
         """Register a reference without importing or validating its implementation."""
         _check_stage(stage)
         _check_name(stage, name)
@@ -63,9 +59,7 @@ class OperatorRegistry:
         except KeyError:
             raise RegistryError(f"Unknown operator: {stage}/{name}") from None
 
-    def list(
-        self, stage: str | None = None, *, scope: str | None = None
-    ) -> tuple[OperatorEntry, ...]:
+    def list(self, stage: str | None = None, *, scope: str | None = None) -> tuple[OperatorEntry, ...]:
         """Return immutable entries sorted by stage and name, without importing code."""
         if stage is not None:
             _check_stage(stage)
@@ -220,9 +214,7 @@ def builtin_registry() -> OperatorRegistry:
     ):
         registry.register(stage, name, module=module, implementation=implementation)
     for name, cls in (("model_summary", "ModelExperience"), ("facts_only", "FactsOnlyExperience")):
-        registry.register(
-            "experience", name, module="library.common.experience.summary", implementation=cls
-        )
+        registry.register("experience", name, module="library.common.experience.summary", implementation=cls)
     for stage, name, module, implementation in (
         (
             "optimize",
@@ -358,8 +350,5 @@ def builtin_registry() -> OperatorRegistry:
             "JevHookLiveGuard",
         ),
     ):
-        registry.register(
-            stage, name, module=module, implementation=implementation
-        )
+        registry.register(stage, name, module=module, implementation=implementation)
     return registry
-

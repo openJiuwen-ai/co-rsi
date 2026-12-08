@@ -9,8 +9,8 @@ from corsi.substrate.evaluation.evaluation_records import EvaluationRecorder
 from corsi.substrate.metering.llm_meter import UsageRecorder
 from corsi.substrate.storage.archive import Archive
 from corsi.substrate.storage.snapshot_store import FileRules, SnapshotStore
-from tests.unit_tests.agents.smoke_recipe import prepare
 from tests.support.liteagent_http import provider
+from tests.unit_tests.agents.smoke_recipe import prepare
 
 
 @pytest.mark.usefixtures("local_component_checks")
@@ -29,9 +29,7 @@ def test_target_unknown_usage_never_promotes(tmp_path, monkeypatch, fault):
             ("MODEL_NAME", llm["model_name"]),
         ):
             monkeypatch.setenv(key, value)
-        with create_run(
-            load_recipe(prepare(tmp_path / "prepared")), run_dir=tmp_path / "run"
-        ) as run:
+        with create_run(load_recipe(prepare(tmp_path / "prepared")), run_dir=tmp_path / "run") as run:
             run_id = run.run_id
             with pytest.raises(RuntimeError, match="Shared evaluation facility failed"):
                 run.run()

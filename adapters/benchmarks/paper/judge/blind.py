@@ -30,12 +30,7 @@ _URL = re.compile(r"https?://[^\s)\]>]+|\b(?:www\.)?(?:github|gitlab)\.com/[^\s)
 
 
 def _is_heading(s: str) -> bool:
-    return (
-        0 < len(s) < 70
-        and len(s.split()) <= 8
-        and not s.endswith((".", ",", ";"))
-        and bool(_HEADING.match(s))
-    )
+    return 0 < len(s) < 70 and len(s.split()) <= 8 and not s.endswith((".", ",", ";")) and bool(_HEADING.match(s))
 
 
 def _drop_front_matter(text: str) -> str:

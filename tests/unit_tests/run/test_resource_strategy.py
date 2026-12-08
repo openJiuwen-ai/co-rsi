@@ -16,13 +16,10 @@ SKILL = dict(strategy="skillopt_fast", editable_components=["skill"], readonly_c
 
 def test_profiles_and_strategy_replacement_preserve_seed(tmp_path):
     configs = [
-        load_experiment(PROJECT / f"tests/fixtures/evolution/{kind}.yaml")["config"]
-        for kind in ("skill", "joint")
+        load_experiment(PROJECT / f"tests/fixtures/evolution/{kind}.yaml")["config"] for kind in ("skill", "joint")
     ]
     for config in configs:
-        scope, operators = compile_policy(
-            config, ["runtime/**", "tools/**", "agent.yaml", "components.yaml"]
-        )
+        scope, operators = compile_policy(config, ["runtime/**", "tools/**", "agent.yaml", "components.yaml"])
         assert operators["optimize"]["name"] in ("SkillFastOptimize", "BoundedPatchOptimize")
         assert "skills/**" in scope["editable"]
         assert config["agent"]["worker"]["max_turns"] == 1
@@ -32,9 +29,7 @@ def test_profiles_and_strategy_replacement_preserve_seed(tmp_path):
     right = materialize_benchmark(tmp_path / "right", profile="benchmark-evolution")
 
     def tree(root):
-        return {
-            p.relative_to(root).as_posix(): p.read_bytes() for p in root.rglob("*") if p.is_file()
-        }
+        return {p.relative_to(root).as_posix(): p.read_bytes() for p in root.rglob("*") if p.is_file()}
 
     assert tree(left) == tree(right)
     frozen = tmp_path / "frozen.yaml"
@@ -58,11 +53,7 @@ def test_profiles_and_strategy_replacement_preserve_seed(tmp_path):
 )
 def test_unsupported_or_conflicting_policy_rejected_before_execution(tmp_path, override):
     path = tmp_path / "bad.yaml"
-    path.write_text(
-        yaml.safe_dump(
-            dict(extends=str(PROJECT / "tests/fixtures/evolution/skill.yaml"), **override)
-        )
-    )
+    path.write_text(yaml.safe_dump(dict(extends=str(PROJECT / "tests/fixtures/evolution/skill.yaml"), **override)))
     with pytest.raises(ValueError):
         load_experiment(path)
 

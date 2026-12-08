@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Shared real Jiuwen Docker/Broker scene using only local model providers."""
 
@@ -21,9 +20,7 @@ from corsi.substrate.sandbox.service import handler
 def broker_address(config):
     return dict(
         config,
-        base_url=config["base_url"].replace(
-            "127.0.0.1", socket.gethostbyname(socket.gethostname())
-        ),
+        base_url=config["base_url"].replace("127.0.0.1", socket.gethostbyname(socket.gethostname())),
     )
 
 
@@ -31,9 +28,7 @@ def assert_removed(resources):
     engine = DockerAPI()
     for role, name in resources.items():
         with pytest.raises(DockerError) as error:
-            engine.json(
-                "GET", f"/networks/{name}" if role == "network" else f"/containers/{name}/json"
-            )
+            engine.json("GET", f"/networks/{name}" if role == "network" else f"/containers/{name}/json")
         if not (error.value.status == 404):
             raise AssertionError
 
@@ -67,15 +62,14 @@ def jiuwenswarm_broker(
             max_calls=max_calls,
             timeout=timeout,
         )
-        for name in (model, worker_model) if name is not None
+        for name in (model, worker_model)
+        if name is not None
     }
     broker = ExperimentBroker(state, secret, gateways, sorted({image, worker_image or image}))
     auth = tmp_path / "broker-auth"
     auth.write_text(secret)
     with ThreadingHTTPServer(("127.0.0.1", 0), handler(broker)) as server:
-        thread = threading.Thread(
-            target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True
-        )
+        thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
         thread.start()
         monkeypatch.setenv("CORSI_BROKER_URL", f"http://127.0.0.1:{server.server_port}")
         monkeypatch.setenv("CORSI_BROKER_SECRET_FILE", str(auth))

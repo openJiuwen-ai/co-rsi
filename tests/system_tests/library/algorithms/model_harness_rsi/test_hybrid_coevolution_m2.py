@@ -28,24 +28,35 @@ def _broker_options(stack, tmp_path, monkeypatch, image, llm_cfg):
     from corsi.substrate.sandbox.experiment_broker import ExperimentBroker
     from tests.support.container_resources import address
     from tests.support.sandbox_broker import SECRET, service
+
     upstream = address(llm_cfg)
-    broker = ExperimentBroker(tmp_path / "broker", SECRET, {
-        llm_cfg["model_name"]: dict(llm=upstream, max_calls=10, timeout=10),
-    }, [image])
+    broker = ExperimentBroker(
+        tmp_path / "broker",
+        SECRET,
+        {
+            llm_cfg["model_name"]: dict(llm=upstream, max_calls=10, timeout=10),
+        },
+        [image],
+    )
     monkeypatch.setenv("CORSI_BROKER_JEV_HOST", urlsplit(upstream["base_url"]).hostname)
     monkeypatch.setenv("CORSI_BROKER_URL", stack.enter_context(service(broker)))
     secret = tmp_path / "auth"
     secret.write_text(SECRET)
     monkeypatch.setenv("CORSI_BROKER_SECRET_FILE", str(secret))
     return dict(
-        container_image=image, model_only_network=True, trusted_model_gateway=True,
-        reasoning_effort="high", jev_bind_host="0.0.0.0",
+        container_image=image,
+        model_only_network=True,
+        trusted_model_gateway=True,
+        reasoning_effort="high",
+        jev_bind_host="0.0.0.0",
     )
 
 
 @pytest.mark.parametrize("transport", ["host", "broker"])
 def test_hybrid_jev_agent_target_mounts_live_jev_endpoint_into_liteagent(
-    tmp_path: Path, monkeypatch, transport,
+    tmp_path: Path,
+    monkeypatch,
+    transport,
 ):
     image = os.environ.get("CORSI_TASK_IMAGE") if transport == "broker" else None
     if transport == "broker" and not image:
@@ -91,9 +102,12 @@ def test_hybrid_jev_agent_target_mounts_live_jev_endpoint_into_liteagent(
     seed = store.capture(ws, paths)
     answers = {"MultiHop-Q1": "Paris"}
     with ExitStack() as stack:
-        llm_cfg, reqs = stack.enter_context(hybrid_liteagent_llm_server(
-            answer_map=answers, host="0.0.0.0" if image else "127.0.0.1",
-        ))
+        llm_cfg, reqs = stack.enter_context(
+            hybrid_liteagent_llm_server(
+                answer_map=answers,
+                host="0.0.0.0" if image else "127.0.0.1",
+            )
+        )
         container_options = _broker_options(stack, tmp_path, monkeypatch, image, llm_cfg)
         monkeypatch.setenv("TEST_HYBRID_API_KEY", llm_cfg["api_key"])
         monkeypatch.setenv("TEST_HYBRID_BASE_URL", llm_cfg["base_url"])
@@ -126,8 +140,11 @@ def test_hybrid_jev_agent_target_mounts_live_jev_endpoint_into_liteagent(
         assert seed_facts["status"] == "completed", seed_facts["output"].get("error")
         assert seed_facts["output"]["answer"] == "<answer>unverified_draft_guess</answer>"
         for result, expected in ((facts, cont_ref), (seed_facts, ModelRef.from_bytes(seed_ref_bytes))):
-            assert {row["record"]["model_id"] for row in result["output"]["trace"]
-                    if row.get("record", {}).get("kind") == "jev_gate_decision"} == {expected.model_id}
+            assert {
+                row["record"]["model_id"]
+                for row in result["output"]["trace"]
+                if row.get("record", {}).get("kind") == "jev_gate_decision"
+            } == {expected.model_id}
         if image:
             from tests.support.container_resources import assert_owned_removed
 
@@ -140,25 +157,35 @@ def test_hybrid_jev_agent_target_mounts_live_jev_endpoint_into_liteagent(
         # LiteAgent executed >1 LLM turns because jev_gate triggered continue on turn 1!
         assert len(reqs) >= 2
         assert any(
-            "System-1 verification gate" in str(m.get("content", ""))
-            for request in reqs for m in request["messages"]
+            "System-1 verification gate" in str(m.get("content", "")) for request in reqs for m in request["messages"]
         )
 
 
 # The three-stage host run and final audit exceed the CI default on two CPUs.
 @pytest.mark.parametrize(
-    "transport", [pytest.param("host", marks=pytest.mark.timeout(210)), "broker"],
+    "transport",
+    [pytest.param("host", marks=pytest.mark.timeout(210)), "broker"],
 )
 def test_full_offline_hybrid_coevolution_sequence_h_to_m_to_h_on_searchqa_tasks(
-    tmp_path: Path, monkeypatch, request, transport,
+    tmp_path: Path,
+    monkeypatch,
+    request,
+    transport,
 ):
     image = os.environ.get("CORSI_TASK_IMAGE") if transport == "broker" else None
     if transport == "broker" and not image:
         pytest.skip("Requires a current LiteAgent Broker Task image")
-    container_options = dict(
-        container_image=image, model_only_network=True, trusted_model_gateway=True,
-        reasoning_effort="high", jev_bind_host="0.0.0.0",
-    ) if image else {}
+    container_options = (
+        dict(
+            container_image=image,
+            model_only_network=True,
+            trusted_model_gateway=True,
+            reasoning_effort="high",
+            jev_bind_host="0.0.0.0",
+        )
+        if image
+        else {}
+    )
     recipe_path, answers = prepare_example(tmp_path, container_options=container_options)
     if transport == "host":
         request.getfixturevalue("local_component_checks")
@@ -166,13 +193,17 @@ def test_full_offline_hybrid_coevolution_sequence_h_to_m_to_h_on_searchqa_tasks(
         train = Path(recipe["evaluation"]["benchmark"]["config"]["train"])
         rows = train.read_text(encoding="utf-8").splitlines()
         # The three stages need a single-hop trace and a multi-hop trace.
-        train.write_text("".join(
-            f"{row}\n" for row in rows if json.loads(row)["task_id"] in {"train-0", "train-1"}
-        ), encoding="utf-8")
+        train.write_text(
+            "".join(f"{row}\n" for row in rows if json.loads(row)["task_id"] in {"train-0", "train-1"}),
+            encoding="utf-8",
+        )
     with ExitStack() as stack:
-        llm_cfg, _reqs = stack.enter_context(hybrid_liteagent_llm_server(
-            answer_map=answers, host="0.0.0.0" if image else "127.0.0.1",
-        ))
+        llm_cfg, _reqs = stack.enter_context(
+            hybrid_liteagent_llm_server(
+                answer_map=answers,
+                host="0.0.0.0" if image else "127.0.0.1",
+            )
+        )
         _broker_options(stack, tmp_path, monkeypatch, image, llm_cfg)
         monkeypatch.setenv("CORSI_EXAMPLE_API_KEY", llm_cfg["api_key"])
         monkeypatch.setenv("CORSI_EXAMPLE_BASE_URL", llm_cfg["base_url"])
@@ -184,18 +215,16 @@ def test_full_offline_hybrid_coevolution_sequence_h_to_m_to_h_on_searchqa_tasks(
             result = prepared.run()
             assert len(result["versions"]) == 3  # root (0.0) -> H1 (0.5) -> M1 (1.0)!
             terminals = prepared._kernel.archive.query(kind="attempt_finished")
-            outcomes = {
-                row["event"]["attempt_id"]: row["event"]["status"]
-                for row in terminals
-            }
-            parent_evaluations = [row["event"]["evaluation_refs"][0]["evaluation_id"]
-                                  for row in terminals]
+            outcomes = {row["event"]["attempt_id"]: row["event"]["status"] for row in terminals}
+            parent_evaluations = [row["event"]["evaluation_refs"][0]["evaluation_id"] for row in terminals]
             assert parent_evaluations == [
-                "baseline", *(f"{attempt}:candidate-val" for attempt in list(outcomes)[:2]),
+                "baseline",
+                *(f"{attempt}:candidate-val" for attempt in list(outcomes)[:2]),
             ]
             evaluated = prepared._kernel.archive.query(kind="evaluation_recorded", purpose="val")
             assert {row["event"]["evaluation_id"] for row in evaluated} == {
-                "baseline", *(f"{attempt}:candidate-val" for attempt in outcomes),
+                "baseline",
+                *(f"{attempt}:candidate-val" for attempt in outcomes),
             }
             assert list(outcomes.values()) == ["promoted", "promoted", "rejected_gate"]
             assert list(outcomes)[-1].endswith("-stage_harness_final")
@@ -204,12 +233,11 @@ def test_full_offline_hybrid_coevolution_sequence_h_to_m_to_h_on_searchqa_tasks(
             assert audit["complete"] is True
             assert audit["metrics"]["correct"] == pytest.approx(1.0)
             # Confirm TraceToJevDatasetBridge artifact was recorded during stage_model!
-            bridge_rec = prepared._kernel.archive.get(
-                "attempt-1-c0-stage_model:optimize:artifacts:0"
-            )
+            bridge_rec = prepared._kernel.archive.get("attempt-1-c0-stage_model:optimize:artifacts:0")
             assert bridge_rec is not None
             bridge_ref = next(
-                ref for ref in bridge_rec["event"]["artifacts"]
+                ref
+                for ref in bridge_rec["event"]["artifacts"]
                 if Path(ref["path"]).name == "optimize-trace-bridge.json"
             )
             bridge = artifact(run_dir, bridge_ref)

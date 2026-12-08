@@ -39,18 +39,15 @@ def local_plugins(home, working):
         invalid_plugin = "Codex marketplace entries require local snapshot plugins"
         if not re.fullmatch(plugin_id, plugin["name"]) or source.get("source") != "local":
             raise ValueError(invalid_plugin)
-        if not path.startswith(
-            "./plugins/"
-        ) or working / "plugins" not in directory.parents or not directory.is_dir():
+        if not path.startswith("./plugins/") or working / "plugins" not in directory.parents or not directory.is_dir():
             raise ValueError(invalid_plugin)
-        available.add(f'{plugin["name"]}@{name}')
+        available.add(f"{plugin['name']}@{name}")
     if set(enabled) - available:
         raise ValueError("Enabled Codex plugins must be declared in the snapshot marketplace")
     return enabled
 
 
-def sdk_request(private, working, prompt, llm, *, broker_owned, allow_web_search=False,
-                trust_project=False):
+def sdk_request(private, working, prompt, llm, *, broker_owned, allow_web_search=False, trust_project=False):
     """Keep environment and model controls outside candidate resources."""
     home = private / "codex"
     env = {
@@ -77,14 +74,16 @@ def sdk_request(private, working, prompt, llm, *, broker_owned, allow_web_search
         "shell_environment_policy.set.PATH": env["PATH"],
         "features.remote_plugin": False,
         "features.apps": False,
-        f"projects.{json.dumps(str(working))}"
-        f".trust_level": "trusted" if trust_project else "untrusted",
+        f"projects.{json.dumps(str(working))}.trust_level": "trusted" if trust_project else "untrusted",
     }
     if not broker_owned:
         settings["sandbox_mode"] = "read-only"
     if llm.get("reasoning_effort"):
         settings["model_reasoning_effort"] = llm["reasoning_effort"]
     return dict(
-        cwd=str(working), prompt=prompt, model=llm["model_name"], broker_owned=broker_owned,
+        cwd=str(working),
+        prompt=prompt,
+        model=llm["model_name"],
+        broker_owned=broker_owned,
         overrides=[f"{key}={json.dumps(value)}" for key, value in settings.items()],
     ), env

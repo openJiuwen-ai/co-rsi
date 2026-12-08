@@ -80,9 +80,7 @@ def target_models(root, report):
 def check_archived_root(root, report):
     from corsi.substrate.storage.snapshot_store import FileRules, SnapshotStore
 
-    store = SnapshotStore(
-        root / "run", FileRules(lambda _: True, "paired root reading"), create=False
-    )
+    store = SnapshotStore(root / "run", FileRules(lambda _: True, "paired root reading"), create=False)
     files = store.load(report["root_id"]).files
     require(
         {p: (f.content, f.executable) for p, f in files.items()} == tree(root / "input/source"),
@@ -108,8 +106,7 @@ def compare(baseline, candidate, reports):
         else:
             require(left == right, "初始资源内容或可执行权限不一致")
         require(
-            a.get("mode") == b.get("mode")
-            or (a.get("mode") == "frozen_evaluation" and b.get("mode") == "evolution"),
+            a.get("mode") == b.get("mode") or (a.get("mode") == "frozen_evaluation" and b.get("mode") == "evolution"),
             "执行流程不同；只允许零演进独立基线与完整演进配对",
         )
         require(
@@ -143,8 +140,7 @@ def compare(baseline, candidate, reports):
                 )
         model_proof = check_actual_models(model_experiments, reader=target_models)
         conditions = [
-            {key: value for key, value in final["conditions"].items() if key != "runtime"}
-            for final in finals
+            {key: value for key, value in final["conditions"].items() if key != "runtime"} for final in finals
         ]
         require(conditions[0] == conditions[1], "Final evaluation conditions differ")
         key = conditions[0]["primary_metric"]
@@ -160,11 +156,7 @@ def compare(baseline, candidate, reports):
             direction=definition["direction"],
             unit=definition["unit"],
             delta=float(delta),
-            **(
-                {"delta_percentage_points": float(delta * 100)}
-                if definition.get("format") == "percent"
-                else {}
-            ),
+            **({"delta_percentage_points": float(delta * 100)} if definition.get("format") == "percent" else {}),
             **model_proof,
             message=(
                 f"条件核验通过；主指标 {label} 差值 {format_value(delta, definition, delta=True)}"
@@ -181,15 +173,8 @@ def _link(root, path):
 
 def _entry(path):
     if (path / "EXPERIMENT.md").is_file():
-        original = (
-            read_regular(path, "README.md").decode("utf-8")
-            if (path / "README.md").is_file()
-            else ""
-        )
-        if (
-            not original.startswith("<!-- corsi:experiment-summary:v1 -->")
-            and "> 自动生成" not in original[:400]
-        ):
+        original = read_regular(path, "README.md").decode("utf-8") if (path / "README.md").is_file() else ""
+        if not original.startswith("<!-- corsi:experiment-summary:v1 -->") and "> 自动生成" not in original[:400]:
             return path / "EXPERIMENT.md"
     return path / "README.md"
 
@@ -207,28 +192,23 @@ def pair_condition(path, config, report, *, frozen=None, include_runtime=True):
         system_prompt=config.get("system_prompt"),
         seed=config["loop"].get("run_seed"),
     )
-    initial = (
-        transfer_inputs(path, config)[1]
-        if config.get("transfer_from")
-        else tree(path / "input/source")
-    )
+    initial = transfer_inputs(path, config)[1] if config.get("transfer_from") else tree(path / "input/source")
     resources = [
-        (name, hashlib.sha256(data).hexdigest(), executable)
-        for name, (data, executable) in sorted(initial.items())
+        (name, hashlib.sha256(data).hexdigest(), executable) for name, (data, executable) in sorted(initial.items())
     ]
     if frozen is None:
         frozen = benchmark_condition(path, report)
     if not include_runtime:
-        frozen = {
-            key: value for key, value in frozen.items() if key not in ("runtime", "ace_origins")
-        }
+        frozen = {key: value for key, value in frozen.items() if key not in ("runtime", "ace_origins")}
     models = sorted(target_models(path, report))
-    return hashlib.sha256(json.dumps(
-        dict(inputs=inputs, resources=resources, benchmark=frozen, models=models),
-        ensure_ascii=False,
-        sort_keys=True,
-        allow_nan=False,
-    ).encode()).hexdigest()
+    return hashlib.sha256(
+        json.dumps(
+            dict(inputs=inputs, resources=resources, benchmark=frozen, models=models),
+            ensure_ascii=False,
+            sort_keys=True,
+            allow_nan=False,
+        ).encode()
+    ).hexdigest()
 
 
 def _page(root, records, unmanaged, development):
@@ -282,9 +262,7 @@ def _page(root, records, unmanaged, development):
     lines += ["", "## 基线与演进对比", ""]
     proofs = []
     for values in groups.values():
-        baseline = [
-            p for p, c in values if c["loop"]["max_attempts"] == 0 and not c.get("transfer_from")
-        ]
+        baseline = [p for p, c in values if c["loop"]["max_attempts"] == 0 and not c.get("transfer_from")]
         for path, config in values:
             if config["loop"]["max_attempts"] == 0 and not config.get("transfer_from"):
                 continue
@@ -297,14 +275,10 @@ def _page(root, records, unmanaged, development):
                         if same_benchmark_runtime(frozen_benchmarks.get(other), current):
                             matching.append(other)
             if len(matching) != 1:
-                reason = condition_errors.get(
-                    path, "相同执行条件下的基线不唯一／缺失，未自动挑选配对"
-                )
-                lines += [
-                    f"- [{md(label)}]({_link(root, _entry(path))})：未确认可比：{md(reason)}。"
-                ]
+                reason = condition_errors.get(path, "相同执行条件下的基线不唯一／缺失，未自动挑选配对")
+                lines += [f"- [{md(label)}]({_link(root, _entry(path))})：未确认可比：{md(reason)}。"]
                 continue
-            partner, = matching
+            (partner,) = matching
             result = compare(partner, path, reports)
             proofs.append(
                 dict(
@@ -336,8 +310,7 @@ def _page(root, records, unmanaged, development):
             "",
             "## 开发材料（不属于benchmark成绩）",
             "",
-            "下面是现存测试或辅助文件，保留原位，不影响实验恢复。新的pytest报告统一写入 "
-            "`.cache/validation/`。",
+            "下面是现存测试或辅助文件，保留原位，不影响实验恢复。新的pytest报告统一写入 `.cache/validation/`。",
             "",
         ]
         for path in development:
@@ -352,8 +325,7 @@ def _page(root, records, unmanaged, development):
         "- reports/：详细表格、原始JSON及配置归属；input/run/：复现和恢复所需，勿移动。",
         "- logs/：出错时查看；测试XML不是模型答题成绩。",
         "",
-        "刷新：`corsi report --index --output "
-        "本目录`。只生成阅读页，不运行模型、评分或改写 input/run。",
+        "刷新：`corsi report --index --output 本目录`。只生成阅读页，不运行模型、评分或改写 input/run。",
         "",
     ]
     return "\n".join(lines), proofs
@@ -401,20 +373,13 @@ def catalog_index(directory):
     for cohort, members in sorted(batches.items()):
         page, _ = _page(cohort, members, [], [])
         destination = _write(cohort, page)
-        links += [
-            f"- [{md(cohort.relative_to(root).as_posix())}]({_link(root, destination)})"
-            f"：{len(members)} 个实验。"
-        ]
+        links += [f"- [{md(cohort.relative_to(root).as_posix())}]({_link(root, destination)})：{len(members)} 个实验。"]
     text, proofs = _page(root, records, unmanaged, development)
     if links:
-        text = text.replace(
-            "| 实验 |", "## 按批次查看\n\n" + "\n".join(links) + "\n\n## 全部实验\n\n| 实验 |", 1
-        )
+        text = text.replace("| 实验 |", "## 按批次查看\n\n" + "\n".join(links) + "\n\n## 全部实验\n\n| 实验 |", 1)
     if errors:
         text += (
-            "\n## 无法读取的实验\n\n"
-            + "\n".join(f"- {md(e['directory'])}：{md(e['error'])}" for e in errors)
-            + "\n"
+            "\n## 无法读取的实验\n\n" + "\n".join(f"- {md(e['directory'])}：{md(e['error'])}" for e in errors) + "\n"
         )
     destination = _write(root, text)
     return dict(
@@ -430,13 +395,9 @@ def catalog_index(directory):
 def _write(root, text):
     with owner(root, ".index.lock"):
         existing = root / "README.md"
-        manual = existing.exists() and not read_regular(root, "README.md").decode(
-            "utf-8"
-        ).startswith(BATCH_MARKER)
+        manual = existing.exists() and not read_regular(root, "README.md").decode("utf-8").startswith(BATCH_MARKER)
         filename = "EXPERIMENTS.md" if manual else "README.md"
-        if (root / filename).exists() and not read_regular(root, filename).decode(
-            "utf-8"
-        ).startswith(BATCH_MARKER):
+        if (root / filename).exists() and not read_regular(root, filename).decode("utf-8").startswith(BATCH_MARKER):
             raise ValueError("Experiment index cannot overwrite a manually maintained reading page")
         publish(root, filename, text)
     return root / filename

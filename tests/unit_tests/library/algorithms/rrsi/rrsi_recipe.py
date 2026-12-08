@@ -30,19 +30,12 @@ class Target:
         return instance
 
     def execute(self, snapshot_id, task, *, timeout):
-        store = SnapshotStore(
-            self.runtime["directory"], FileRules(lambda _: True, "rrsi-test"), create=False
-        )
+        store = SnapshotStore(self.runtime["directory"], FileRules(lambda _: True, "rrsi-test"), create=False)
         source = store.load(snapshot_id).files["prompts/system.md"].content.decode()
         score, cost = re.search(r"S=([.0-9]+);C=([0-9]+)", source).groups()
         cost = int(cost)
         with (Path(self.runtime["directory"]) / "target-calls.jsonl").open("a") as stream:
-            stream.write(
-                json.dumps(
-                    dict(snapshot=snapshot_id, task=task.task_id, repetition=task.repetition)
-                )
-                + "\n"
-            )
+            stream.write(json.dumps(dict(snapshot=snapshot_id, task=task.task_id, repetition=task.repetition)) + "\n")
         return dict(
             status="completed",
             output=dict(score=float(score), tokens=cost),
@@ -61,8 +54,7 @@ class Benchmark(PreparedBenchmark):
     failure_scores = dict(score=0, tokens=0)
     metrics = dict(
         score=dict(unit="fraction", direction="maximize", aggregation="mean"),
-        tokens=dict(unit="token", direction="minimize", aggregation="mean",
-                    source="observed_execution_tokens"),
+        tokens=dict(unit="token", direction="minimize", aggregation="mean", source="observed_execution_tokens"),
     )
 
     def grade(self, task, output, *, timeout):
@@ -129,7 +121,8 @@ class Worker:
         elif "evolution" in payload:
             if self.require_findings:
                 if not (
-                    payload["findings"] == [
+                    payload["findings"]
+                    == [
                         dict(
                             observation="Train score is below the fixture target",
                             hypothesis="Add one general verification step",
@@ -176,12 +169,9 @@ class Worker:
             )
         return dict(
             output=json.dumps(answer),
-            error="injected diagnostic error"
-            if diagnostic and self.diagnosis_fault == "error"
-            else None,
+            error="injected diagnostic error" if diagnostic and self.diagnosis_fault == "error" else None,
             agent_usage=dict(
-                complete=not self.incomplete
-                and not (diagnostic and self.diagnosis_fault == "incomplete"),
+                complete=not self.incomplete and not (diagnostic and self.diagnosis_fault == "incomplete"),
                 call_count=1,
                 usage=dict(input_tokens=3, output_tokens=2),
             ),
@@ -198,9 +188,7 @@ def recipe(tmp_path, *, attempts=4, **worker_options):
     result["scope"] = dict(editable=["prompts/system.md"], readonly=[], no_access=[])
     result["target"]["include"] = ["**"]
     result["target"]["adapter"] = dict(module=__name__, name="Target")
-    result["evaluation"]["benchmark"] = dict(
-        module=__name__, name="Benchmark", config=dict(log="prepare.log")
-    )
+    result["evaluation"]["benchmark"] = dict(module=__name__, name="Benchmark", config=dict(log="prepare.log"))
     result["evaluation"].update(primary_metric="score", repetitions=1)
     result["worker"] = dict(
         client=dict(module=__name__, name="Worker", config=worker_options),

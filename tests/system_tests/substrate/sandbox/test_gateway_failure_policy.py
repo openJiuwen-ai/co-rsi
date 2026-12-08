@@ -14,7 +14,6 @@ from corsi.adapters.targets.harness.agent import AgentTarget
 from corsi.agents.codex import materialize_benchmark as materialize_codex
 from corsi.agents.codex.runner import CodexAdapter
 from corsi.agents.liteagent import materialize_benchmark as materialize_liteagent
-from corsi.agents.liteagent.runner import LiteAgentAdapter
 from corsi.contracts.benchmark import Task
 from corsi.substrate.evaluation.evaluation_records import EvaluationRecorder
 from corsi.substrate.evaluation.evaluator import Evaluator
@@ -105,9 +104,7 @@ def test_codex_gateway_failure_agrees_with_broker_settlement(tmp_path, monkeypat
                 else events(expected_answer)
             )
             self.send_response(status)
-            self.send_header(
-                "Content-Type", "application/json" if status == 502 else "text/event-stream"
-            )
+            self.send_header("Content-Type", "application/json" if status == 502 else "text/event-stream")
             self.send_header("Content-Length", str(len(raw)))
             self.end_headers()
             self.wfile.write(raw)
@@ -167,8 +164,7 @@ def test_codex_gateway_failure_agrees_with_broker_settlement(tmp_path, monkeypat
         assert native["output"] == answer == expected_answer and native["error"] is error is None
         assert not gateway.audit["violations"]
         assert any(
-            s.get("record", {}).get("type") == "codex.completed"
-            and s["record"].get("status") == "completed"
+            s.get("record", {}).get("type") == "codex.completed" and s["record"].get("status") == "completed"
             for s in native["steps"]
         )
         assert records[0]["error"] is None and records[0]["terminal_type"] == "response.completed"
@@ -215,36 +211,64 @@ def test_liteagent_timeout_retries_inside_logical_step(tmp_path, monkeypatch, ex
         ):
             monkeypatch.setenv(key, value)
         target = AgentTarget(
-            tmp_path, "run",
-            dict(backend="liteagent", model_api="chat_completions", max_turns=2,
-                 timeout=20, llm_max_retries=2, enable_file_tools=True, max_calls=3,
-                 trusted_model_gateway=True, upstream_stream=True),
+            tmp_path,
+            "run",
+            dict(
+                backend="liteagent",
+                model_api="chat_completions",
+                max_turns=2,
+                timeout=20,
+                llm_max_retries=2,
+                enable_file_tools=True,
+                max_calls=3,
+                trusted_model_gateway=True,
+                upstream_stream=True,
+            ),
         )
         store = SnapshotStore(tmp_path, FileRules(lambda _: True, "test"))
-        snapshot = store.save(build_snapshot({
-            path.relative_to(source).as_posix(): FileState(path.read_bytes())
-            for path in source.rglob("*") if path.is_file()
-        }))
+        snapshot = store.save(
+            build_snapshot(
+                {
+                    path.relative_to(source).as_posix(): FileState(path.read_bytes())
+                    for path in source.rglob("*")
+                    if path.is_file()
+                }
+            )
+        )
         directory = tmp_path
         archive = Archive(directory, "run", snapshots={"run": store})
         answers = tmp_path / "answers.jsonl"
-        answers.write_text(json.dumps(dict(
-            task_id="task", group="content", prompt="Edit editable.txt, then answer.",
-            expected=expected, grading="exact",
-        )) + "\n")
-        config = dict(test=str(answers))
-        prepared = ReferenceAnswerBenchmark.prepare(
-            config, PreparationContext(directory, "run", "prepare-test", None)
+        answers.write_text(
+            json.dumps(
+                dict(
+                    task_id="task",
+                    group="content",
+                    prompt="Edit editable.txt, then answer.",
+                    expected=expected,
+                    grading="exact",
+                )
+            )
+            + "\n"
         )
+        config = dict(test=str(answers))
+        prepared = ReferenceAnswerBenchmark.prepare(config, PreparationContext(directory, "run", "prepare-test", None))
         task = Task(**prepared["tasks"][0])
         prepared["conditions"]["grading_metering"] = dict(mode="none", no_model=True)
         benchmark = ReferenceAnswerBenchmark.create(
-            prepared, ScoringContext(
-                prepared, config, directory=directory, run_id="run", root_id=snapshot.snapshot_id,
-            )
+            prepared,
+            ScoringContext(
+                prepared,
+                config,
+                directory=directory,
+                run_id="run",
+                root_id=snapshot.snapshot_id,
+            ),
         )
         options = dict(
-            run_id="run", evaluation_id="test", snapshot_id=snapshot.snapshot_id, split="test",
+            run_id="run",
+            evaluation_id="test",
+            snapshot_id=snapshot.snapshot_id,
+            split="test",
         )
         grade_calls = []
         grade = benchmark.grade
@@ -261,18 +285,21 @@ def test_liteagent_timeout_retries_inside_logical_step(tmp_path, monkeypatch, ex
 
         def evaluate(archive, meter):
             return Evaluator(
-                (task,), target, benchmark, EvaluationRecorder(archive),
-                prepared=prepared, usage_meter=meter,
+                (task,),
+                target,
+                benchmark,
+                EvaluationRecorder(archive),
+                prepared=prepared,
+                usage_meter=meter,
             ).evaluate(**options)
 
         with pytest.raises(BeforeUsageCommit):
             evaluate(archive, UsageMeter("run", interrupt, token_limit=limit))
         assert UsageRecorder(archive).facts() == []
         assert grade_calls == [] and len(attempts) == 3
-        assert [
-            row["call"]["stage"] for row in EvaluationRecorder(archive).load("test")
-            if row["kind"] == "call"
-        ] == ["execute"]
+        assert [row["call"]["stage"] for row in EvaluationRecorder(archive).load("test") if row["kind"] == "call"] == [
+            "execute"
+        ]
 
         archive = Archive(directory, "run", snapshots={"run": store})
         ledger = UsageRecorder(archive)
@@ -314,7 +341,8 @@ def test_liteagent_timeout_retries_inside_logical_step(tmp_path, monkeypatch, ex
     assert len(attempts) == usage["llm_calls"] == 3
     assert usage["missing_usage_calls"] == 1 and usage["total_tokens"] == 12
     turns = {
-        step["record"]["turn"] for step in output["trace"]
+        step["record"]["turn"]
+        for step in output["trace"]
         if step["type"] == "runtime_event" and step["record"]["kind"] == "model_turn"
     }
     assert turns == {1, 2}
@@ -322,27 +350,22 @@ def test_liteagent_timeout_retries_inside_logical_step(tmp_path, monkeypatch, ex
     assert audit["records"][0]["retryable_timeout"]
     assert [row["finish_reason"] for row in audit["records"][1:]] == ["tool_calls", "stop"]
     assert requests[-1]["messages"][-1]["role"] == "tool"
-    assert next(
-        step for step in output["trace"] if step["type"] == "trusted_model_gateway"
-    )["max_calls"] == 3
+    assert next(step for step in output["trace"] if step["type"] == "trusted_model_gateway")["max_calls"] == 3
 
     # The accepted output and partial bill are independent of the private answer.
     matching_answer = tmp_path / "matching-answer.json"
-    matching_answer.write_text(json.dumps({
-        task.task_id: dict(split=task.split, content_id=task.content_id,
-                           expected="42", grading="exact")
-    }))
-    reference = dict(path=matching_answer.name,
-                     sha256=artifact_digest(tmp_path, matching_answer.name))
+    matching_answer.write_text(
+        json.dumps({task.task_id: dict(split=task.split, content_id=task.content_id, expected="42", grading="exact")})
+    )
+    reference = dict(path=matching_answer.name, sha256=artifact_digest(tmp_path, matching_answer.name))
     matching_prepared = dict(
-        public_artifacts=[], private_artifacts=[reference],
-        conditions=dict(grader_id=ReferenceAnswerBenchmark.grader_id,
-                        grading=dict(answers=reference)),
+        public_artifacts=[],
+        private_artifacts=[reference],
+        conditions=dict(grader_id=ReferenceAnswerBenchmark.grader_id, grading=dict(answers=reference)),
     )
     alternative = ReferenceAnswerBenchmark.create(
         matching_prepared,
-        ScoringContext(matching_prepared, {}, directory=tmp_path, run_id="run",
-                       root_id=snapshot.snapshot_id),
+        ScoringContext(matching_prepared, {}, directory=tmp_path, run_id="run", root_id=snapshot.snapshot_id),
     )
     assert alternative.grade(task, result, timeout=5)["scores"] == {"correct": 1}
 
@@ -369,11 +392,7 @@ def test_contradictory_terminal_preserves_independent_recovery(tmp_path, monkeyp
     store = SnapshotStore(tmp_path / "run", FileRules(lambda _: True, "codex-recovery"))
     snapshot = store.save(
         build_snapshot(
-            {
-                p.relative_to(source).as_posix(): FileState(p.read_bytes())
-                for p in source.rglob("*")
-                if p.is_file()
-            }
+            {p.relative_to(source).as_posix(): FileState(p.read_bytes()) for p in source.rglob("*") if p.is_file()}
         )
     )
     monkeypatch.setenv("MODEL_NAME", "mock-model")
@@ -441,8 +460,7 @@ def test_contradictory_terminal_preserves_independent_recovery(tmp_path, monkeyp
         monkeypatch.setattr(broker_target, "client_from_environment", LocalTransport)
         tasks = [Task("question", "question", "test", {"prompt": "Return only 42."})]
         benchmark = AnswerBenchmark()
-        evaluator = Evaluator(tasks, target, benchmark, facts.append,
-                              prepared=evaluation_prepared(benchmark, tasks))
+        evaluator = Evaluator(tasks, target, benchmark, facts.append, prepared=evaluation_prepared(benchmark, tasks))
         report = evaluator.evaluate(
             run_id="recovery",
             evaluation_id="eval",
@@ -453,18 +471,15 @@ def test_contradictory_terminal_preserves_independent_recovery(tmp_path, monkeyp
 
     calls = [call for call in report["items"][0]["calls"] if call["stage"] == "execute"]
     failure = calls[0]["failure_facts"]["output"]
-    assert (
-        failure["failure_kind"]
-        == classify_failure(failure["error"], failure["trace"])
-        == "output_limit"
-    ), failure["error"]
+    assert failure["failure_kind"] == classify_failure(failure["error"], failure["trace"]) == "output_limit", failure[
+        "error"
+    ]
     assert "Upstream Responses protocol error" in failure["error"]
     assert not failure["answer"] and failure["usage"]["total_tokens"] == 23
     native = attempts[0]["native"]
     assert native["output"] == "" and "Upstream Responses protocol error" in native["error"]
     assert any(
-        step.get("record", {}).get("type") == "codex.completed"
-        and step["record"].get("status") == "failed"
+        step.get("record", {}).get("type") == "codex.completed" and step["record"].get("status") == "failed"
         for step in native["steps"]
     )
     first = attempts[0]["gateway"]

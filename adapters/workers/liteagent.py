@@ -64,8 +64,19 @@ class LiteAgentWorker:
     Staging enforces file permissions; the Broker provides OS isolation.
     """
 
-    def __init__(self, llm_config, *, max_turns=8, timeout=180, resources=None, isolated=False,
-                 max_calls=None, upstream_stream=False, broker_owned=False, on_event=None):
+    def __init__(
+        self,
+        llm_config,
+        *,
+        max_turns=8,
+        timeout=180,
+        resources=None,
+        isolated=False,
+        max_calls=None,
+        upstream_stream=False,
+        broker_owned=False,
+        on_event=None,
+    ):
         validate_execution_options(llm_config, max_turns, timeout)
         require_chat_completions(llm_config)
         if resources not in (None, "liteagent"):
@@ -136,12 +147,20 @@ class LiteAgentWorker:
                 working.mkdir(exist_ok=True)
                 result = await run_chat_task(
                     execute_candidate,
-                    source, prompt, working,
-                    dict(llm=self.llm_config, max_turns=self.max_turns, timeout=self.timeout,
-                         max_calls=self.max_calls, upstream_stream=self.upstream_stream,
-                         editable_paths=record.get("editable_rules", record.get("editable_paths"))),
+                    source,
+                    prompt,
+                    working,
+                    dict(
+                        llm=self.llm_config,
+                        max_turns=self.max_turns,
+                        timeout=self.timeout,
+                        max_calls=self.max_calls,
+                        upstream_stream=self.upstream_stream,
+                        editable_paths=record.get("editable_rules", record.get("editable_paths")),
+                    ),
                     system_prompt_append=_instructions(editing=stage is not None),
-                    enable_file_tools=stage is not None, broker_owned=self.broker_owned,
+                    enable_file_tools=stage is not None,
+                    broker_owned=self.broker_owned,
                     on_event=self.on_event,
                 )
             detail = self._observe(prompt, result, (perf_counter() - started) * 1000, record)
@@ -182,16 +201,13 @@ class LiteAgentWorker:
         async def invoke(stage, prompt):
             return await self.invoke_record(prompt, record, stage)
 
-        scoped = self.resources or any(
-            "*" in p or p not in tree(checkout_dir) for p in scope.editable_globs
-        )
+        scoped = self.resources or any("*" in p or p not in tree(checkout_dir) for p in scope.editable_globs)
         return await (edit_scoped if scoped else edit_existing)(
             checkout_dir, instruction, scope, record, invoke, self._secrets
         )
 
 
 SurfaceSpec = ScopeSpec
-
 
 
 def run_task_entry():
@@ -208,8 +224,13 @@ async def run_container_worker(payload, question, working, on_event):
     if operation not in ("ask", "edit"):
         raise ValueError("Unsupported LiteAgent Worker operation")
     worker = LiteAgentWorker(
-        payload["config"], max_turns=payload["max_turns"], timeout=payload["timeout"],
-        resources="liteagent", isolated=True, broker_owned=True, on_event=on_event,
+        payload["config"],
+        max_turns=payload["max_turns"],
+        timeout=payload["timeout"],
+        resources="liteagent",
+        isolated=True,
+        broker_owned=True,
+        on_event=on_event,
     )
     record = worker.new_record(operation)
     if operation == "edit":
@@ -219,6 +240,8 @@ async def run_container_worker(payload, question, working, on_event):
     except RuntimeError:
         pass
     return dict(
-        output=record["output"], steps=record.get("trace_events", []),
-        usage=asdict(record["usage"]), error=record["error"],
+        output=record["output"],
+        steps=record.get("trace_events", []),
+        usage=asdict(record["usage"]),
+        error=record["error"],
     )

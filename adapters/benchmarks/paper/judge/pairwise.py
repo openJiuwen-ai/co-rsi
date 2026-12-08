@@ -53,17 +53,14 @@ CALIBRATION_CATEGORIES = (
 
 RUBRIC_TEXT = {
     "correctness_preservation": (
-        "No factual, numerical or logical errors; claims "
-        "stay consistent with the paper's own evidence."
+        "No factual, numerical or logical errors; claims stay consistent with the paper's own evidence."
     ),
     "evidence_alignment": (
-        "Claims are supported by the reported results, "
-        "figures, tables and citations; no overclaiming."
+        "Claims are supported by the reported results, figures, tables and citations; no overclaiming."
     ),
     "clarity": "Ideas, definitions and contributions are easy to follow for an expert reader.",
     "coherence": "Sections connect logically; terminology and notation are consistent throughout.",
-    "technical_completeness": "Method, setup and results are "
-    "described in enough detail to understand and assess them.",
+    "technical_completeness": "Method, setup and results are described in enough detail to understand and assess them.",
     "conciseness": "No redundancy, filler or needless expansion; length is justified by content.",
     "academic_style": "Precise, appropriately formal academic writing.",
 }
@@ -129,11 +126,7 @@ def parse_judgment(text: str, rubric=RUBRIC_V1):
     dims, winner = obj.get("dimensions"), obj.get("winner")
     if winner not in RAW_WINNERS:
         raise JudgeOutputError(f"bad winner {winner!r}")
-    if (
-        not isinstance(dims, dict)
-        or set(dims) != set(rubric)
-        or any(v not in RAW_WINNERS for v in dims.values())
-    ):
+    if not isinstance(dims, dict) or set(dims) != set(rubric) or any(v not in RAW_WINNERS for v in dims.values()):
         raise JudgeOutputError("bad dimensions")
     rationale = obj.get("rationale", "")
     return winner, {d: dims[d] for d in rubric}, rationale if isinstance(rationale, str) else ""
@@ -171,16 +164,12 @@ def normalize(forward: dict, reverse: dict, assignment: dict, rubric=RUBRIC_V1) 
         ok = call["status"] == "ok"
         call["winner"] = map_winner(call["raw_winner"], call["order"], assignment) if ok else None
         call["dimensions"] = (
-            {d: map_winner(v, call["order"], assignment) for d, v in call["raw_dimensions"].items()}
-            if ok
-            else {}
+            {d: map_winner(v, call["order"], assignment) for d, v in call["raw_dimensions"].items()} if ok else {}
         )
     outcome = combine(forward["winner"], reverse["winner"])
     return {
         "outcome": outcome,
-        "dimension_outcomes": {
-            d: combine(forward["dimensions"].get(d), reverse["dimensions"].get(d)) for d in rubric
-        },
+        "dimension_outcomes": {d: combine(forward["dimensions"].get(d), reverse["dimensions"].get(d)) for d in rubric},
         "position_conflict": outcome == "position_conflict",
     }
 
@@ -202,9 +191,7 @@ def validate_pairwise_report(r: dict, rubric=RUBRIC_V1) -> None:
     ]:
         raise ValueError("Invalid blind assignment")
     lengths = r["lengths"]
-    if set(lengths) != {"parent", "candidate"} or any(
-        type(v) is not int or v < 0 for v in lengths.values()
-    ):
+    if set(lengths) != {"parent", "candidate"} or any(type(v) is not int or v < 0 for v in lengths.values()):
         raise ValueError("Invalid document lengths")
     if len(r["calls"]) != 2:
         raise ValueError("Exactly two calls (forward, reverse) required")
@@ -249,24 +236,15 @@ def summarize(reports: list, expected=None) -> dict:
         "counts": counts,
         "rates": {outcome: (count / n if n else 0.0) for outcome, count in counts.items()},
         "length_baseline": {
-            "counts": {
-                outcome: baseline.count(outcome)
-                for outcome in ("candidate_win", "parent_win", "tie")
-            }
+            "counts": {outcome: baseline.count(outcome) for outcome in ("candidate_win", "parent_win", "tie")}
         },
     }
     if expected is not None:
         if len(expected) != n:
             raise ValueError("expected must align with reports")
-        labelled = [
-            (r["outcome"], b, e)
-            for r, b, e in zip(reports, baseline, expected, strict=True)
-            if e is not None
-        ]
+        labelled = [(r["outcome"], b, e) for r, b, e in zip(reports, baseline, expected, strict=True) if e is not None]
         m = len(labelled)
-        out["agreement"] = (
-            sum(outcome == expected for outcome, _, expected in labelled) / m if m else None
-        )
+        out["agreement"] = sum(outcome == expected for outcome, _, expected in labelled) / m if m else None
         out["length_baseline"]["agreement"] = sum(b == e for _, b, e in labelled) / m if m else None
         out["labelled"] = m
     return out
@@ -363,10 +341,7 @@ def compare(
     """
     t0 = time.monotonic()
     assignment = assign(f"{task_id}|{parent_snapshot_id}|{candidate_snapshot_id}", seed)
-    docs = {
-        slot: (candidate_doc if role == "candidate" else parent_doc)
-        for slot, role in assignment.items()
-    }
+    docs = {slot: (candidate_doc if role == "candidate" else parent_doc) for slot, role in assignment.items()}
     calls = PairwiseCalls(task_id, docs, conditions, cache, rubric, JudgeCallPolicy(**call_kw))
     fwd = run_call(
         client,
@@ -383,8 +358,7 @@ def compare(
     cid = conditions_id(conditions)
     report = {
         "schema_version": SCHEMA_VERSION,
-        "report_id": "pr_"
-        + sha(f"{run_id}|{task_id}|{parent_snapshot_id}|{candidate_snapshot_id}|{cid}")[:16],
+        "report_id": "pr_" + sha(f"{run_id}|{task_id}|{parent_snapshot_id}|{candidate_snapshot_id}|{cid}")[:16],
         "run_id": run_id,
         "split": split,
         "task_id": task_id,

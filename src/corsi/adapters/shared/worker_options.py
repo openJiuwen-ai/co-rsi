@@ -8,9 +8,7 @@ OPERATIONS = ("ask", "edit")
 
 
 def ahe_edit_budgets(options):
-    if options.get("backend", "liteagent") != "liteagent" or "edit" not in options.get(
-        "operations", OPERATIONS
-    ):
+    if options.get("backend", "liteagent") != "liteagent" or "edit" not in options.get("operations", OPERATIONS):
         raise ValueError("AHE built-in editor requires a LiteAgent Worker with edit enabled")
     return dict(
         edit_max_turns=options.get("edit_max_turns", 30),

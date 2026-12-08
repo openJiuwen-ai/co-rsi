@@ -1,5 +1,6 @@
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Generic CANNBench task assembly, handoff, official scoring and recovery."""
+
 import json
 import os
 import sys
@@ -19,15 +20,14 @@ def test_generic_loop_accepts_rejects_and_resumes_without_replaying_diagnosis(tm
     backend = "codex"
     from corsi.kernel.assembly import create_run, resume_run
     from corsi.views.reporting import read_report
+
     dataset, source, _ = inputs(tmp_path)
-    (dataset / 'tasks/level1/exp/cases.yaml').write_text('cases: [{case_id: 1}]')
-    kernel = source / 'csrc/ops/exp/op_kernel/kernel.cpp'
+    (dataset / "tasks/level1/exp/cases.yaml").write_text("cases: [{case_id: 1}]")
+    kernel = source / "csrc/ops/exp/op_kernel/kernel.cpp"
     kernel.parent.mkdir(parents=True)
-    kernel.write_text('control kernel')
+    kernel.write_text("control kernel")
     bundle = resources(tmp_path / "bundle")
-    seed = prepare_seed(
-        source, tmp_path / "seed", dataset_root=dataset, operator="level1/exp", knowledge_dir=bundle
-    )
+    seed = prepare_seed(source, tmp_path / "seed", dataset_root=dataset, operator="level1/exp", knowledge_dir=bundle)
     calls = tmp_path / "calls.jsonl"
     agent = tmp_path / "agent"
     agent.write_text(f"""#!{sys.executable}
@@ -88,8 +88,8 @@ if native: print(json.dumps(dict(type='turn.completed')))
 with Path({str(calls)!r}).open('a') as log:log.write(json.dumps(dict(role=role,parent=value))+'\\n')
 """)
     agent.chmod(0o755)
-    grader = tmp_path / 'grade.py'
-    grader.write_text('''import argparse,json
+    grader = tmp_path / "grade.py"
+    grader.write_text("""import argparse,json
 from pathlib import Path
 p=argparse.ArgumentParser();p.add_argument('--source-dir');p.add_argument('--reports-dir');a,_=p.parse_known_args()
 v=int((Path(a.source_dir)/'cann_bench/__init__.py').read_text().split('=')[1]);r=Path(a.reports_dir);r.mkdir(parents=True,exist_ok=True)
@@ -97,8 +97,8 @@ d=dict(overall_score={1:50,2:60,3:40}[v],total_cases=1,passed_cases=1,failed_cas
  operators=[dict(operator='Exp',rel_path='level1/exp',cases=[dict(case_id='level1/exp_1',status='success',elapsed_us=v*2,accuracy=dict(passed=True),op_times=dict(device_kernels=dict(kernel=v*2)))])])
 (r/'cann_final_eval_test.json').write_text(json.dumps(d))
 print('[staged_eval] stage 2/3: correctness')
-''')
-    script = tmp_path / 'scripts/run_evaluation.sh'
+""")
+    script = tmp_path / "scripts/run_evaluation.sh"
     script.parent.mkdir()
     script.write_text(f'#!/bin/sh\nexec {sys.executable} {grader} "$@"\n')
     attempts = 4 if backend == "workswarm" else 2
@@ -112,15 +112,14 @@ print('[staged_eval] stage 2/3: correctness')
         agent_command=str(agent),
         profiling={"enabled": False},
         **selected_backend,
-        evaluation=dict(
-            command=f"bash {script} --source-dir {{project}} --reports-dir {{reports}}", timeout=45
-        ),
+        evaluation=dict(command=f"bash {script} --source-dir {{project}} --reports-dir {{reports}}", timeout=45),
     )
-    directory = tmp_path / 'run'
+    directory = tmp_path / "run"
 
     def interrupt(point):
         if point == "diagnose:committed":
             raise KeyboardInterrupt
+
     with create_run(recipe, run_dir=directory) as run:
         run._kernel.checkpoint = interrupt
         with pytest.raises(KeyboardInterrupt):
@@ -129,24 +128,33 @@ print('[staged_eval] stage 2/3: correctness')
     with resume_run(directory) as run:
         result = run.run()
     assert result["reason"] == "attempt_limit"
-    events = [
-        json.loads(x)["event"] for x in (directory / "archive.jsonl").read_text().splitlines()
-    ]
+    events = [json.loads(x)["event"] for x in (directory / "archive.jsonl").read_text().splitlines()]
     prefix = ["rejected_filter", "rejected_filter"] if backend == "workswarm" else []
     assert [e["status"] for e in events if e["kind"] == "attempt_finished"] == prefix + [
         "promoted",
         "rejected_gate",
     ]
-    assert len([e for e in events if e["kind"] == "stage_result" and e.get("stage") == "optimize"
-                and e["status"] == "completed"]) == attempts
+    assert (
+        len(
+            [
+                e
+                for e in events
+                if e["kind"] == "stage_result" and e.get("stage") == "optimize" and e["status"] == "completed"
+            ]
+        )
+        == attempts
+    )
     if backend == "workswarm":
-        rejections = [e["reason"] for e in events if e["kind"] == "stage_result"
-                      and e.get("stage") == "filter" and e["status"] == "rejected"]
+        rejections = [
+            e["reason"]
+            for e in events
+            if e["kind"] == "stage_result" and e.get("stage") == "filter" and e["status"] == "rejected"
+        ]
         assert len(rejections) == 2
         assert "A/B comparison" in rejections[0]
         assert "final source" in rejections[1].lower()
-    export_product(directory, result["selected_version"], tmp_path / 'selected')
-    assert (tmp_path / 'selected/cann_bench/__init__.py').read_text() == "VALUE = 2\n"
+    export_product(directory, result["selected_version"], tmp_path / "selected")
+    assert (tmp_path / "selected/cann_bench/__init__.py").read_text() == "VALUE = 2\n"
     report = read_report(directory)
     assert report["benchmark"]["variant"] == "fixed-operator"
     assert report["benchmark"]["fixed_operator"] == "level1/exp"
@@ -157,4 +165,3 @@ print('[staged_eval] stage 2/3: correctness')
         assert run.run() == result
     assert calls.read_text() == before
     assert read_report(directory)["benchmark"] == report["benchmark"]
-

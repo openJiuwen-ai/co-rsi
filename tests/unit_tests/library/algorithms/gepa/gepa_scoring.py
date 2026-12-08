@@ -1,16 +1,15 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """A specialist loses on mean dev but remains selectable for GEPA."""
 
 import json
-
-import pytest
-import yaml
 from pathlib import Path
 from types import SimpleNamespace
 
-from tests.support.paths import PROJECT
+import pytest
+import yaml
+
 from corsi.substrate.storage.snapshot_store import FileRules, SnapshotStore
+from tests.support.paths import PROJECT
 from tests.support.recipe_components import (
     Benchmark as BaseBenchmark,
 )
@@ -77,9 +76,7 @@ class Model(BaseModel):
                 ],
             )
         else:
-            index = sum(
-                "rollout" not in json.loads(json.loads(line)[1]["content"]) for line in previous
-            )
+            index = sum("rollout" not in json.loads(json.loads(line)[1]["content"]) for line in previous)
             response = dict(
                 operations=[
                     dict(
@@ -91,9 +88,7 @@ class Model(BaseModel):
             )
         with self.log.open("a") as stream:
             stream.write(json.dumps(messages) + "\n")
-        return SimpleNamespace(
-            content=json.dumps(response), usage_metadata=Usage(), response_model="offline"
-        )
+        return SimpleNamespace(content=json.dumps(response), usage_metadata=Usage(), response_model="offline")
 
 
 @pytest.fixture
@@ -119,6 +114,4 @@ class DuplicateModel(BaseModel):
         if "rollout" in json.loads(messages[1]["content"]):
             return await Model.invoke(self, messages=messages)
         response = dict(operations=[dict(op="write", path="prompts/system.md", content="root\r\n")])
-        return SimpleNamespace(
-            content=json.dumps(response), usage_metadata=Usage(), response_model="offline"
-        )
+        return SimpleNamespace(content=json.dumps(response), usage_metadata=Usage(), response_model="offline")

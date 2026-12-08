@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Export a selected CO-RSI snapshot as a ZIP using the runtime's snapshot reader."""
 

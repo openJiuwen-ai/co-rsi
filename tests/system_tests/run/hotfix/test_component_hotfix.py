@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Component-scoped round changes through real Recipe assembly and CLI."""
 
@@ -26,8 +25,13 @@ def test_mid_round_switch_resume_reuses_calls_and_extends_limit(recipe_config, t
             nonlocal crash
             if label == "select:completed" and not crash:
                 crash = True
-                submit(prepared, {"loop": {"max_attempts": 3}, "orchestrator": {
-                    "operators": {"optimize": {"config": {"objective": "Hotfixed objective"}}}}})
+                submit(
+                    prepared,
+                    {
+                        "loop": {"max_attempts": 3},
+                        "orchestrator": {"operators": {"optimize": {"config": {"objective": "Hotfixed objective"}}}},
+                    },
+                )
                 raise RuntimeError("round interrupted")
 
         # The call boundary is after durable stage completion and before call terminal.
@@ -63,12 +67,16 @@ def test_actual_component_memory_continues_unless_that_component_changes(recipe_
     recipe_config["worker"] = None
     recipe_config["loop"]["max_attempts"] = 1
     recipe_config["orchestrator"]["operators"]["rollout"] = dict(
-        module="library.common.operators.rollout.epoch_batch", name="EpochBatchSampler",
-        config=dict(batch_size=1, num_epochs=1, seed=42))
+        module="library.common.operators.rollout.epoch_batch",
+        name="EpochBatchSampler",
+        config=dict(batch_size=1, num_epochs=1, seed=42),
+    )
     for stage in ("diagnose", "optimize"):
         recipe_config["orchestrator"]["operators"][stage] = dict(
-            module="tests.support.hotfix_components", name="Remembering" + stage.title(),
-            config=dict(log=str(tmp_path / f"{stage}.jsonl")))
+            module="tests.support.hotfix_components",
+            name="Remembering" + stage.title(),
+            config=dict(log=str(tmp_path / f"{stage}.jsonl")),
+        )
     recipe = normalize_recipe(recipe_config, base_dir=tmp_path)
     directory = tmp_path / "run"
     with create_run(recipe, run_dir=directory) as run:
@@ -78,11 +86,27 @@ def test_actual_component_memory_continues_unless_that_component_changes(recipe_
             nonlocal changed
             if label == "optimize:committed" and not changed:
                 changed = True
-                submit(directory, {"orchestrator": {"operators": {
-                    "optimize": {"module": "tests.support.hotfix_components", "name": "ReplacementOptimize",
-                                 "config": {"log": str(tmp_path / "optimize.jsonl"), "label": "replacement"}}}},
-                    "loop": {"max_attempts": 3, "stage_timeout": 90, "total_timeout": 1800,
-                             "concurrency": {"max_operator_calls": 2, "max_active_workers": 2}, "budget": {"token_limit": 1000}}})
+                submit(
+                    directory,
+                    {
+                        "orchestrator": {
+                            "operators": {
+                                "optimize": {
+                                    "module": "tests.support.hotfix_components",
+                                    "name": "ReplacementOptimize",
+                                    "config": {"log": str(tmp_path / "optimize.jsonl"), "label": "replacement"},
+                                }
+                            }
+                        },
+                        "loop": {
+                            "max_attempts": 3,
+                            "stage_timeout": 90,
+                            "total_timeout": 1800,
+                            "concurrency": {"max_operator_calls": 2, "max_active_workers": 2},
+                            "budget": {"token_limit": 1000},
+                        },
+                    },
+                )
 
         run._kernel.checkpoint = checkpoint
         result = run.run()
@@ -104,6 +128,9 @@ def test_actual_component_memory_continues_unless_that_component_changes(recipe_
     assert [row["count"] for row in diagnosis] == [1, 2, 3]
     assert [row["count"] for row in optimization] == [1, 1, 2]
     assert [row["implementation"] for row in optimization] == [
-        "RememberingOptimize", "ReplacementOptimize", "ReplacementOptimize"]
+        "RememberingOptimize",
+        "ReplacementOptimize",
+        "ReplacementOptimize",
+    ]
     assert optimization[0]["directory"] != optimization[1]["directory"]
     assert optimization[1]["directory"] == optimization[2]["directory"]

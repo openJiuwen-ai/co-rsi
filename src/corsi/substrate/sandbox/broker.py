@@ -24,9 +24,7 @@ class BrokerUncertain(RuntimeError):
 
 
 def scope_token(secret, run_id, execution_id):
-    return hmac.new(
-        secret.encode(), json.dumps([run_id, execution_id]).encode(), hashlib.sha256
-    ).hexdigest()
+    return hmac.new(secret.encode(), json.dumps([run_id, execution_id]).encode(), hashlib.sha256).hexdigest()
 
 
 def validate_request(request):
@@ -79,9 +77,7 @@ class Broker:
 
     def _lock(self, run_id, execution_id):
         with self.lock:
-            return self.execution_locks.setdefault(
-                self._key(run_id, execution_id), threading.RLock()
-            )
+            return self.execution_locks.setdefault(self._key(run_id, execution_id), threading.RLock())
 
     @staticmethod
     def _key(run_id, execution_id):
@@ -106,12 +102,8 @@ class Broker:
         key = "runs/" + hashlib.sha256(request["run_id"].encode()).hexdigest()
         path = self.directory / (key + ".json")
         gateway = self.gateways[request["gateway_ref"]]
-        public_gateway = dict(
-            gateway, llm={k: v for k, v in gateway["llm"].items() if k != "api_key"}
-        )
-        fingerprint = hashlib.sha256(
-            json.dumps(public_gateway, sort_keys=True).encode()
-        ).hexdigest()
+        public_gateway = dict(gateway, llm={k: v for k, v in gateway["llm"].items() if k != "api_key"})
+        fingerprint = hashlib.sha256(json.dumps(public_gateway, sort_keys=True).encode()).hexdigest()
         with self.lock:
             policy = json.loads(path.read_text()) if path.exists() else dict(images={}, gateways={})
             for section, identity, value in (
@@ -141,11 +133,7 @@ class Broker:
             if error.status == 404 and absent:
                 return None
             raise BrokerUncertain("Managed Docker resource cannot be inspected") from error
-        labels = (
-            info.get("Labels", {})
-            if role == "network"
-            else info.get("Config", {}).get("Labels", {})
-        )
+        labels = info.get("Labels", {}) if role == "network" else info.get("Config", {}).get("Labels", {})
         expected = dict(record["labels"], **{"corsi.role": role})
         if any(labels.get(k) != v for k, v in expected.items()):
             raise BrokerUncertain("Docker resource ownership does not match")
@@ -157,8 +145,14 @@ class Broker:
     @staticmethod
     def _view(record):
         fields = (
-            "run_id", "execution_id", "task_id", "profile", "status",
-            "resources", "image_id", "cleanup_confirmed",
+            "run_id",
+            "execution_id",
+            "task_id",
+            "profile",
+            "status",
+            "resources",
+            "image_id",
+            "cleanup_confirmed",
         )
         return {key: record[key] for key in fields}
 
@@ -194,8 +188,7 @@ class Broker:
                 "corsi.execution": request["execution_id"],
                 "corsi.task": request["task_id"],
             }
-            fields = ("run_id", "execution_id", "task_id", "profile", "deadline", "result_paths",
-                "gateway_ref")
+            fields = ("run_id", "execution_id", "task_id", "profile", "deadline", "result_paths", "gateway_ref")
             record = {key: request[key] for key in fields}
             record.update(
                 digest=digest,
@@ -265,8 +258,7 @@ class Broker:
                                 "CMD",
                                 "/opt/corsi-env/bin/python",
                                 "-c",
-                                "import socket; socket.create"
-                                "_connection(('model-egress',8080),1).close()",
+                                "import socket; socket.create_connection(('model-egress',8080),1).close()",
                             ],
                             Interval=200000000,
                             Timeout=1000000000,
@@ -277,9 +269,7 @@ class Broker:
                 self.engine.json(
                     "POST",
                     f"/networks/{resources['network']}/connect",
-                    dict(
-                        Container=resources["gateway"], EndpointConfig={"Aliases": ["model-egress"]}
-                    ),
+                    dict(Container=resources["gateway"], EndpointConfig={"Aliases": ["model-egress"]}),
                 )
                 self.engine.json("POST", f"/containers/{resources['gateway']}/start")
                 until = min(request["deadline"], time.time() + 10)
@@ -371,10 +361,7 @@ class Broker:
                 return dict(self._view(record), timed_out=True)
             if state.get("Running"):
                 gateway_state = self._owned(record, "gateway")["State"]
-                if (
-                    not gateway_state.get("Running")
-                    or gateway_state.get("Health", {}).get("Status") != "healthy"
-                ):
+                if not gateway_state.get("Running") or gateway_state.get("Health", {}).get("Status") != "healthy":
                     record["gateway_failed"] = True
                     self._save(key, record)
                     self.engine.json("POST", f"/containers/{record['resources']['task']}/kill")
@@ -401,8 +388,7 @@ class Broker:
 
             files = {}
             for path in record["result_paths"]:
-                archive_path = quote(PurePosixPath("/tmp/task", relative_path(path)).as_posix(),
-                    safe="")
+                archive_path = quote(PurePosixPath("/tmp/task", relative_path(path)).as_posix(), safe="")
                 raw = self.engine.request(
                     "GET",
                     f"/containers/{record['resources']['task']}/archive?path={archive_path}",

@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Single-writer, append-only facts with idempotency and explicit tail repair (S_04).
 
@@ -222,8 +221,7 @@ class Archive:
                 "Invalid artifact reference",
             )
             _require(
-                _text(artifact["sha256"])
-                and re.fullmatch(r"[0-9a-f]{64}", artifact["sha256"]) is not None,
+                _text(artifact["sha256"]) and re.fullmatch(r"[0-9a-f]{64}", artifact["sha256"]) is not None,
                 "Invalid artifact digest",
             )
             _require(
@@ -282,9 +280,7 @@ class Archive:
                 _require(isinstance(event[key], dict), f"{key} must be a numeric summary")
                 for value in event[key].values():
                     _require(
-                        value is None
-                        or type(value) is int
-                        or (isinstance(value, float) and math.isfinite(value)),
+                        value is None or type(value) is int or (isinstance(value, float) and math.isfinite(value)),
                         f"Invalid {key} value",
                     )
                     if key == "usage" and value is not None:
@@ -297,8 +293,7 @@ class Archive:
             _require(event["stage"] in tuple(Stage), "Invalid stage")
         if "failure_kind" in event:
             _require(
-                event.get("status") == "failed"
-                and event["failure_kind"] in ("operator", "infrastructure"),
+                event.get("status") == "failed" and event["failure_kind"] in ("operator", "infrastructure"),
                 "Invalid failure classification",
             )
         if event.get("status") == "failed":
@@ -331,8 +326,7 @@ class Archive:
             experience = event["experience"]
             _require(isinstance(experience, dict), "Invalid experience")
             _require(
-                experience.get("run_id") == self.run_id
-                and experience.get("attempt_id") == event["attempt_id"],
+                experience.get("run_id") == self.run_id and experience.get("attempt_id") == event["attempt_id"],
                 "Experience identity mismatch",
             )
             _require(
@@ -396,9 +390,7 @@ class Archive:
                 )
                 versions = [event[key] for key in ("parent", "candidate") if key in event]
                 if versions:
-                    _require(
-                        evaluation["snapshot"] in versions, "Evaluation references another version"
-                    )
+                    _require(evaluation["snapshot"] in versions, "Evaluation references another version")
 
     @staticmethod
     def _validate_corrupted(event: ArchiveEvent, *, internal: bool) -> None:
@@ -507,15 +499,10 @@ class Archive:
                 "Evaluated candidate requires its complete Train report",
             )
         if event["status"] in ("promoted", "admitted"):
-            evaluations = [
-                self._evaluation(ref, index)["event"] for ref in event.get("evaluation_refs", [])
-            ]
+            evaluations = [self._evaluation(ref, index)["event"] for ref in event.get("evaluation_refs", [])]
             for reference in (event["parent"], event["candidate"]):
                 _require(
-                    any(
-                        item["snapshot"] == reference and item["purpose"] == "val"
-                        for item in evaluations
-                    ),
+                    any(item["snapshot"] == reference and item["purpose"] == "val" for item in evaluations),
                     "Promotion requires recorded parent and candidate Validation evaluations",
                 )
 
@@ -609,16 +596,10 @@ class Archive:
             self._validate(event, index)
             sequence = index.records[-1]["sequence"] + 1 if index.records else 1
             record = {"sequence": sequence, "event": event}
-            payload = (
-                (b"\n" if self._data and not self._data.endswith(b"\n") else b"")
-                + encode_json(record)
-                + b"\n"
-            )
+            payload = (b"\n" if self._data and not self._data.endswith(b"\n") else b"") + encode_json(record) + b"\n"
             try:
                 if self._read() != self._data:
-                    raise ArchiveError(
-                        "Archive changed outside the single writer; reload before continuing"
-                    )
+                    raise ArchiveError("Archive changed outside the single writer; reload before continuing")
                 checked_path(self.directory, "archive.jsonl")
                 descriptor = os.open(
                     self.path,
@@ -633,17 +614,11 @@ class Archive:
                 sync_directory(self.directory)
             except (OSError, ValueError, ArchiveError) as exc:
                 self._paused = True
-                failure = ArchiveError(
-                    "Append was not confirmed durable; reload or repair before continuing"
-                )
+                failure = ArchiveError("Append was not confirmed durable; reload or repair before continuing")
                 try:
-                    sys.__stderr__.write(
-                        "corsi: formal archive write unavailable; reload required\n"
-                    )
+                    sys.__stderr__.write("corsi: formal archive write unavailable; reload required\n")
                 except Exception as diagnostic_error:
-                    failure.add_note(
-                        f"Could not write archive diagnostic: {type(diagnostic_error).__name__}"
-                    )
+                    failure.add_note(f"Could not write archive diagnostic: {type(diagnostic_error).__name__}")
                 raise failure from exc
             self._data += payload
             index.add(record)
@@ -711,9 +686,7 @@ class Archive:
             event = record["event"]
             if not all(event.get(key) == value for key, value in filters.items()):
                 continue
-            if snapshot is None or any(
-                event.get(key) == snapshot for key in ("snapshot", "parent", "candidate")
-            ):
+            if snapshot is None or any(event.get(key) == snapshot for key in ("snapshot", "parent", "candidate")):
                 matches.append(record)
         return matches
 
@@ -734,20 +707,23 @@ class Archive:
                 continue
             if event.get("purpose") == "val":
                 visible_fields = {
-                    "record_id", "run_id", "occurred_at", "kind", "evaluation_id",
-                    "snapshot", "purpose", "metrics", "attempt_id",
+                    "record_id",
+                    "run_id",
+                    "occurred_at",
+                    "kind",
+                    "evaluation_id",
+                    "snapshot",
+                    "purpose",
+                    "metrics",
+                    "attempt_id",
                 }
-                record["event"] = {
-                    key: value for key, value in event.items() if key in visible_fields
-                }
+                record["event"] = {key: value for key, value in event.items() if key in visible_fields}
             records.append(record)
         return records
 
     def attempt(self, attempt_id: str) -> dict:
         records = self.query(attempt_id=attempt_id)
-        terminal = next(
-            (record for record in records if record["event"]["kind"] == "attempt_finished"), None
-        )
+        terminal = next((record for record in records if record["event"]["kind"] == "attempt_finished"), None)
         return {"records": records, "terminal": terminal}
 
     def accepted_versions(self) -> list[SnapshotRef]:
@@ -756,9 +732,11 @@ class Archive:
             event = record["event"]
             if event["kind"] == "version_promoted":
                 reference = event["snapshot"]
-            elif (event["kind"] == "runtime_recorded"
-                    and event.get("metadata", {}).get("key", "").startswith("evolution-round:")
-                    and event["metadata"]["key"].endswith(":commit")):
+            elif (
+                event["kind"] == "runtime_recorded"
+                and event.get("metadata", {}).get("key", "").startswith("evolution-round:")
+                and event["metadata"]["key"].endswith(":commit")
+            ):
                 value = json.loads(read_regular(self.directory, event["artifacts"][0]["path"]))
                 reference = dict(run_id=self.run_id, snapshot_id=value["selected"])
             elif event["kind"] == "attempt_finished" and event["status"] == "promoted":
@@ -791,10 +769,7 @@ class Archive:
                     "run_id": self.run_id,
                     "occurred_at": datetime.now(UTC).isoformat(),
                     "kind": "corrupted_record",
-                    "reason": (
-                        f"Unparsable final record at byte {offset}; "
-                        "original event is unconfirmed"
-                    ),
+                    "reason": (f"Unparsable final record at byte {offset}; original event is unconfirmed"),
                     "raw": raw,
                 }
                 self._validate(event, index, internal=True)
@@ -805,9 +780,7 @@ class Archive:
                 durable_publish(self.path, repaired, replace=True)
                 index.add(record)
             except (OSError, ValueError) as exc:
-                raise ArchiveError(
-                    "Tail repair was not confirmed durable; inspect with reload()"
-                ) from exc
+                raise ArchiveError("Tail repair was not confirmed durable; inspect with reload()") from exc
             self._data, self._index = repaired, index
             self._paused = False
             return copy.deepcopy(record)

@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Offline staging failures; synthetic backends are not JiuwenSwarm acceptance."""
 
@@ -63,9 +62,7 @@ class WorkerStagingTests(unittest.TestCase):
                 root = Path(temporary)
                 (root / "editable.txt").write_text("original", encoding="utf-8")
                 task = asyncio.create_task(
-                    Worker({}, source_dir=root).aedit(
-                        root, "edit", ScopeSpec(["editable.txt"], [], [])
-                    )
+                    Worker({}, source_dir=root).aedit(root, "edit", ScopeSpec(["editable.txt"], [], []))
                 )
                 await asyncio.wait_for(ready.wait(), 2)
                 task.cancel()
@@ -170,22 +167,14 @@ class WorkerAuditTests(unittest.TestCase):
             ):
                 if mode == "success":
                     self.assertEqual(
-                        asyncio.run(
-                            worker.aedit(
-                                root, "edit", ScopeSpec(["a.txt", "b.txt"], ["readonly.txt"], [])
-                            )
-                        ),
+                        asyncio.run(worker.aedit(root, "edit", ScopeSpec(["a.txt", "b.txt"], ["readonly.txt"], []))),
                         ["a.txt", "b.txt"],
                     )
                 else:
                     with self.assertRaises(
                         asyncio.CancelledError if mode == "cancel" else (RuntimeError, ValueError)
                     ) as caught:
-                        asyncio.run(
-                            worker.aedit(
-                                root, "edit", ScopeSpec(["a.txt", "b.txt"], ["readonly.txt"], [])
-                            )
-                        )
+                        asyncio.run(worker.aedit(root, "edit", ScopeSpec(["a.txt", "b.txt"], ["readonly.txt"], [])))
                     self.assertNotIn("test-secret", str(caught.exception))
             self.assertEqual(len(worker.records), 1)
             record = worker.records[0]

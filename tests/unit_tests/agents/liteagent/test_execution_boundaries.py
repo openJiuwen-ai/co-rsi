@@ -14,9 +14,7 @@ import yaml
 from corsi.agents.liteagent import RESOURCES, materialize
 
 # Load only the pure workspace loader, without importing a candidate runtime.
-spec = importlib.util.spec_from_file_location(
-    "_audit_workspace", RESOURCES / "runtime/workspace.py"
-)
+spec = importlib.util.spec_from_file_location("_audit_workspace", RESOURCES / "runtime/workspace.py")
 workspace = importlib.util.module_from_spec(spec)
 sys.modules[spec.name] = workspace
 spec.loader.exec_module(workspace)
@@ -40,8 +38,7 @@ class ResourceTests(unittest.TestCase):
                     config = value
                 elif key == "schema":
                     path = candidate / "tools/shell.py"
-                    path.write_text(path.read_text().replace('"name": "shell"',
-                        f'"name": {value!r}', 1))
+                    path.write_text(path.read_text().replace('"name": "shell"', f'"name": {value!r}', 1))
                 else:
                     config[key] = value
                 (candidate / "agent.yaml").write_text(yaml.safe_dump(config), encoding="utf-8")
@@ -95,8 +92,7 @@ class ResourceTests(unittest.TestCase):
                 with self.subTest(value=value):
                     config["prompts"]["system"] = value
                     (candidate / "agent.yaml").write_text(yaml.safe_dump(config), encoding="utf-8")
-                    with patch.object(Path, "read_text",
-                        side_effect=AssertionError("Outside read")):
+                    with patch.object(Path, "read_text", side_effect=AssertionError("Outside read")):
                         with self.assertRaises(ValueError):
                             workspace.load(candidate)
 

@@ -20,8 +20,6 @@ def test_patch_validation_uses_target_resource_schema_and_preserves_liteagent_de
     revised = b"mode: agent.work.normal\ntools: [read_file]\nskills: [format_rules]\n"
     with pytest.raises(ValueError):
         _Patch(candidate, 1).write_bytes("agent.yaml", revised)
-    patch = _Patch(
-        candidate, 1, agent_validator=resource_validator(harness("jiuwenswarm").resource_validator)
-    )
+    patch = _Patch(candidate, 1, agent_validator=resource_validator(harness("jiuwenswarm").resource_validator))
     patch.write_bytes("agent.yaml", revised)
     assert patch.commit() == ["agent.yaml"] and files["agent.yaml"] == revised

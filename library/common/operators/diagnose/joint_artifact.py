@@ -1,6 +1,6 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """One report-only Agent compares all selected parent workspaces and feedback."""
+
 import json
 from dataclasses import replace
 
@@ -36,15 +36,14 @@ class JointArtifactAgentDiagnoser(ArtifactAgentDiagnoser):
             "All text fields are required, and every slot must appear exactly once.\n\n"
             "If STAGE INPUTS contains diagnosis_repair, "
             "inspect its validation_error and previous_delivery. "
-            "Correct and resubmit the entire joint JSON; there is only one repair round.\n\n")
+            "Correct and resubmit the entire joint JSON; there is only one repair round.\n\n"
+        )
 
     def diagnose(self, parent, rollout, ctx):
         branches = ctx.inputs.get("joint_branches")
         views = ctx.inputs.get("joint_parent_views")
         if not branches or not isinstance(views, tuple) or not views:
-            raise InvalidOperatorOutput(
-                "Joint diagnosis requires all parent Scope views and public feedback"
-            )
+            raise InvalidOperatorOutput("Joint diagnosis requires all parent Scope views and public feedback")
         if any(p == "joint-context" or p.startswith("joint-context/") for p in parent.files):
             raise InvalidOperatorOutput("Source conflicts with reserved joint diagnosis context")
         files = dict(parent.files)
@@ -63,9 +62,7 @@ class JointArtifactAgentDiagnoser(ArtifactAgentDiagnoser):
         files["joint-context/manifest.json"] = json.dumps(
             dict(branches=metadata, evolution_tree=inputs.get("evolution_tree")), ensure_ascii=False
         ).encode()
-        return super().diagnose(
-            ScopeView(parent.snapshot_id, files), rollout, replace(ctx, inputs=inputs)
-        )
+        return super().diagnose(ScopeView(parent.snapshot_id, files), rollout, replace(ctx, inputs=inputs))
 
     def parse_report(self, text, parent, rollout, ctx):
         # Preserve the submitted text even when validation rejects it. Structural
@@ -74,9 +71,7 @@ class JointArtifactAgentDiagnoser(ArtifactAgentDiagnoser):
         ctx.record("joint-diagnosis-delivery", dict(text=text))
         try:
             plan = json.loads(text)
-            report = DiagnosisReport(
-                parent.snapshot_id, plan["comparison"], plan=json.dumps(plan, ensure_ascii=False)
-            )
+            report = DiagnosisReport(parent.snapshot_id, plan["comparison"], plan=json.dumps(plan, ensure_ascii=False))
         except (ValueError, KeyError, TypeError):
             return DiagnosisReport(parent.snapshot_id, "Invalid joint JSON delivery", plan=text)
         ctx.record("joint-diagnosis", plan)

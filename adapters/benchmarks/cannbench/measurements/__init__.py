@@ -12,9 +12,11 @@ def measurement_sources():
     platform = ("benchmark", "client", "device_selection", "feedback", "tools")
     sources = [root / f"{name}.py" for name in platform]
     sources.extend(sorted(measurements.glob("*.py")))
-    sources.extend((
-        measurements / "scripts" / "run_kernel_experiment.py",
-        measurements / "scripts" / "run_profiled_evaluation.py",
-    ))
+    sources.extend(
+        (
+            measurements / "scripts" / "run_kernel_experiment.py",
+            measurements / "scripts" / "run_profiled_evaluation.py",
+        )
+    )
     sources.extend((Path(project_bundle.__file__), Path(workspace.__file__)))
     return tuple(sources)

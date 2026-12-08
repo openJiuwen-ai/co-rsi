@@ -17,7 +17,11 @@ def _metrics():
     for lane in LANES:
         for key, label, description, direction, failure_score in METRIC_SPECS:
             metrics[f"{lane}.{key}"] = metric(
-                f"{lane} {label}", description, unit=key, direction=direction, format="number",
+                f"{lane} {label}",
+                description,
+                unit=key,
+                direction=direction,
+                format="number",
                 failure_score=failure_score,
             )
     return metrics
@@ -46,19 +50,14 @@ class Benchmark(GameBenchmark):
 
     @classmethod
     def prepare(cls, config, context):
-        return cls.prepare_game("tetris", "tetris-legacy-v1", RULES,
-                                seed_sets=config.get("seed_sets"))
+        return cls.prepare_game("tetris", "tetris-legacy-v1", RULES, seed_sets=config.get("seed_sets"))
 
     def grade(self, task, result, *, timeout):
         payload = result["payload"]
         standings = payload.get("standings") if isinstance(payload, dict) else None
         if result["status"] != "completed" or not isinstance(standings, dict):
-            raise AdapterError(
-                "Tetris execution has no standings", facts={"status": result["status"]}
-            )
+            raise AdapterError("Tetris execution has no standings", facts={"status": result["status"]})
         scores = {
-            f"{lane}.{key}": float(row[key])
-            for lane, row in standings.items()
-            for key in ("rank", "survival_ticks")
+            f"{lane}.{key}": float(row[key]) for lane, row in standings.items() for key in ("rank", "survival_ticks")
         }
         return dict(scores=scores, artifacts=[])

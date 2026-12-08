@@ -14,9 +14,7 @@ from tests.system_tests.library.algorithms.opro.opro_recipe import GUIDE, PROMPT
 pytestmark = pytest.mark.usefixtures("direct_evaluation")
 
 
-def test_opro_branch_uses_saved_train_history_and_delivers_earliest_best(
-    recipe_config, tmp_path, monkeypatch
-):
+def test_opro_branch_uses_saved_train_history_and_delivers_earliest_best(recipe_config, tmp_path, monkeypatch):
     config = opro_recipe(recipe_config, tmp_path)
     config["orchestrator"]["config"]["candidate_count"] = 2
     config["worker"]["client"]["config"] = {"proposal_start": 1}
@@ -41,13 +39,17 @@ def test_opro_branch_uses_saved_train_history_and_delivers_earliest_best(
         selection = dict(source_run_id=run.run_id, checkpoint_id="round:1")
         root, weaker, winner = run.candidates()
         assert [node["status"] for node in (root, weaker, winner)] == [
-            "root", "evaluated", "evaluated",
+            "root",
+            "evaluated",
+            "evaluated",
         ]
 
     source_report = read_report(source)
     source_evaluations = source_report["evaluations"]
     assert [row["evaluation_id"] for row in source_evaluations] == [
-        "opro:initial-train", "attempt-0-candidate-0:candidate-train", winner_evaluation,
+        "opro:initial-train",
+        "attempt-0-candidate-0:candidate-train",
+        winner_evaluation,
     ]
     assert [row["metrics"]["score"] for row in source_evaluations] == [0.5, 0, 1]
     assert source_report["evolution_tree"]["nodes"][0]["score"] == 0.5
@@ -60,13 +62,17 @@ def test_opro_branch_uses_saved_train_history_and_delivers_earliest_best(
 
     with pytest.raises(ValueError, match="original Scope"):
         create_branch(
-            source, tmp_path / "changed-scope", selection=selection,
+            source,
+            tmp_path / "changed-scope",
+            selection=selection,
             overrides={"scope": {"editable": [PROMPT], "readonly": [GUIDE]}},
         )
     branch = tmp_path / "continued"
     branch_log = tmp_path / "branch-model.jsonl"
     create_branch(
-        source, branch, selection=selection,
+        source,
+        branch,
+        selection=selection,
         overrides={"worker": {"client": {"config": {"log": str(branch_log), "proposal_start": 3}}}},
     )
     source.rename(tmp_path / "offline-source")
@@ -84,8 +90,7 @@ def test_opro_branch_uses_saved_train_history_and_delivers_earliest_best(
         assert run.evolution_tree() == report["evolution_tree"]
         evaluations = report["evaluations"]
         assert [row["split"] for row in evaluations] == ["train"] * 4
-        assert all(row["complete"] and row["conditions"] == evaluations[0]["conditions"]
-                   for row in evaluations)
+        assert all(row["complete"] and row["conditions"] == evaluations[0]["conditions"] for row in evaluations)
         assert evaluations[-1]["metrics"]["score"] == 1
         stored = run._kernel.snapshots.load(result["selected_version"])
         assert stored.files[PROMPT].content == b"Winner"

@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Scene-specific Gate preserving the standalone Agent acceptance policy."""
 
@@ -63,10 +62,7 @@ class AgentGate(GateOperator):
         self.config = self.normalize_config(config, base_dir=None)
 
     def decide(self, candidate_val, parent_val, ctx):
-        if any(
-            report["split"] != "val" or not report["complete"]
-            for report in (candidate_val, parent_val)
-        ):
+        if any(report["split"] != "val" or not report["complete"] for report in (candidate_val, parent_val)):
             raise ValueError("Agent Gate requires complete formal Validation evaluations")
         enforce_usage = not self.config["allow_recovered_incomplete_usage"]
         if any(
@@ -74,17 +70,9 @@ class AgentGate(GateOperator):
             or any(item.get("status", "graded") != "graded" for item in report["items"])
             for report in (candidate_val, parent_val)
         ):
-            return Decision(
-                False, "Validation contains failed tasks or incomplete usage; promotion refused"
-            )
-        parent = {
-            (item["task_id"], item["repetition"]): item["scores"]["correct"]
-            for item in parent_val["items"]
-        }
-        child = {
-            (item["task_id"], item["repetition"]): item["scores"]["correct"]
-            for item in candidate_val["items"]
-        }
+            return Decision(False, "Validation contains failed tasks or incomplete usage; promotion refused")
+        parent = {(item["task_id"], item["repetition"]): item["scores"]["correct"] for item in parent_val["items"]}
+        child = {(item["task_id"], item["repetition"]): item["scores"]["correct"] for item in candidate_val["items"]}
         if parent.keys() != child.keys() or not parent:
             raise ValueError("Agent Gate requires matching per-task coverage")
         solved = {key for key, score in parent.items() if score == 1}
@@ -111,30 +99,16 @@ class AgentGate(GateOperator):
         cost_ok = after["tokens"] <= before["tokens"] * effective_max_ratio
         accepted = quality and retention_ok and cost_ok
         if accepted:
-            return Decision(
-                True, f"quality_ok={quality}; retention={retention}; token_ratio_ok={cost_ok}"
-            )
+            return Decision(True, f"quality_ok={quality}; retention={retention}; token_ratio_ok={cost_ok}")
 
         pareto_ratio = self.config["pareto_tie_token_ratio"]
         if pareto_ratio is not None:
             raw_inputs = getattr(ctx, "inputs", None) if ctx is not None else None
-            handoff = (
-                raw_inputs.get("coevolution_handoff")
-                if isinstance(raw_inputs, Mapping)
-                else None
-            )
-            m_to_h_active = isinstance(handoff, Mapping) and bool(
-                handoff.get("m_to_h_pruning_active")
-            )
-            gate_enabled = (
-                m_to_h_active
-                if self.config["pareto_tie_only_after_model_promotion"]
-                else True
-            )
+            handoff = raw_inputs.get("coevolution_handoff") if isinstance(raw_inputs, Mapping) else None
+            m_to_h_active = isinstance(handoff, Mapping) and bool(handoff.get("m_to_h_pruning_active"))
+            gate_enabled = m_to_h_active if self.config["pareto_tie_only_after_model_promotion"] else True
             pareto_cost_ok = (
-                after["tokens"] <= before["tokens"] * pareto_ratio
-                if before["tokens"] > 0
-                else after["tokens"] <= 0
+                after["tokens"] <= before["tokens"] * pareto_ratio if before["tokens"] > 0 else after["tokens"] <= 0
             )
             pareto_accepted = (
                 gate_enabled
@@ -148,6 +122,4 @@ class AgentGate(GateOperator):
                     f"quality_ok=True; retention={retention}; token_ratio_ok=True; mode=m_to_h_pareto_tie",
                 )
 
-        return Decision(
-            False, f"quality_ok={quality}; retention={retention}; token_ratio_ok={cost_ok}"
-        )
+        return Decision(False, f"quality_ok={quality}; retention={retention}; token_ratio_ok={cost_ok}")

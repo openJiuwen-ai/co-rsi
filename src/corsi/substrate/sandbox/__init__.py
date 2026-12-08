@@ -20,9 +20,7 @@ def execute(request, *, directory=None, client=None, cancelled=lambda: False):
         return client.execute(request, cancelled=cancelled)
     if request.get("profile") != "process" or directory is None:
         raise ValueError("Process sandbox requires an explicit evidence directory")
-    if any(
-        not isinstance(request.get(key), str) or not request[key] for key in ("run_id", "task_id")
-    ):
+    if any(not isinstance(request.get(key), str) or not request[key] for key in ("run_id", "task_id")):
         raise ValueError("Sandbox run and task identities are required")
     error = "Invalid process sandbox request"
     execution_id = request.get("execution_id")

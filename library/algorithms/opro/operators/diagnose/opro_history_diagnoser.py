@@ -31,13 +31,11 @@ class OPROHistoryDiagnoser(DiagnoseOperator):
         direction = ctx.config["direction"]
         sign = 1 if direction == "maximize" else -1
         rows = ctx.inputs["scored_texts"]
-        best = sorted(rows, key=lambda row: -sign * row["score"])[:self.history_limit]
+        best = sorted(rows, key=lambda row: -sign * row["score"])[: self.history_limit]
         best.sort(key=lambda row: sign * row["score"])
         public_inputs = ctx.inputs["public_train_inputs"]
         task_ids = sorted(public_inputs)
-        sampled = random.Random(ctx.config["seed"]).sample(
-            task_ids, min(self.few_shot_size, len(task_ids))
-        )
+        sampled = random.Random(ctx.config["seed"]).sample(task_ids, min(self.few_shot_size, len(task_ids)))
         examples = public_task_evidence(
             [item for item in rollout["items"] if item["task_id"] in sampled], public_inputs
         )

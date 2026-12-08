@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Packaged Harness preparation files and selected backend binding."""
 
@@ -36,9 +35,7 @@ class AgentDeliveryTests(unittest.TestCase):
                 source_dir="/fixed/swarm",
                 python_executable="/fixed/venv/bin/python",
             )
-            with patch(
-                "corsi.agents.jiuwenswarm.environment.check_environment", return_value=metadata
-            ) as check:
+            with patch("corsi.agents.jiuwenswarm.environment.check_environment", return_value=metadata) as check:
                 path = prepare(output, backend="jiuwenswarm", environment="profile")
             self.assertEqual(check.call_args.args, ("profile",))
             recipe = yaml.safe_load(path.read_text())

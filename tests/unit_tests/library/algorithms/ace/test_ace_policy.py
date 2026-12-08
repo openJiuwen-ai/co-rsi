@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Selection policy uses real ACE orchestration and scripted learning results."""
 
@@ -89,9 +88,7 @@ def test_offline_final_validation_after_unvalidated_update(monkeypatch, final_sc
     rt.import_round.return_value = (0, None)
     rt.rounds.side_effect = lambda method, start, *, limit: iter(range(start, limit))
     rt.stop_reason.return_value = None
-    rt.evaluate.side_effect = [
-        {"complete": True, "metrics": {"score": s}} for s in (0.5, final_score)
-    ]
+    rt.evaluate.side_effect = [{"complete": True, "metrics": {"score": s}} for s in (0.5, final_score)]
     rt.load_record.return_value = None
     monkeypatch.setattr(orchestrator, "_step", Mock(side_effect=[("v1", []), ("v2", [])]))
     config = normalize_ace({"mode": "offline", "eval_steps": 3, "batch_size": 1, "num_epochs": 1})
@@ -105,14 +102,17 @@ def test_offline_final_validation_after_unvalidated_update(monkeypatch, final_sc
 
 def test_online_summary_includes_hotfix_extension(monkeypatch):
     rt = SimpleNamespace(
-        tasks=[SimpleNamespace(split="train")], config={"primary_metric": "score"},
+        tasks=[SimpleNamespace(split="train")],
+        config={"primary_metric": "score"},
         import_round=Mock(return_value=(0, None)),
         rounds=lambda method, start, **kwargs: iter(range(start, 3)),
-        stop_reason=lambda: None, commit_round=Mock(), promote=Mock(), finish_selected=Mock(),
+        stop_reason=lambda: None,
+        commit_round=Mock(),
+        promote=Mock(),
+        finish_selected=Mock(),
         load_record=Mock(side_effect=[{"scores": [0]}, {"scores": [0.5]}, {"scores": [1]}]),
     )
-    monkeypatch.setattr(orchestrator, "_step", Mock(side_effect=[
-        ("v1", [0]), ("v2", [0.5]), ("v3", [1])]))
+    monkeypatch.setattr(orchestrator, "_step", Mock(side_effect=[("v1", [0]), ("v2", [0.5]), ("v3", [1])]))
     config = normalize_ace({"mode": "online", "batch_size": 1, "num_epochs": 1})
     orchestrator.ACEOrchestrator().run(SimpleNamespace(runtime=rt, root="root", config=config))
     assert rt.finish_selected.call_args.kwargs["online_tasks"] == 3
@@ -139,26 +139,32 @@ def test_native_ace_reflects_three_times_then_tallies_and_curates():
     runtime.evaluate.return_value = report
     runtime.artifact.return_value = {"reflection": "Try the exact requested format"}
     runtime.call.side_effect = [
-        report, object(), object(), object(),
-        {"snapshot_id": None}, {"snapshot_id": "edited"},
+        report,
+        object(),
+        object(),
+        object(),
+        {"snapshot_id": None},
+        {"snapshot_id": "edited"},
         SimpleNamespace(accepted=True),
     ]
-    config = orchestrator.normalize_config({
-        "seed": 42, "max_reflection_rounds": 3, "batch_size": 2, "curator_frequency": 1,
-    })
+    config = orchestrator.normalize_config(
+        {
+            "seed": 42,
+            "max_reflection_rounds": 3,
+            "batch_size": 2,
+            "curator_frequency": 1,
+        }
+    )
     assert orchestrator._step(runtime, config, 0, "root") == ("edited", [0])
 
-    diagnose = [call for call in runtime.call.call_args_list
-                if call.args == (runtime.operators.diagnose,)]
-    assert [call.kwargs["key"] for call in diagnose] == [
-        f"attempt-0-reflection-{index}:diagnose" for index in range(3)
-    ]
-    retries = [task for call in runtime.evaluate.call_args_list
-               for task in call.kwargs["tasks_override"]]
+    diagnose = [call for call in runtime.call.call_args_list if call.args == (runtime.operators.diagnose,)]
+    assert [call.kwargs["key"] for call in diagnose] == [f"attempt-0-reflection-{index}:diagnose" for index in range(3)]
+    retries = [task for call in runtime.evaluate.call_args_list for task in call.kwargs["tasks_override"]]
     assert [task.task_id for task in retries] == ["t0", "t1", "t0", "t1"]
     assert all("REFLECTION FROM THE PREVIOUS ATTEMPT:" in t.public_input["prompt"] for t in retries)
-    updates = [call.kwargs["stage_input"] for call in runtime.call.call_args_list
-               if call.args == (runtime.operators.optimize,)]
+    updates = [
+        call.kwargs["stage_input"] for call in runtime.call.call_args_list if call.args == (runtime.operators.optimize,)
+    ]
     assert [update["inputs"]["operation"] for update in updates] == ["tally", "curate"]
     assert all(update["parent"] == "root" for update in updates)
     assert updates[-1]["artifacts"]["reflection"].call_key == "attempt-0-reflection-2:diagnose"
@@ -178,8 +184,7 @@ def test_ace_stream_transfers_reflection_to_updates_and_selects(mode):
 
     runtime = Mock()
     root = "root"
-    tasks = [Task(key, "train", f"original-{key}", {"prompt": f"Question {key}"})
-             for key in ("first", "second")]
+    tasks = [Task(key, "train", f"original-{key}", {"prompt": f"Question {key}"}) for key in ("first", "second")]
     val = Task("val", "val", "validation", {"prompt": "Validate"})
     runtime.tasks = [*tasks, val]
     runtime.config = {"primary_metric": "score"}
@@ -202,18 +207,25 @@ def test_ace_stream_transfers_reflection_to_updates_and_selects(mode):
     parents = [root, "curated-0"]
     diagnoses = [SimpleNamespace(parent_snapshot_id=parent) for parent in parents]
     results = []
-    for step, (original, diagnosis) in enumerate(zip(original_reports, diagnoses)):
-        results.extend([
-            original, SimpleNamespace(parent_snapshot_id=parents[step]), diagnosis,
-            {"snapshot_id": f"tallied-{step}"}, SimpleNamespace(accepted=True),
-            {"snapshot_id": f"curated-{step}"}, SimpleNamespace(accepted=True),
-        ])
+    for step, (original, diagnosis) in enumerate(zip(original_reports, diagnoses, strict=False)):
+        results.extend(
+            [
+                original,
+                SimpleNamespace(parent_snapshot_id=parents[step]),
+                diagnosis,
+                {"snapshot_id": f"tallied-{step}"},
+                SimpleNamespace(accepted=True),
+                {"snapshot_id": f"curated-{step}"},
+                SimpleNamespace(accepted=True),
+            ]
+        )
     runtime.call.side_effect = results
     baseline = {"complete": True, "metrics": {"score": 1}}
     below_baseline = {"complete": True, "metrics": {"score": 0}}
     runtime.evaluate.side_effect = (
         [baseline, retry_reports[0], below_baseline, retry_reports[1], below_baseline]
-        if mode == "offline" else retry_reports
+        if mode == "offline"
+        else retry_reports
     )
     config = normalize_ace({"mode": mode, "eval_steps": 1, "max_steps": 2})
     orchestrator.ACEOrchestrator().run(SimpleNamespace(runtime=runtime, root=root, config=config))
@@ -221,12 +233,18 @@ def test_ace_stream_transfers_reflection_to_updates_and_selects(mode):
     ops = runtime.operators
     calls = runtime.call.call_args_list
     assert [entry.args[0] for entry in calls] == [
-        ops.rollout, ops.diagnose, ops.diagnose, ops.optimize, ops.filter, ops.optimize, ops.filter,
+        ops.rollout,
+        ops.diagnose,
+        ops.diagnose,
+        ops.optimize,
+        ops.filter,
+        ops.optimize,
+        ops.filter,
     ] * 2
     retry_calls = [entry for entry in runtime.evaluate.call_args_list if entry.args[2] == "train"]
     assert len(retry_calls) == 2 and runtime.artifact.call_count == 2
-    for step, (task, retry_call) in enumerate(zip(tasks, retry_calls)):
-        rollout, first, reflected, tally, tally_filter, curate, curate_filter = calls[step * 7:step * 7 + 7]
+    for step, (task, retry_call) in enumerate(zip(tasks, retry_calls, strict=False)):
+        rollout, first, reflected, tally, tally_filter, curate, curate_filter = calls[step * 7 : step * 7 + 7]
         parent = parents[step]
         assert rollout.kwargs["stage_input"]["parent"] == parent
         first_key = f"attempt-{step}-reflection-0:diagnose"
@@ -237,7 +255,11 @@ def test_ace_stream_transfers_reflection_to_updates_and_selects(mode):
         assert artifact_call.kwargs == {"required": True}
         retry_attempt = f"attempt-{step}-reflection-1"
         assert retry_call.args == (
-            f"{retry_attempt}:train", parent, "train", retry_attempt, (task.task_id,),
+            f"{retry_attempt}:train",
+            parent,
+            "train",
+            retry_attempt,
+            (task.task_id,),
         )
         overrides = retry_call.kwargs["tasks_override"]
         retry_task = overrides[step]
@@ -249,8 +271,10 @@ def test_ace_stream_transfers_reflection_to_updates_and_selects(mode):
         }
         initial_inputs = {item.task_id: item.public_input for item in tasks}
         retry_inputs = dict(initial_inputs, **{task.task_id: retry_task.public_input})
-        for entry, report, inputs in ((first, original_reports[step], initial_inputs),
-                                      (reflected, retry_reports[step], retry_inputs)):
+        for entry, report, inputs in (
+            (first, original_reports[step], initial_inputs),
+            (reflected, retry_reports[step], retry_inputs),
+        ):
             stage = entry.kwargs["stage_input"]
             assert stage["parent"] == parent
             assert stage["report"] is report
@@ -270,33 +294,40 @@ def test_ace_stream_transfers_reflection_to_updates_and_selects(mode):
 
     selected = root if mode == "offline" else "curated-1"
     assert [entry.args[0] for entry in runtime.activate.call_args_list] == [
-        "tallied-0", "curated-0", "tallied-1", "curated-1",
+        "tallied-0",
+        "curated-0",
+        "tallied-1",
+        "curated-1",
     ]
     assert [entry.args[2]["current"] for entry in runtime.commit_round.call_args_list] == [
-        "curated-0", "curated-1",
+        "curated-0",
+        "curated-1",
     ]
     runtime.promote.assert_called_once_with(selected, key="ace:promotion")
     runtime.finish_selected.assert_called_once_with(
-        "stream_finished", [selected], selected, ace_mode=mode,
+        "stream_finished",
+        [selected],
+        selected,
+        ace_mode=mode,
         online_score=0 if mode == "online" else None,
         online_tasks=2 if mode == "online" else None,
     )
     assert [entry.args for entry in runtime.evaluate.call_args_list if entry.args[2] == "val"] == (
-        [("baseline", root, "val"), ("ace:validation:0", "curated-0", "val"),
-         ("ace:validation:1", "curated-1", "val")]
-        if mode == "offline" else []
+        [("baseline", root, "val"), ("ace:validation:0", "curated-0", "val"), ("ace:validation:1", "curated-1", "val")]
+        if mode == "offline"
+        else []
     )
 
 
 def test_first_rollout_failure_is_recorded_before_stream_continues():
-    from corsi.contracts.validation import InvalidOperatorOutput
     from unittest.mock import call
+
+    from corsi.contracts.validation import InvalidOperatorOutput
 
     runtime = Mock()
     runtime.config = {"primary_metric": "score"}
     runtime.tasks = [
-        SimpleNamespace(task_id=key, split="train", public_input={"prompt": key})
-        for key in ("first", "second")
+        SimpleNamespace(task_id=key, split="train", public_input={"prompt": key}) for key in ("first", "second")
     ]
     runtime.stop_reason.return_value = None
     runtime.rounds.side_effect = lambda method, start, *, limit: range(start, limit)
@@ -306,10 +337,10 @@ def test_first_rollout_failure_is_recorded_before_stream_continues():
     runtime.load_record.side_effect = records.get
     runtime.call.side_effect = [
         InvalidOperatorOutput("Unusable initial rollout"),
-        {"conditions": {"tasks": [("second", "second")]},
-         "items": [{"status": "graded", "scores": {"score": 1}}]},
+        {"conditions": {"tasks": [("second", "second")]}, "items": [{"status": "graded", "scores": {"score": 1}}]},
         SimpleNamespace(parent_snapshot_id="root"),
-        {"snapshot_id": None}, {"snapshot_id": None},
+        {"snapshot_id": None},
+        {"snapshot_id": None},
     ]
     config = normalize_ace({"mode": "online", "max_steps": 2})
     orchestrator.ACEOrchestrator().run(SimpleNamespace(runtime=runtime, root="root", config=config))
@@ -322,7 +353,8 @@ def test_first_rollout_failure_is_recorded_before_stream_continues():
         call.start("attempt-1-reflection-0", parent="root"),
     ]
     first_round_calls = [
-        entry for entry in runtime.call.call_args_list
+        entry
+        for entry in runtime.call.call_args_list
         if entry.kwargs["stage_input"]["attempt"].startswith("attempt-0-")
     ]
     (failed_rollout,) = first_round_calls
@@ -335,5 +367,10 @@ def test_first_rollout_failure_is_recorded_before_stream_continues():
     assert resumed_rollout.kwargs["stage_input"]["parent"] == "root"
     assert "ace:original:0" not in records
     runtime.finish_selected.assert_called_once_with(
-        "stream_finished", ["root"], "root", ace_mode="online", online_score=1, online_tasks=1,
+        "stream_finished",
+        ["root"],
+        "root",
+        ace_mode="online",
+        online_score=1,
+        online_tasks=1,
     )

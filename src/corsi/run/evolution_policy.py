@@ -1,11 +1,9 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Validate the editable resources and method settings for Harness evolution."""
 
 from corsi.agents.components import validate_evolution_resources
 from corsi.run.native_methods import METHODS
 from corsi.substrate.configuration import fields, integer, text
-
 
 _REQUIRED = ("strategy", "editable_components", "readonly_components")
 
@@ -15,9 +13,7 @@ def _defaults(strategy):
         raise ValueError("Unsupported evolution strategy")
     common = dict(edit_budget=4, max_evidence_chars=30000)
     if strategy == "skillopt_fast":
-        defaults = dict(
-            common, reflection_minibatch_size=8, merge_batch_size=8, success_threshold=0.0
-        )
+        defaults = dict(common, reflection_minibatch_size=8, merge_batch_size=8, success_threshold=0.0)
     elif strategy in ("bounded_patch", "component_rca"):
         defaults = dict(
             common,
@@ -47,9 +43,7 @@ def normalize(config, declarations=None):
         raise ValueError("evolution must be a mapping")
     strategy = config.get("strategy")
     result = fields(config, _defaults(strategy), _REQUIRED)
-    editable, readonly = validate_evolution_resources(
-        result, declarations, allow_subtrees=strategy == "ahe"
-    )
+    editable, readonly = validate_evolution_resources(result, declarations, allow_subtrees=strategy == "ahe")
     if strategy != "ahe" or result["edit_budget"] is not None:
         integer(result["edit_budget"], "edit_budget", 1)
     integer(result["max_evidence_chars"], "max_evidence_chars", 1)

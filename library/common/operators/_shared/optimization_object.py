@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Explicit method resources, checked before model calls and before file edits."""
 
@@ -47,9 +46,7 @@ def read_object(files, obj):
             for entry in value["entries"]:
                 if not isinstance(entry, dict) or set(entry) != {"id", "content"}:
                     raise ValueError("Each playbook entry needs exactly id and content")
-                if any(
-                    not isinstance(entry[k], str) or not entry[k].strip() for k in ("id", "content")
-                ):
+                if any(not isinstance(entry[k], str) or not entry[k].strip() for k in ("id", "content")):
                     raise ValueError("Playbook id and content must be nonempty strings")
                 if entry["id"] in ids:
                     raise ValueError("Duplicate playbook entry id")
@@ -79,9 +76,7 @@ class _Preview:
 def validate_patch(candidate, obj, operations):
     for operation in operations:
         if operation["path"] not in obj["paths"] or operation["op"] not in ("write", "replace"):
-            raise InvalidOperatorOutput(
-                "Method may only write/replace declared optimization objects"
-            )
+            raise InvalidOperatorOutput("Method may only write/replace declared optimization objects")
     files = {p: candidate.read_bytes(p) for p in obj["paths"]}
     before = read_object(files, obj)
     preview = _Preview(files)

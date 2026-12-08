@@ -46,9 +46,10 @@ def test_gepa_attempt_records_duplicate_without_evaluating_candidate(tmp_path):
     calls = (directory / "target-calls.jsonl").read_text().splitlines()
     assert len(calls) == 3
     assert {(row["snapshot"], row["task"]) for row in map(json.loads, calls)} == {
-        (root, "g0"), (root, "g1"), (root, "train"),
+        (root, "g0"),
+        (root, "g1"),
+        (root, "train"),
     }
     assert {
-        (e["evaluation_id"], e["snapshot_id"], e["split"], e["planned"])
-        for e in read_report(directory)["evaluations"]
+        (e["evaluation_id"], e["snapshot_id"], e["split"], e["planned"]) for e in read_report(directory)["evaluations"]
     } == {("baseline", root, "val", 2), ("attempt-0:train", root, "train", 1)}

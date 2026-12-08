@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Report-only diagnosis using the supervised agentic strategy."""
 
@@ -68,12 +67,12 @@ class AgenticDiagnoser(AgenticMutator, DiagnoseOperator):
         if rollout["split"] != "train" or rollout["snapshot_id"] != parent.snapshot_id:
             raise ValueError("Diagnosis requires this parent's public Train feedback")
         workspace = _DiagnosisWorkspace(parent)
-        delivery_ctx = OptimizeContext(call_id=ctx.call_id, config=ctx.config,
-            experiences=ctx.experiences, record=ctx.record, inputs=ctx.inputs)
+        delivery_ctx = OptimizeContext(
+            call_id=ctx.call_id, config=ctx.config, experiences=ctx.experiences, record=ctx.record, inputs=ctx.inputs
+        )
         # Reuse CLI protocol, timeout, process cleanup, logging, usage and Scope
         # validation. The only editable path belongs to this in-memory report.
         diagnosis = DiagnosisReport(parent.snapshot_id, json.dumps(rollout, ensure_ascii=False))
         super().optimize(workspace, diagnosis, delivery_ctx)
         raw = workspace.files.get(self.report_path, b"")
         return self.parse_report(raw.decode("utf-8"), parent, rollout, ctx)
-

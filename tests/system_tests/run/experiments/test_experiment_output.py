@@ -13,9 +13,9 @@ import yaml
 from corsi.cli import main
 from corsi.run import experiment_run as workflow
 from corsi.run.experiment import load_experiment
+from tests.support.liteagent_http import provider
 from tests.unit_tests.agents.smoke_recipe import prepare
 from tests.unit_tests.run.experiment_cli import cli
-from tests.support.liteagent_http import provider
 
 pytestmark = pytest.mark.usefixtures("local_component_checks")
 
@@ -73,16 +73,15 @@ def synthetic_config(tmp_path, monkeypatch):
         fixture_path = synthetic(plan, tmp_path / ("fixture-" + uuid.uuid4().hex))
         plan["recipe"] = yaml.safe_load(fixture_path.read_text())
         plan["data_plan"] = dict(benchmark="synthetic", cache_key="synthetic", files={})
-        resources = [
-            dict(field=split, path=f"tasks/{split}.jsonl", kind="file")
-            for split in ("train", "val", "test")
-        ]
+        resources = [dict(field=split, path=f"tasks/{split}.jsonl", kind="file") for split in ("train", "val", "test")]
         plan["profile"]["dataset_plan"] = dict(
-            data=plan["data_plan"], generated_resources=resources,
+            data=plan["data_plan"],
+            generated_resources=resources,
         )
         plan["generated_resources"] = [plan["generated_resources"][0]] + [
             dict(
-                item, field="evaluation.benchmark.config." + item["field"],
+                item,
+                field="evaluation.benchmark.config." + item["field"],
                 path=str(Path(plan["base_dir"]) / item["path"]),
             )
             for item in resources
@@ -94,16 +93,10 @@ def synthetic_config(tmp_path, monkeypatch):
 
 
 def tree(directory):
-    return {
-        p.relative_to(directory).as_posix(): p.read_bytes()
-        for p in directory.rglob("*")
-        if p.is_file()
-    }
+    return {p.relative_to(directory).as_posix(): p.read_bytes() for p in directory.rglob("*") if p.is_file()}
 
 
-def test_generated_experiment_public_cli_run_audit_refresh_and_resume(
-    tmp_path, synthetic_config, monkeypatch
-):
+def test_generated_experiment_public_cli_run_audit_refresh_and_resume(tmp_path, synthetic_config, monkeypatch):
     from corsi.kernel import recipe
     from corsi.kernel.execution import preflight
     from corsi.run import broker_environment
@@ -164,7 +157,9 @@ def test_generated_experiment_public_cli_run_audit_refresh_and_resume(
             target = implementations["target.adapter"]
             target["retry_safe"] = not target["retry_safe"]
             return recipe.ResolvedRecipe(
-                resolved.config, implementations, base_dir=resolved.base_dir,
+                resolved.config,
+                implementations,
+                base_dir=resolved.base_dir,
                 input_resources=resolved.input_resources,
             )
 
@@ -218,9 +213,7 @@ def test_generated_experiment_public_cli_run_audit_refresh_and_resume(
                     assert "local-test-key" not in path.read_text()
 
 
-def test_independent_evaluate_only_calls_test(
-    tmp_path, synthetic_config, monkeypatch
-):
+def test_independent_evaluate_only_calls_test(tmp_path, synthetic_config, monkeypatch):
     root = tmp_path / "evaluate-only"
     original = workflow.summarize
     observed = []
@@ -259,9 +252,7 @@ def test_independent_evaluate_only_calls_test(
         fail_publication = False
         out, err = io.StringIO(), io.StringIO()
         with redirect_stdout(out), redirect_stderr(err):
-            code = main(
-                ["evaluate", "--resume", "--output", str(root), "--offline"]
-            )
+            code = main(["evaluate", "--resume", "--output", str(root), "--offline"])
         assert code == 0 and len(requests) == 1
         assert len(observed) > 1
         monkeypatch.setattr(workflow, "summarize", original)
@@ -293,9 +284,7 @@ def test_independent_evaluate_only_calls_test(
                     assert "local-test-key" not in path.read_text()
 
 
-def test_runtime_failure_still_generates_readable_entry_and_logs(
-    tmp_path, synthetic_config, monkeypatch
-):
+def test_runtime_failure_still_generates_readable_entry_and_logs(tmp_path, synthetic_config, monkeypatch):
     root = tmp_path / "failed"
     with provider(failures=100) as (llm, requests):
         for key, value in (
@@ -314,9 +303,7 @@ def test_runtime_failure_still_generates_readable_entry_and_logs(
             "--audit-final",
             code=1,
         )
-        assert (
-            requests and (root / "README.md").is_file() and (root / "run/archive.jsonl").is_file()
-        )
+        assert requests and (root / "README.md").is_file() and (root / "run/archive.jsonl").is_file()
         summary = (root / "README.md").read_text()
         assert "暂无完整最终成绩" in summary and "本次执行失败" in summary
         assert json.loads((root / "logs/last-command.json").read_text())["outcome"] == "failed"

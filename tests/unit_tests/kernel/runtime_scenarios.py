@@ -74,12 +74,7 @@ class Operators:
         for report in (candidate, parent):
             if "items" not in report:
                 raise AssertionError
-            if not (
-                all(
-                    set(item) == {"task_id", "repetition", "status", "scores"}
-                    for item in report["items"]
-                )
-            ):
+            if not (all(set(item) == {"task_id", "repetition", "status", "scores"} for item in report["items"])):
                 raise AssertionError
             if not ("artifacts" not in report and "output" not in report):
                 raise AssertionError
@@ -115,9 +110,7 @@ class Target:
             output=task.public_input,
             elapsed=0.01,
             status="completed",
-            token_usage=dict(
-                usage={"input_tokens": 3, "output_tokens": 2}, provider="test", model="test"
-            ),
+            token_usage=dict(usage={"input_tokens": 3, "output_tokens": 2}, provider="test", model="test"),
         )
 
 
@@ -147,6 +140,7 @@ class Benchmark:
             stream.write(f"grade:{task.task_id}\n")
         return dict(scores={"score": 1}, artifacts=[])
 
+
 def spec(name, log, **config):
     return dict(
         module="tests.unit_tests.kernel.runtime_scenarios",
@@ -156,10 +150,7 @@ def spec(name, log, **config):
     )
 
 
-def make_kernel(
-    directory, *, crash=None, mode="normal", eval_crash=None, token_limit=None,
-    probe=False, **options
-):
+def make_kernel(directory, *, crash=None, mode="normal", eval_crash=None, token_limit=None, probe=False, **options):
     directory = Path(directory)
     store = SnapshotStore(directory, FileRules(lambda _: True, "all"))
     root = store.save(build_snapshot({"main.py": FileState(b"pass\n")}))
@@ -181,14 +172,9 @@ def make_kernel(
 
     from corsi.substrate.metering.llm_meter import UsageMeter, UsageRecorder
 
-    meter = (
-        None
-        if token_limit is None
-        else UsageMeter("run", UsageRecorder(archive), token_limit=token_limit)
-    )
+    meter = None if token_limit is None else UsageMeter("run", UsageRecorder(archive), token_limit=token_limit)
     tasks = tuple(Task(split, split, split, {"input": split}) for split in ("train", "val", "test"))
-    operators = {stage.value: spec("Operators", directory / "ops.log", mode=mode)
-                 for stage in Stage}
+    operators = {stage.value: spec("Operators", directory / "ops.log", mode=mode) for stage in Stage}
     if probe:
         operators["filter"] = spec("ProbeFilter", directory / "ops.log")
 
@@ -216,4 +202,4 @@ if __name__ == "__main__":
     import json
 
     kernel, root = make_kernel(sys.argv[1], **json.loads(sys.argv[2]))
-    sys.stdout.write(json.dumps(kernel.run(root)) + "\n")
+    sys.stdout.write(json.dumps(kernel.run(root)) + "\n")  # noqa: TID251 -- subprocess JSON result

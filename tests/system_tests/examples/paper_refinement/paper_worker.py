@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Offline worker model for the paper recipe e2e: answers the diagnose and mutate calls deterministically."""
 
@@ -28,9 +27,7 @@ class PaperWorker:
         if "objective" in data:  # mutate
             response = dict(operations=[dict(op="replace", path=CONCL, old_text=OLD, new_text=NEW)])
         else:  # diagnose
-            task_ids = [
-                i["task_id"] for i in data["rollout"]["items"] if i["task_id"] == "train:" + CONCL
-            ]
+            task_ids = [i["task_id"] for i in data["rollout"]["items"] if i["task_id"] == "train:" + CONCL]
             response = dict(
                 summary="Make the conclusion consistent with the abstract.\n\nAcceptance checks:\n"
                 "- the conclusion reports the same speedup as the abstract\n",
@@ -45,6 +42,4 @@ class PaperWorker:
                     )
                 ],
             )
-        return SimpleNamespace(
-            content=json.dumps(response), usage_metadata=Usage(), response_model="offline"
-        )
+        return SimpleNamespace(content=json.dumps(response), usage_metadata=Usage(), response_model="offline")

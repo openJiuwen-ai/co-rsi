@@ -44,9 +44,7 @@ def test_interrupted_bill_and_idempotent_worker_collection(tmp_path, monkeypatch
     )
     with service(broker) as url:
         client = BrokerClient(url, SECRET)
-        monkeypatch.setattr(
-            "corsi.substrate.sandbox.client.client_from_environment", lambda: client
-        )
+        monkeypatch.setattr("corsi.substrate.sandbox.client.client_from_environment", lambda: client)
         if interruption in ("crash", "legacy-cleaned"):
             client.call("create", request())
             client.call("start", dict(run_id="run", execution_id="execution"))
@@ -54,9 +52,7 @@ def test_interrupted_bill_and_idempotent_worker_collection(tmp_path, monkeypatch
             if cleaned:
                 client.call("delete", dict(run_id="run", execution_id="execution"))
             (scopes / "scope.json").write_text(
-                json.dumps(
-                    dict(run_id="run", execution_id="execution", url=url, cleanup_confirmed=cleaned)
-                )
+                json.dumps(dict(run_id="run", execution_id="execution", url=url, cleanup_confirmed=cleaned))
             )
         else:
             payload = request()
@@ -81,15 +77,9 @@ def test_interrupted_bill_and_idempotent_worker_collection(tmp_path, monkeypatch
     artifacts = directory / "artifacts"
     artifacts.mkdir()
     (artifacts / "agentic-usage.json").write_text(
-        json.dumps(
-            dict(
-                attempt_id="attempt", parent_snapshot="snapshot", backend="fixture", model="fixture"
-            )
-        )
+        json.dumps(dict(attempt_id="attempt", parent_snapshot="snapshot", backend="fixture", model="fixture"))
     )
-    (directory / "request.json").write_text(
-        json.dumps(dict(execution_id="execution", method="optimize"))
-    )
+    (directory / "request.json").write_text(json.dumps(dict(execution_id="execution", method="optimize")))
     archive = Archive(tmp_path / "run", "run")
     recorder = UsageRecorder(archive)
     meter = UsageMeter("run", recorder)
@@ -107,11 +97,7 @@ def test_interrupted_bill_and_idempotent_worker_collection(tmp_path, monkeypatch
 def test_cleanup_success_does_not_hide_failed_audit_fetch(tmp_path, monkeypatch):
     path = tmp_path / "scope.json"
     path.write_text(
-        json.dumps(
-            dict(
-                run_id="run", execution_id="execution", url="http://local", cleanup_confirmed=False
-            )
-        )
+        json.dumps(dict(run_id="run", execution_id="execution", url="http://local", cleanup_confirmed=False))
     )
     calls = []
     available = False
@@ -147,9 +133,7 @@ def test_failed_managed_call_preserves_trusted_bill(method, provider):
         status="failed",
         reason="timeout",
         execution=dict(method=method, termination_reason="timeout"),
-        sandbox_audits=[
-            dict(audit=dict(records=[dict(usage=dict(prompt_tokens=8, completion_tokens=2))]))
-        ],
+        sandbox_audits=[dict(audit=dict(records=[dict(usage=dict(prompt_tokens=8, completion_tokens=2))]))],
     )
     with pytest.raises(AdapterError) as failure:
         managed._value(result)
@@ -188,10 +172,7 @@ def test_executor_returns_audit_after_confirmed_process_timeout(tmp_path):
     recovered = executor.recover("timeout")
     assert recovered["execution"]["method"] == "background"
     assert (
-        aggregate_usage(recovered["sandbox_audits"], provider="fixture", model="fixture")["usage"][
-            "input_tokens"
-        ]
-        == 8
+        aggregate_usage(recovered["sandbox_audits"], provider="fixture", model="fixture")["usage"]["input_tokens"] == 8
     )
     assert executor.recover("timeout") == recovered
 
@@ -214,9 +195,7 @@ def test_failed_target_audit_reaches_formal_usage(tmp_path):
             reason="cancelled",
             cancelled=True,
             execution=dict(method="execute", termination_reason="cancelled"),
-            sandbox_audits=[
-                dict(audit=dict(records=[dict(usage=dict(prompt_tokens=8, completion_tokens=2))]))
-            ],
+            sandbox_audits=[dict(audit=dict(records=[dict(usage=dict(prompt_tokens=8, completion_tokens=2))]))],
         )
     )
     evaluator.call_runner = managed

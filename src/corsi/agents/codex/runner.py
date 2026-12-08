@@ -50,9 +50,7 @@ class CodexAdapter(HarnessTaskRunner):
         self.allow_web_search = allow_web_search
         if llm_config.get("model_api", "responses") != "responses":
             raise ValueError("Codex requires Responses")
-        if container_image and not (
-            model_only_network and trusted_model_gateway and upstream_stream
-        ):
+        if container_image and not (model_only_network and trusted_model_gateway and upstream_stream):
             raise ValueError("Codex container requires trusted Responses streaming")
         self.llm_config = deepcopy(llm_config)
         self.timeout, self.container_image = timeout, container_image
@@ -62,8 +60,7 @@ class CodexAdapter(HarnessTaskRunner):
         )
         self.upstream_stream, self.max_calls = upstream_stream, max_calls
         self.runtime_identity = (
-            release_identity() if runtime_identity is _DEFAULT_IDENTITY
-            else deepcopy(runtime_identity)
+            release_identity() if runtime_identity is _DEFAULT_IDENTITY else deepcopy(runtime_identity)
         )
         self._isolated_task = _isolated_task
 
@@ -87,8 +84,12 @@ class CodexAdapter(HarnessTaskRunner):
                 if materialized_dir is not None:
                     stage_resources(Path(materialized_dir), working, home)
                 request, env = sdk_request(
-                    private, working, task_prompt, self.llm_config,
-                    broker_owned=self._isolated_task, allow_web_search=self.allow_web_search,
+                    private,
+                    working,
+                    task_prompt,
+                    self.llm_config,
+                    broker_owned=self._isolated_task,
+                    allow_web_search=self.allow_web_search,
                     trust_project=materialized_dir is not None and self._isolated_task,
                 )
                 request["runtime_identity"] = self.runtime_identity
@@ -98,8 +99,7 @@ class CodexAdapter(HarnessTaskRunner):
                     request["local_plugins"] = local_plugins(home, working)
                 process = ProcessRun()
                 stdout, stderr = await process.execute(
-                    [sys.executable, "-I", "-B",
-                        str(Path(__file__).parent / "runtime/run_agent.py")],
+                    [sys.executable, "-I", "-B", str(Path(__file__).parent / "runtime/run_agent.py")],
                     json.dumps(request).encode(),
                     cwd=working,
                     env=env,
@@ -111,8 +111,7 @@ class CodexAdapter(HarnessTaskRunner):
                 finals = [e for e in events if e.get("type") == "codex.completed"]
                 if process.process.returncode or process.cleanup_error or len(finals) != 1:
                     raise RuntimeError(
-                        "Codex process/terminal protocol failed: "
-                        + stderr.decode(errors="replace")[-1000:]
+                        "Codex process/terminal protocol failed: " + stderr.decode(errors="replace")[-1000:]
                     )
                 final = finals[0]
                 if final.get("status") != "completed" or not isinstance(final.get("output"), str):
@@ -165,7 +164,10 @@ class CodexSourceAdapter(SourceArtifactTarget, CodexAdapter):
 
     async def build_project(self, files, timeout):
         return await candidate_artifact(
-            self.source_environment, self.source_build_identity, files, timeout=timeout,
+            self.source_environment,
+            self.source_build_identity,
+            files,
+            timeout=timeout,
             project=True,
         )
 
@@ -178,8 +180,11 @@ class CodexSourceAdapter(SourceArtifactTarget, CodexAdapter):
         if CORE_FILE not in sources:
             raise ValueError("Codex source candidate must contain " + CORE_FILE)
         artifact = await candidate_artifact(
-            self.source_environment, self.source_build_identity, sources,
-            timeout=timeout, complete=(root / "AGENTS.md").is_file(),
+            self.source_environment,
+            self.source_build_identity,
+            sources,
+            timeout=timeout,
+            complete=(root / "AGENTS.md").is_file(),
         )
         return artifact, sources
 
@@ -193,7 +198,12 @@ def execute_sdk_task(options, question, source, working, artifact):
         runtime_identity=options["runtime_identity"],
         _isolated_task=True,
     )
-    answer, steps, usage, error = asyncio.run(adapter.arun_sdk(
-        source, question, working, source_artifact=artifact,
-    ))
+    answer, steps, usage, error = asyncio.run(
+        adapter.arun_sdk(
+            source,
+            question,
+            working,
+            source_artifact=artifact,
+        )
+    )
     return dict(output=answer, steps=steps, usage=asdict(usage), error=error)

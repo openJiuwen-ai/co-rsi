@@ -36,11 +36,7 @@ def make_task(task_id, question, context, answers, scoring):
     return dict(
         task_id=required_text(task_id, "id"),
         group=digest("".join(unicodedata.normalize("NFKC", question).casefold().split()).encode()),
-        prompt=prefix
-        + "Return only the short answer.\n\nContext:\n"
-        + context
-        + "\n\nQuestion:\n"
-        + question,
+        prompt=prefix + "Return only the short answer.\n\nContext:\n" + context + "\n\nQuestion:\n" + question,
         expected=encode(answers).decode(),
         grading=scoring,
     )
@@ -48,8 +44,11 @@ def make_task(task_id, question, context, answers, scoring):
 
 def task_from_row(row, scoring):
     return make_task(
-        row.get("qid"), row.get("question"), row.get("context"),
-        answer_list(row.get("answers")), scoring,
+        row.get("qid"),
+        row.get("question"),
+        row.get("context"),
+        answer_list(row.get("answers")),
+        scoring,
     )
 
 
@@ -63,8 +62,7 @@ def resolve_splits(benchmark, base_dir):
     if not isinstance(files, dict):
         return
     options["splits"] = {
-        split: str((base_dir / required_text(path, f"{split} path")).resolve())
-        for split, path in files.items()
+        split: str((base_dir / required_text(path, f"{split} path")).resolve()) for split, path in files.items()
     }
 
 
@@ -94,8 +92,7 @@ def counts_for(config):
     if "counts" not in config:
         paths = config["options"]["splits"]
         config["counts"] = {
-            split: sum(1 for _ in _rows(_read(paths[split]))) if split in paths else 0
-            for split in SPLITS
+            split: sum(1 for _ in _rows(_read(paths[split]))) if split in paths else 0 for split in SPLITS
         }
     config.setdefault("seed", 0)
     counts = config["counts"]
@@ -139,10 +136,14 @@ def build_local(files, scoring, *, cancelled):
         payloads[f"{split}.jsonl"] = b"".join(encode(task) + b"\n" for task in tasks)
     source = definition()
     manifest = dict(
-        schema_version=1, dataset=source["benchmark"].lower(),
-        selection=SELECTION, scoring=scoring, source=source,
+        schema_version=1,
+        dataset=source["benchmark"].lower(),
+        selection=SELECTION,
+        scoring=scoring,
+        source=source,
         counts={split: len(ids) for split, ids in members.items()},
-        members=members, inputs=inputs,
+        members=members,
+        inputs=inputs,
         sha256={name: digest(payload) for name, payload in payloads.items()},
     )
     return manifest, payloads
@@ -171,9 +172,7 @@ def verify_local_dataset(path, scoring):
     invalid_membership = "Invalid QA dataset membership or files"
     if not isinstance(members, dict) or "test" not in members or members.keys() - set(SPLITS):
         raise ValueError(invalid_membership)
-    if not isinstance(checksums, dict) or checksums.keys() != {
-        f"{split}.jsonl" for split in members
-    }:
+    if not isinstance(checksums, dict) or checksums.keys() != {f"{split}.jsonl" for split in members}:
         raise ValueError(invalid_membership)
     splits = {}
     for split in members:

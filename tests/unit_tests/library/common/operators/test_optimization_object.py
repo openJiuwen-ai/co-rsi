@@ -2,9 +2,9 @@
 """Shared optimization object configuration validation."""
 
 import pytest
+
 from corsi.substrate.configuration import ConfigurationError
 from library.common.operators._shared.optimization_object import normalize_object
-
 
 pytestmark = pytest.mark.unit
 

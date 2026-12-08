@@ -40,21 +40,20 @@ def test_local_dotenv_cannot_override_docker_control_plane(tmp_path, monkeypatch
     assert "ALT_API_KEY" not in os.environ
 
 
-@pytest.mark.parametrize(("turns", "calls", "configured", "error"), [
-    (11, None, None, None),
-    (12, 10, None, "max_turns requested 12; Broker allows 1 through 11"),
-    (10, 12, None, "max_calls requested 12; Broker allows 1 through 11"),
-    (12, 13, "13", None),
-    (1, None, "0", "CORSI_BROKER_MAX_CALLS must be a positive integer"),
-])
-def test_searchqa_broker_budget_is_checked_before_docker(
-    tmp_path, monkeypatch, turns, calls, configured, error
-):
+@pytest.mark.parametrize(
+    ("turns", "calls", "configured", "error"),
+    [
+        (11, None, None, None),
+        (12, 10, None, "max_turns requested 12; Broker allows 1 through 11"),
+        (10, 12, None, "max_calls requested 12; Broker allows 1 through 11"),
+        (12, 13, "13", None),
+        (1, None, "0", "CORSI_BROKER_MAX_CALLS must be a positive integer"),
+    ],
+)
+def test_searchqa_broker_budget_is_checked_before_docker(tmp_path, monkeypatch, turns, calls, configured, error):
     from corsi.run.broker_environment import gateway_policy
 
-    config = plan_experiment(
-        "builtin:searchqa/searchqa.yaml", tmp_path / "input", operation="evaluate"
-    )["recipe"]
+    config = plan_experiment("builtin:searchqa/searchqa.yaml", tmp_path / "input", operation="evaluate")["recipe"]
     selected = list(requirements(config))
     options, _ = selected[0]
     options["max_turns"] = turns
@@ -73,13 +72,10 @@ def test_searchqa_broker_budget_is_checked_before_docker(
         assert gateway_policy(selected)["gateways"]["fixture"]["max_calls"] == int(configured or 11)
 
 
-
 def test_local_broker_receipt_rejects_explicit_override(tmp_path, monkeypatch):
     from corsi.run.broker_environment import connection
 
-    config = plan_experiment(
-        "builtin:searchqa/searchqa.yaml", tmp_path / "input", operation="evaluate"
-    )["recipe"]
+    config = plan_experiment("builtin:searchqa/searchqa.yaml", tmp_path / "input", operation="evaluate")["recipe"]
     endpoint = "http://127.0.0.1:18081"
     receipt = tmp_path / "reports/local-broker.json"
     receipt.parent.mkdir()
@@ -92,23 +88,17 @@ def test_local_broker_receipt_rejects_explicit_override(tmp_path, monkeypatch):
     def accept_any_external_broker(*args):
         return True
 
-    monkeypatch.setattr(
-        "corsi.run.broker_environment.check_external_budgets", accept_any_external_broker
-    )
+    monkeypatch.setattr("corsi.run.broker_environment.check_external_budgets", accept_any_external_broker)
     with pytest.raises(ValueError, match="recorded local Broker"):
         with connection(config, tmp_path, offline=True, cancelled=lambda: False):
             pytest.fail("Explicit endpoint bypassed the recorded local Broker identity")
 
 
-def test_legacy_broker_serves_baseline_but_rejects_native_worker_before_dispatch(
-    tmp_path, monkeypatch
-):
+def test_legacy_broker_serves_baseline_but_rejects_native_worker_before_dispatch(tmp_path, monkeypatch):
     from corsi.run.broker_environment import check_external_budgets, required_capabilities
     from corsi.substrate.sandbox.payload import TRANSPORT
 
-    baseline = plan_experiment("builtin:searchqa/searchqa.yaml", tmp_path, operation="evaluate")[
-        "recipe"
-    ]
+    baseline = plan_experiment("builtin:searchqa/searchqa.yaml", tmp_path, operation="evaluate")["recipe"]
     evolution = plan_experiment("builtin:searchqa/searchqa.yaml", tmp_path)["recipe"]
     baseline_roles = list(requirements(baseline))
     evolution_roles = list(requirements(evolution))
@@ -137,17 +127,25 @@ def test_continuous_session_broker_uses_frozen_model_and_driver_budget(monkeypat
     )
 
     module, name = CONTINUOUS_SESSION
-    recipe = dict(orchestrator=dict(operators=dict(optimize=dict(
-        module=module, name=name,
-        config=dict(
-            sandbox=dict(profile="container", image="session:test"),
-            session=dict(
-                backend="jiuwenswarm", model="session-model",
-                driver=dict(api_key_env="SESSION_KEY", base_url_env="SESSION_URL", max_turns=21),
-            ),
-            timeout=810,
-        ),
-    ))))
+    recipe = dict(
+        orchestrator=dict(
+            operators=dict(
+                optimize=dict(
+                    module=module,
+                    name=name,
+                    config=dict(
+                        sandbox=dict(profile="container", image="session:test"),
+                        session=dict(
+                            backend="jiuwenswarm",
+                            model="session-model",
+                            driver=dict(api_key_env="SESSION_KEY", base_url_env="SESSION_URL", max_turns=21),
+                        ),
+                        timeout=810,
+                    ),
+                )
+            )
+        )
+    )
     selected = list(requirements(recipe))
     assert "native_session_v1" in required_capabilities(selected)
     monkeypatch.delenv("SESSION_KEY", raising=False)
@@ -188,11 +186,15 @@ def test_doctor_reports_invalid_container_worker_as_structured_check(tmp_path):
 
     path = tmp_path / "invalid-worker.yaml"
     recipe = yaml.safe_load((PROJECT / "examples/tetris_group/recipe.yaml").read_bytes())
-    recipe["worker"] = dict(provider="fixture", model_name="fixture", client=dict(
-        module="corsi.adapters.workers.client",
-        name="AgentClient",
-        config=dict(container_image="worker:test", operations=["delete"]),
-    ))
+    recipe["worker"] = dict(
+        provider="fixture",
+        model_name="fixture",
+        client=dict(
+            module="corsi.adapters.workers.client",
+            name="AgentClient",
+            config=dict(container_image="worker:test", operations=["delete"]),
+        ),
+    )
     path.write_text(yaml.safe_dump(recipe))
     from corsi.doctor import diagnose
 

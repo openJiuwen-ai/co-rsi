@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Application entry for the CO-RSI sidebar workbench.
 
@@ -141,14 +140,10 @@ class RsiLabApplicationPlugin(ApplicationPluginExtension):
             else:
                 query = request.get("query") if isinstance(request.get("query"), dict) else {}
                 body = request.get("body") if isinstance(request.get("body"), dict) else {}
-                bind = (getattr(ws, "scope", None) or {}).get("server") or getattr(
-                    ws, "local_address", None
-                )
+                bind = (getattr(ws, "scope", None) or {}).get("server") or getattr(ws, "local_address", None)
                 gateway_port = (
                     bind[1]
-                    if isinstance(bind, (tuple, list))
-                    and len(bind) >= 2
-                    and isinstance(bind[1], int)
+                    if isinstance(bind, (tuple, list)) and len(bind) >= 2 and isinstance(bind[1], int)
                     else 19000
                 )
                 api = self._load_api()

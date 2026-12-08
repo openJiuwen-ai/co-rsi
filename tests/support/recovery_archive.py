@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Persist completed fixture facts without dispatching their producers."""
 
@@ -33,36 +32,58 @@ def prepare_archive(directory, checked, run_id, benchmark, tasks, *, public_inpu
 
     _, fixed = operator_slots(config["orchestrator"]["use"])
     extra = {"fixed_operator_stages": sorted(fixed)} if fixed else {}
-    records.put("recipe:identity", dict(
-        config=config, implementations=checked.implementations, run_id=run_id,
-        expected_root=root.snapshot_id, started_at=now,
-        deadline=now + config["loop"]["total_timeout"], **extra,
-    ))
+    records.put(
+        "recipe:identity",
+        dict(
+            config=config,
+            implementations=checked.implementations,
+            run_id=run_id,
+            expected_root=root.snapshot_id,
+            started_at=now,
+            deadline=now + config["loop"]["total_timeout"],
+            **extra,
+        ),
+    )
     records.put("recipe:root", {"root_id": root.snapshot_id})
     public = archive.write_json_artifact("preparation/public/input.json", {"value": 1})
     private = archive.write_json_artifact("preparation/private/answer.json", {"answer": 1})
-    records.put("recipe:benchmark", dict(
-        schema_version=1,
-        tasks=[
-            dict(task_id=task, split=split, content_id=content,
-                 public_input=(public_inputs or {}).get(task, {"data": public}))
-            for task, split, content in tasks
-        ],
-        public_artifacts=[public], private_artifacts=[private],
-        conditions=dict(
-            grader_id=benchmark.grader_id, runtime_id=benchmark.runtime_id,
-            metrics=benchmark.metrics, failure_scores=benchmark.failure_scores, execution={},
-            grading={"answer": private},
+    records.put(
+        "recipe:benchmark",
+        dict(
+            schema_version=1,
+            tasks=[
+                dict(
+                    task_id=task,
+                    split=split,
+                    content_id=content,
+                    public_input=(public_inputs or {}).get(task, {"data": public}),
+                )
+                for task, split, content in tasks
+            ],
+            public_artifacts=[public],
+            private_artifacts=[private],
+            conditions=dict(
+                grader_id=benchmark.grader_id,
+                runtime_id=benchmark.runtime_id,
+                metrics=benchmark.metrics,
+                failure_scores=benchmark.failure_scores,
+                execution={},
+                grading={"answer": private},
+            ),
         ),
-    ))
+    )
 
 
-def save_call(runtime, attempt, stage, inputs, value=None, *, indexed=True, terminal=True, logical_value=None, adapt_inputs=None):
+def save_call(
+    runtime, attempt, stage, inputs, value=None, *, indexed=True, terminal=True, logical_value=None, adapt_inputs=None
+):
     kernel = runtime._kernel
     records = kernel.journal
     key = f"{attempt}:{stage}"
     identity = dict(
-        stage=stage, role=stage, input=_identity(inputs),
+        stage=stage,
+        role=stage,
+        input=_identity(inputs),
         implementation=kernel.config["operators"][stage],
     )
     if adapt_inputs is not None:
@@ -87,34 +108,62 @@ def save_evaluation(kernel, key, snapshot, split, scores, *, attempt=None, deadl
     calls = ManagedEvaluation(kernel.executor, kernel.target, kernel.benchmark)
     evaluator = Evaluator(kernel.tasks, calls.target, calls.benchmark, lambda _: None)
     conditions = evaluator.conditions(
-        split, task_ids=tuple(scores) if split == "train" else None,
-        repetitions=options["repetitions"], seed=options.get("seed"),
-        execution_timeout=options["execution_timeout"], grading_timeout=options["grading_timeout"],
+        split,
+        task_ids=tuple(scores) if split == "train" else None,
+        repetitions=options["repetitions"],
+        seed=options.get("seed"),
+        execution_timeout=options["execution_timeout"],
+        grading_timeout=options["grading_timeout"],
     )
     now = identity["started_at"]
     total = options["total_timeout"]
     run_deadline = deadline if deadline is not None else identity["deadline"]
     plan = dict(
-        run_id=kernel.archive.run_id, evaluation_id=key, snapshot_id=snapshot, attempt_id=attempt,
-        split=split, conditions=conditions, conditions_id=evaluation_identity(conditions),
-        recovery=asdict(options["recovery"]), total_timeout=total, started_at=now,
-        run_deadline=run_deadline, deadline_epoch=min(run_deadline, now + total) if total else run_deadline,
+        run_id=kernel.archive.run_id,
+        evaluation_id=key,
+        snapshot_id=snapshot,
+        attempt_id=attempt,
+        split=split,
+        conditions=conditions,
+        conditions_id=evaluation_identity(conditions),
+        recovery=asdict(options["recovery"]),
+        total_timeout=total,
+        started_at=now,
+        run_deadline=run_deadline,
+        deadline_epoch=min(run_deadline, now + total) if total else run_deadline,
     )
     count = len(scores)
     report = dict(
-        plan, complete=True, coverage=1.0, planned=count, valid=count, denominator=count,
-        errors=0, cancelled=0, not_started=0, failure_scored=0, missing_policy="failure_score",
-        metrics={name: sum(row[name] for row in scores.values()) / count
-                 for name in conditions["metrics"]},
-        items=[dict(task_id=task, snapshot_id=snapshot, repetition=0, scores=score,
-                    status="graded", score_source="graded", calls=[]) for task, score in scores.items()],
+        plan,
+        complete=True,
+        coverage=1.0,
+        planned=count,
+        valid=count,
+        denominator=count,
+        errors=0,
+        cancelled=0,
+        not_started=0,
+        failure_scored=0,
+        missing_policy="failure_score",
+        metrics={name: sum(row[name] for row in scores.values()) / count for name in conditions["metrics"]},
+        items=[
+            dict(
+                task_id=task,
+                snapshot_id=snapshot,
+                repetition=0,
+                scores=score,
+                status="graded",
+                score_source="graded",
+                calls=[],
+            )
+            for task, score in scores.items()
+        ],
     )
     validate_report(report)
     recorder = EvaluationRecorder(kernel.archive)
     recorder(dict(kind="plan", **plan))
     recorder(dict(kind="report", report=report))
     return report
-
 
 
 def resolve_fixture(config, root, monkeypatch):

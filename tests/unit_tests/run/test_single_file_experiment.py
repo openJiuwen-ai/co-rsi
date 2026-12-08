@@ -23,9 +23,7 @@ def test_experiment_yaml_size_limit_in_bytes(tmp_path):
         load_experiment(path)
 
 
-@pytest.mark.parametrize(
-    "field", ["extends", "recipe", "agent.components_file", "evolution.search"]
-)
+@pytest.mark.parametrize("field", ["extends", "recipe", "agent.components_file", "evolution.search"])
 def test_formal_loader_names_legacy_fields_before_reading_them(tmp_path, field):
     document = {"schema_version": 3}
     if "." in field:
@@ -47,9 +45,7 @@ def test_lab_cli_and_recipe_share_anchor_semantics(tmp_path, recipe_config):
     lab = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(lab)
 
-    raw = (
-        PROJECT / "experiments/harness-method-comparison/liteagent-searchqa-ace.yaml"
-    ).read_text()
+    raw = (PROJECT / "experiments/harness-method-comparison/liteagent-searchqa-ace.yaml").read_text()
     config = yaml.safe_load(raw)
     flow = config["orchestrator"]
     raw = raw.replace("  stage_timeout: 7200", "  stage_timeout: &timeout 7200", 1)
@@ -78,14 +74,9 @@ def test_lab_cli_and_recipe_share_anchor_semantics(tmp_path, recipe_config):
     assert lab_preview["surface"] == cli["effective"]["scope"]
     selected = cli["effective"]["operators"]["optimize"]
     assert selected["name"] == "ACEPlaybookUpdater"
-    assert (
-        lab_preview["effective"]["operators"]["optimize"]
-        == selected["module"] + "." + selected["name"]
-    )
+    assert lab_preview["effective"]["operators"]["optimize"] == selected["module"] + "." + selected["name"]
     assert cli["config"]["agent"]["worker"]["max_turns"] == 1
-    assert (
-        cli["config"]["evaluation"]["execution_timeout"] == cli["config"]["loop"]["stage_timeout"]
-    )
+    assert cli["config"]["evaluation"]["execution_timeout"] == cli["config"]["loop"]["stage_timeout"]
     assert cli["config"]["orchestrator"] == flow
 
     recipe_path = tmp_path / "recipe.yaml"
@@ -104,8 +95,6 @@ def test_lab_cli_and_recipe_share_anchor_semantics(tmp_path, recipe_config):
             load_experiment(path, content=invalid.encode())
         with pytest.raises(lab.LabError, match="unique strings"):
             lab._check_yaml_schema(PROJECT, path, content=invalid)
-    recipe_path.write_text(
-        recipe.replace("<<: {max_attempts: 12}", "<<: {max_attempts: 12, max_attempts: 3}")
-    )
+    recipe_path.write_text(recipe.replace("<<: {max_attempts: 12}", "<<: {max_attempts: 12, max_attempts: 3}"))
     with pytest.raises(RecipeError):
         load_recipe(recipe_path, components=False)

@@ -13,12 +13,11 @@ import pytest
 import yaml
 
 from corsi.contracts.benchmark import AdapterError
-from corsi.kernel.assembly import create_run, resume_run
-from corsi.kernel.recipe import normalize_recipe
+from corsi.kernel.assembly import resume_run
 from corsi.substrate.reporting import read_report
-from tests.unit_tests.cli.commands import checked, command, contents
 from tests.support.paths import PROJECT
-from tests.support.recipe_components import Benchmark, Target
+from tests.support.recipe_components import Benchmark
+from tests.unit_tests.cli.commands import checked, command, contents
 
 pytestmark = pytest.mark.usefixtures("local_component_checks")
 
@@ -92,7 +91,7 @@ def test_cli_prepare_run_evaluate_report_and_entrypoint_parity(recipe_file, tmp_
                 assert all(json.loads(line)["record_id"] for line in current.splitlines())
         assert after == before
         assert current_log.startswith(previous_log) and len(current_log) > len(previous_log)
-        assert b'"event": "evaluation_reused"' in current_log[len(previous_log):]
+        assert b'"event": "evaluation_reused"' in current_log[len(previous_log) :]
     checked(
         "evaluate",
         "--output",
@@ -119,9 +118,7 @@ def test_readonly_report_preserves_archive_with_partial_tail(recipe_file, tmp_pa
 
     directory = tmp_path / "run"
     checked("prepare", "--recipe", recipe_file, "--output", directory, "--format", "json")
-    monkeypatch.setattr(
-        importlib, "import_module", lambda *a, **kw: pytest.fail("Report imported a component")
-    )
+    monkeypatch.setattr(importlib, "import_module", lambda *a, **kw: pytest.fail("Report imported a component"))
     path = directory / "archive.jsonl"
     with path.open("ab") as stream:
         stream.write(b'{"sequence":')
@@ -181,9 +178,7 @@ def test_prepare_resumes_before_recipe_identity_is_published(recipe_file, tmp_pa
     assert directory.is_dir()
     assert not identity.exists()
     assert command("prepare", "--resume", "--output", directory).returncode == 1
-    result = checked(
-        "prepare", "--recipe", recipe_file, "--resume", "--output", directory, "--format", "json"
-    )
+    result = checked("prepare", "--recipe", recipe_file, "--resume", "--output", directory, "--format", "json")
     assert result["status"] == "prepared"
     assert identity.is_file()
     assert not read_report(directory)["evaluations"]

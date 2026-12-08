@@ -19,8 +19,7 @@ def test_source_registration_has_target_only_and_declared_code_scope():
 
     selected = harness("jiuwenswarm-source")
     assert selected.worker is None and selected.artifact_mounts
-    assert backend_rules(selected) == dict(backend_rules(harness("jiuwenswarm")),
-        code=["jiuwenswarm/**"])
+    assert backend_rules(selected) == dict(backend_rules(harness("jiuwenswarm")), code=["jiuwenswarm/**"])
     assert not selected.external
 
 
@@ -31,8 +30,10 @@ def test_source_candidate_rejects_extra_files_and_empty_code(tmp_path):
     from corsi.agents.jiuwenswarm.source import validate_container_resources
 
     validate_candidate({CORE_FILE: SimpleNamespace(content=b"print('candidate')")}, {})
-    for files in ({CORE_FILE: SimpleNamespace(content=b" ")},
-                  {CORE_FILE: SimpleNamespace(content=b"ok"), "outside.py": b"bad"}):
+    for files in (
+        {CORE_FILE: SimpleNamespace(content=b" ")},
+        {CORE_FILE: SimpleNamespace(content=b"ok"), "outside.py": b"bad"},
+    ):
         with pytest.raises(ValueError):
             validate_candidate(files, {})
     legacy = materialize_benchmark(tmp_path / "legacy")
@@ -48,9 +49,13 @@ def test_source_configuration_freezes_image_and_environment(tmp_path, monkeypatc
     from corsi.agents.jiuwenswarm import source
 
     monkeypatch.setattr(source, "load_environment", lambda _: dict(files_sha256="fixed-baseline"))
-    config = dict(backend="jiuwenswarm-source", source_environment=str(tmp_path),
-                  container_image="fixture:jiuwen", model_only_network=True,
-                  trusted_model_gateway=True)
+    config = dict(
+        backend="jiuwenswarm-source",
+        source_environment=str(tmp_path),
+        container_image="fixture:jiuwen",
+        model_only_network=True,
+        trusted_model_gateway=True,
+    )
     frozen = normalize_native(config, tmp_path)
     assert frozen["source_build_identity"]["task_image"] == "fixture:jiuwen"
     assert normalize_native(frozen, tmp_path) == frozen
@@ -59,12 +64,13 @@ def test_source_configuration_freezes_image_and_environment(tmp_path, monkeypatc
         pre_codecheck_runtime_identity,
         pre_relocation_runtime_identity,
         pre_rename_runtime_identity,
+        pre_ruff_runtime_identity,
     )
     from corsi.agents.jiuwenswarm.runner import JiuwenSwarmSourceAdapter
     from tests.unit_tests.agents.jiuwenswarm.broker_payload import llm
 
-    assert "runtime/run_agent.py" in frozen["runtime_identity"]["runtime_files"]
-    assert "runtime/entry.py" not in frozen["runtime_identity"]["runtime_files"]
+    assert frozen["runtime_identity"]["runtime_version"] == "1"
+    assert "runtime_files" not in frozen["runtime_identity"]
     previous = pre_codecheck_runtime_identity()
     assert previous != frozen["runtime_identity"]
     pre_relocation = pre_relocation_runtime_identity()
@@ -72,12 +78,23 @@ def test_source_configuration_freezes_image_and_environment(tmp_path, monkeypatc
     assert hashlib.sha256(frozen_record.encode()).hexdigest() == (
         "f881754b7589d8d260a2d45d535e24fc53d8afb6bf291b7ff3a1d64b134ef139"
     )
+    pre_ruff = pre_ruff_runtime_identity()
+    frozen_record = json.dumps(pre_ruff, sort_keys=True) + "\n"
+    assert hashlib.sha256(frozen_record.encode()).hexdigest() == (
+        "e2ed52d29a4f3fa3fc16d04273aba6117c7ec2b8aad786946c5a2f418f94ee6c"
+    )
+    assert pre_ruff != frozen["runtime_identity"]
     archived_identities = (
-        source.legacy_runtime_identity(), source.project_runtime_identity(),
-        baseline_runtime_identity(), pre_rename_runtime_identity(), previous, pre_relocation,
+        pre_ruff,
+        source.legacy_runtime_identity(),
+        source.project_runtime_identity(),
+        baseline_runtime_identity(),
+        pre_rename_runtime_identity(),
+        previous,
+        pre_relocation,
     )
     for identity in archived_identities:
-        if identity not in (previous, pre_relocation):
+        if identity not in (previous, pre_relocation, pre_ruff):
             assert "runtime/entry.py" in identity["runtime_files"]
         archived = dict(frozen, runtime_identity=identity)
         assert normalize_native(archived, tmp_path) == archived
@@ -104,8 +121,7 @@ def test_public_source_adapter_uses_each_selected_snapshot(tmp_path, monkeypatch
         observed.append(content)
         return dict(key=hashlib.sha256(content).hexdigest(), sha256="a" * 64)
 
-    async def run_task(adapter, peripherals, question, context, *, source_artifact,
-        remaining_timeout):
+    async def run_task(adapter, peripherals, question, context, *, source_artifact, remaining_timeout):
         assert (peripherals / "prompts/system.md").read_bytes() == observed[-1]
         assert source_artifact["key"] == hashlib.sha256(observed[-1]).hexdigest()
         assert context["execution_id"] == "selected" and remaining_timeout > 0
@@ -113,9 +129,14 @@ def test_public_source_adapter_uses_each_selected_snapshot(tmp_path, monkeypatch
 
     monkeypatch.setattr(JiuwenSwarmSourceAdapter, "candidate_artifact", staticmethod(package))
     monkeypatch.setattr(bridge, "run_task", run_task)
-    adapter = JiuwenSwarmSourceAdapter(llm(), source_environment=str(tmp_path),
-        source_build_identity=dict(task_image="fixture:jiuwen"), container_image="fixture:jiuwen",
-        model_only_network=True, trusted_model_gateway=True)
+    adapter = JiuwenSwarmSourceAdapter(
+        llm(),
+        source_environment=str(tmp_path),
+        source_build_identity=dict(task_image="fixture:jiuwen"),
+        container_image="fixture:jiuwen",
+        model_only_network=True,
+        trusted_model_gateway=True,
+    )
     candidate = tmp_path / "snapshot"
     entry = candidate / CORE_FILE
     entry.parent.mkdir(parents=True)
@@ -124,8 +145,7 @@ def test_public_source_adapter_uses_each_selected_snapshot(tmp_path, monkeypatch
     for content in (b"baseline", b"candidate", b"baseline"):
         entry.write_bytes(content)
         prompt.write_bytes(content)
-        assert adapter.run_task(candidate, "answer", tmp_path,
-                                ctx=dict(execution_id="selected"))[0] == "42"
+        assert adapter.run_task(candidate, "answer", tmp_path, ctx=dict(execution_id="selected"))[0] == "42"
     assert observed == [b"baseline", b"candidate", b"baseline"]
 
 
@@ -157,17 +177,17 @@ def source_environment(tmp_path):
     source = tmp_path / "upstream" / CORE_FILE
     source.parent.mkdir(parents=True)
     source.write_bytes(b"baseline")
-    (
-        tmp_path / "baseline-files.json"
-    ).write_text(json.dumps(build.tree_identity(tmp_path / "upstream")))
-    identity = dict(definition=build._definition(),
-        files_sha256=build.sha256_file(tmp_path / "baseline-files.json"))
+    (tmp_path / "baseline-files.json").write_text(json.dumps(build.tree_identity(tmp_path / "upstream")))
+    identity = dict(definition=build._definition(), files_sha256=build.sha256_file(tmp_path / "baseline-files.json"))
     (tmp_path / "environment.json").write_text(json.dumps(identity))
     return tmp_path, dict(identity, task_image="fixture:jiuwen")
 
 
-@pytest.mark.parametrize("archived", [None, "pre-relocation", "pre-codecheck", "pre-rename", "baseline"],
-    ids=["current", "pre-relocation", "pre-codecheck", "pre-rename", "baseline"])
+@pytest.mark.parametrize(
+    "archived",
+    [None, "pre-ruff", "pre-relocation", "pre-codecheck", "pre-rename", "baseline"],
+    ids=["current", "pre-ruff", "pre-relocation", "pre-codecheck", "pre-rename", "baseline"],
+)
 def test_source_publication_reuses_and_restores_receipt(source_environment, archived):
     root, identity = source_environment
     if archived:
@@ -176,9 +196,11 @@ def test_source_publication_reuses_and_restores_receipt(source_environment, arch
             pre_codecheck_runtime_identity,
             pre_relocation_runtime_identity,
             pre_rename_runtime_identity,
+            pre_ruff_runtime_identity,
         )
 
         releases = {
+            "pre-ruff": pre_ruff_runtime_identity,
             "baseline": baseline_runtime_identity,
             "pre-rename": pre_rename_runtime_identity,
             "pre-codecheck": pre_codecheck_runtime_identity,
@@ -186,11 +208,12 @@ def test_source_publication_reuses_and_restores_receipt(source_environment, arch
         }
         release = releases[archived]()
         identity["definition"] = dict(
-            release=release, packaging=release["runtime_files"]["source/build.py"],
+            release=release,
+            packaging=release["runtime_files"]["source/build.py"],
         )
-        (root / "environment.json").write_text(json.dumps({
-            key: value for key, value in identity.items() if key != "task_image"
-        }))
+        (root / "environment.json").write_text(
+            json.dumps({key: value for key, value in identity.items() if key != "task_image"})
+        )
         assert build.load_environment(root)["definition"] == identity["definition"]
 
     async def run():
@@ -227,8 +250,7 @@ def test_source_changed_baseline_and_expired_budget_fail(source_environment):
         asyncio.run(build.candidate_artifact(root, identity, b"candidate", 30))
 
 
-def test_source_publication_recovers_after_product_commit_and_rejects_corruption(source_environment,
-    monkeypatch):
+def test_source_publication_recovers_after_product_commit_and_rejects_corruption(source_environment, monkeypatch):
     root, identity = source_environment
     publish = build.write_json_atomic
 
@@ -240,7 +262,7 @@ def test_source_publication_recovers_after_product_commit_and_rejects_corruption
     monkeypatch.setattr(build, "write_json_atomic", crash)
     with pytest.raises(RuntimeError, match="publication interruption"):
         asyncio.run(build.candidate_artifact(root, identity, b"candidate", 30))
-    product, = (root / "artifacts").glob("*.tar.gz")
+    (product,) = (root / "artifacts").glob("*.tar.gz")
     assert not list((root / "artifacts").glob("*.json"))
     assert not list((root / "artifact-identities").glob("*.json"))
     with tarfile.open(product) as archive:
@@ -275,13 +297,11 @@ def test_source_setup_reuses_a_checked_managed_environment(tmp_path, monkeypatch
         return dict(source_dir=str(source))
 
     monkeypatch.setattr(build.fixed_environment, "check_environment", check)
-    monkeypatch.setattr(build, "run_supervised", lambda *args, **kwargs: relative + "\0"
-        + unicode_file + "\0")
+    monkeypatch.setattr(build, "run_supervised", lambda *args, **kwargs: relative + "\0" + unicode_file + "\0")
     result = build.setup_environment(tmp_path / "prepared", source_cache=cache, offline=True)
     assert checks == [cache]
     assert (tmp_path / "prepared/upstream" / CORE_FILE).read_bytes() == b"baseline"
-    assert (tmp_path / "prepared/upstream"
-    "/sources/jiuwenswarm" / unicode_file).read_bytes() == b"pinned-asset"
+    assert (tmp_path / "prepared/upstream/sources/jiuwenswarm" / unicode_file).read_bytes() == b"pinned-asset"
     assert build.load_environment(tmp_path / "prepared")["files_sha256"] == result["files_sha256"]
 
 

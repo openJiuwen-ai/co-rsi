@@ -13,11 +13,7 @@ from corsi.substrate.configuration import active_reference
 class PreflightError(RuntimeError):
     def __init__(self, checks):
         self.checks = checks
-        super().__init__(
-            "; ".join(
-                f"{c['id']}: {c['reason']}" for c in checks if c["status"] in ("fail", "blocked")
-            )
-        )
+        super().__init__("; ".join(f"{c['id']}: {c['reason']}" for c in checks if c["status"] in ("fail", "blocked")))
 
 
 def check(
@@ -46,9 +42,7 @@ def check(
 
 
 def failed(checks):
-    return any(
-        c["status"] == "fail" or (c["required"] and c["status"] == "blocked") for c in checks
-    )
+    return any(c["status"] == "fail" or (c["required"] and c["status"] == "blocked") for c in checks)
 
 
 def nodes(value, path=""):
@@ -66,8 +60,7 @@ def host_checks():
         check(
             "host.python",
             "pass"
-            if sys.platform in ("linux", "darwin", "win32") and (3,
-                11) <= sys.version_info[:2] < (3, 14)
+            if sys.platform in ("linux", "darwin", "win32") and (3, 11) <= sys.version_info[:2] < (3, 14)
             else "fail",
             "Requires Linux, macOS, or Windows and Python >=3.11,<3.14",
             remediation="Use a supported interpreter or Linux container",
@@ -120,9 +113,7 @@ def input_resource_checks(config, resources, *, generated=(), resume=False):
         groups["target"] = [dict(field="source", path=source, kind="directory")]
     context = config.get("target", {}).get("context")
     if context is not None:
-        groups.setdefault("target", []).append(
-            dict(field="context", path=context, kind="directory")
-        )
+        groups.setdefault("target", []).append(dict(field="context", path=context, kind="directory"))
     results = []
     if resources is None:
         results.append(
@@ -134,9 +125,7 @@ def input_resource_checks(config, resources, *, generated=(), resume=False):
                 remediation="Use --components to collect supported declarations",
             )
         )
-    planned = {
-        (item["field"], str(Path(item["path"]).resolve()), item["kind"]) for item in generated
-    }
+    planned = {(item["field"], str(Path(item["path"]).resolve()), item["kind"]) for item in generated}
     for component, items in groups.items():
         if not active_reference(config, component):
             continue
@@ -187,9 +176,7 @@ def input_resource_checks(config, resources, *, generated=(), resume=False):
                 if status == "skip"
                 else f"{component}: declared existing inputs checked",
                 required=bool(failures or checked),
-                evidence=dict(
-                    component=component, checked=checked, deferred=deferred, failures=failures
-                ),
+                evidence=dict(component=component, checked=checked, deferred=deferred, failures=failures),
                 remediation="Correct the declared input resources" if failures else "",
             )
         )
@@ -328,9 +315,7 @@ def environment_checks(
         )
     )
     missing_inputs = []
-    results.extend(
-        input_resource_checks(config, input_resources, generated=generated_resources, resume=resume)
-    )
+    results.extend(input_resource_checks(config, input_resources, generated=generated_resources, resume=resume))
     if planned and (data_plan or {}).get("kind") == "qa_splits":
         status, reason = "pass", "User QA input files verified during planning"
     elif planned:
@@ -357,11 +342,7 @@ def environment_checks(
                 except OSError:
                     invalid.append(name)
         status = (
-            "fail"
-            if invalid or (offline and (missing or not source))
-            else "warn"
-            if missing or not source
-            else "pass"
+            "fail" if invalid or (offline and (missing or not source)) else "warn" if missing or not source else "pass"
         )
         reason = "Planned dataset cache checked against source manifest"
         missing_inputs = missing + invalid
@@ -393,16 +374,10 @@ def environment_checks(
                 continue
             if item.get("provider") and item.get("model_name"):
                 client = item.get("client", {}).get("config", {})
-                model = (
-                    os.environ.get(client["model_env"])
-                    if client.get("model_env")
-                    else item["model_name"]
-                )
+                model = os.environ.get(client["model_env"]) if client.get("model_env") else item["model_name"]
                 if model:
                     identities.add((item["provider"], model))
-            elif (
-                item.get("provider") and item.get("model_env") and os.environ.get(item["model_env"])
-            ):
+            elif item.get("provider") and item.get("model_env") and os.environ.get(item["model_env"]):
                 identities.add((item["provider"], os.environ[item["model_env"]]))
         for provider, model in sorted(identities):
             if catalog.get((provider, model)) is None:
@@ -437,9 +412,7 @@ def environment_checks(
             conflict = path.exists() and (not path.is_dir() or (not resume and any(path.iterdir())))
         except OSError:
             conflict = True
-        invalid = (
-            conflict or not os.access(parent, os.W_OK | os.X_OK) or (resume and not path.is_dir())
-        )
+        invalid = conflict or not os.access(parent, os.W_OK | os.X_OK) or (resume and not path.is_dir())
         results.append(
             check(
                 "run.directory",
@@ -492,9 +465,7 @@ def diagnose(
         elif experiment:
             from corsi.run.experiment import plan_experiment
 
-            plan = plan_experiment(
-                experiment, Path(run_dir or Path.cwd() / "doctor-plan") / "input"
-            )
+            plan = plan_experiment(experiment, Path(run_dir or Path.cwd() / "doctor-plan") / "input")
             base_dir = Path(plan["base_dir"])
             from corsi.kernel.recipe import normalize_recipe
 
@@ -521,9 +492,7 @@ def diagnose(
     except Exception as exc:
         from corsi.kernel.recipe import RecipeError
 
-        reason = (
-            str(exc) if isinstance(exc, RecipeError) else f"Invalid input ({type(exc).__name__})"
-        )
+        reason = str(exc) if isinstance(exc, RecipeError) else f"Invalid input ({type(exc).__name__})"
         checks.append(
             check(
                 "config.data",
@@ -542,11 +511,7 @@ def diagnose(
                     "process.scope",
                     "blocked",
                     "Self-check prerequisites failed",
-                    blocked_by=[
-                        "config.data"
-                        if config is None and (recipe or experiment)
-                        else "host.python"
-                    ],
+                    blocked_by=["config.data" if config is None and (recipe or experiment) else "host.python"],
                     mode="active",
                 )
             )
@@ -559,14 +524,9 @@ def diagnose(
                 # The static pass already resolved method-owned bindings. Recheck
                 # that frozen configuration rather than treating its fixed Gate
                 # as a user override on this second normalization pass.
-                resolved = normalize_recipe(config, base_dir=base_dir, cancelled=cancelled,
-                    frozen=True)
+                resolved = normalize_recipe(config, base_dir=base_dir, cancelled=cancelled, frozen=True)
                 config = resolved.config
-                checks.append(
-                    check(
-                        "process.scope", "pass", "Active scope self-check completed", mode="active"
-                    )
-                )
+                checks.append(check("process.scope", "pass", "Active scope self-check completed", mode="active"))
                 checks.append(
                     check(
                         "config.components",
@@ -582,30 +542,18 @@ def diagnose(
                 checks.append(
                     check(
                         "process.scope",
-                        "pass"
-                        if is_config
-                        else "skip"
-                        if isinstance(exc, InterruptedError)
-                        else "fail",
-                        "Self-check completed"
-                        if is_config
-                        else f"Scope check failed ({type(exc).__name__})",
+                        "pass" if is_config else "skip" if isinstance(exc, InterruptedError) else "fail",
+                        "Self-check completed" if is_config else f"Scope check failed ({type(exc).__name__})",
                         mode="active",
                     )
                 )
                 checks.append(
                     check(
                         "config.components",
-                        "fail"
-                        if is_config
-                        else "skip"
-                        if isinstance(exc, InterruptedError)
-                        else "blocked",
+                        "fail" if is_config else "skip" if isinstance(exc, InterruptedError) else "blocked",
                         str(exc),
                         kind="configuration" if is_config else "environment",
-                        blocked_by=[]
-                        if is_config or isinstance(exc, InterruptedError)
-                        else ["process.scope"],
+                        blocked_by=[] if is_config or isinstance(exc, InterruptedError) else ["process.scope"],
                     )
                 )
                 scope_ok = False
@@ -677,8 +625,7 @@ def diagnose(
                 if item["id"] == "container.runtime" and item["reason"] == (
                     "Broker connection and image availability are not verified"
                 ):
-                    item.update(status="skip", required=False, reason="See broker.readiness",
-                        remediation="")
+                    item.update(status="skip", required=False, reason="See broker.readiness", remediation="")
             checks.extend(broker)
     else:
         for name in (

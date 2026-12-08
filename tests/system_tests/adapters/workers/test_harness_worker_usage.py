@@ -5,8 +5,8 @@ import pytest
 
 from corsi.kernel.assembly import create_run
 from corsi.kernel.recipe import load_recipe
-from tests.unit_tests.agents.smoke_recipe import prepare
 from tests.support.liteagent_http import provider
+from tests.unit_tests.agents.smoke_recipe import prepare
 
 
 @pytest.mark.usefixtures("local_component_checks")

@@ -3,7 +3,9 @@
 
 import hashlib
 from types import SimpleNamespace
+
 import pytest
+
 from corsi.contracts.models import ArtifactRef, OperatorContext, ScopeSpec, ScopeView
 from corsi.contracts.validation import InvalidOperatorOutput
 from corsi.kernel.execution.supervisor import encode
@@ -29,9 +31,7 @@ def test_managed_artifact_checks_the_exact_committed_source(tmp_path, scenario, 
     content = b'{"changes":[]}'
     path = tmp_path / "delivery.json"
     path.write_bytes(b"{}" if scenario == "corrupted" else content)
-    refs = {
-        "event": {"artifacts": [{"path": path.name, "sha256": hashlib.sha256(content).hexdigest()}]}
-    }
+    refs = {"event": {"artifacts": [{"path": path.name, "sha256": hashlib.sha256(content).hexdigest()}]}}
     records = {"producer:artifacts:0": refs, "consumer:start": {"event": {}}}
     facts = {
         "producer": {},
@@ -39,16 +39,14 @@ def test_managed_artifact_checks_the_exact_committed_source(tmp_path, scenario, 
         "call:producer:identity": {"stage": "gate" if scenario == "wrong_stage" else "optimize"},
         "call:producer:terminal": {
             "status": "completed",
-            "value": encode(
-                {"snapshot_id": "another" if scenario == "wrong_candidate" else "edited"}
-            ),
+            "value": encode({"snapshot_id": "another" if scenario == "wrong_candidate" else "edited"}),
         },
     }
     if scenario == "uncommitted":
         facts["call:producer:terminal"] = {"status": "failed"}
 
     def run_calls(factories, *, contexts):
-        factory, = factories
+        (factory,) = factories
         with pytest.raises(StopIteration) as completed:
             next(factory())
         return [completed.value.value]
@@ -84,8 +82,10 @@ def test_managed_artifact_checks_the_exact_committed_source(tmp_path, scenario, 
 
     def bound_operator(stage):
         return BoundOperator(
-            stage, lambda value: (value["attempt"], [value["ctx"]], None),
-            lambda value, _: value, managed_inputs=True,
+            stage,
+            lambda value: (value["attempt"], [value["ctx"]], None),
+            lambda value, _: value,
+            managed_inputs=True,
         )
 
     if error:
@@ -117,9 +117,7 @@ def test_final_values_use_all_selected_parameters_and_scope(tool_value, duplicat
     }
     kernel = SimpleNamespace(
         scope=ScopeGuard(ScopeSpec(("prompt", "tool", "other"), no_access_globs=("secret",))),
-        snapshots=SimpleNamespace(
-            load=snapshots.__getitem__, view=lambda snapshot, scope: snapshot
-        ),
+        snapshots=SimpleNamespace(load=snapshots.__getitem__, view=lambda snapshot, scope: snapshot),
         operators={
             "filter": {"module": ResourceGuard.__module__, "name": "ResourceGuard"},
             "optimize": {
@@ -129,15 +127,19 @@ def test_final_values_use_all_selected_parameters_and_scope(tool_value, duplicat
                         "paths": ["tool", "prompt", "secret"],
                     }
                 }
-            }
+            },
         },
         change_history=lambda _: (),
     )
     _, arguments, _ = OperatorBindings(kernel).filter.prepare(
         dict(
-            attempt="check", parent="parent", comparison_versions=("parent", "other-parent-edit"),
+            attempt="check",
+            parent="parent",
+            comparison_versions=("parent", "other-parent-edit"),
             mutation=dict(snapshot_id="candidate", diff=encode(())),
-            report=dict(split="train", items=[]), history=(), ctx=OperatorContext(call_id="check"),
+            report=dict(split="train", items=[]),
+            history=(),
+            ctx=OperatorContext(call_id="check"),
         )
     )
     assert tuple(arguments[-1].inputs["candidate_values"]) == ("prompt", "tool")

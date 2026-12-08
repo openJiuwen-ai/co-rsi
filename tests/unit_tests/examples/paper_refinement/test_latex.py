@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """latex.build: cache by tree+image digest, timeouts not cached, sandboxed docker argv; real docker if available."""
 
@@ -31,11 +30,7 @@ class Runner:
         if argv[1] == "info":
             return dict(code=0, stdout=self.security, stderr="", timed_out=False)
         self.runs.append(argv)
-        source = (
-            argv[argv.index("--mount") + 1]
-            .removeprefix("type=bind,source=")
-            .removesuffix(",target=/work")
-        )
+        source = argv[argv.index("--mount") + 1].removeprefix("type=bind,source=").removesuffix(",target=/work")
         work = Path(source)
         (work / "main.log").write_text(LOG)
         (work / "chktex.txt").write_text("Warning 24 in main.tex line 1\n\n")
@@ -69,7 +64,7 @@ def test_docker_argv_is_sandboxed(tmp_path):
         ["--security-opt", "no-new-privileges"],
     ):
         i = argv.index(flag[0])
-        assert argv[i: i + 2] == flag
+        assert argv[i : i + 2] == flag
     assert "-no-shell-escape" in argv[-1] and "--rm" in argv
     assert argv[argv.index("--user") + 1] == "1000:1000"
 
@@ -89,15 +84,8 @@ def test_container_user_follows_docker_mode(src, tmp_path):
 def test_build_caches_and_does_not_touch_source(src, tmp_path):
     r = Runner()
     first = latex.build(src, image="img", timeout=5, cache_dir=tmp_path / "c", runner=r)
-    assert (
-        first.ok
-        and not first.cached
-        and first.pages == 4
-        and Path(first.pdf_path).read_bytes() == b"%PDF-1.5"
-    )
-    assert first.chktex_warnings == [
-        "Warning 24 in main.tex line 1"
-    ] and first.undefined_citations == ["a", "b"]
+    assert first.ok and not first.cached and first.pages == 4 and Path(first.pdf_path).read_bytes() == b"%PDF-1.5"
+    assert first.chktex_warnings == ["Warning 24 in main.tex line 1"] and first.undefined_citations == ["a", "b"]
     assert sorted(p.name for p in src.iterdir()) == ["main.tex"]
     again = latex.build(src, image="img", timeout=5, cache_dir=tmp_path / "c", runner=r)
     assert again.cached and again.key == first.key and len(r.runs) == 1
@@ -129,10 +117,13 @@ def _image_ready():
     docker = shutil.which("docker")
     if docker is None:
         return False
-    return subprocess.run(
-        [str(Path(docker).absolute()), "image", "inspect", "paper-tex:min"],
-        capture_output=True,
-    ).returncode == 0
+    return (
+        subprocess.run(
+            [str(Path(docker).absolute()), "image", "inspect", "paper-tex:min"],
+            capture_output=True,
+        ).returncode
+        == 0
+    )
 
 
 @pytest.mark.skipif(not _image_ready(), reason="paper-tex:min docker image not built")
@@ -141,24 +132,14 @@ def test_real_docker_build(src, tmp_path):  # PAPER-V01 / V04 docker half
         "\\documentclass{article}\\begin{document}Hi \\cite{ghost} \\ref{nope}."
         "\\bibliographystyle{plain}\\bibliography{refs}\\end{document}\n"
     )
-    (src / "refs.bib").write_text(
-        "@article{real, title={T}, author={A}, journal={J}, year={2020}}\n"
-    )
+    (src / "refs.bib").write_text("@article{real, title={T}, author={A}, journal={J}, year={2020}}\n")
     r = latex.build(src, image="paper-tex:min", timeout=120, cache_dir=tmp_path / "c")
-    assert (
-        r.ok
-        and r.pages == 1
-        and r.undefined_citations == ["ghost"]
-        and r.undefined_refs == ["nope"]
-    ), r.log_tail
-    (src / "main.tex").write_text(
-        "\\documentclass{article}\\begin{document}\\badmacro\\end{document}\n"
-    )
+    assert r.ok and r.pages == 1 and r.undefined_citations == ["ghost"] and r.undefined_refs == ["nope"], r.log_tail
+    (src / "main.tex").write_text("\\documentclass{article}\\begin{document}\\badmacro\\end{document}\n")
     r = latex.build(src, image="paper-tex:min", timeout=120, cache_dir=tmp_path / "c")
     assert not r.ok and any("Undefined control sequence" in e for e in r.errors)
     (src / "main.tex").write_text(
-        "\\documentclass{article}\\begin{document}\\immediate\\write18{touch pwned}"
-        "ok\\end{document}\n"
+        "\\documentclass{article}\\begin{document}\\immediate\\write18{touch pwned}ok\\end{document}\n"
     )
     r = latex.build(src, image="paper-tex:min", timeout=120, cache_dir=tmp_path / "c")
     assert r.ok and "runsystem(touch pwned)...disabled" in r.log_tail, r.log_tail

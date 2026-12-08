@@ -12,9 +12,7 @@ def test_seed_imports_source_and_freezes_specs(tmp_path):
     (source / "dist").mkdir()
     (source / "dist/old.whl").write_bytes(b"old build")
     seed = prepare_seed(source, tmp_path / "seed", dataset_root=dataset, operator="level1/exp")
-    assert (seed / "project/cann_bench/__init__.py").read_bytes() == (
-        source / "cann_bench/__init__.py"
-    ).read_bytes()
+    assert (seed / "project/cann_bench/__init__.py").read_bytes() == (source / "cann_bench/__init__.py").read_bytes()
     assert not (seed / "project/dist").exists()
     assert (seed / "context/proto.yaml").exists()
     assert not (seed / "context/golden.py").exists()
@@ -23,7 +21,8 @@ def test_seed_imports_source_and_freezes_specs(tmp_path):
 def test_single_operator_suite_semantics_are_explicit(tmp_path):
     dataset, _, _ = inputs(tmp_path)
     config = CannBench.resolve_config(
-        dict(variant="fixed-operator",
+        dict(
+            variant="fixed-operator",
             dataset_root=str(dataset),
             operators=["level1/exp"],
             train=1,

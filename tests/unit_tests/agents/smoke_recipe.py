@@ -31,9 +31,7 @@ def prepare(
     root.mkdir(parents=True, exist_ok=False)
     source = resolve(selected.smoke_resources or selected.resources)(root / "source")
     if selected.smoke_resources:
-        declaration = backend_rules(
-            selected, {"prompt": ["prompts/system.md"], "skill": ["skills/*/SKILL.md"]}
-        )
+        declaration = backend_rules(selected, {"prompt": ["prompts/system.md"], "skill": ["skills/*/SKILL.md"]})
         (source / "components.yaml").write_text(yaml.safe_dump(declaration), encoding="utf-8")
     scene = FIXTURES
     seed = scene / "seed_liteagent"
@@ -64,15 +62,9 @@ def prepare(
         operators=dict(
             select=dict(use="greedy_best"),
             rollout=dict(use="full_or_random_sampler"),
-            diagnose=dict(
-                module="library.common.operators.diagnose.native_agent", name="NativeDiagnose"
-            ),
-            optimize=dict(
-                module="library.common.operators.optimize.native_agent", name="NativeOptimize"
-            ),
-            filter=dict(
-                use="resource_guard", config=dict(required_entries={"prompts/system.md": True})
-            ),
+            diagnose=dict(module="library.common.operators.diagnose.native_agent", name="NativeDiagnose"),
+            optimize=dict(module="library.common.operators.optimize.native_agent", name="NativeOptimize"),
+            filter=dict(use="resource_guard", config=dict(required_entries={"prompts/system.md": True})),
             gate=dict(
                 module="library.common.operators.gate.agent_gate",
                 name="AgentGate",
@@ -95,7 +87,8 @@ def prepare(
         dict(
             primary_metric="correct",
             benchmark=dict(
-                module=module, name="ReferenceAnswerBenchmark",
+                module=module,
+                name="ReferenceAnswerBenchmark",
                 config=dict(train="tasks/train.jsonl", val="tasks/val.jsonl"),
             ),
         ),

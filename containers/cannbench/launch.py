@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Translate the configured default model into the platform's metered client."""
 
@@ -14,9 +13,7 @@ def main():
     if os.environ.get("CORSI_EXPERIENCE_ENABLED", "0") == "1" and "--experience-config" not in args:
         config = yaml.safe_load(Path("/run/corsi-private/model-config/config.yaml").read_text())
         models = config["models"]["defaults"]
-        selected = next((m for m in models if m.get("is_default")), models[0])[
-            "model_client_config"
-        ]
+        selected = next((m for m in models if m.get("is_default")), models[0])["model_client_config"]
         from dotenv import dotenv_values
 
         values = {**dotenv_values("/run/corsi-private/model-config/.env"), **os.environ}

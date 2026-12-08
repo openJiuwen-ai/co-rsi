@@ -71,9 +71,7 @@ def test_manual_evaluation_after_run_updates_cumulative_usage(recipe_config, tmp
         assert read_report(directory)["usage"]["known_tokens"] == 12
 
 
-def test_manual_evaluation_restores_output_after_index_interruption(
-    recipe_config, tmp_path, monkeypatch
-):
+def test_manual_evaluation_restores_output_after_index_interruption(recipe_config, tmp_path, monkeypatch):
     from corsi.substrate.evaluation.evaluation_records import EvaluationRecorder
 
     recipe_config["loop"]["max_attempts"] = 0
@@ -98,10 +96,7 @@ def test_manual_evaluation_restores_output_after_index_interruption(
         recorder = EvaluationRecorder(run._kernel.archive, invocation="manual")
         facts = recorder.load("resume-eval")
         assert sum(f["kind"] == "call" and f["call"]["stage"] == "execute" for f in facts) == 1
-        assert (
-            run._kernel.archive.evaluation("resume-eval")["event"]["metadata"]["invocation"]
-            == "manual"
-        )
+        assert run._kernel.archive.evaluation("resume-eval")["event"]["metadata"]["invocation"] == "manual"
 
 
 class MeteredTarget(Target):
@@ -109,7 +104,5 @@ class MeteredTarget(Target):
 
     def execute(self, snapshot_id, task, *, timeout):
         result = super().execute(snapshot_id, task, timeout=timeout)
-        result["token_usage"] = dict(
-            provider="test", model="offline", usage=dict(input_tokens=4, output_tokens=2)
-        )
+        result["token_usage"] = dict(provider="test", model="offline", usage=dict(input_tokens=4, output_tokens=2))
         return result

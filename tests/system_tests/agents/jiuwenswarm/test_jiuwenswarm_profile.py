@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """A required C profile reaches the real pinned Runtime's final SDK messages."""
 
@@ -45,9 +44,7 @@ def invoke(native, candidate, tmp_path, question):
 
 
 @pytest.mark.parametrize("question", [SHORT, LONG], ids=["short", "long"])
-def test_required_profile_cleans_final_messages_and_preserves_public_input(
-    native, candidate, tmp_path, question
-):
+def test_required_profile_cleans_final_messages_and_preserves_public_input(native, candidate, tmp_path, question):
     (output, steps, usage, error), calls = invoke(native, candidate, tmp_path, question)
     assert error is None, error
     assert output == "1994" and len(calls) == 1
@@ -100,9 +97,7 @@ def test_required_profile_cleans_final_messages_and_preserves_public_input(
     "failure",
     ["missing", "corrupt", "disabled", "version", "load-failure", "unattested", "late-pollution"],
 )
-def test_required_profile_deployment_failure_never_dispatches_http(
-    native, candidate, tmp_path, monkeypatch, failure
-):
+def test_required_profile_deployment_failure_never_dispatches_http(native, candidate, tmp_path, monkeypatch, failure):
     original = profile.deploy_profile
 
     def invalid(*args, **kwargs):
@@ -112,9 +107,7 @@ def test_required_profile_deployment_failure_never_dispatches_http(
         if failure == "missing":
             Path(manifest["extension"]["path"]).unlink()
         elif failure == "corrupt":
-            Path(manifest["extension"]["path"]).write_text(
-                'raise RuntimeError("broken fixture")', encoding="utf-8"
-            )
+            Path(manifest["extension"]["path"]).write_text('raise RuntimeError("broken fixture")', encoding="utf-8")
         elif failure == "disabled":
             config_path = Path(manifest["extension_config"]["path"])
             config = json.loads(config_path.read_text(encoding="utf-8"))
@@ -153,11 +146,7 @@ def test_required_profile_deployment_failure_never_dispatches_http(
     (output, steps, usage, error), calls = invoke(native, candidate, tmp_path, SHORT)
     assert error and not output and calls == []
     (lifecycle,) = [step["lifecycle"] for step in steps if step.get("type") == "process_lifecycle"]
-    assert (
-        lifecycle["scope_closed"]
-        and lifecycle["process_exited"]
-        and lifecycle["cleanup_error"] is None
-    )
+    assert lifecycle["scope_closed"] and lifecycle["process_exited"] and lifecycle["cleanup_error"] is None
     if failure in {"load-failure", "unattested", "late-pollution"}:
         (audit,) = [step["audit"] for step in steps if step.get("type") == "effective_prompt_audit"]
         assert audit["records"] == []

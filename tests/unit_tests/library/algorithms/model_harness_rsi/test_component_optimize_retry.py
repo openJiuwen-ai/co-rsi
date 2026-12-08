@@ -26,7 +26,12 @@ def test_component_optimize_retries_once_on_file_operation_error_with_clean_roll
     good_batch = json.dumps(
         {
             "operations": [
-                {"op": "replace", "path": "runtime/agent.py", "old_text": "answer = 'old'", "new_text": "answer = 'fixed'"}
+                {
+                    "op": "replace",
+                    "path": "runtime/agent.py",
+                    "old_text": "answer = 'old'",
+                    "new_text": "answer = 'fixed'",
+                }
             ]
         }
     )

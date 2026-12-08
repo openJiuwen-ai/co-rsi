@@ -33,7 +33,10 @@ def _evaluation_report(directory, event):
         raise ValueError("Evaluation report does not identify a report fact")
     report = fact["report"]
     if (report["run_id"], report["evaluation_id"], report["snapshot_id"], report["split"]) != (
-        event["run_id"], event["evaluation_id"], event["snapshot"]["snapshot_id"], event["purpose"],
+        event["run_id"],
+        event["evaluation_id"],
+        event["snapshot"]["snapshot_id"],
+        event["purpose"],
     ):
         raise ValueError("Evaluation report has the wrong run, evaluation, snapshot or split")
     return report
@@ -58,9 +61,7 @@ def open_committed_archive(directory, *, run_id=None):
         raise ValueError("Report belongs to another run")
     snapshots = {}
     if (directory / "snapshots").is_dir():
-        snapshots[recorded_id] = SnapshotStore(
-            directory, FileRules(lambda _: True, "report"), create=False
-        )
+        snapshots[recorded_id] = SnapshotStore(directory, FileRules(lambda _: True, "report"), create=False)
     return Archive(directory, recorded_id, snapshots=snapshots, read_only=True)
 
 
@@ -111,8 +112,13 @@ def read_report(directory):
     rows = archive.history()
     runtime = {}
     report_keys = {
-        "recipe:identity", "recipe:prepared", "recipe:root", "recipe:cost-policy",
-        "run", "run:finished", "run:mode",
+        "recipe:identity",
+        "recipe:prepared",
+        "recipe:root",
+        "recipe:cost-policy",
+        "run",
+        "run:finished",
+        "run:mode",
     }
     for row in rows:
         event = row["event"]
@@ -128,36 +134,32 @@ def read_report(directory):
     validate(directory, identity)
     prepared = committed_prepared(archive)
     benchmark = prepared_declaration(prepared, identity)
-    task_counts = (
-        None if prepared is None else dict(Counter(task["split"] for task in prepared["tasks"]))
-    )
+    task_counts = None if prepared is None else dict(Counter(task["split"] for task in prepared["tasks"]))
     final = runtime.get("run:finished")
     state = (
         "stopped"
         if final is not None
-        else (
-            "started"
-            if "run" in runtime
-            else "prepared"
-            if "recipe:prepared" in runtime
-            else "preparing"
-        )
+        else ("started" if "run" in runtime else "prepared" if "recipe:prepared" in runtime else "preparing")
     )
     budget = dict(identity["config"]["loop"]["budget"])
     hotfix_rounds = []
     hotfix_revisions = {}
     for key, value in runtime.items():
         if key.startswith("hotfix:round:") and value["requests"]:
-            hotfix_rounds.append(
-                dict(key=key, revisions=[r["revision"] for r in value["requests"]])
-            )
+            hotfix_rounds.append(dict(key=key, revisions=[r["revision"] for r in value["requests"]]))
             for request in value["requests"]:
                 budget.update(request["changes"].get("budget", {}))
                 hotfix_revisions[request["revision"]] = request
-    meter = UsageMeter(run_id, lambda _: None, price_file=directory / "preparation/prices.yaml",
-                       currency=budget["currency"], cost_basis=budget["cost_basis"],
-                       token_limit=budget.get("token_limit"), cost_limit=budget.get("cost_limit"),
-                       **runtime.get("recipe:cost-policy", {}))
+    meter = UsageMeter(
+        run_id,
+        lambda _: None,
+        price_file=directory / "preparation/prices.yaml",
+        currency=budget["currency"],
+        cost_basis=budget["cost_basis"],
+        token_limit=budget.get("token_limit"),
+        cost_limit=budget.get("cost_limit"),
+        **runtime.get("recipe:cost-policy", {}),
+    )
     usage_facts = UsageRecorder(archive).facts()
     meter.restore(usage_facts)
     usage = meter.summary()
@@ -171,8 +173,17 @@ def read_report(directory):
         ):
             continue  # Legacy managed showcases were indexed as Train evaluations.
         report_fields = (
-            "complete", "coverage", "planned", "valid", "failure_scored", "warning",
-            "errors", "cancelled", "not_started", "denominator", "conditions",
+            "complete",
+            "coverage",
+            "planned",
+            "valid",
+            "failure_scored",
+            "warning",
+            "errors",
+            "cancelled",
+            "not_started",
+            "denominator",
+            "conditions",
         )
         evaluations.append(
             dict(
@@ -194,11 +205,7 @@ def read_report(directory):
                     for item in (report or {}).get("items", [])
                     if item["status"] != "graded"
                 ],
-                **(
-                    {key: report.get(key) for key in report_fields}
-                    if report
-                    else event.get("metadata", {})
-                ),
+                **({key: report.get(key) for key in report_fields} if report else event.get("metadata", {})),
             )
         )
     recorded_ids = {evaluation["evaluation_id"] for evaluation in evaluations}
@@ -213,12 +220,11 @@ def read_report(directory):
             call_artifacts[event["call_id"]] = event["artifacts"][1:]
     from corsi.kernel.state.candidates import CandidateTree
     from corsi.kernel.state.versions import version_state
+
     train_search = flow.get("use") == "opro"
     tree = CandidateTree(archive).summary(
         primary_metric=benchmark.get("primary_metric"),
-        eligible_ids=final["versions"]
-        if train_search and final
-        else version_state(archive)["population"],
+        eligible_ids=final["versions"] if train_search and final else version_state(archive)["population"],
         score_split="train" if train_search else "val",
     )
     return dict(
@@ -226,17 +232,18 @@ def read_report(directory):
         evolution_tree=tree,
         operators=flow.get("operators", identity["config"].get("operators", {})),
         fixed_operator_stages=identity.get("fixed_operator_stages", []),
-        call_artifacts=call_artifacts, status=state, reason=final["reason"] if final else None,
+        call_artifacts=call_artifacts,
+        status=state,
+        reason=final["reason"] if final else None,
         mode=runtime.get("run:mode", "evolution"),
         sequence=rows[-1]["sequence"] if rows else 0,
         complete_read=archive.tail_offset is None,
-        warning=None if archive.tail_offset is None else (
-            f"Incomplete archive tail at byte {archive.tail_offset}; showing complete prefix"
-        ),
+        warning=None
+        if archive.tail_offset is None
+        else (f"Incomplete archive tail at byte {archive.tail_offset}; showing complete prefix"),
         root_id=runtime.get("recipe:root", {}).get("root_id"),
         selected_version=final.get("selected_version") if final else None,
-        **({"selected_evaluation": final["selected_evaluation"]}
-           if final and "selected_evaluation" in final else {}),
+        **({"selected_evaluation": final["selected_evaluation"]} if final and "selected_evaluation" in final else {}),
         versions=[r["event"]["snapshot"] for r in archive.query(kind="snapshot_recorded")],
         accepted_versions=archive.accepted_versions(),
         attempts=[
@@ -248,8 +255,10 @@ def read_report(directory):
         evaluations=evaluations,
         usage=usage,
         usage_context=explain(usage, usage_facts, benchmark.get("grading_metering")),
-        **({"hotfix_rounds": hotfix_rounds, "hotfix_revisions": list(hotfix_revisions.values())}
-           if hotfix_rounds else {}),
+        **(
+            {"hotfix_rounds": hotfix_rounds, "hotfix_revisions": list(hotfix_revisions.values())}
+            if hotfix_rounds
+            else {}
+        ),
         **({"search": final["search"]} if final and "search" in final else {}),
     )
-

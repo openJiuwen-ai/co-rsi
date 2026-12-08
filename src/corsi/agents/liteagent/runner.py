@@ -28,8 +28,12 @@ def _validate_resources(read, paths):
         skill_description,
     )
 
-    required = {"agent.yaml", "runtime/agent.py", "runtime/__init__.py",
-                *(f"rails/{name}.py" for name in RESERVED_RAILS)}
+    required = {
+        "agent.yaml",
+        "runtime/agent.py",
+        "runtime/__init__.py",
+        *(f"rails/{name}.py" for name in RESERVED_RAILS),
+    }
     if "runtime-layout.txt" in paths:
         if read("runtime-layout.txt").strip() != b"package-v1":
             raise ValueError("Unsupported LiteAgent runtime layout")
@@ -104,9 +108,7 @@ class LiteAgentAdapter(HarnessTaskRunner):
         self.broker_owned = broker_owned
         self.web = deepcopy(web) if web else {}
         self.on_event = on_event
-        if max_calls is not None and (
-            type(max_calls) is not int or max_calls <= 0
-        ):
+        if max_calls is not None and (type(max_calls) is not int or max_calls <= 0):
             raise ValueError("max_calls must be a positive integer")
         if not isinstance(upstream_stream, bool) or (upstream_stream and not trusted_model_gateway):
             raise ValueError("Target upstream streaming requires the trusted gateway")
@@ -146,15 +148,23 @@ class LiteAgentAdapter(HarnessTaskRunner):
             execution_started = True
             result = await run_chat_task(
                 execute_candidate,
-                candidate, task_prompt, working,
-                dict(llm=self.llm_config, web=self.web, max_turns=self.max_turns,
-                     max_calls=self.max_calls, timeout=timeout,
-                     upstream_stream=self.upstream_stream,
-                     jev_endpoint=(ctx or {}).get("jev_endpoint"),
-                     jev_model_id=(ctx or {}).get("jev_model_id"),
-                     jev_token=(ctx or {}).get("jev_token"),
-                     corpus_dir=(ctx or {}).get("corpus_dir")),
-                enable_file_tools=self.enable_file_tools, broker_owned=self.broker_owned,
+                candidate,
+                task_prompt,
+                working,
+                dict(
+                    llm=self.llm_config,
+                    web=self.web,
+                    max_turns=self.max_turns,
+                    max_calls=self.max_calls,
+                    timeout=timeout,
+                    upstream_stream=self.upstream_stream,
+                    jev_endpoint=(ctx or {}).get("jev_endpoint"),
+                    jev_model_id=(ctx or {}).get("jev_model_id"),
+                    jev_token=(ctx or {}).get("jev_token"),
+                    corpus_dir=(ctx or {}).get("corpus_dir"),
+                ),
+                enable_file_tools=self.enable_file_tools,
+                broker_owned=self.broker_owned,
                 on_event=self.on_event,
             )
             answer, steps, usage, error = _receipt(result)
@@ -181,12 +191,8 @@ def _receipt(result):
     usage = collect_usage(calls) if calls else UsageStats(usage_unknown=True)
     if any(record.get("error") and record.get("terminal_usage") is False for record in calls):
         usage.usage_unknown = True
-    steps = [
-        {"type": "message", "agent_id": "liteagent", "message": message}
-        for message in result.messages
-    ]
-    steps.extend({"type": "runtime_event", "agent_id": "liteagent", "record": event}
-                 for event in result.trace_events)
+    steps = [{"type": "message", "agent_id": "liteagent", "message": message} for message in result.messages]
+    steps.extend({"type": "runtime_event", "agent_id": "liteagent", "record": event} for event in result.trace_events)
     for record in calls:
         steps.append({"type": "model_usage", "agent_id": "trusted-gateway", **record})
     if result.audit:

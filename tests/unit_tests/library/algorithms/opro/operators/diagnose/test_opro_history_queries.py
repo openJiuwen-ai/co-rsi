@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """The managed OPRO service exposes only comparable proposals."""
 
@@ -21,9 +20,7 @@ def test_opro_history_never_dispatches_other_queries(monkeypatch):
     )
     history = HistoryService(kernel, proposal_paths=["prompts/custom.md"])
     calls = []
-    monkeypatch.setattr(
-        history, "_proposals", lambda request: calls.append(request) or "Train evidence"
-    )
+    monkeypatch.setattr(history, "_proposals", lambda request: calls.append(request) or "Train evidence")
     for kind in ("evaluation", "list", "experience", "artifact", "candidates"):
         assert "error" in history.query(dict(kind=kind, evaluation_id="PRIVATE_GATE"))
     assert "error" in history.query(dict(kind="proposals", paths=["runtime/agent.py"]))

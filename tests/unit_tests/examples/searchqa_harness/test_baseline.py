@@ -26,7 +26,9 @@ def test_official_searchqa_evaluation_keeps_evolution_task_conditions(tmp_path):
     assert recipe["target"] == evolution["recipe"]["target"]
     assert baseline["data_plan"] == evolution["data_plan"]
     assert baseline["profile"]["dataset_plan"]["options"]["counts"] == {
-        "train": 32, "val": 16, "test": 32,
+        "train": 32,
+        "val": 16,
+        "test": 32,
     }
     assert baseline["profile"]["dataset_plan"]["options"]["seed"] == 42
 
@@ -51,7 +53,5 @@ def test_default_compose_evaluates_explicit_configurations(tmp_path):
         assert args[:3] == ["evaluate", "--config", f"builtin:hello_world/{backend}.yaml"]
         plan = plan_experiment(args[2], tmp_path / backend, operation=args[0])
         assert plan["recipe"]["worker"] is None
-        assert plan["resolved"]["config"]["benchmark"]["config"]["counts"] == dict(
-            train=0, val=0, test=1
-        )
+        assert plan["resolved"]["config"]["benchmark"]["config"]["counts"] == dict(train=0, val=0, test=1)
         assert [item["field"] for item in plan["generated_resources"]] == ["target.source"]

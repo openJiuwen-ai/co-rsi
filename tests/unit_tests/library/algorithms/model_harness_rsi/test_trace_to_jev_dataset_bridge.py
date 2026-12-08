@@ -29,7 +29,10 @@ def test_trace_to_jev_dataset_bridge_mixes_70_30_and_decontaminates():
                                         "record": {
                                             "event": "jev_gate_decision",
                                             "hook": "before_final",
-                                            "prompt": "[Hook: before_final]\nQuestion: Who founded the parent company of Acme Labs?",
+                                            "prompt": (
+                                                "[Hook: before_final]\n"
+                                                "Question: Who founded the parent company of Acme Labs?"
+                                            ),
                                             "candidates": ["accept: grounded", "continue: unverified"],
                                             "predicted_index": 0,
                                         },
@@ -77,7 +80,9 @@ def test_trace_to_jev_dataset_bridge_mixes_70_30_and_decontaminates():
                         "stage": "execute",
                         "result": {
                             "output": {
-                                "task_prompt": "Sealed test question copied verbatim from val split to test 13-gram blocking",
+                                "task_prompt": (
+                                    "Sealed test question copied verbatim from val split to test 13-gram blocking"
+                                ),
                                 "answer": "wrong",
                                 "trace": [],
                             }
@@ -225,9 +230,7 @@ def test_trace_bridge_disagreement_weighting_and_trajectory_after_tool_labels():
     assert extracted[2]["disagreement"] is True
     assert extracted[2]["sample_weight"] == 3
 
-    mixed, stats = mix_trace_and_anchor_pool(
-        fresh_records=extracted, anchor_records=[], fresh_ratio=1.0, max_total=64
-    )
+    mixed, stats = mix_trace_and_anchor_pool(fresh_records=extracted, anchor_records=[], fresh_ratio=1.0, max_total=64)
     assert stats["disagreement_fresh_count"] == 2
     prio_copies = [r for r in mixed if r.get("origin_task_id") == "train-disagree"]
     assert len(prio_copies) == 6  # 2 disagreement decisions * weight 3

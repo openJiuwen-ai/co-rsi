@@ -10,18 +10,16 @@ import yaml
 
 from corsi.agents.registry import HARNESSES
 from corsi.run.experiment_run import execute
+from tests.support.liteagent_http import provider
 from tests.support.liteagent_search import offline_scene as offline_scene
 from tests.unit_tests.run.experiment_configurations import configuration, write_single_config
-from tests.support.liteagent_http import provider
 
 MARKER = "REUSABLE_METHOD_RULE"
 
 
 @pytest.mark.usefixtures("local_component_checks")
 @pytest.mark.usefixtures("offline_scene")
-def test_resume_delivers_selected_alternate_instruction_to_test(
-    tmp_path, monkeypatch
-):
+def test_resume_delivers_selected_alternate_instruction_to_test(tmp_path, monkeypatch):
     monkeypatch.setitem(
         HARNESSES,
         "liteagent",
@@ -39,13 +37,10 @@ def test_resume_delivers_selected_alternate_instruction_to_test(
         text = str(request["messages"])
         if request["model"] == "worker-test":
             workers.append(text)
-            private_markers = ("VAL_QUESTION_", "TEST_QUESTION_", "GATE_QUESTION_",
-                "SEALED_QUESTION_")
+            private_markers = ("VAL_QUESTION_", "TEST_QUESTION_", "GATE_QUESTION_", "SEALED_QUESTION_")
             assert all(marker not in text for marker in private_markers)
             if "[ACE: reflect]" in text:
-                output = dict(
-                    reasoning="Train evidence", key_insight="Apply a reusable rule", bullet_tags=[]
-                )
+                output = dict(reasoning="Train evidence", key_insight="Apply a reusable rule", bullet_tags=[])
             elif "[ACE: curate]" in text:
                 output = dict(
                     reasoning="Train evidence",
@@ -68,13 +63,10 @@ def test_resume_delivers_selected_alternate_instruction_to_test(
                 overrides=dict(
                     benchmark=dict(config=dict(counts=dict(train=1, val=1, test=1))),
                     evolution=dict(modules=dict(instruction=["prompts/alternate.md"])),
-                    orchestrator=dict(config=dict(
-                        num_epochs=1, batch_size=1, max_reflection_rounds=2, eval_steps=1
-                    )),
+                    orchestrator=dict(config=dict(num_epochs=1, batch_size=1, max_reflection_rounds=2, eval_steps=1)),
                     agent=dict(
                         target=dict(max_turns=1, max_tokens=256),
-                        worker=dict(execution="process", container_image=None,
-                                    max_tokens=4096, upstream_stream=True),
+                        worker=dict(execution="process", container_image=None, max_tokens=4096, upstream_stream=True),
                     ),
                 ),
             )
@@ -141,11 +133,7 @@ def test_resume_delivers_selected_alternate_instruction_to_test(
 
             def read(path):
                 raw = saved(path)
-                return (
-                    raw + b"\n# changed during interruption\n"
-                    if path.resolve() == source
-                    else raw
-                )
+                return raw + b"\n# changed during interruption\n" if path.resolve() == source else raw
 
             return read
 
@@ -156,9 +144,7 @@ def test_resume_delivers_selected_alternate_instruction_to_test(
         assert code == 0 and result["final_complete"] and result["metrics"]["correct"] == 1, dict(
             code=code,
             score=result.get("metrics"),
-            failures=[
-                row.get("terminal", {}).get("event", {}).get("reason") for row in report["attempts"]
-            ],
+            failures=[row.get("terminal", {}).get("event", {}).get("reason") for row in report["attempts"]],
             workers=len(workers),
         )
         assert report["selected_version"] != report["root_id"] and workers
@@ -173,38 +159,29 @@ def test_resume_delivers_selected_alternate_instruction_to_test(
                 optimize_requests.append(request)
         assert len(optimize_requests) == 2  # tally and curate, with no tally model request
         assert {req["operator"]["name"] for req in optimize_requests} == {"ACEPlaybookUpdater"}
-        curate = next(
-            row for row in report["attempts"] if row["attempt_id"] == "attempt-0-curate"
-        )
+        curate = next(row for row in report["attempts"] if row["attempt_id"] == "attempt-0-curate")
         terminal = curate["terminal"]["event"]
         assert terminal["parent"]["snapshot_id"] == report["root_id"]
         assert terminal["candidate"]["snapshot_id"] == report["selected_version"]
         events = (row["event"] for row in curate["records"])
         optimized = next(
-            event for event in events
-            if event["kind"] == "stage_result" and event.get("stage") == "optimize"
+            event for event in events if event["kind"] == "stage_result" and event.get("stage") == "optimize"
         )
         from corsi.kernel.execution.supervisor import decode
 
-        records = [
-            json.loads((root / "run" / ref["path"]).read_text())
-            for ref in optimized["artifacts"]
-        ]
-        (change,) = decode(
-            next(decode(row["value"])["diff"] for row in records if "value" in row)
-        )
+        records = [json.loads((root / "run" / ref["path"]).read_text()) for ref in optimized["artifacts"]]
+        (change,) = decode(next(decode(row["value"])["diff"] for row in records if "value" in row))
         assert change.path == "prompts/alternate.md" and change.kind == "modified"
         target_requests = (request for request in requests if request["model"] == "target-test")
         retries = [
-            request for request in target_requests
+            request
+            for request in target_requests
             if "REFLECTION FROM THE PREVIOUS ATTEMPT:" in str(request["messages"])
         ]
         (retry,) = retries
         assert "Apply a reusable rule" in str(retry["messages"])
         trains = [e for e in report["evaluations"] if e["split"] == "train"]
-        assert len(trains) == 2 and all(
-            e["complete"] and e["valid"] == e["planned"] == 1 for e in trains
-        )
+        assert len(trains) == 2 and all(e["complete"] and e["valid"] == e["planned"] == 1 for e in trains)
         (final,) = [row for row in report["evaluations"] if row["split"] == "test"]
         assert final["complete"] and final["snapshot_id"] == report["selected_version"]
         before = len(requests)

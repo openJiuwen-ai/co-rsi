@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Diagnose the current instruction using public Train feedback."""
 
@@ -30,10 +29,7 @@ class NativeDiagnose(DiagnoseOperator):
                     status=item["status"],
                     scores=item["scores"],
                     outputs=[
-                        {
-                            key: call["result"]["output"].get(key)
-                            for key in ("task_prompt", "answer", "error")
-                        }
+                        {key: call["result"]["output"].get(key) for key in ("task_prompt", "answer", "error")}
                         for call in item["calls"]
                         if call["stage"] == "execute" and isinstance(call.get("result"), dict)
                     ],

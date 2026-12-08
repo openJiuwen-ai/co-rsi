@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Bounded child-process lifetime for adapter runs (Windows Job / POSIX session)."""
 
@@ -141,9 +140,7 @@ class _Scope:
                 raise ctypes.WinError(ctypes.get_last_error())
             limits = _ExtendedLimits()
             limits.basic.flags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-            if not self.api.SetInformationJobObject(
-                self.handle, 9, ctypes.byref(limits), ctypes.sizeof(limits)
-            ):
+            if not self.api.SetInformationJobObject(self.handle, 9, ctypes.byref(limits), ctypes.sizeof(limits)):
                 error = ctypes.get_last_error()
                 self.api.CloseHandle(self.handle)
                 self.handle = None
@@ -178,7 +175,11 @@ class _Scope:
         self.api.TerminateJobObject.argtypes = [wintypes.HANDLE, wintypes.UINT]
         self.api.TerminateJobObject.restype = wintypes.BOOL
         self.api.QueryInformationJobObject.argtypes = [
-            wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p
+            wintypes.HANDLE,
+            ctypes.c_int,
+            ctypes.c_void_p,
+            wintypes.DWORD,
+            ctypes.c_void_p,
         ]
         self.api.QueryInformationJobObject.restype = wintypes.BOOL
         if not self.api.TerminateJobObject(self.handle, 1):
@@ -187,9 +188,7 @@ class _Scope:
         empty = observations = 0
         while monotonic() < deadline:
             info = Accounting()
-            if not self.api.QueryInformationJobObject(
-                self.handle, 1, ctypes.byref(info), ctypes.sizeof(info), None
-            ):
+            if not self.api.QueryInformationJobObject(self.handle, 1, ctypes.byref(info), ctypes.sizeof(info), None):
                 raise ctypes.WinError(ctypes.get_last_error())
             observations += 1
             empty = empty + 1 if info.active == 0 else 0
@@ -310,9 +309,7 @@ class ProcessRun:
         self.fail_on_output_limit = fail_on_output_limit
         try:
             self.scope = _Scope()
-            launch = (
-                {"creationflags": 0x00000004} if os.name == "nt" else {"start_new_session": True}
-            )
+            launch = {"creationflags": 0x00000004} if os.name == "nt" else {"start_new_session": True}
             if os.name != "nt":
                 reader, writer = os.pipe()
                 self._parent_pipe = (reader, writer)
@@ -355,9 +352,7 @@ class ProcessRun:
                         **launch,
                         stdin=asyncio.subprocess.PIPE,
                         stdout=asyncio.subprocess.PIPE,
-                        stderr=asyncio.subprocess.STDOUT
-                        if merge_stderr
-                        else asyncio.subprocess.PIPE,
+                        stderr=asyncio.subprocess.STDOUT if merge_stderr else asyncio.subprocess.PIPE,
                     )
                 )
                 self.process, cancellation = await _wait_owned(spawn)
@@ -380,13 +375,9 @@ class ProcessRun:
                 if output_limit is None
                 else self._communicate_bounded(payload, output_limit, on_stdout)
             )
-            self.stdout, self.stderr = await asyncio.wait_for(
-                asyncio.shield(self.communication), timeout
-            )
+            self.stdout, self.stderr = await asyncio.wait_for(asyncio.shield(self.communication), timeout)
             if fail_on_output_limit and (self.stdout_truncated or self.stderr_truncated):
-                raise RuntimeError(
-                    "AgentOutputLimitExceeded: process output exceeded its byte limit"
-                )
+                raise RuntimeError("AgentOutputLimitExceeded: process output exceeded its byte limit")
             self.reason = "exited"
             return self.stdout, self.stderr
         except TimeoutError:
@@ -504,9 +495,7 @@ class ProcessRun:
                     {self.process.pid},
                     deadline=deadline,
                     terminate=True,
-                    identities={self.process.pid: self._scope_identity["start"]}
-                    if self._scope_identity
-                    else None,
+                    identities={self.process.pid: self._scope_identity["start"]} if self._scope_identity else None,
                 )
         except Exception as error:
             self.cleanup_error = type(error).__name__

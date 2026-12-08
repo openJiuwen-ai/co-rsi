@@ -27,9 +27,12 @@ def test_public_broker_policy_loads_runtime_references_without_model_calls(monke
         monkeypatch.setenv(key, value)
     images, gateways = configuration(PROJECT / "config/broker.yaml")
     assert images == [
-        "corsi-corsi:latest", "corsi-jiuwenswarm:latest", "corsi-codex:0.172.0",
+        "corsi-corsi:latest",
+        "corsi-jiuwenswarm:latest",
+        "corsi-codex:0.172.0",
         "corsi-dsh:0.2.2rc2",
-            "corsi-pi:1.6.0", "corsi-claude:2.1.332",
+        "corsi-pi:1.6.0",
+        "corsi-claude:2.1.332",
     ]
     assert gateways["synthetic-model"]["llm"]["max_tokens"] == 65536
     assert gateways["synthetic-model"]["max_calls"] == 11
@@ -46,9 +49,7 @@ def test_public_broker_policy_loads_runtime_references_without_model_calls(monke
         dict(model_env=""),
     ],
 )
-def test_service_policy_rejects_invalid_limits_and_typos_before_reading_credentials(
-    tmp_path, change
-):
+def test_service_policy_rejects_invalid_limits_and_typos_before_reading_credentials(tmp_path, change):
     from corsi.substrate.sandbox.experiment_broker import configuration
 
     model = dict(
@@ -89,9 +90,7 @@ class AuditEngine(Engine):
                 )
             )
             raw = (
-                json.dumps(
-                    dict(corsi_gateway_audit=dict(records=[record], violations=[], stopped=False))
-                ).encode()
+                json.dumps(dict(corsi_gateway_audit=dict(records=[record], violations=[], stopped=False))).encode()
                 + b"\n"
             )
             return b"\x01\x00\x00\x00" + len(raw).to_bytes(4, "big") + raw
@@ -118,9 +117,7 @@ def scene(tmp_path):
         max_turns=2,
         upstream_stream=True,
     )
-    payload["files"] = {
-        "corsi-task-request.json": base64.b64encode(json.dumps(task).encode()).decode()
-    }
+    payload["files"] = {"corsi-task-request.json": base64.b64encode(json.dumps(task).encode()).decode()}
     return broker, engine, payload
 
 
@@ -134,12 +131,10 @@ def test_authenticated_external_budget_preflight_preserves_backend_limits(tmp_pa
     with service(broker) as url:
         client = BrokerClient(url, SECRET)
         with pytest.raises(ValueError, match="max_turns requested 11; Broker allows 1 through 10"):
-            check_external_budgets(client, [
-                (dict(backend="liteagent", max_turns=11), HARNESSES["liteagent"])
-            ])
-        check_external_budgets(client, [
-            (dict(backend="jiuwenswarm", max_turns=11, max_calls=10), HARNESSES["jiuwenswarm"])
-        ])
+            check_external_budgets(client, [(dict(backend="liteagent", max_turns=11), HARNESSES["liteagent"])])
+        check_external_budgets(
+            client, [(dict(backend="jiuwenswarm", max_turns=11, max_calls=10), HARNESSES["jiuwenswarm"])]
+        )
         with pytest.raises(SandboxError, match="HTTP 403"):
             check_external_budgets(BrokerClient(url, "x" * 32), [])
 
@@ -154,34 +149,27 @@ def test_external_broker_without_health_limits_requires_upgrade():
 def test_create_preserves_security_and_effective_task_budgets(tmp_path):
     broker, engine, payload = scene(tmp_path)
     broker.gateways["model"]["web"] = dict(
-        fetch_url="https://documents.example.test/fetch", api_key="tool-secret",
+        fetch_url="https://documents.example.test/fetch",
+        api_key="tool-secret",
     )
     result = broker.create(payload)
     assert result["corsi_transport"] == TRANSPORT
     bodies = [body for _, path, body in engine.calls if path.startswith("/containers/create")]
     gateway, task = bodies
-    config = json.loads(
-        next(x.split("=", 1)[1] for x in gateway["Env"] if x.startswith("CORSI_GATEWAY_CONFIG="))
-    )
-    assert (
-        config["upstream_stream"]
-        and config["max_calls"] == 10
-        and config["llm"]["max_tokens"] == 128
-    )
+    config = json.loads(next(x.split("=", 1)[1] for x in gateway["Env"] if x.startswith("CORSI_GATEWAY_CONFIG=")))
+    assert config["upstream_stream"] and config["max_calls"] == 10 and config["llm"]["max_tokens"] == 128
     from corsi.substrate.sandbox.experiment_broker import CHAT_ENTRYPOINT
 
     assert config["service_routes"] == [[18080, "documents.example.test", 443]]
     assert "tool-secret" not in json.dumps(gateway)
-    services = json.loads(next(v.split("=", 1)[1] for v in task["Env"]
-                               if v.startswith("CORSI_TASK_SERVICES=")))
-    assert services == dict(fetch_url="https://documents.example.test/fetch",
-                            ports={"fetch_url": 18080}, api_key="tool-secret")
+    services = json.loads(next(v.split("=", 1)[1] for v in task["Env"] if v.startswith("CORSI_TASK_SERVICES=")))
+    assert services == dict(
+        fetch_url="https://documents.example.test/fetch", ports={"fetch_url": 18080}, api_key="tool-secret"
+    )
     assert CHAT_ENTRYPOINT in gateway["Entrypoint"][4]
     assert gateway["Entrypoint"][5] == "corsi-gateway:chat"
     assert gateway["HostConfig"]["ReadonlyRootfs"] and gateway["HostConfig"]["CapDrop"] == ["ALL"]
-    assert "synthetic-secret" not in json.dumps(task) and "/var/run/docker.sock" not in json.dumps(
-        task
-    )
+    assert "synthetic-secret" not in json.dumps(task) and "/var/run/docker.sock" not in json.dumps(task)
     assert broker.gateways["model"]["max_calls"] == 10  # no shared-policy mutation
     broker.delete(payload["run_id"], payload["execution_id"])
     assert not engine.resources
@@ -200,9 +188,7 @@ def test_invalid_task_policy_fails_before_container_creation(tmp_path, field, va
     broker, engine, payload = scene(tmp_path)
     task = json.loads(base64.b64decode(payload["files"]["corsi-task-request.json"]))
     (task["config"] if field in ("max_tokens", "reasoning_effort") else task)[field] = value
-    payload["files"]["corsi-task-request.json"] = base64.b64encode(
-        json.dumps(task).encode()
-    ).decode()
+    payload["files"]["corsi-task-request.json"] = base64.b64encode(json.dumps(task).encode()).decode()
     with pytest.raises(ValueError):
         broker.create(payload)
     assert not engine.resources
@@ -212,9 +198,7 @@ def test_logical_budget_cannot_bypass_service_limit_with_a_lower_physical_limit(
     broker, engine, payload = scene(tmp_path)
     task = json.loads(base64.b64decode(payload["files"]["corsi-task-request.json"]))
     task.update(max_turns=11, max_calls=10)
-    payload[
-        "files"
-    ]["corsi-task-request.json"] = base64.b64encode(json.dumps(task).encode()).decode()
+    payload["files"]["corsi-task-request.json"] = base64.b64encode(json.dumps(task).encode()).decode()
     with pytest.raises(ValueError, match="max_turns requested 11; Broker allows 1 through 10"):
         broker.create(payload)
     assert not engine.resources
@@ -258,9 +242,7 @@ def test_client_cancellation_during_settlement_cleans_scope(tmp_path):
 
         # Initial dispatch is permitted; cancel only after Task has stopped.
         def cancelled():
-            path = broker.directory / (
-                broker._key(payload["run_id"], payload["execution_id"]) + ".json"
-            )
+            path = broker.directory / (broker._key(payload["run_id"], payload["execution_id"]) + ".json")
             return path.exists() and "settlement_deadline" in json.loads(path.read_text())
 
         with pytest.raises(SandboxError, match="cancelled during billing settlement"):
@@ -307,9 +289,7 @@ def test_running_reply_crossing_deadline_still_collects_broker_terminal_result(m
     client = ExperimentClient("http://localhost", SECRET)
     result = client.execute(payload)
     assert result["result"] == dict(exit_code=137, timed_out=True)
-    assert (
-        result["cleanup_confirmed"] and operations.count("create") == operations.count("start") == 1
-    )
+    assert result["cleanup_confirmed"] and operations.count("create") == operations.count("start") == 1
     assert operations[-1] == "delete" and len(waits) == 3
     assert not hasattr(client, "wait_deadline") and not hasattr(client, "cancelled")
 
@@ -321,17 +301,13 @@ def test_responses_search_policy_reaches_gateway(tmp_path, allowed):
     task.update(backend="codex", max_turns=None, max_calls=2)
     if allowed is not None:
         task["allow_web_search"] = allowed
-    payload["files"]["corsi-task-request.json"] = base64.b64encode(
-        json.dumps(task).encode()
-    ).decode()
+    payload["files"]["corsi-task-request.json"] = base64.b64encode(json.dumps(task).encode()).decode()
     result = broker.create(payload)
     gateway = engine.resources[result["resources"]["gateway"]]["Config"]
     assert "corsi.substrate.sandbox.gateways.responses" in gateway["Entrypoint"][4]
     assert "corsi.substrate.sandbox.responses_gateway" in gateway["Entrypoint"][4]
     assert gateway["Entrypoint"][5] == "corsi-gateway:responses"
-    config = json.loads(
-        next(x.split("=", 1)[1] for x in gateway["Env"] if x.startswith("CORSI_GATEWAY_CONFIG="))
-    )
+    config = json.loads(next(x.split("=", 1)[1] for x in gateway["Env"] if x.startswith("CORSI_GATEWAY_CONFIG=")))
     assert config["allow_web_search"] is (allowed is True)
     assert config["wire_api"] == "responses"
     assert "responses_tool_policy" in result["corsi_capabilities"]
@@ -343,15 +319,17 @@ def test_restarted_broker_stops_legacy_responses_gateway_before_collecting_audit
     broker, engine, payload = scene(tmp_path)
     task = json.loads(base64.b64decode(payload["files"]["corsi-task-request.json"]))
     task.update(backend="codex", max_turns=None, max_calls=2)
-    payload["files"]["corsi-task-request.json"] = base64.b64encode(
-        json.dumps(task).encode()
-    ).decode()
+    payload["files"]["corsi-task-request.json"] = base64.b64encode(json.dumps(task).encode()).decode()
     scope = {key: payload[key] for key in ("run_id", "execution_id")}
     result = broker.create(payload)
     broker.start(**scope)
     name = result["resources"]["gateway"]
     engine.resources[name]["Config"]["Entrypoint"] = [
-        "/opt/corsi-env/bin/python", "-B", "-u", "-m", "corsi.adapters.broker.responses_gateway",
+        "/opt/corsi-env/bin/python",
+        "-B",
+        "-u",
+        "-m",
+        "corsi.adapters.broker.responses_gateway",
     ]
 
     restored = ExperimentBroker(tmp_path, SECRET, broker.gateways, ["local:test"], engine=engine)
@@ -367,9 +345,7 @@ def test_broker_rejects_nonboolean_responses_search_policy(tmp_path):
     broker, engine, payload = scene(tmp_path)
     task = json.loads(base64.b64decode(payload["files"]["corsi-task-request.json"]))
     task.update(backend="codex", max_turns=None, max_calls=2, allow_web_search="false")
-    payload["files"]["corsi-task-request.json"] = base64.b64encode(
-        json.dumps(task).encode()
-    ).decode()
+    payload["files"]["corsi-task-request.json"] = base64.b64encode(json.dumps(task).encode()).decode()
     with pytest.raises(ValueError, match="allow_web_search must be boolean"):
         broker.create(payload)
     assert not engine.resources
@@ -386,9 +362,7 @@ def test_old_broker_cannot_ignore_responses_search_policy(tmp_path):
     old = OldBroker(tmp_path / "old", SECRET, broker.gateways, ["local:test"], engine=engine)
     task = json.loads(base64.b64decode(payload["files"]["corsi-task-request.json"]))
     task.update(backend="codex", max_turns=None, max_calls=2, allow_web_search=False)
-    payload["files"]["corsi-task-request.json"] = base64.b64encode(
-        json.dumps(task).encode()
-    ).decode()
+    payload["files"]["corsi-task-request.json"] = base64.b64encode(json.dumps(task).encode()).decode()
     with service(old) as url, pytest.raises(SandboxError, match="capabilities"):
         ExperimentClient(url, SECRET).execute(payload)
     record = old._load(payload["run_id"], payload["execution_id"])[1]

@@ -55,21 +55,20 @@ def failure_log(text, stage, *, accuracy=None):
             re.I,
         ):
             continue
-        line = re.sub(
-            r"(?i)((?:password|token|api_key|secret)\s*[:=]\s*)[^\s,;]+", r"\1<redacted>", line
-        )
+        line = re.sub(r"(?i)((?:password|token|api_key|secret)\s*[:=]\s*)[^\s,;]+", r"\1<redacted>", line)
         line = re.sub(r"(?<![\w./])(?:[A-Za-z]:)?[/\\](?:[^\s:/\\'\"<>]+[/\\])+", "<path>/", line)
         line = re.sub(r"\[(?:\s*[-+\d.eE]+\s*,?){2,}\]", "<array omitted>", line)
         lines.append(re.sub(r"[\x00-\x08\x0b-\x1f\x7f]", "", line))
     if accuracy:
-        lines.append(
-            "accuracy: "
-            + json.dumps(accuracy_projection(accuracy), allow_nan=False, sort_keys=True)
-        )
+        lines.append("accuracy: " + json.dumps(accuracy_projection(accuracy), allow_nan=False, sort_keys=True))
     encoded = "\n".join(lines).encode("utf-8")
-    return dict(stage=stage, text=encoded[-FAILURE_LOG_BYTES:].decode("utf-8", "ignore"),
-                truncated=len(encoded) > FAILURE_LOG_BYTES or len(str(text or "")) > 131072,
-                filtered=True, available=bool(lines))
+    return dict(
+        stage=stage,
+        text=encoded[-FAILURE_LOG_BYTES:].decode("utf-8", "ignore"),
+        truncated=len(encoded) > FAILURE_LOG_BYTES or len(str(text or "")) > 131072,
+        filtered=True,
+        available=bool(lines),
+    )
 
 
 def finite(value):
@@ -84,11 +83,7 @@ def kernel_times(case):
         return {}
     result = {}
     for name, value in times.items():
-        if (
-            isinstance(name, str)
-            and re.fullmatch(r"[\w.<>:, +*()\[\]-]{1,200}", name)
-            and finite(value)
-        ):
+        if isinstance(name, str) and re.fullmatch(r"[\w.<>:, +*()\[\]-]{1,200}", name) and finite(value):
             result[name] = value
     return result
 
@@ -138,11 +133,7 @@ def runtime_details(reports, case):
         result["category"] = "out_of_memory"
     root = reports / "device-logs"
     for path in sorted(root.rglob("*.log"))[:16]:
-        if (
-            path.is_symlink()
-            or not path.is_file()
-            or not path.resolve().is_relative_to(root.resolve())
-        ):
+        if path.is_symlink() or not path.is_file() or not path.resolve().is_relative_to(root.resolve()):
             continue
         with path.open("rb") as stream:
             stream.seek(max(0, path.stat().st_size - 524288))
@@ -150,9 +141,7 @@ def runtime_details(reports, case):
         kernel = re.search(r"fault kernel_name=([A-Za-z0-9_.$]{1,200})\b", text)
         if kernel:
             result["kernel"] = kernel[1]
-        detail = re.search(
-            r"errcode:\((\d+)\) errorStr: ([^\r\n]{1,240}?)\s+subErrType: (0x[0-9a-fA-F]+)", text
-        )
+        detail = re.search(r"errcode:\((\d+)\) errorStr: ([^\r\n]{1,240}?)\s+subErrType: (0x[0-9a-fA-F]+)", text)
         if detail:
             result.update(core_error=int(detail[1]), message=detail[2].strip(), sub_error=detail[3])
         selected = failure_log(text, "runtime")
@@ -191,22 +180,27 @@ def summarize(reports, operator, case_id, group="timing", steps=None):
                     if is_correctness:
                         correctness.append((path.stat().st_mtime_ns, case))
                     else:
-                        candidates.append(
-                            (bool(kernel_times(case)), rank, path.stat().st_mtime_ns, case)
-                        )
+                        candidates.append((bool(kernel_times(case)), rank, path.stat().st_mtime_ns, case))
     if not candidates and not correctness:
         return dict(available=False, reason="no_selected_case_report", case_id=case_id)
     case = max(candidates, key=lambda row: row[:3])[3] if candidates else {}
     checked = max(correctness, key=lambda row: row[0])[1] if correctness else case
     times = kernel_times(case)
     accuracy = checked.get("accuracy") or {}
-    numeric = accuracy_projection(dict(accuracy.get("metadata") or {}, **{
-        k: accuracy[k] for k in ("passed", "threshold") if k in accuracy}))
-    result = dict(available=bool(times), case_id=case_id, metric_group=group,
+    numeric = accuracy_projection(
+        dict(accuracy.get("metadata") or {}, **{k: accuracy[k] for k in ("passed", "threshold") if k in accuracy})
+    )
+    result = dict(
+        available=bool(times),
+        case_id=case_id,
+        metric_group=group,
         kernels=[dict(name=k, median_us=v) for k, v in times.items()],
-        timing_semantics=("Per-kernel median of summed launches per measurement iteration; "
-                          "overlapping kernels are not wall time"),
-        scope="kernel boundaries; no intra-kernel source-line attribution", counters=[])
+        timing_semantics=(
+            "Per-kernel median of summed launches per measurement iteration; overlapping kernels are not wall time"
+        ),
+        scope="kernel boundaries; no intra-kernel source-line attribution",
+        counters=[],
+    )
     result["case_accuracy"] = numeric
     if numeric.get("passed") is not True and checked.get("status") in {
         "failed",
@@ -216,14 +210,22 @@ def summarize(reports, operator, case_id, group="timing", steps=None):
         result["runtime_diagnostics"] = runtime_details(reports, checked)
     if numeric.get("passed") is False or checked.get("status") in {"failed", "error", "timeout"}:
         stage = "correctness" if numeric.get("passed") is False else "runtime"
-        result["failure_log"] = failure_log(str(checked.get("error_msg") or "") + "\n" +
-            result.get("runtime_diagnostics", {}).get("log", ""), stage, accuracy=numeric)
+        result["failure_log"] = failure_log(
+            str(checked.get("error_msg") or "") + "\n" + result.get("runtime_diagnostics", {}).get("log", ""),
+            stage,
+            accuracy=numeric,
+        )
     if finite(case.get("elapsed_us")):
         result["elapsed_us"] = case["elapsed_us"]
-    result["steps"] = [dict(label=label, kernels=names,
-        available=all(name in times for name in names),
-        summed_kernel_us=sum(times[n] for n in names) if all(n in times for n in names) else None)
-        for label, names in (steps or {}).items()]
+    result["steps"] = [
+        dict(
+            label=label,
+            kernels=names,
+            available=all(name in times for name in names),
+            summed_kernel_us=sum(times[n] for n in names) if all(n in times for n in names) else None,
+        )
+        for label, names in (steps or {}).items()
+    ]
     if group != "timing" and times:
         values = {}
         # Both torch_npu and msprof exports; never parse trace tensor/argument payloads.
@@ -246,13 +248,12 @@ def summarize(reports, operator, case_id, group="timing", steps=None):
                             continue
                         if finite(value):
                             values.setdefault((name, key), []).append(value)
-        result["counters"] = [dict(kernel=n, metric=k, median=statistics.median(v))
-                              for (n, k), v in sorted(values.items())][:128]
+        result["counters"] = [
+            dict(kernel=n, metric=k, median=statistics.median(v)) for (n, k), v in sorted(values.items())
+        ][:128]
         result["counters_available"] = bool(result["counters"])
         if not result["counters"]:
-            result["counter_reason"] = (
-                "requested group unsupported or no matching counter columns exported"
-            )
+            result["counter_reason"] = "requested group unsupported or no matching counter columns exported"
     return result
 
 
@@ -260,8 +261,15 @@ def public_measurement(value, request, case_id):
     """Revalidate verifier output at the platform boundary; never forward raw JSON."""
     if not isinstance(value, dict) or value.get("case_id") != case_id:
         return dict(available=False, reason="probe_identity_mismatch", case_id=case_id)
-    times = kernel_times(dict(op_times=dict(device_kernels={r.get("name"): r.get("median_us")
-        for r in value.get("kernels", [])[:64] if isinstance(r, dict)})))
+    times = kernel_times(
+        dict(
+            op_times=dict(
+                device_kernels={
+                    r.get("name"): r.get("median_us") for r in value.get("kernels", [])[:64] if isinstance(r, dict)
+                }
+            )
+        )
+    )
     counters = []
     for row in value.get("counters", [])[:128]:
         if not isinstance(row, dict):
@@ -269,11 +277,7 @@ def public_measurement(value, request, case_id):
         key = row.get("metric")
         if row.get("kernel") not in times or not isinstance(key, str) or len(key) > 100:
             continue
-        if (
-            re.fullmatch(r"[\w ()%/.,:-]+", key)
-            and re.search(COUNTER, key, re.I)
-            and finite(row.get("median"))
-        ):
+        if re.fullmatch(r"[\w ()%/.,:-]+", key) and re.search(COUNTER, key, re.I) and finite(row.get("median")):
             counters.append({k: row[k] for k in ("kernel", "metric", "median")})
     result = dict(
         available=bool(times),
@@ -287,15 +291,12 @@ def public_measurement(value, request, case_id):
                 label=label,
                 kernels=names,
                 available=all(n in times for n in names),
-                summed_kernel_us=sum(times[n] for n in names)
-                if all(n in times for n in names)
-                else None,
+                summed_kernel_us=sum(times[n] for n in names) if all(n in times for n in names) else None,
             )
             for label, names in request.get("steps", {}).items()
         ],
         timing_semantics=(
-            "Per-kernel median of summed launches per measurement iteration; "
-            "overlapping kernels are not wall time"
+            "Per-kernel median of summed launches per measurement iteration; overlapping kernels are not wall time"
         ),
         scope="kernel boundaries; no intra-kernel source-line attribution",
     )
@@ -314,15 +315,11 @@ def public_measurement(value, request, case_id):
         )
     accuracy = accuracy_projection(value.get("case_accuracy"))
     passed = accuracy.get("passed")
-    result["correctness_status"] = (
-        "passed" if passed is True else "failed" if passed is False else "unknown"
-    )
+    result["correctness_status"] = "passed" if passed is True else "failed" if passed is False else "unknown"
     result["case_accuracy"] = accuracy
     detail = value.get("runtime_diagnostics")
     if isinstance(detail, dict):
-        diagnostics = {
-            k: detail[k] for k in ("runtime_code", "core_error") if type(detail.get(k)) is int
-        }
+        diagnostics = {k: detail[k] for k in ("runtime_code", "core_error") if type(detail.get(k)) is int}
         for k, pattern in (
             ("kernel", r"[A-Za-z0-9_.$]{1,200}"),
             ("sub_error", r"0x[0-9a-fA-F]{1,12}"),
@@ -331,8 +328,11 @@ def public_measurement(value, request, case_id):
             if isinstance(detail.get(k), str) and re.fullmatch(pattern, detail[k]):
                 diagnostics[k] = detail[k]
         if isinstance(detail.get("message"), str):
-            diagnostics["message"] = re.sub(r"(?:[A-Za-z]:)?[/\\][^\s'\"]+", "<path>",
-                detail["message"].splitlines()[0][:240]) if detail["message"] else ""
+            diagnostics["message"] = (
+                re.sub(r"(?:[A-Za-z]:)?[/\\][^\s'\"]+", "<path>", detail["message"].splitlines()[0][:240])
+                if detail["message"]
+                else ""
+            )
         if diagnostics:
             result["runtime_diagnostics"] = diagnostics
             result.update(correctness_status="failed", reason="probe_runtime_failed")
@@ -341,11 +341,7 @@ def public_measurement(value, request, case_id):
     if result["correctness_status"] == "failed" or value.get("failure_log"):
         log = value.get("failure_log", {})
         log = log if isinstance(log, dict) else {}
-        stage = (
-            "runtime"
-            if result.get("runtime_diagnostics") or log.get("stage") == "runtime"
-            else "correctness"
-        )
+        stage = "runtime" if result.get("runtime_diagnostics") or log.get("stage") == "runtime" else "correctness"
         if stage == "runtime" and log.get("available") is True:
             result.update(correctness_status="failed", reason="probe_runtime_failed")
         result["failure_log"] = failure_log(log.get("text", ""), stage, accuracy=accuracy)
@@ -367,4 +363,3 @@ if __name__ == "__main__":
         request.get("steps"),
     )
     Path(sys.argv[3]).write_text(json.dumps(value, allow_nan=False))
-

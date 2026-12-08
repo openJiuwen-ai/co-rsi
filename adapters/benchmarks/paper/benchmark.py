@@ -41,9 +41,7 @@ GRADER_ID = "paper-judge:rubric-v2"
 
 
 def _identity(value) -> str:
-    return hashlib.sha256(
-        json.dumps(value, sort_keys=True, ensure_ascii=False).encode("utf-8")
-    ).hexdigest()
+    return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
 def make_clients(judge: dict, *, temperature: float, max_tokens: int):
@@ -198,9 +196,7 @@ class PaperJudgeBenchmark:
         conditions = {}
         gate_rubric = None
         for split, judge in judges.items():
-            rc, pc = make_clients(
-                judge, temperature=config["l1_temperature"], max_tokens=config["max_tokens"]
-            )
+            rc, pc = make_clients(judge, temperature=config["l1_temperature"], max_tokens=config["max_tokens"])
             extra = {"grader_id": GRADER_ID, "split_role": split}
             rubric_conditions = rubric.rubric_conditions(rc, settings, extra)
             conditions[split] = dict(
@@ -233,11 +229,7 @@ class PaperJudgeBenchmark:
     @classmethod
     def prepare(cls, config, context):
         root = Path(config["paper"])
-        files = {
-            p.relative_to(root).as_posix(): p.read_bytes()
-            for p in sorted(root.rglob("*.tex"))
-            if p.is_file()
-        }
+        files = {p.relative_to(root).as_posix(): p.read_bytes() for p in sorted(root.rglob("*.tex")) if p.is_file()}
         sections = includes(files, config["main"])
         if not sections:
             raise ValueError(f"{config['main']} includes no section files")
@@ -329,9 +321,7 @@ class PaperJudgeBenchmark:
 
     def grade(self, task, result, *, timeout):
         if result["status"] != "completed" or not isinstance(result["payload"], dict):
-            raise AdapterError(
-                "Paper target did not complete", facts=dict(status=result["status"])
-            )
+            raise AdapterError("Paper target did not complete", facts=dict(status=result["status"]))
         snapshot_id = result["snapshot_id"]
         files = load_files(self.directory, snapshot_id)
         call_kw = dict(
@@ -348,10 +338,7 @@ class PaperJudgeBenchmark:
         tex = files.get(path, b"").decode("utf-8", "replace")
         index = EvidenceIndex.from_files(files)
         bib = files.get(self.grading["bib"], b"").decode("utf-8", "replace")
-        warnings = [
-            str(v)
-            for v in (*check_citations(tex, bib, index, path), *check_numbers(tex, index, path))
-        ]
+        warnings = [str(v) for v in (*check_citations(tex, bib, index, path), *check_numbers(tex, index, path))]
         client, _ = self.clients("train")
         cond = self.grading["conditions"]["train"]["rubric"]
         doc = blind(tex, redact=self._redact(snapshot_id, files), fmt="latex")

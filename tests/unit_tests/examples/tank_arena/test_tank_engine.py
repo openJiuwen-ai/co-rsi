@@ -1,15 +1,10 @@
 """Tank engine rules and the isolated policy host."""
 
-import json
-import shutil
-import sys
 from pathlib import Path
 
 import pytest
 
-from adapters.benchmarks.games.tank.benchmark import Benchmark
 from adapters.benchmarks.games.tank.context.engine import Arena, parse_packet
-from adapters.targets.games.tank import ROLES, Target
 from tests.unit_tests.adapters.workers.continuous_session.session_inputs import (
     fixture_import_path as fixture_import_path,
 )
@@ -40,7 +35,7 @@ def test_movement_takes_three_ticks_and_turn_go_consumes_body_slot():
     step(a, {0: {"commands": [{"type": "turn", "side": "right"}, {"type": "go"}]}})
     assert t.cell == (5, 5) and t.movement is None
     step(a)
-    assert t.position == pytest.approx((5.5 + 1/3, 5.5))
+    assert t.position == pytest.approx((5.5 + 1 / 3, 5.5))
     assert a.observe(0)["me"]["cell"] == [6, 5]
     step(a)
     assert t.near_cell == (6, 5) and t.movement is not None
@@ -62,9 +57,7 @@ def test_frozen_observations_and_json_copies_cannot_modify_world():
 def test_queue_blocks_body_but_moving_tank_can_fire():
     a = arena()
     t = place(a, 0, (5, 5))
-    step(
-        a, {0: {"commands": [{"type": "go"}, {"type": "fire"}, {"type": "turn", "side": "right"}]}}
-    )
+    step(a, {0: {"commands": [{"type": "go"}, {"type": "fire"}, {"type": "turn", "side": "right"}]}})
     assert t.ammo == 3 and t.movement and t.queue[0]["type"] == "turn"
     step(a)
     assert t.hull == 1
@@ -80,9 +73,18 @@ def test_rejected_command_consumes_slot_and_removes_from_queue():
     assert t.hull == 1
 
 
-@pytest.mark.parametrize("packet", [{"commands": [{"type": "aim", "dir": 8}]},
-    {"commands": [{"type": "aim", "dir": True}]}, {"commands": [{"type": "go", "extra": 1}]},
-    {"commands": [{"type": "go"}] * 17}, {"speech": ["a", "b"]}, {"extra": 1}, None])
+@pytest.mark.parametrize(
+    "packet",
+    [
+        {"commands": [{"type": "aim", "dir": 8}]},
+        {"commands": [{"type": "aim", "dir": True}]},
+        {"commands": [{"type": "go", "extra": 1}]},
+        {"commands": [{"type": "go"}] * 17},
+        {"speech": ["a", "b"]},
+        {"extra": 1},
+        None,
+    ],
+)
 def test_invalid_packet_is_atomic_and_recoverable(packet):
     a = arena()
     step(a, {0: packet})
@@ -197,6 +199,7 @@ def test_pierce_and_steel_reflection():
     b.grid[4][6] = "s"
     b.shells = [dict(id=1, hx=11, hy=11, dir=1, owner=0, damage=1, pierce=False, bounces=0)]
     from collections import defaultdict
+
     b._shell_half(defaultdict(list), defaultdict(int))
     assert b.shells[0]["bounces"] == 1 and b.shells[0]["dir"] == 5
 
@@ -220,7 +223,7 @@ def test_maps_are_reproducible_symmetric_and_have_connected_goals():
         assert a.initial_map == Arena(seed).initial_map
         for y in range(a.size):
             for x in range(a.size):
-                assert a.grid[y][x] == a.grid[x][a.size-1-y]
+                assert a.grid[y][x] == a.grid[x][a.size - 1 - y]
 
         middle = a.size // 2
         goals = set(a.spawns) | {

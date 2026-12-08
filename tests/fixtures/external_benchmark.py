@@ -25,10 +25,16 @@ class LatencyBenchmark:
             private_artifacts=[secret],
             grader_id="external-latency-v1",
             runtime_id="external-probe-v1",
-            metrics={"latency": metric(
-                "Probe latency", "Adjusted probe duration", unit="s",
-                direction="minimize", failure_score=60, format="number",
-            )},
+            metrics={
+                "latency": metric(
+                    "Probe latency",
+                    "Adjusted probe duration",
+                    unit="s",
+                    direction="minimize",
+                    failure_score=60,
+                    format="number",
+                )
+            },
             execution={},
             grading={"reference": secret},
         )
@@ -36,8 +42,7 @@ class LatencyBenchmark:
     @classmethod
     def create(cls, prepared, context):
         reference = context.read_artifact(prepared["conditions"]["grading"]["reference"])
-        benchmark = cls(json.loads(reference)["offset"], context.config["invalid"],
-                        context.directory)
+        benchmark = cls(json.loads(reference)["offset"], context.config["invalid"], context.directory)
         if context.config["invalid"] == "another_class":
             return SimpleNamespace(grade=benchmark.grade)
         return benchmark

@@ -54,10 +54,7 @@ def _isolate_operator_state(config, output):
     options = optimize.get("config", {})
     recreated = []
     session = options.get("session")
-    if (
-        isinstance(session, dict)
-        and {"directory", "scope_id", "input_fingerprint"} <= session.keys()
-    ):
+    if isinstance(session, dict) and {"directory", "scope_id", "input_fingerprint"} <= session.keys():
         session["directory"] = str(output / "worker-sessions")
         session["scope_id"] = hashlib.sha256(os.fsencode(output)).hexdigest()
         session.pop("bundle_digest", None)
@@ -88,20 +85,23 @@ def _probe_conditions(source, root, config, prepared, reports, *, same_target):
             path = directory / ref["path"]
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(_read_verified(source.directory, ref))
-        target, grader = recipe_bindings(
-            config, prepared, directory, source.run_id, root.snapshot_id
-        )
+        target, grader = recipe_bindings(config, prepared, directory, source.run_id, root.snapshot_id)
         try:
             benchmark = construct(grader)
         except ValueError:
             return None, set()
         if not same_target or not reports:
             return prepared, set()
-        evaluator = Evaluator(tasks, construct(target), benchmark, None, prepared=prepared,
-                              primary_metric=config["evaluation"].get("primary_metric"))
+        evaluator = Evaluator(
+            tasks,
+            construct(target),
+            benchmark,
+            None,
+            prepared=prepared,
+            primary_metric=config["evaluation"].get("primary_metric"),
+        )
         compatible = {
-            report["evaluation_id"] for report in reports
-            if report_conditions(evaluator, report, config["evaluation"])
+            report["evaluation_id"] for report in reports if report_conditions(evaluator, report, config["evaluation"])
         }
         return prepared, compatible
 
@@ -130,22 +130,20 @@ def _plan(directory, selection, overrides, output, base_dir):
     if "use" in flow and flow["use"] != previous["orchestrator"]["use"]:
         slots, _ = operator_slots(flow["use"])
         operators = previous["orchestrator"]["operators"]
-        previous = dict(previous, orchestrator={
-            "operators": {role: binding for role, binding in operators.items() if role in slots},
-        })
+        previous = dict(
+            previous,
+            orchestrator={
+                "operators": {role: binding for role, binding in operators.items() if role in slots},
+            },
+        )
     evaluation = override.get("evaluation", {})
     benchmark = evaluation.get("benchmark", {})
     old_benchmark = identity["config"]["evaluation"]["benchmark"]
-    if any(
-        key in benchmark and benchmark[key] != old_benchmark.get(key)
-        for key in ("use", "name", "module")
-    ):
+    if any(key in benchmark and benchmark[key] != old_benchmark.get(key) for key in ("use", "name", "module")):
         previous = copy.deepcopy(previous)
         previous["evaluation"].pop("benchmark")
     config = _merge(previous, override)
-    if state and not accepts(
-        config["orchestrator"]["use"], state["method"], state["schema_version"]
-    ):
+    if state and not accepts(config["orchestrator"]["use"], state["method"], state["schema_version"]):
         raise ValueError(
             f"orchestrator.use cannot consume {state['method']} checkpoint schema "
             f"{state['schema_version']}. "
@@ -161,15 +159,11 @@ def _plan(directory, selection, overrides, output, base_dir):
     reuse_tasks = config["evaluation"]["benchmark"] == old_benchmark
     prepared = committed(source, "recipe:benchmark") if reuse_tasks else None
     if state and state["method"] == "opro" and config["scope"] != identity["config"]["scope"]:
-        raise ValueError(
-            "OPRO checkpoint requires its original Scope. Select a candidate to start a new search."
-        )
+        raise ValueError("OPRO checkpoint requires its original Scope. Select a candidate to start a new search.")
     if state and state["method"] == "ace":
         source_mode = identity["config"]["orchestrator"]["config"]["mode"]
         if config["orchestrator"]["config"]["mode"] != source_mode:
-            raise ValueError(
-                "ACE online and offline state differ. Select a candidate to change mode."
-            )
+            raise ValueError("ACE online and offline state differ. Select a candidate to change mode.")
     budget_override = override.get("loop", {}).get("budget", {})
     pricing = committed(source, "recipe:pricing") if "price_file" not in budget_override else None
     root_id = identity["expected_root"] if state else origin["snapshot_id"]
@@ -178,10 +172,7 @@ def _plan(directory, selection, overrides, output, base_dir):
     for ref in snapshot_refs:
         path = ref["path"]
         sid = Path(path).stem
-        if (
-            path != f"snapshots/{sid}.json"
-            or artifact_digest(source.directory, path) != ref["sha256"]
-        ):
+        if path != f"snapshots/{sid}.json" or artifact_digest(source.directory, path) != ref["sha256"]:
             raise ValueError(f"Checkpoint snapshot integrity failure: {path}")
         snapshots[sid] = store.load(sid)
     if state is None:
@@ -200,7 +191,10 @@ def _plan(directory, selection, overrides, output, base_dir):
     compatible = set()
     if prepared:
         prepared, compatible = _probe_conditions(
-            source, snapshots[root_id], config, prepared,
+            source,
+            snapshots[root_id],
+            config,
+            prepared,
             [fact["report"] for _, fact in recorded_reports],
             same_target=config["target"]["adapter"] == identity["config"]["target"]["adapter"],
         )
@@ -216,14 +210,19 @@ def _plan(directory, selection, overrides, output, base_dir):
         report = fact["report"]
         evaluation_id = report["evaluation_id"]
         origin_report = event["metadata"].get("imported_from") or dict(
-            run_id=source.run_id, evaluation_id=evaluation_id,
+            run_id=source.run_id,
+            evaluation_id=evaluation_id,
         )
         if evaluation_id not in compatible:
-            old_scores.append(dict(
-                source=origin_report, snapshot_id=report["snapshot_id"],
-                conditions=report["conditions"], conditions_id=report["conditions_id"],
-                metrics=report["metrics"],
-            ))
+            old_scores.append(
+                dict(
+                    source=origin_report,
+                    snapshot_id=report["snapshot_id"],
+                    conditions=report["conditions"],
+                    conditions_id=report["conditions_id"],
+                    metrics=report["metrics"],
+                )
+            )
             continue
         for item in report["items"]:
             for call in item["calls"]:
@@ -232,15 +231,13 @@ def _plan(directory, selection, overrides, output, base_dir):
                     refs[ref["path"]] = ref
         reports.append((event, fact))
     scoring_context_changed = (
-        old_scores or not prepared
+        old_scores
+        or not prepared
         or config["target"]["adapter"] != identity["config"]["target"]["adapter"]
-        or not recorded_reports and config["evaluation"] != identity["config"]["evaluation"]
+        or not recorded_reports
+        and config["evaluation"] != identity["config"]["evaluation"]
     )
-    if (
-        state
-        and scoring_context_changed
-        and state["method"] in ("ace", "ahe", "opro", "rrsi", "tree_exploration")
-    ):
+    if state and scoring_context_changed and state["method"] in ("ace", "ahe", "opro", "rrsi", "tree_exploration"):
         raise ValueError(
             f"{state['method']} checkpoint includes scoring-dependent state. "
             "Choose a candidate point to change evaluation conditions."
@@ -248,9 +245,7 @@ def _plan(directory, selection, overrides, output, base_dir):
     paths = {*refs, *(f"snapshots/{sid}.json" for sid in snapshots)}
     payload_bytes = sum(len(read_regular(source.directory, path)) for path in paths)
     report_bytes = sum(len(encode_json(fact)) for _, fact in reports)
-    scored = {
-        fact["report"]["snapshot_id"] for _, fact in reports if fact["report"]["split"] == "val"
-    }
+    scored = {fact["report"]["snapshot_id"] for _, fact in reports if fact["report"]["split"] == "val"}
     scoring_pool = (
         state["requested_snapshots"]
         if state and config["orchestrator"]["use"] in ("default", "multi_candidate", "population")
@@ -261,9 +256,7 @@ def _plan(directory, selection, overrides, output, base_dir):
         branched_from=origin,
         start_round=state["next_round"] if state else 1,
         overrides=override,
-        inherit=dict(
-            tasks=prepared is not None, evaluations=[event["evaluation_id"] for event, _ in reports]
-        ),
+        inherit=dict(tasks=prepared is not None, evaluations=[event["evaluation_id"] for event, _ in reports]),
         rebuild=[*recreated, *([] if prepared else ["benchmark"])],
         reevaluate=sorted(set(scoring_pool) - scored),
         previous_scores=old_scores,
@@ -272,9 +265,7 @@ def _plan(directory, selection, overrides, output, base_dir):
         artifacts=sorted(refs.values(), key=lambda ref: ref["path"]),
         estimated_copy_bytes=payload_bytes + report_bytes,
     )
-    return BranchPlan(
-        source, normalized, config, state, prepared, pricing, snapshots, root_id, reports, summary
-    )
+    return BranchPlan(source, normalized, config, state, prepared, pricing, snapshots, root_id, reports, summary)
 
 
 def preview(directory, *, selection, overrides=None, output=None, base_dir=None):
@@ -282,8 +273,7 @@ def preview(directory, *, selection, overrides=None, output=None, base_dir=None)
     return _plan(directory, selection, overrides, destination, base_dir).summary
 
 
-def create(directory, output, *, selection, overrides=None, base_dir=None,
-           cancelled=lambda: False):
+def create(directory, output, *, selection, overrides=None, base_dir=None, cancelled=lambda: False):
     output = Path(output).absolute()
     if output.is_symlink():
         raise ValueError("Branch destination must not be a symlink")
@@ -337,17 +327,19 @@ def _import(stage, plan, cancelled):
     now = time.time()
     timeout = config["loop"]["total_timeout"]
     identity = dict(
-        config=config, implementations=recipe.implementations, run_id=run_id,
-        started_at=now, deadline=now + timeout if timeout else None, expected_root=root.snapshot_id,
+        config=config,
+        implementations=recipe.implementations,
+        run_id=run_id,
+        started_at=now,
+        deadline=now + timeout if timeout else None,
+        expected_root=root.snapshot_id,
     )
     _, fixed = operator_slots(config["orchestrator"]["use"])
     if fixed:
         identity["fixed_operator_stages"] = sorted(fixed)
     journal.put("recipe:identity", identity)
     journal.put("recipe:root", dict(root_id=root.snapshot_id))
-    journal.put(
-        "branch:import", {key: value for key, value in summary.items() if key != "source_bytes"}
-    )
+    journal.put("branch:import", {key: value for key, value in summary.items() if key != "source_bytes"})
     if pricing:
         journal.put("recipe:pricing", pricing)
     if prepared:
@@ -366,11 +358,11 @@ def _import(stage, plan, cancelled):
         nodes = state.get("candidate_nodes", [])
         artifacts = []
         if nodes:
-            artifacts.append(
-                archive.write_json_artifact("checkpoints/imported-candidates.json", nodes)
-            )
+            artifacts.append(archive.write_json_artifact("checkpoints/imported-candidates.json", nodes))
         journal.event(
-            "branch:retained", "checkpoint_imported", artifacts=artifacts,
+            "branch:retained",
+            "checkpoint_imported",
+            artifacts=artifacts,
             metadata=dict(
                 branched_from=summary["branched_from"],
                 population=payload.get("versions", list(snapshots)),
@@ -381,7 +373,8 @@ def _import(stage, plan, cancelled):
         for snapshot in snapshots.values():
             if snapshot.snapshot_id != root.snapshot_id:
                 journal.event(
-                    f"branch:snapshot:{snapshot.snapshot_id}", "snapshot_recorded",
+                    f"branch:snapshot:{snapshot.snapshot_id}",
+                    "snapshot_recorded",
                     snapshot=dict(run_id=run_id, snapshot_id=snapshot.snapshot_id),
                 )
     for event, fact in reports:
@@ -402,5 +395,6 @@ def _import(stage, plan, cancelled):
     publish(stage)
     journal.events.close()
     sizes = _sizes(stage)
-    return dict(summary, run_id=run_id, status="created", initial_bytes=sum(sizes.values()),
-                initial_bytes_by_category=sizes)
+    return dict(
+        summary, run_id=run_id, status="created", initial_bytes=sum(sizes.values()), initial_bytes_by_category=sizes
+    )

@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Single-threaded coordinator for bounded calls and supervised executions."""
 
@@ -88,14 +87,10 @@ class Coordinator:
                     self.tick()
                     time.sleep(0.01)
                 parent.suspended = was_suspended
-                emit(
-                    "execution_resumed", execution_id=parent.request.args[0], active=self._active()
-                )
+                emit("execution_resumed", execution_id=parent.request.args[0], active=self._active())
 
     def _active(self):
-        return sum(
-            not w.done and w.iterator is not None and not w.suspended for w in self.executions
-        )
+        return sum(not w.done and w.iterator is not None and not w.suspended for w in self.executions)
 
     def tick(self):
         flush_observations()
@@ -112,9 +107,7 @@ class Coordinator:
                     continue
                 if self._active() >= self.execution_limit:
                     continue
-                work.iterator = self.kernel.executor.iterate(
-                    *work.request.args, **work.request.kwargs
-                )
+                work.iterator = self.kernel.executor.iterate(*work.request.args, **work.request.kwargs)
             previous, self.current = self.current, work
             work.busy = True
             try:

@@ -1,14 +1,15 @@
 """Deterministic recoverable failures; all scores come from executed snapshots."""
+
 import hashlib
 import json
 import re
 import time
 from pathlib import Path
 
-from tests.support.recipe_components import Target as BaseTarget
 from corsi.substrate.configuration import fields
 from corsi.substrate.evaluation.evaluator import AdapterError
-from corsi.substrate.storage.snapshot_store import SnapshotStore, FileRules
+from corsi.substrate.storage.snapshot_store import FileRules, SnapshotStore
+from tests.support.recipe_components import Target as BaseTarget
 
 
 class ScoreTarget(BaseTarget):
@@ -16,7 +17,7 @@ class ScoreTarget(BaseTarget):
         store = SnapshotStore(Path(self.runtime["directory"]), FileRules(lambda _: True, "test"), create=False)
         with store.materialize(store.load(snapshot_id)) as root:
             value = int(re.search(r"return (\d+)", (root / "solver.py").read_text())[1])
-        return dict(status="completed", output=value, elapsed=.01)
+        return dict(status="completed", output=value, elapsed=0.01)
 
 
 class RetryOptimize:

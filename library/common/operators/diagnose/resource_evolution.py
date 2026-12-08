@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Reflect on deterministic Train minibatches for SkillOpt."""
 
@@ -26,8 +25,7 @@ class SkillFastDiagnose(_SkillConfig, DiagnoseOperator):
             failures, successes = [], []
             for item in rows[offset:offset + size]:
                 succeeded = (
-                    item["status"] == "graded"
-                    and item["scores"].get(metric, 0) > self.config["success_threshold"]
+                    item["status"] == "graded" and item["scores"].get(metric, 0) > self.config["success_threshold"]
                 )
                 # Deliberate projection: no grading artifacts, conditions, or private answers.
                 outputs = []
@@ -37,17 +35,18 @@ class SkillFastDiagnose(_SkillConfig, DiagnoseOperator):
                     result = call.get("result")
                     output = result.get("output") if isinstance(result, dict) else None
                     if isinstance(output, dict):
-                        outputs.append(
-                            {key: output.get(key) for key in ("task_prompt", "answer", "error")}
-                        )
+                        outputs.append({key: output.get(key) for key in ("task_prompt", "answer", "error")})
                 evidence = dict(
-                    task_id=item["task_id"], status=item["status"],
-                    scores=item["scores"], outputs=outputs,
+                    task_id=item["task_id"],
+                    status=item["status"],
+                    scores=item["scores"],
+                    outputs=outputs,
                 )
                 destination = successes if succeeded else failures
                 destination.append(evidence)
             for source, group, destination in (
-                ("failure", failures, failure_proposals), ("success", successes, success_proposals),
+                ("failure", failures, failure_proposals),
+                ("success", successes, success_proposals),
             ):
                 if group:
                     reply = _ask(
@@ -63,6 +62,4 @@ class SkillFastDiagnose(_SkillConfig, DiagnoseOperator):
                     edits = skill_patch.parse(reply, source)
                     if edits:
                         destination.append(edits)
-        return DiagnosisReport(
-            parent.snapshot_id, json.dumps(dict(schema="corsi.skill-fast.v1", proposals=proposals))
-        )
+        return DiagnosisReport(parent.snapshot_id, json.dumps(dict(schema="corsi.skill-fast.v1", proposals=proposals)))

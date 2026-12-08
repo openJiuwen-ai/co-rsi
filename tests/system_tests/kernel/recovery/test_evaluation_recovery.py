@@ -6,8 +6,8 @@ import pytest
 from corsi.kernel.assembly import create_run, resume_run
 from corsi.kernel.recipe import load_recipe
 from corsi.substrate.reporting import read_report
-from tests.system_tests.substrate.evaluation.evaluation_recovery_recipe import environment, recipe
 from tests.support.liteagent_http import provider
+from tests.system_tests.substrate.evaluation.evaluation_recovery_recipe import environment, recipe
 
 
 @pytest.mark.usefixtures("local_component_checks")
@@ -37,15 +37,11 @@ def test_frozen_budget_growth_filter_continue_and_replay(tmp_path, monkeypatch):
         evaluation = report["evaluations"][0]
         assert evaluation["split"] == "test" and evaluation["complete"]
         assert evaluation["valid"] == 2 and evaluation["failure_scored"] == 1
-        assert evaluation["denominator"] == 3 and evaluation["metrics"]["correct"] == pytest.approx(
-            2 / 3
-        )
+        assert evaluation["denominator"] == 3 and evaluation["metrics"]["correct"] == pytest.approx(2 / 3)
         assert report["usage"]["known_calls"] == 5 and report["usage"]["known_tokens"] == 30
         assert report["usage"]["incomplete_usage"] == report["usage"]["unmetered"]
         assert report["usage"]["unmetered"] == 2
-        assert (
-            evaluation["metrics"]["tokens"] == 8
-        )  # (3 requests + 0 failed score + 1 request) * 6 / 3
+        assert evaluation["metrics"]["tokens"] == 8  # (3 requests + 0 failed score + 1 request) * 6 / 3
         before = {p.name: p.read_bytes() for p in (tmp_path / "run/usage").glob("*.json")}
         for key in ("OPENAI_API_KEY", "OPENAI_BASE_URL", "MODEL_NAME"):
             monkeypatch.delenv(key)

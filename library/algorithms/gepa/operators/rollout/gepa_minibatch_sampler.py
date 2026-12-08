@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Epoch/minibatch scheduling extending the full-or-random sampler contract."""
 
@@ -37,10 +36,6 @@ class GEPAMinibatchSampler(FullOrRandomSampler):
                     # RolloutPlan requires unique task IDs. Preserve the
                     # upstream schedule, de-duplicating a padded repeated task.
                     return RolloutPlan(
-                        tuple(
-                            dict.fromkeys(
-                                train_tasks[i].task_id for i in indices[start:start + size]
-                            )
-                        )
+                        tuple(dict.fromkeys(train_tasks[i].task_id for i in indices[start:start + size]))
                     )
                 step += 1

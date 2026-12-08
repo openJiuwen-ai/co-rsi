@@ -43,9 +43,7 @@ class AuditTests(unittest.IsolatedAsyncioTestCase):
             root = Path(temporary)
             source = self.source(root)
             with provider() as (llm, requests):
-                result = await LiteAgent(
-                    {"source_dir": str(source), "timeout": 10, "llm": llm}
-                ).run("audit")
+                result = await LiteAgent({"source_dir": str(source), "timeout": 10, "llm": llm}).run("audit")
             self.assertEqual(len(requests), 1)
             self.assertEqual(result.status, "error")
             self.assertIn("AgentOutputLimitExceeded", result.error_message)

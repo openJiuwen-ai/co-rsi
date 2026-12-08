@@ -38,9 +38,7 @@ def target():
 
 
 def broker(tmp_path, *, cls=ExperimentBroker):
-    gateway = dict(
-        llm=dict(llm(), reasoning_effort="high", max_tokens=512), max_calls=10, timeout=5
-    )
+    gateway = dict(llm=dict(llm(), reasoning_effort="high", max_tokens=512), max_calls=10, timeout=5)
     return cls(tmp_path, SECRET, {"model": gateway}, ["local:test"], engine=Engine())
 
 
@@ -66,9 +64,7 @@ def test_jiuwen_payload_excludes_private_data_and_host_environment(captured_targ
     value = captured_target_request
     task = json.loads(base64.b64decode(value["files"]["corsi-task-request.json"]))
     assert task["backend"] == "jiuwenswarm" and task["max_turns"] == 1 and task["max_calls"] == 4
-    assert (
-        task["question"] == "PUBLIC_CONTEXT_AND_QUESTION" and task["deadline"] == value["deadline"]
-    )
+    assert task["question"] == "PUBLIC_CONTEXT_AND_QUESTION" and task["deadline"] == value["deadline"]
     assert task["config"]["api_key"] == "task-local-placeholder"
     assert task["config"]["base_url"] == "http://model-egress:8080/v1"
     assert task["config"]["reasoning_effort"] == "high" and "model_api" not in task["config"]
@@ -93,7 +89,10 @@ def test_jiuwen_payload_excludes_private_data_and_host_environment(captured_targ
     ids=["current-image", "pre-relocation-image", "runner-only-image"],
 )
 def test_jiuwen_task_command_runs_first_available_entry(
-    captured_target_request, tmp_path, entries, selected,
+    captured_target_request,
+    tmp_path,
+    entries,
+    selected,
 ):
     paths = {
         "current": "adapters/targets/harness/jiuwenswarm.py",
@@ -112,7 +111,10 @@ def test_jiuwen_task_command_runs_first_available_entry(
     code = f"import sys\nsys.path.insert(0, {str(tmp_path)!r})\n"
     code += command.removeprefix(broker_target.TASK_BOOTSTRAP)
     result = subprocess.run(
-        [sys.executable, "-IS", "-c", code], capture_output=True, text=True, timeout=10,
+        [sys.executable, "-IS", "-c", code],
+        capture_output=True,
+        text=True,
+        timeout=10,
     )
     assert result.returncode == 0, result.stderr
     assert result.stdout.splitlines() == [selected]
@@ -121,27 +123,13 @@ def test_jiuwen_task_command_runs_first_available_entry(
 def test_gateway_call_cap_is_independent_of_native_turn_cap(tmp_path):
     selected = broker(tmp_path)
     payload = request()
-    payload["files"] = {
-        "corsi-task-request.json": base64.b64encode(json.dumps(task_payload()).encode()).decode()
-    }
+    payload["files"] = {"corsi-task-request.json": base64.b64encode(json.dumps(task_payload()).encode()).decode()}
     observation = selected.create(payload)
-    created = [
-        body
-        for _, path, body in selected.engine.delegate.calls
-        if path.startswith("/containers/create")
-    ]
+    created = [body for _, path, body in selected.engine.delegate.calls if path.startswith("/containers/create")]
     gateway = json.loads(
-        next(
-            value.split("=", 1)[1]
-            for value in created[0]["Env"]
-            if value.startswith("CORSI_GATEWAY_CONFIG=")
-        )
+        next(value.split("=", 1)[1] for value in created[0]["Env"] if value.startswith("CORSI_GATEWAY_CONFIG="))
     )
-    assert (
-        gateway["max_calls"] == 4
-        and gateway["downstream_sse"] is True
-        and gateway["upstream_stream"] is True
-    )
+    assert gateway["max_calls"] == 4 and gateway["downstream_sse"] is True and gateway["upstream_stream"] is True
     assert selected.gateways["model"]["max_calls"] == 10
     assert set(observation["corsi_capabilities"]) >= {"jiuwenswarm_sse", "physical_max_calls"}
     assert selected.delete(payload["run_id"], payload["execution_id"])["cleanup_confirmed"]
@@ -158,16 +146,13 @@ def test_old_broker_cannot_ignore_explicit_physical_cap_before_start(tmp_path, b
     selected = broker(tmp_path, cls=OldBroker)
     payload = request()
     task = dict(task_payload(), backend=backend)
-    payload["files"] = {
-        "corsi-task-request.json": base64.b64encode(json.dumps(task).encode()).decode()
-    }
+    payload["files"] = {"corsi-task-request.json": base64.b64encode(json.dumps(task).encode()).decode()}
     with service(selected) as url, pytest.raises(SandboxError, match="capabilities"):
         broker_target.ExperimentClient(url, SECRET).execute(payload)
     record = selected._load(payload["run_id"], payload["execution_id"])[1]
     calls = selected.engine.delegate.calls
     assert not any(
-        method == "POST" and path == f"/containers/{record['resources']['task']}/start"
-        for method, path, _ in calls
+        method == "POST" and path == f"/containers/{record['resources']['task']}/start" for method, path, _ in calls
     )
     assert record["cleanup_confirmed"] and not selected.engine.delegate.resources
 
@@ -199,11 +184,7 @@ def test_task_usage_claim_cannot_replace_trusted_gateway_bill(candidate, tmp_pat
                     exit_code=0,
                     timed_out=False,
                     logs=base64.b64encode(logs).decode(),
-                    audit={
-                        "corsi-gateway-audit.json": base64.b64encode(
-                            json.dumps(audit).encode()
-                        ).decode()
-                    },
+                    audit={"corsi-gateway-audit.json": base64.b64encode(json.dumps(audit).encode()).decode()},
                 ),
                 resources=dict(task="task", gateway="gateway", network="network"),
                 run_id=request["run_id"],

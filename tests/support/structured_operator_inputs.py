@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Scripted model replies and a canonical optimization object."""
 
@@ -14,11 +13,7 @@ class Model:
     async def invoke(self, *, messages):
         self.messages.append(messages)
         content = json.dumps(next(self.responses))
-        return (
-            dict(output=content, error=None, agent_usage=dict(complete=True))
-            if self.native
-            else content
-        )
+        return dict(output=content, error=None, agent_usage=dict(complete=True)) if self.native else content
 
 
 def obj(kind="instruction", paths=None):

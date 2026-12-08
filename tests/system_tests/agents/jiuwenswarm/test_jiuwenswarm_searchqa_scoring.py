@@ -5,11 +5,12 @@ import json
 import os
 import re
 import shutil
+
 import pytest
 import yaml
-from tests.system_tests.agents.jiuwenswarm.method_broker_scenario import PRIVATE, TARGET_MODEL, run_method_source
-from tests.support.benchmark_sources import searchqa_source as searchqa_source_fixture
 
+from tests.support.benchmark_sources import searchqa_source as searchqa_source
+from tests.system_tests.agents.jiuwenswarm.method_broker_scenario import PRIVATE, TARGET_MODEL, run_method_source
 
 pytestmark = pytest.mark.skipif(
     not os.environ.get("CORSI_JIUWEN_TASK_IMAGE"),
@@ -17,14 +18,12 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-def test_jiuwen_one_question_searchqa_baseline_uses_original_scorer(
-    tmp_path, monkeypatch, searchqa_source
-):
+def test_jiuwen_one_question_searchqa_baseline_uses_original_scorer(tmp_path, monkeypatch, searchqa_source):
     from adapters.benchmarks.searchqa import data
     from corsi.run.experiment_run import execute
-    from tests.system_tests.agents.jiuwenswarm.jiuwenswarm_broker import jiuwenswarm_broker
     from tests.support.liteagent_http import provider
     from tests.support.paths import PROJECT
+    from tests.system_tests.agents.jiuwenswarm.jiuwenswarm_broker import jiuwenswarm_broker
 
     image = os.environ["CORSI_JIUWEN_TASK_IMAGE"]
     definition = data.definition()
@@ -33,8 +32,7 @@ def test_jiuwen_one_question_searchqa_baseline_uses_original_scorer(
     fixture = tmp_path / "fixtures"
     fixture.mkdir()
     (fixture / "sitecustomize.py").write_text(
-        "from adapters.benchmarks.searchqa import data\n"
-        f"data.definition = lambda: {definition!r}\n"
+        f"from adapters.benchmarks.searchqa import data\ndata.definition = lambda: {definition!r}\n"
     )
     monkeypatch.syspath_prepend(str(fixture))
     source = PROJECT / "experiments/harness-method-comparison/jiuwenswarm-searchqa-baseline.yaml"
@@ -43,6 +41,7 @@ def test_jiuwen_one_question_searchqa_baseline_uses_original_scorer(
     config["agent"]["target"].update(container_image=image, max_turns=1, max_calls=10, timeout=120)
     path = tmp_path / "baseline.yaml"
     path.write_text(yaml.safe_dump(config))
+
     def answer(response):
         match = re.search(r"test question (\d+)\?", str(model_calls[-1]["messages"]))
         assert match
@@ -51,9 +50,7 @@ def test_jiuwen_one_question_searchqa_baseline_uses_original_scorer(
     with provider(host="0.0.0.0", transform=answer) as (llm, model_calls):
         with jiuwenswarm_broker(tmp_path, monkeypatch, llm, image=image, timeout=120):
             monkeypatch.setenv("MODEL_NAME", llm["model_name"])
-            result, code = execute(
-                tmp_path / "run", config=path, offline=True, evaluate_only=True, dataset_cache=cache
-            )
+            result, code = execute(tmp_path / "run", config=path, offline=True, evaluate_only=True, dataset_cache=cache)
         assert len(model_calls) == 1
     assert code == 0 and result["final_complete"] and result["metrics"]["correct"] == 1
 
@@ -63,9 +60,9 @@ def test_searchqa_opro_uses_real_task_worker_prompt_selection_and_resume(tmp_pat
     report, result = source.report, source.result
     assert result["final_complete"] and result["metrics"]["correct"] == 1
     assert report["selected_version"] != report["root_id"]
-    terminal, = [attempt["terminal"]["event"] for attempt in report["attempts"]]
+    (terminal,) = [attempt["terminal"]["event"] for attempt in report["attempts"]]
     assert terminal["status"] == "evaluated" and terminal["reason"]
-    test, = [evaluation for evaluation in report["evaluations"] if evaluation["split"] == "test"]
+    (test,) = [evaluation for evaluation in report["evaluations"] if evaluation["split"] == "test"]
     assert test["snapshot_id"] == report["selected_version"]
     assert all(evaluation["complete"] for evaluation in report["evaluations"])
 
@@ -77,15 +74,12 @@ def test_searchqa_opro_uses_real_task_worker_prompt_selection_and_resume(tmp_pat
     selected_prompt = source.selected_prompt.decode().strip()
     assert source.marker in selected_prompt and initial_prompt != selected_prompt
     target_messages = [
-        "\n".join(
-            entry["content"] for entry in request["messages"] if isinstance(entry["content"], str)
-        )
+        "\n".join(entry["content"] for entry in request["messages"] if isinstance(entry["content"], str))
         for request in source.calls
         if request["model"] == TARGET_MODEL
     ]
-    assert any(initial_prompt in messages and source.marker not in messages
-               for messages in target_messages)
-    sealed, = [messages for messages in target_messages if "TEST_QUESTION_" in messages]
+    assert any(initial_prompt in messages and source.marker not in messages for messages in target_messages)
+    (sealed,) = [messages for messages in target_messages if "TEST_QUESTION_" in messages]
     assert selected_prompt in sealed
 
     outputs = []

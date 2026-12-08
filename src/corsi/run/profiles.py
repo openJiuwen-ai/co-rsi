@@ -16,9 +16,7 @@ def official_cases(root=None):
 def profile_path(name):
     catalog = official_cases()
     try:
-        relative = catalog["configurations"][
-            catalog.get("configuration_aliases", {}).get(name, name)
-        ]
+        relative = catalog["configurations"][catalog.get("configuration_aliases", {}).get(name, name)]
     except KeyError:
         raise ValueError(f"Unknown official configuration: builtin:{name}") from None
     path = _SOURCE_ROOT / relative

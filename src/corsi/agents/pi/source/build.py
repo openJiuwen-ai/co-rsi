@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Pi-specific build entry for the pinned official source release."""
 
@@ -9,8 +8,13 @@ from corsi.agents.pi import release_identity
 from corsi.agents.pi.source import CORE_FILE, SCRIPT, load_environment
 
 RECIPE = NodeSourceRecipe(
-    "pi", "Pi", "corsi-pi-node-builder:1.6.0", SCRIPT,
-    CORE_FILE, release_identity, load_environment,
+    "pi",
+    "Pi",
+    "corsi-pi-node-builder:1.6.0",
+    SCRIPT,
+    CORE_FILE,
+    release_identity,
+    load_environment,
 )
 
 

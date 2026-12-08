@@ -19,8 +19,6 @@ from dataclasses import replace
 from types import MappingProxyType
 
 from corsi.compatibility import aliases
-
-_STAGE_ALIASES = {"mutate": "optimize", "guardrail": "filter"}
 from corsi.contracts.models import AttemptStatus, AttemptSummary, Stage
 from corsi.contracts.validation import InvalidEvaluationResult, InvalidOperatorOutput
 from corsi.kernel.execution.supervisor import ExecutionFailed
@@ -36,6 +34,8 @@ from corsi.substrate.storage.scope_guard import (
     validate_subscope_containment,
 )
 from corsi.substrate.storage.snapshot_store import ScopeViolation
+
+_STAGE_ALIASES = {"mutate": "optimize", "guardrail": "filter"}
 
 _TOOL_ERROR_MARKERS = (
     "command not found",
@@ -200,11 +200,7 @@ def _extract_stage_diagnostics(
                 timr_rate = max(0.0, 1.0 - float(rmetrics["interface_valid"]))
             base_tokens = (baseline_report.get("metrics") or {}).get("tokens")
             cur_tokens = rmetrics.get("tokens")
-            if (
-                isinstance(base_tokens, (int, float))
-                and base_tokens > 0
-                and isinstance(cur_tokens, (int, float))
-            ):
+            if isinstance(base_tokens, (int, float)) and base_tokens > 0 and isinstance(cur_tokens, (int, float)):
                 mean_tokens_ratio = float(cur_tokens) / float(base_tokens)
 
         items = list(report.get("items") or ())
@@ -258,9 +254,8 @@ def _extract_stage_diagnostics(
                         elif kind == "tool_call" or step.get("type") == "tool_call":
                             has_tool_call = True
                             res_s = str(rec.get("result") or step.get("result") or "")
-                            if (
-                                '"skipped_by_jev": true' not in res_s
-                                and any(marker in res_s for marker in _TOOL_ERROR_MARKERS)
+                            if '"skipped_by_jev": true' not in res_s and any(
+                                marker in res_s for marker in _TOOL_ERROR_MARKERS
                             ):
                                 has_tool_error = True
 
@@ -304,9 +299,7 @@ def _extract_stage_diagnostics(
                 d_cnt = plan_obj.get("disagreement_count")
                 n_report = len((report or {}).get("items") or ()) if isinstance(report, Mapping) else 0
                 if isinstance(d_cnt, (int, float)) and n_report > 0:
-                    disagreement_over_gating = max(
-                        disagreement_over_gating, min(1.0, float(d_cnt) / float(n_report))
-                    )
+                    disagreement_over_gating = max(disagreement_over_gating, min(1.0, float(d_cnt) / float(n_report)))
         except ValueError:
             pass
 
@@ -438,11 +431,7 @@ class AdaptiveStageRouter:
             if promoted_now:
                 pruning_due = False
                 if harness_stages:
-                    pruning_due = (
-                        harness_demand + 0.05 >= model_demand
-                        or tok_ratio > 0.85
-                        or model_promoted_total > 0
-                    )
+                    pruning_due = harness_demand + 0.05 >= model_demand or tok_ratio > 0.85 or model_promoted_total > 0
                 if pruning_due:
                     target_stage = _pick_stage(harness_stages)
                     reason = "m_to_h_pruning_handoff"
@@ -579,9 +568,7 @@ class CompositeOrchestrator:
             for cycle_idx in range(outer_rounds):
                 for stage_cfg in stages:
                     if global_attempt >= runtime.max_attempts or runtime.stop_reason():
-                        return runtime.finish(
-                            runtime.stop_reason() or "attempt_limit", versions
-                        )
+                        return runtime.finish(runtime.stop_reason() or "attempt_limit", versions)
                     step_done = self._execute_stage_step(
                         runtime=runtime,
                         step_index=step_index,
@@ -668,8 +655,7 @@ class CompositeOrchestrator:
                 break
             if mode == "agent_router":
                 if len(stages) == 1 or (
-                    next_stage_id != current_stage_id
-                    and stage_order[next_stage_id] <= stage_order[current_stage_id]
+                    next_stage_id != current_stage_id and stage_order[next_stage_id] <= stage_order[current_stage_id]
                 ):
                     cycle_idx += 1
             elif stage_order[next_stage_id] <= stage_order[current_stage_id]:
@@ -723,10 +709,7 @@ class CompositeOrchestrator:
             )
 
         stage_id = stage_cfg["id"]
-        role_map = {
-            op_stage: f"stage.{stage_id}.{op_stage}"
-            for op_stage in stage_cfg.get("operators", {})
-        }
+        role_map = {op_stage: f"stage.{stage_id}.{op_stage}" for op_stage in stage_cfg.get("operators", {})}
         stage_scope_spec = None
         if stage_cfg.get("scope") is not None:
             parent_paths = tuple(runtime.snapshot(stage_root).files.keys())
@@ -768,9 +751,7 @@ class CompositeOrchestrator:
 
         attempts_run = max(1, scoped.executed_attempts)
         filter_reject_rate = scoped.filter_reject_count / attempts_run
-        diag_metrics = _extract_stage_diagnostics(
-            scoped, baseline_report, filter_reject_rate=filter_reject_rate
-        )
+        diag_metrics = _extract_stage_diagnostics(scoped, baseline_report, filter_reject_rate=filter_reject_rate)
         eval_metrics = dict(
             completed=global_stop is None,
             always=True,
@@ -858,9 +839,7 @@ class CompositeOrchestrator:
             stage_input=runtime.rollout_input(attempt, parent, ctx),
         )
         common = dict(attempt=attempt, parent=parent, ctx=ctx)
-        diagnosis = runtime.call(
-            ops.diagnose, key=f"{attempt}:diagnose", stage_input=dict(common, report=report)
-        )
+        diagnosis = runtime.call(ops.diagnose, key=f"{attempt}:diagnose", stage_input=dict(common, report=report))
         mutation = runtime.call(
             ops.optimize,
             key=f"{attempt}:optimize",
@@ -877,9 +856,7 @@ class CompositeOrchestrator:
             stage_input=dict(common, mutation=mutation, report=report, history=tuple(history)),
         )
         if not check.accepted:
-            runtime.finish_attempt(
-                attempt, "rejected_filter", check.reason, parent=parent, candidate=candidate
-            )
+            runtime.finish_attempt(attempt, "rejected_filter", check.reason, parent=parent, candidate=candidate)
             return
         child_report, parent_report = runtime.gate_reports(attempt, parent, candidate)
         decision = runtime.call(
@@ -931,9 +908,7 @@ def _normalize_stage(raw_stage, idx: int, seen_ids: set[str]) -> dict:
     )
     stage_id = text(st["id"], f"{prefix}.id")
     if not _STAGE_ID_RE.fullmatch(stage_id):
-        raise ConfigurationError(
-            f"{prefix}.id", "Stage id must match ^[A-Za-z0-9_]{1,64}$"
-        )
+        raise ConfigurationError(f"{prefix}.id", "Stage id must match ^[A-Za-z0-9_]{1,64}$")
     if stage_id in seen_ids:
         raise ConfigurationError(f"{prefix}.id", f"Duplicate stage id: {stage_id!r}")
     seen_ids.add(stage_id)
@@ -966,11 +941,7 @@ def _normalize_stage(raw_stage, idx: int, seen_ids: set[str]) -> dict:
     if loop_cfg["early_stop_stall"] is not None:
         integer(loop_cfg["early_stop_stall"], f"{prefix}.loop.early_stop_stall", 1)
 
-    scope_cfg = (
-        None
-        if st["scope"] is None
-        else _normalize_stage_scope(st["scope"], f"{prefix}.scope")
-    )
+    scope_cfg = None if st["scope"] is None else _normalize_stage_scope(st["scope"], f"{prefix}.scope")
 
     if not isinstance(st["operators"], Mapping):
         raise ConfigurationError(f"{prefix}.operators", "Expected a mapping")
@@ -1014,14 +985,8 @@ def normalize_config(config):
         integer(cfg["harness_steps"], "harness_steps", 1)
         integer(cfg["model_steps"], "model_steps", 1)
         sched = cfg["phase_schedule"]
-        if (
-            not isinstance(sched, list)
-            or not sched
-            or any(p not in ("harness", "model") for p in sched)
-        ):
-            raise ConfigurationError(
-                "phase_schedule", "Expected nonempty list containing 'harness' and/or 'model'"
-            )
+        if not isinstance(sched, list) or not sched or any(p not in ("harness", "model") for p in sched):
+            raise ConfigurationError("phase_schedule", "Expected nonempty list containing 'harness' and/or 'model'")
         return cfg
 
     cfg = fields(

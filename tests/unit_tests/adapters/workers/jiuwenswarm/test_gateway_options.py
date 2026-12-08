@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Jiuwen transport capabilities and gateway receipts stay separate from native options."""
 
@@ -56,14 +55,11 @@ def test_worker_settles_gateway_before_overwriting_native_receipt(monkeypatch, c
         finally:
             # These arrive only during bounded exit, after the native result.
             audit["records"].extend(
-                [dict(usage=dict(prompt_tokens=4, completion_tokens=2, total_tokens=6), error=None)]
-                * 2
+                [dict(usage=dict(prompt_tokens=4, completion_tokens=2, total_tokens=6), error=None)] * 2
             )
 
     monkeypatch.setattr(streaming_worker, "worker_gateway", gateway)
-    client = AgentClient(
-        **native(upstream_stream=True, max_calls=4, max_turns=1, reasoning_effort="high")
-    )
+    client = AgentClient(**native(upstream_stream=True, max_calls=4, max_turns=1, reasoning_effort="high"))
 
     async def invoke(routed, *args):
         assert set(routed) == {"api_key", "base_url", "model_name", "max_tokens"}

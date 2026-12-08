@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Create and check the Windows directory that contains local Broker credentials."""
 
@@ -8,14 +7,17 @@ from corsi.substrate.process.command import run
 
 # DirectoryInfo.Create(DirectorySecurity) installs the protected ACL at creation.
 # SYSTEM and Administrators are Windows privileged principals.
-_CHECK = r"""
+_CHECK = (
+    r"""
 $ErrorActionPreference = 'Stop'
 $sidType = [System.Security.Principal.SecurityIdentifier]
 $user = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
 $allowed = @($user.Value, 'S-1-5-18', 'S-1-5-32-544')
 $trustedOwners = $allowed + @('S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464')
-$mutable = [System.Security.AccessControl.FileSystemRights]'Delete,DeleteSubdirectoriesAndFiles,ChangePermissions,TakeOwnership'
-$root = [IO.DirectoryInfo]::new($env:CORSI_ACL_PATH)
+"""
+    "$mutable = [System.Security.AccessControl.FileSystemRights]"
+    "'Delete,DeleteSubdirectoriesAndFiles,ChangePermissions,TakeOwnership'\n"
+    r"""$root = [IO.DirectoryInfo]::new($env:CORSI_ACL_PATH)
 if ($root.FullName -notmatch '^[A-Za-z]:\\') { throw 'A local drive is required' }
 $drive = [IO.DriveInfo]::new($root.Root.FullName)
 if ($drive.DriveType -ne [IO.DriveType]::Fixed) { throw 'A fixed local drive is required' }
@@ -42,8 +44,10 @@ if (!$root.Exists -and $env:CORSI_ACL_CREATE -eq '1') {
     $acl.SetAccessRuleProtection($true, $false)
     foreach ($value in $allowed) {
         $rule = [System.Security.AccessControl.FileSystemAccessRule]::new(
-            [System.Security.Principal.SecurityIdentifier]::new($value), 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow')
-        $acl.AddAccessRule($rule)
+"""
+    "            [System.Security.Principal.SecurityIdentifier]::new($value), 'FullControl', "
+    "'ContainerInherit,ObjectInherit', 'None', 'Allow')\n"
+    r"""        $acl.AddAccessRule($rule)
     }
     $root.Create($acl)
     $root.Refresh()
@@ -75,6 +79,7 @@ if ($root.Exists) {
     throw 'Expected a directory'
 }
 """
+)
 
 
 def private_directory(path, *, probe):

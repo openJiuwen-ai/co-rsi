@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Actual CLI subprocess delivery and Scope enforcement, without paid model calls."""
 
@@ -64,9 +63,7 @@ def test_timeout_and_success_both_stop_background_children(tmp_path, script, mod
         mutator = AgenticMutator(**config(script, mode=mode, timeout=5))
         if mode == "hang":
             with pytest.raises(InvalidOperatorOutput):
-                mutator.optimize(
-                    view, DiagnosisReport(parent.snapshot_id, "fix"), context(scope, {})
-                )
+                mutator.optimize(view, DiagnosisReport(parent.snapshot_id, "fix"), context(scope, {}))
             assert view.read_bytes("main.py") == parent.files["main.py"].content
         else:
             mutator.optimize(view, DiagnosisReport(parent.snapshot_id, "fix"), context(scope, {}))

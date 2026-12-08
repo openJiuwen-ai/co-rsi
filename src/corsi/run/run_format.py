@@ -33,9 +33,7 @@ def validate(directory, identity):
         _expect(f"{FORMAT_FILE}.record_format", data.get("record_format"), RECORD_FORMAT)
         release = data.get("framework_version")
         if not isinstance(release, str) or not release:
-            raise ValueError(
-                f"{FORMAT_FILE}.framework_version: expected a version string, got {release!r}"
-            )
+            raise ValueError(f"{FORMAT_FILE}.framework_version: expected a version string, got {release!r}")
     if identity is None:
         return
     config = identity.get("config") if isinstance(identity, dict) else None
@@ -46,16 +44,10 @@ def validate(directory, identity):
         actual = type(config.get("orchestrator")).__name__
         raise ValueError(f"recipe:identity.config.orchestrator: expected a mapping, got {actual}")
     if "operators" in config:
-        raise ValueError(
-            "recipe:identity.config.operators: expected absent, got top-level bindings"
-        )
+        raise ValueError("recipe:identity.config.operators: expected absent, got top-level bindings")
     bindings = identity.get("implementations")
-    if not isinstance(bindings, dict) or any(
-        not isinstance(item, dict) for item in bindings.values()
-    ):
-        raise ValueError(
-            f"recipe:identity.implementations: expected a mapping of bindings, got {bindings!r}"
-        )
+    if not isinstance(bindings, dict) or any(not isinstance(item, dict) for item in bindings.values()):
+        raise ValueError(f"recipe:identity.implementations: expected a mapping of bindings, got {bindings!r}")
     run_id = identity.get("run_id")
     if not isinstance(run_id, str) or not run_id:
         raise ValueError(f"recipe:identity.run_id: expected a nonempty string, got {run_id!r}")
@@ -64,15 +56,18 @@ def validate(directory, identity):
 def publish(directory):
     durable_publish(
         directory / FORMAT_FILE,
-        encode_json(
-            dict(schema_version=1, record_format=RECORD_FORMAT, framework_version=version("corsi"))
-        ),
+        encode_json(dict(schema_version=1, record_format=RECORD_FORMAT, framework_version=version("corsi"))),
     )
 
 
 @contextmanager
 def _open_run(
-    directory, recipe, *, resume, cancelled=lambda: False, validated=None,
+    directory,
+    recipe,
+    *,
+    resume,
+    cancelled=lambda: False,
+    validated=None,
     execution_environment=None,
 ):
     directory = Path(directory).resolve()
@@ -118,19 +113,13 @@ def _open_run(
             frozen=True,
         )
     )
-    if (
-        recipe is not None
-        and recipe.implementations
-        and recipe.implementations != checked.implementations
-    ):
+    if recipe is not None and recipe.implementations and recipe.implementations != checked.implementations:
         raise RunConflict("Selected implementation changed since loading")
     if recipe is not None and not recipe.implementations:
         recipe = checked
     environment_config = checked.config
     if resume and (directory / "preparation/prices.yaml").is_file():
-        environment_config["loop"]["budget"]["price_file"] = str(
-            directory / "preparation/prices.yaml"
-        )
+        environment_config["loop"]["budget"]["price_file"] = str(directory / "preparation/prices.yaml")
     checks = (
         environment_checks(
             environment_config,
@@ -178,27 +167,43 @@ def _open_run(
 
 
 def create_run(
-    recipe: ResolvedRecipe, *, run_dir: str | Path, cancelled=lambda: False,
+    recipe: ResolvedRecipe,
+    *,
+    run_dir: str | Path,
+    cancelled=lambda: False,
     execution_environment=None,
 ):
     return _open_run(
-        run_dir, recipe, resume=False, cancelled=cancelled,
+        run_dir,
+        recipe,
+        resume=False,
+        cancelled=cancelled,
         execution_environment=execution_environment,
     )
 
 
 def resume_run(
-    run_dir: str | Path, *, recipe: ResolvedRecipe | None = None, cancelled=lambda: False,
+    run_dir: str | Path,
+    *,
+    recipe: ResolvedRecipe | None = None,
+    cancelled=lambda: False,
     execution_environment=None,
 ):
     return _open_run(
-        run_dir, recipe, resume=True, cancelled=cancelled,
+        run_dir,
+        recipe,
+        resume=True,
+        cancelled=cancelled,
         execution_environment=execution_environment,
     )
 
 
 def open_preflighted_run(
-    run_dir: str | Path, *, checked_recipe: ResolvedRecipe, resume: bool, cancelled=lambda: False,
+    run_dir: str | Path,
+    *,
+    checked_recipe: ResolvedRecipe,
+    resume: bool,
+    cancelled=lambda: False,
     execution_environment=None,
 ):
     """Open a run after the caller has preflighted its exact Recipe and inputs.
@@ -213,6 +218,10 @@ def open_preflighted_run(
         raise TypeError("Expected a preflighted ResolvedRecipe")
     recipe = None if resume else checked_recipe
     return _open_run(
-        run_dir, recipe, resume=resume, cancelled=cancelled, validated=checked_recipe,
+        run_dir,
+        recipe,
+        resume=resume,
+        cancelled=cancelled,
+        validated=checked_recipe,
         execution_environment=execution_environment,
     )

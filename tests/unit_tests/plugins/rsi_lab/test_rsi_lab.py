@@ -17,8 +17,9 @@ from types import SimpleNamespace
 import pytest
 import yaml
 
-from tests.support.rsi_lab import PLUGIN, lab, load, write_json_fixture
 from tests.support.paths import PROJECT
+from tests.support.rsi_lab import PLUGIN, load, write_json_fixture
+from tests.support.rsi_lab import lab as lab
 
 
 def seed_jobs(core, root, payload):
@@ -60,8 +61,7 @@ def capture_threads(monkeypatch, core):
         threads.append(thread)
         return thread
 
-    monkeypatch.setattr(core, "threading", SimpleNamespace(**(vars(threading)
-        | {"Thread": build_thread})))
+    monkeypatch.setattr(core, "threading", SimpleNamespace(**(vars(threading) | {"Thread": build_thread})))
     return threads
 
 
@@ -78,13 +78,12 @@ def summary_copy_names(core, root, run, monkeypatch):
         captured.append(result.stdout)
         return result
 
-    monkeypatch.setattr(core, "subprocess", SimpleNamespace(**(vars(subprocess)
-        | {"run": docker_run})))
+    monkeypatch.setattr(core, "subprocess", SimpleNamespace(**(vars(subprocess) | {"run": docker_run})))
     copied = core.sync_container_run(
         root, dict(run_name="copied", container="fixture", running=True, run_dir=str(run.directory))
     )
     assert copied["success"] and copied["mode"] == "summary", copied
-    payload, = captured
+    (payload,) = captured
     with tarfile.open(fileobj=io.BytesIO(payload)) as archive:
         return archive.getnames()
 
@@ -117,9 +116,7 @@ class RecordBuilder:
         return dict(path=path, sha256=hashlib.sha256(data).hexdigest())
 
     def runtime(self, key, value):
-        return self.fact(
-            "runtime_recorded", metadata=dict(key=key), artifacts=[self.reference(value)]
-        )
+        return self.fact("runtime_recorded", metadata=dict(key=key), artifacts=[self.reference(value)])
 
     def observe(self, identity, kind, **fields):
         target = self.directory / "observability/events-00000000.jsonl"
@@ -250,10 +247,14 @@ def test_run_display_waits_for_exit_and_final_usage(lab, monkeypatch):
         if states.get("error"):
             raise OSError("daemon unavailable")
         return [
-            dict(Name="/rsi-step-example-run", State=dict(
-                Running=states["running"], Status="running" if states["running"] else "exited",
-                ExitCode=0,
-            ))
+            dict(
+                Name="/rsi-step-example-run",
+                State=dict(
+                    Running=states["running"],
+                    Status="running" if states["running"] else "exited",
+                    ExitCode=0,
+                ),
+            )
         ]
 
     monkeypatch.setattr(core, "_inspect_controlled", inspect)
@@ -271,10 +272,19 @@ def test_run_display_waits_for_exit_and_final_usage(lab, monkeypatch):
     assert "daemon unavailable" in detail("running", None)["status_detail"]
     states.update(error=False, running=False)
     for count, expected in ((0, 0), (17, 0)):
-        run.fact("usage_recorded", artifacts=[run.reference(dict(
-            context=dict(run_id="experiment"), call_id=f"model-{count}", call_count=1,
-            usage=dict(known_tokens=count, complete=True),
-        ))])
+        run.fact(
+            "usage_recorded",
+            artifacts=[
+                run.reference(
+                    dict(
+                        context=dict(run_id="experiment"),
+                        call_id=f"model-{count}",
+                        call_count=1,
+                        usage=dict(known_tokens=count, complete=True),
+                    )
+                )
+            ],
+        )
         detail("completed", expected)
     reloaded = cold_core()
     monkeypatch.setattr(reloaded, "_docker_bin", lambda: "docker")
@@ -297,9 +307,20 @@ def test_normal_exit_with_no_metered_calls_is_completed(lab):
     _, core, root = lab
     run = RecordBuilder(root / "local_runs/example/run")
     run.runtime("run:finished", dict(reason="attempt_limit"))
-    seed_jobs(core, root, dict(jobs=dict(example=dict(
-        host=True, status="completed", exit_code=0, started_at="start",
-    ))))
+    seed_jobs(
+        core,
+        root,
+        dict(
+            jobs=dict(
+                example=dict(
+                    host=True,
+                    status="completed",
+                    exit_code=0,
+                    started_at="start",
+                )
+            )
+        ),
+    )
 
     row = core.discover_runs(root)[0]
     detail = core.describe_run(root, "example")
@@ -332,7 +353,9 @@ def test_terminal_usage_retries_failed_reads_and_freezes_post_exit_snapshot(lab,
     monkeypatch.setattr(core, "_quick_run_state", read)
     first = core.discover_runs(root)[0]
     assert (first["status"], first["tokens"], first["sync_error"]) == (
-        "unknown", 12, "missing artifact",
+        "unknown",
+        12,
+        "missing artifact",
     )
     path = terminal_display_file(core, root, name)
     assert not path.exists()
@@ -360,16 +383,34 @@ def test_exited_container_refreshes_mirror_before_freezing_usage(lab, monkeypatc
     run.runtime("run:finished", dict(reason="attempt_limit"))
 
     def metered(call_id):
-        run.fact("usage_recorded", artifacts=[run.reference(dict(
-            context=dict(run_id="experiment"), call_id=call_id, call_count=1,
-            usage=dict(known_tokens=12, complete=True),
-        ))])
+        run.fact(
+            "usage_recorded",
+            artifacts=[
+                run.reference(
+                    dict(
+                        context=dict(run_id="experiment"),
+                        call_id=call_id,
+                        call_count=1,
+                        usage=dict(known_tokens=12, complete=True),
+                    )
+                )
+            ],
+        )
 
     metered("first")
-    monkeypatch.setattr(core, "_merge_container_rows", lambda *args: [dict(
-        name=name, run_root=str(mirror), run_dir=str(run.directory),
-        container="container", _container_descriptor=descriptor,
-    )])
+    monkeypatch.setattr(
+        core,
+        "_merge_container_rows",
+        lambda *args: [
+            dict(
+                name=name,
+                run_root=str(mirror),
+                run_dir=str(run.directory),
+                container="container",
+                _container_descriptor=descriptor,
+            )
+        ],
+    )
     monkeypatch.setattr(core, "execution_state", lambda *args, **kwargs: dict(status="exited"))
     attempts = []
 
@@ -383,12 +424,19 @@ def test_exited_container_refreshes_mirror_before_freezing_usage(lab, monkeypatc
 
     monkeypatch.setattr(core, "sync_container_run", sync)
     path = terminal_display_file(core, root, name)
-    write_json_fixture(path, dict(
-        generation="experiment", status="completed", usage=dict(display_tokens=12),
-    ))
+    write_json_fixture(
+        path,
+        dict(
+            generation="experiment",
+            status="completed",
+            usage=dict(display_tokens=12),
+        ),
+    )
     first = core.discover_runs(root)[0]
     assert (first["status"], first["tokens"], first["sync_error"]) == (
-        "unknown", 12, "copy failed",
+        "unknown",
+        12,
+        "copy failed",
     )
     assert "finalized" not in read_json_file(path)
     second = core.discover_runs(root)[0]
@@ -401,9 +449,11 @@ def test_exited_container_refreshes_mirror_before_freezing_usage(lab, monkeypatc
 def test_adopted_exit_and_history_require_confirmed_exit_code(lab, monkeypatch):
     _, core, root = lab
     monkeypatch.setattr(core, "_docker_bin", lambda: "docker")
-    monkeypatch.setattr(core, "_inspect_controlled", lambda names: [
-        dict(Id="container", State=dict(Status="exited", Running=False, ExitCode=0))
-    ])
+    monkeypatch.setattr(
+        core,
+        "_inspect_controlled",
+        lambda names: [dict(Id="container", State=dict(Status="exited", Running=False, ExitCode=0))],
+    )
     adopted = dict(source="adopted", status="interrupted", container_id="container")
     observed = core.execution_state(root, "adopted", adopted)
     assert observed["status"] == "exited"
@@ -430,9 +480,7 @@ def test_formal_usage_only_deduplicates_and_unknown_is_not_zero(lab):
     ref = run.reference(usage, "usage/committed.json")
     run.fact("usage_recorded", artifacts=[ref])
     run.fact("usage_recorded", artifacts=[ref])
-    run.reference(
-        dict(usage, call_id="uncommitted", usage=dict(known_tokens=999)), "usage/orphan.json"
-    )
+    run.reference(dict(usage, call_id="uncommitted", usage=dict(known_tokens=999)), "usage/orphan.json")
     for _ in range(3):
         saved = core.records.cached_summary(run.directory)["usage"]
         assert (saved["known_tokens"], saved["calls"], saved["files"]) == (17, 1, 1)
@@ -456,10 +504,14 @@ def test_tampered_reference_is_incomplete(lab):
     _, core, root = lab
     run = RecordBuilder(root / "run")
     event = run.runtime("run:finished", dict(status="completed"))
-    usage = run.reference(dict(
-        context=dict(run_id="experiment"), call_id="model-1", call_count=1,
-        usage=dict(known_tokens=1, complete=True),
-    ))
+    usage = run.reference(
+        dict(
+            context=dict(run_id="experiment"),
+            call_id="model-1",
+            call_count=1,
+            usage=dict(known_tokens=1, complete=True),
+        )
+    )
     run.fact("usage_recorded", artifacts=[usage])
     before = core.records.overview(run.directory)
     assert before["result"]["status"] == "completed"
@@ -542,24 +594,14 @@ def test_resume_uses_run_only_and_original_launch_configuration(lab, monkeypatch
     seed_jobs(
         core,
         root,
-        dict(
-            jobs=dict(
-                example=dict(
-                    status="stopped", experiment="original.yaml", image="frozen", env_file=None
-                )
-            )
-        ),
+        dict(jobs=dict(example=dict(status="stopped", experiment="original.yaml", image="frozen", env_file=None))),
     )
     submitted = []
-    monkeypatch.setattr(
-        core, "start_run", lambda root, payload: submitted.append(payload) or dict(success=True)
-    )
+    monkeypatch.setattr(core, "start_run", lambda root, payload: submitted.append(payload) or dict(success=True))
     result = api.dispatch(
         "POST",
         "/api/resume",
-        body=dict(
-            root=str(root), name="example", dry_run=False, confirm=True, experiment="override.yaml"
-        ),
+        body=dict(root=str(root), name="example", dry_run=False, confirm=True, experiment="override.yaml"),
     )
     assert result["success"]
     assert submitted[0]["steps"] == ["run"]
@@ -595,9 +637,17 @@ def test_compare_preserves_test_completeness_gate_boundary_and_unknown_usage(lab
 
 def test_compare_uses_archived_metric_declaration_and_preserves_scoring_alias(lab):
     _, core, root = lab
-    declaration = dict(primary_metric="duration", metrics=dict(duration=dict(
-        label="Elapsed time", unit="s", format="number", direction="minimize",
-    )))
+    declaration = dict(
+        primary_metric="duration",
+        metrics=dict(
+            duration=dict(
+                label="Elapsed time",
+                unit="s",
+                format="number",
+                direction="minimize",
+            )
+        ),
+    )
     for name, score in (("a", 5), ("b", 3)):
         base = core.local_runs_dir(root) / name
         run = RecordBuilder(base / "run")
@@ -608,10 +658,13 @@ def test_compare_uses_archived_metric_declaration_and_preserves_scoring_alias(la
             metrics=dict(duration=score),
             metadata=dict(complete=True, coverage=1),
         )
-        write_json_fixture(base / "report.json", dict(
-            benchmark=declaration,
-            evaluations=[dict(evaluation_id="test", conditions=declaration)],
-        ))
+        write_json_fixture(
+            base / "report.json",
+            dict(
+                benchmark=declaration,
+                evaluations=[dict(evaluation_id="test", conditions=declaration)],
+            ),
+        )
     compared = core.compare_runs(root, ["a", "b"])["runs"]
     assert [row["scoring"] for row in compared] == ["duration", "duration"]
     assert [row["metric_definitions"] for row in compared] == [declaration["metrics"]] * 2
@@ -623,19 +676,14 @@ def test_run_list_uses_committed_events_and_batches_container_inspection(lab, mo
     first = RecordBuilder(core.local_runs_dir(root) / "first/run")
     second = RecordBuilder(core.local_runs_dir(root) / "second/run")
     first.call("diagnosis", terminal=True)
-    first.fact(
-        "evaluation_recorded", purpose="gate", metrics={"score": 0.5}, metadata={"complete": True}
-    )
+    first.fact("evaluation_recorded", purpose="gate", metrics={"score": 0.5}, metadata={"complete": True})
     first.runtime("run:finished", {"status": "completed", "reason": "attempt_limit"})
     second.fact("attempt_started", attempt_id="a")
     seed_jobs(
         core,
         root,
         dict(
-            jobs={
-                name: dict(status="running", containers={"run": name + "-container"})
-                for name in ("first", "second")
-            }
+            jobs={name: dict(status="running", containers={"run": name + "-container"}) for name in ("first", "second")}
         ),
     )
     monkeypatch.setattr(core, "_merge_container_rows", lambda root, rows, _: rows)
@@ -647,9 +695,7 @@ def test_run_list_uses_committed_events_and_batches_container_inspection(lab, mo
         return [dict(Name="/second-container", State={"Running": True})]
 
     monkeypatch.setattr(core, "_inspect_controlled", inspect)
-    monkeypatch.setattr(
-        core.records, "summary", lambda _: {"usage": {}}
-    )
+    monkeypatch.setattr(core.records, "summary", lambda _: {"usage": {}})
     read_artifact = core.records.artifact
     reads = []
 
@@ -673,15 +719,11 @@ def test_lab_concurrency_overrides_preserve_other_template_limits(lab, monkeypat
     (root / "examples/base.yaml").write_text(
         "name: base\nloop:\n  concurrency:\n    max_operator_calls: 3\n    max_active_workers: 4\n"
     )
-    output = core.create_experiment(
-        root, dict(name="configured", base="examples/base.yaml", max_active_workers=2)
-    )
+    output = core.create_experiment(root, dict(name="configured", base="examples/base.yaml", max_active_workers=2))
     config = core.resolve_experiment(root, output["path"])["config"]
     assert config["loop"]["concurrency"] == dict(max_operator_calls=3, max_active_workers=2)
     with pytest.raises(core.LabError, match="正整数"):
-        core.create_experiment(
-            root, dict(name="invalid", base="examples/base.yaml", max_operator_calls=True)
-        )
+        core.create_experiment(root, dict(name="invalid", base="examples/base.yaml", max_operator_calls=True))
 
 
 def test_lab_catalog_import_and_method_configs_use_user_workspace(lab):
@@ -698,8 +740,7 @@ def test_lab_catalog_import_and_method_configs_use_user_workspace(lab):
     examples = [row for row in core.list_experiments(root) if row["origin"] == "example"]
     assert {row["path"] for row in examples} == {
         base,
-        *(f"examples/hello_world/{name}.yaml" for name in ("codex", "dsh", "pi", "claude",
-            "jiuwenswarm")),
+        *(f"examples/hello_world/{name}.yaml" for name in ("codex", "dsh", "pi", "claude", "jiuwenswarm")),
     }
     assert all(row["origin"] == "example" for row in examples)
     resolved = core.resolve_experiment(root, "builtin:searchqa/searchqa.yaml")
@@ -711,10 +752,16 @@ def test_lab_catalog_import_and_method_configs_use_user_workspace(lab):
     assert f"/opt/corsi/{base}" in planned["commands"][0]["argv"]
     assert "run" in planned["commands"][-1]["argv"]
 
-    new_baseline = core.create_experiment(root, dict(
-        base=base, action="preview-yaml", name="new-baseline", training_mode="attempts",
-        max_attempts=0,
-    ))
+    new_baseline = core.create_experiment(
+        root,
+        dict(
+            base=base,
+            action="preview-yaml",
+            name="new-baseline",
+            training_mode="attempts",
+            max_attempts=0,
+        ),
+    )
     expanded = yaml.safe_load(new_baseline["content"])
     assert expanded["loop"]["max_attempts"] == 0 and expanded["training"] is None
     assert expanded["orchestrator"]["use"] == "evaluation"
@@ -816,9 +863,7 @@ def test_import_v2_template_rejects_reference_outside_config_area(lab, role):
     assert not imports.exists()
 
 
-def test_paper_recipe_from_workspace_launches_host_cli_and_rejects_binding_changes(
-    lab, monkeypatch
-):
+def test_paper_recipe_from_workspace_launches_host_cli_and_rejects_binding_changes(lab, monkeypatch):
     _, core, root = lab
     template = core.PAPER_TEMPLATE
     shutil.copytree(PLUGIN.parents[1] / template.parent, root / template.parent)
@@ -838,9 +883,7 @@ def test_paper_recipe_from_workspace_launches_host_cli_and_rejects_binding_chang
     assert core.create_experiment(root, options)["path"] == generated["path"]
     config_path = root / generated["path"]
     value, _ = core.load_mapping(config_path)
-    assert (config_path.parent / value[
-        "target"
-    ]["source"]).resolve() == root / template.parent / "seed"
+    assert (config_path.parent / value["target"]["source"]).resolve() == root / template.parent / "seed"
     assert value["scope"]["editable"] == ["main.tex", "sections/*.tex"]
     start = dict(experiment=generated["path"], run_name="paper", dry_run=True)
     steps = core.start_run(root, start)["commands"]
@@ -868,15 +911,9 @@ def test_dataset_candidate_config_is_applied_to_workspace(lab):
     target.parent.mkdir(parents=True)
     target.write_text("name: demo\nbenchmark: {module: demo, name: Demo}\n")
     write_json_fixture(job / "baseline.json", {})
-    write_json_fixture(
-        job / "changes.json", {baseline.as_posix(): hashlib.sha256(target.read_bytes()).hexdigest()}
-    )
-    write_json_fixture(
-        job / "status.json", dict(status="review", slug=slug, experiment=baseline.as_posix())
-    )
-    applied = api.dispatch(
-        "POST", "/api/dataset-import", body=dict(root=str(root), action="apply", id=job_id)
-    )
+    write_json_fixture(job / "changes.json", {baseline.as_posix(): hashlib.sha256(target.read_bytes()).hexdigest()})
+    write_json_fixture(job / "status.json", dict(status="review", slug=slug, experiment=baseline.as_posix()))
+    applied = api.dispatch("POST", "/api/dataset-import", body=dict(root=str(root), action="apply", id=job_id))
     assert applied["status"] == "applied"
     assert (root / baseline).read_bytes() == target.read_bytes()
     assert [entry["path"] for entry in core.list_experiments(root)] == [baseline.as_posix()]
@@ -981,8 +1018,10 @@ def test_custom_dataset_import_dispatches_staged_request(
                 json.dumps(
                     {
                         "schema_version": 3,
-                        "benchmark": {"module": "adapters.benchmarks.custom_fixture.benchmark",
-                                      "name": "CustomFixture"},
+                        "benchmark": {
+                            "module": "adapters.benchmarks.custom_fixture.benchmark",
+                            "name": "CustomFixture",
+                        },
                     }
                 )
             )
@@ -993,9 +1032,7 @@ def test_custom_dataset_import_dispatches_staged_request(
     def validate(core, staged, job_root, relative, local_source, attempt):
         validated.append((relative, local_source, attempt))
 
-    monkeypatch.setattr(
-        dataset, "subprocess", SimpleNamespace(**(vars(subprocess) | {"run": run_agent}))
-    )
+    monkeypatch.setattr(dataset, "subprocess", SimpleNamespace(**(vars(subprocess) | {"run": run_agent})))
     monkeypatch.setattr(dataset, "_validate_candidate", validate)
     result = api.dispatch(
         "POST",
@@ -1011,9 +1048,7 @@ def test_custom_dataset_import_dispatches_staged_request(
 
     assert result.get("status") == expected_status, result.get("error")
     assert lookups == {"docker", "node"}
-    expected_calls = (
-        [("19123", "run"), ("19123", "repair")] if mapping_fallback else [("19123", "run")]
-    )
+    expected_calls = [("19123", "run"), ("19123", "repair")] if mapping_fallback else [("19123", "run")]
     assert calls == expected_calls
     assert not (root / target).exists()
     if exit_code:
@@ -1040,9 +1075,7 @@ def test_gateway_client_does_not_forward_service_shutdown_to_container(lab, monk
         def wait(self):
             return 0
 
-    monkeypatch.setattr(
-        core.subprocess, "Popen", lambda argv, **kwargs: calls.append(kwargs) or Process()
-    )
+    monkeypatch.setattr(core.subprocess, "Popen", lambda argv, **kwargs: calls.append(kwargs) or Process())
     assert core.run_preparation_step("example", ["docker", "run"], root / "step.log") == 0
     assert calls[0]["start_new_session"] is True
 
@@ -1053,9 +1086,7 @@ def test_stop_waits_for_docker_exit_before_publishing_stopped(lab, monkeypatch):
     entered, release = threading.Event(), threading.Event()
     running = True
     monkeypatch.setattr(core, "_docker_bin", lambda: "docker")
-    monkeypatch.setattr(
-        core, "_inspect_controlled", lambda names: [dict(State=dict(Running=running))]
-    )
+    monkeypatch.setattr(core, "_inspect_controlled", lambda names: [dict(State=dict(Running=running))])
 
     def docker(args, **kwargs):
         nonlocal running
@@ -1100,21 +1131,20 @@ def test_stop_waits_for_docker_exit_before_publishing_stopped(lab, monkeypatch):
         (["sh", "-c"], ["corsi run --run-dir /work/run"], False),
     ],
 )
-def test_external_resume_requires_a_known_framework_run_entry(lab, monkeypatch, entrypoint, command,
-    expected):
+def test_external_resume_requires_a_known_framework_run_entry(lab, monkeypatch, entrypoint, command, expected):
     _, core, root = lab
     descriptor = dict(container="fixture-container", run_name="external")
     monkeypatch.setattr(core, "_container_index", lambda root: {"external": descriptor})
     monkeypatch.setattr(core, "execution_state", lambda *args, **kwargs: dict(status="exited"))
     monkeypatch.setattr(core, "_docker_bin", lambda: "/fixture/docker")
-    monkeypatch.setattr(core, "_inspect_containers", lambda names: [
-        dict(Config=dict(Entrypoint=entrypoint, Cmd=command))
-    ])
+    monkeypatch.setattr(
+        core, "_inspect_containers", lambda names: [dict(Config=dict(Entrypoint=entrypoint, Cmd=command))]
+    )
     request = dict(name="external", dry_run=True)
     if expected:
         response = core.resume_run(root, request)
         assert response["dry_run"] and response["success"]
-        command, = response["commands"]
+        (command,) = response["commands"]
         assert command["argv"] == ["/fixture/docker", "start", "--attach", "fixture-container"]
     else:
         with pytest.raises(core.LabError, match="没有可确认的框架 run 入口"):
@@ -1182,9 +1212,7 @@ _incomplete_inventory"
         project / "tests/fixtures/experiment-composition/jiuwenswarm-searchqa-pilot.yaml",
         scene / "_jiuwen-pilot.yaml",
     )
-    (scene / "_scope-components.yaml").write_text(
-        "prompt: [prompts/lesson.md]\nskill: [skills/team/**]\n"
-    )
+    (scene / "_scope-components.yaml").write_text("prompt: [prompts/lesson.md]\nskill: [skills/team/**]\n")
     (scene / "scope-fixture.yaml").write_text("""extends: ../../tests/fixtures/harness/qa.yaml
 name: scope-fixture
 agent:
@@ -1253,9 +1281,7 @@ evolution:
     initial = root / "experiments/compare-flashrsi"
     initial.mkdir(exist_ok=True)
     benchmark = yaml.safe_load(
-        (
-            project / "tests/fixtures/experiment-composition/datasets/sampled/searchqa.yaml"
-        ).read_text()
+        (project / "tests/fixtures/experiment-composition/datasets/sampled/searchqa.yaml").read_text()
     )["benchmark"]
     (initial / "searchqa.yaml").write_text(
         yaml.safe_dump(
@@ -1334,9 +1360,7 @@ print(json.dumps(plan_experiment(sys.argv[1], sys.argv[2])["recipe"]))
     )
 
 
-def test_scope_catalog_does_not_expand_seeds_and_preserves_jiuwen_task_owner(
-    scope_project, monkeypatch
-):
+def test_scope_catalog_does_not_expand_seeds_and_preserves_jiuwen_task_owner(scope_project, monkeypatch):
     api, core, root = scope_project
     base = "experiments/harness-method-comparison/jiuwenswarm-searchqa-component-prompt.yaml"
     skill_template = "experiments/searchqa/jiuwen-skill-scope.yaml"
@@ -1398,7 +1422,11 @@ def test_lab_generates_liteagent_editor_for_jiuwen_target(scope_project):
     base = "experiments/harness-method-comparison/jiuwenswarm-searchqa-component-prompt.yaml"
     args = dict(max_attempts=1, training_mode="attempts")
     ahe = _scope_call(
-        api, root, base, "ahe", "save",
+        api,
+        root,
+        base,
+        "ahe",
+        "save",
         **dict(args, name="check-jiuwen-ahe", editable_paths=["prompts/system.md"]),
     )
     assert ahe["success"], ahe
@@ -1463,9 +1491,7 @@ def test_lab_scope_preview_save_and_recipe_share_the_selected_skill(scope_projec
         assert outside in rejected["error"]
     assert not (root / "experiments/rsi-lab/denied.yaml").exists()
 
-    inherited = _scope_call(
-        api, root, base, "", "save", name="inherit-scope", max_attempts=1, training_mode="attempts"
-    )
+    inherited = _scope_call(api, root, base, "", "save", name="inherit-scope", max_attempts=1, training_mode="attempts")
     assert inherited["success"], inherited
     assert yaml.safe_load(inherited["content"])["evolution"]["strategy"] == "bounded_patch"
     assert _planned_recipe(root, inherited["path"])["scope"]["editable"] == [
@@ -1536,9 +1562,7 @@ def test_lab_flat_transfer_preserves_source_method_when_saved(scope_project, mon
     (source / "run/archive.jsonl").touch()
     run = core.start_run(root, {"run_name": "mount-source", "experiment": saved["path"]})
     prepare = run["commands"][0]["argv"]
-    assert (
-        f"type=bind,source={source},target=/work/liteagent/searchqa/component,readonly" in prepare
-    )
+    assert f"type=bind,source={source},target=/work/liteagent/searchqa/component,readonly" in prepare
 
 
 def test_lab_saves_and_launches_migrated_baseline_in_evaluation_mode(scope_project, monkeypatch):
@@ -1587,10 +1611,7 @@ def test_research_ace_uses_its_own_policy_and_launched_config(scope_project, mon
     assert row["counts"] == dict(train="all", val="all", test="all")
     assert row["max_attempts"] == config["loop"]["max_attempts"]
     assert row["token_limit"] == config["loop"]["budget"]["token_limit"]
-    assert (
-        rows["experiments/transfer/test-searchqa-to-nq.yaml"]["research_group"]
-        == "transfer"
-    )
+    assert rows["experiments/transfer/test-searchqa-to-nq.yaml"]["research_group"] == "transfer"
 
     old = "experiments/harness-method-comparison/searchqa/methods/full/ace.yaml"
     launched = core.start_run(root, {"run_name": "ace-research", "experiment": reference})
@@ -1619,9 +1640,7 @@ def test_research_ace_uses_its_own_policy_and_launched_config(scope_project, mon
 
     reports = core.local_runs_dir(root) / "ace-research/experiment/reports"
     reports.mkdir(parents=True)
-    (reports / "experiment.yaml").write_text(
-        yaml.safe_dump(core.resolve_experiment(root, reference)["config"])
-    )
+    (reports / "experiment.yaml").write_text(yaml.safe_dump(core.resolve_experiment(root, reference)["config"]))
     seed_jobs(
         core,
         root,
@@ -1675,8 +1694,13 @@ def test_lab_uses_explicit_native_experiment_bindings(scope_project):
 @pytest.mark.parametrize("running", [True, False])
 def test_run_listing_does_not_copy_adopted_archives(lab, monkeypatch, running):
     _, core, root = lab
-    container = dict(run_name="owned", container="owned-container", source="adopted",
-                     running=running, state="running" if running else "exited")
+    container = dict(
+        run_name="owned",
+        container="owned-container",
+        source="adopted",
+        running=running,
+        state="running" if running else "exited",
+    )
     monkeypatch.setattr(core, "_adopted_containers", lambda root: [container])
     monkeypatch.setattr(core, "list_containers", lambda **kw: [])
     monkeypatch.setattr(core, "_mirror_descriptors", lambda root: [])
@@ -1684,6 +1708,7 @@ def test_run_listing_does_not_copy_adopted_archives(lab, monkeypatch, running):
 
     def forbidden(*args, **kwargs):
         pytest.fail("List loading must not copy or fully parse Docker archives")
+
     monkeypatch.setattr(core, "sync_container_run", forbidden)
     monkeypatch.setattr(core, "_read_archive", forbidden)
     rows = core._merge_container_rows(root, [], False)
@@ -1693,7 +1718,6 @@ def test_run_listing_does_not_copy_adopted_archives(lab, monkeypatch, running):
     assert rows[0]["status"] == ("running" if running else "stopped")
 
 
-
 def test_catalog_cache_persists_and_force_refreshes(lab, monkeypatch):
     _, core, root = lab
     calls = []
@@ -1701,6 +1725,7 @@ def test_catalog_cache_persists_and_force_refreshes(lab, monkeypatch):
     def build(root):
         calls.append(1)
         return dict(success=True, experiments=[dict(name=str(len(calls)))])
+
     monkeypatch.setattr(core, "_build_catalog", build)
     first = core.build_catalog(root)
     first["experiments"].clear()
@@ -1714,8 +1739,7 @@ def test_catalog_cache_persists_and_force_refreshes(lab, monkeypatch):
 
 def test_stale_catalog_returns_while_single_refresh_runs(lab, monkeypatch):
     _, core, root = lab
-    monkeypatch.setattr(core, "_build_catalog", lambda root: dict(success=True,
-        experiments=["old"]))
+    monkeypatch.setattr(core, "_build_catalog", lambda root: dict(success=True, experiments=["old"]))
     assert core.build_catalog(root)["experiments"] == ["old"]
     now = time.monotonic() + core.CATALOG_TTL + 1
     monkeypatch.setattr(core, "time", SimpleNamespace(**(vars(time) | {"monotonic": lambda: now})))
@@ -1728,6 +1752,7 @@ def test_stale_catalog_returns_while_single_refresh_runs(lab, monkeypatch):
         started.set()
         assert release.wait(5)
         return dict(success=True, experiments=["new"])
+
     monkeypatch.setattr(core, "_build_catalog", build)
     try:
         stale = core.build_catalog(root)
@@ -1737,7 +1762,7 @@ def test_stale_catalog_returns_while_single_refresh_runs(lab, monkeypatch):
         assert core.build_catalog(root)["experiments"] == ["old"]
     finally:
         release.set()
-    thread, = threads
+    (thread,) = threads
     thread.join(5)
     assert not thread.is_alive()
     assert len(calls) == 1
@@ -1746,18 +1771,17 @@ def test_stale_catalog_returns_while_single_refresh_runs(lab, monkeypatch):
 
 def test_catalog_refresh_failure_preserves_last_success(lab, monkeypatch):
     _, core, root = lab
-    monkeypatch.setattr(core, "_build_catalog", lambda root: dict(success=True,
-        experiments=["old"]))
+    monkeypatch.setattr(core, "_build_catalog", lambda root: dict(success=True, experiments=["old"]))
     assert core.build_catalog(root)["experiments"] == ["old"]
 
     def fail(root):
         raise RuntimeError("unavailable")
+
     monkeypatch.setattr(core, "_build_catalog", fail)
     with pytest.raises(RuntimeError):
         core.build_catalog(root, force=True)
     assert core.build_catalog(root)["experiments"] == ["old"]
     assert core.build_catalog(root)["catalog_refreshing"] is False
-
 
 
 def test_light_detail_skips_inputs_and_caches_unchanged_archive(lab, monkeypatch):
@@ -1771,6 +1795,7 @@ def test_light_detail_skips_inputs_and_caches_unchanged_archive(lab, monkeypatch
     def read(directory, ref):
         calls.append(ref["path"])
         return original(directory, ref)
+
     monkeypatch.setattr(core.records, "artifact", read)
     first = core.records.cached_summary(run.directory)
     assert event["artifacts"][0]["path"] not in calls
@@ -1788,11 +1813,11 @@ def test_light_detail_skips_inputs_and_caches_unchanged_archive(lab, monkeypatch
 def test_unchanged_container_detail_does_not_recopy(lab, monkeypatch, running):
     _, core, root = lab
     monkeypatch.setattr(
-        core, "_inspect_containers",
+        core,
+        "_inspect_containers",
         lambda names: [dict(State=dict(Running=running, FinishedAt="finished-1"))],
     )
-    monkeypatch.setattr(core, "_container_revision", lambda container: "same-revision" if running
-        else None)
+    monkeypatch.setattr(core, "_container_revision", lambda container: "same-revision" if running else None)
     copied = []
 
     def copy(container, target):
@@ -1800,6 +1825,7 @@ def test_unchanged_container_detail_does_not_recopy(lab, monkeypatch, running):
         run = RecordBuilder(target)
         run.call("A", terminal=True)
         return dict(success=True, mode="summary")
+
     monkeypatch.setattr(core, "_copy_container_run", copy)
     container = dict(run_name="example", container="owned", run_dir="/work/runs/example")
     assert core.sync_container_run(root, container)["success"]
@@ -1818,8 +1844,7 @@ def test_call_record_is_lazy_bounded_and_checks_archive_digest(lab):
     event = run.runtime("call:A:identity", dict(input="x" * 100000))
     core.records.cached_summary(run.directory)  # no input in summary
     response = api.dispatch(
-        "GET", "/api/call-record", query=dict(root=str(root), name="example", call_id="A",
-            max_bytes=100)
+        "GET", "/api/call-record", query=dict(root=str(root), name="example", call_id="A", max_bytes=100)
     )
     assert response["success"] and response["has_more"]
     assert len(response["text"]) == 100 and response["next_offset"] == 100
@@ -1840,14 +1865,20 @@ def test_summary_transfer_excludes_large_inputs_and_agent_logs(lab, monkeypatch)
     run.runtime("call:A:terminal", dict(status="completed", value="result"))
     native = run.reference(
         dict(
-            native_session_id="session-a", sequence=0, call_id="A", source="agentic_session_sqlite",
-            input_tokens=1, output_tokens=0, total_tokens=1, calls=1, complete=True,
+            native_session_id="session-a",
+            sequence=0,
+            call_id="A",
+            source="agentic_session_sqlite",
+            input_tokens=1,
+            output_tokens=0,
+            total_tokens=1,
+            calls=1,
+            complete=True,
         ),
         "executions/a/artifacts/native-usage.json",
     )
     log = run.reference(dict(files=["large logs"]), "executions/a/artifacts/agentic-session.json")
-    run.fact("runtime_recorded", call_id="A", metadata=dict(execution_id="a"), artifacts=[native,
-        log])
+    run.fact("runtime_recorded", call_id="A", metadata=dict(execution_id="a"), artifacts=[native, log])
     names = summary_copy_names(core, root, run, monkeypatch)
     assert "archive.jsonl" in names and native["path"] in names
     assert big["artifacts"][0]["path"] not in names and log["path"] not in names
@@ -1889,9 +1920,15 @@ def test_checkpoint_copy_includes_snapshot_and_preparation(lab, monkeypatch, tra
     monkeypatch.setattr(core.subprocess, "run", docker_run)
     target = root / "import"
     result = core._copy_container_run(
-        dict(container="source", running=transport == "exec", run_dir=str(run.directory),
-             volume="/bind-mount" if transport == "cp" else "source-volume", image="source-image"),
-        target, entries=("archive.jsonl", "snapshots", "preparation", "checkpoints"),
+        dict(
+            container="source",
+            running=transport == "exec",
+            run_dir=str(run.directory),
+            volume="/bind-mount" if transport == "cp" else "source-volume",
+            image="source-image",
+        ),
+        target,
+        entries=("archive.jsonl", "snapshots", "preparation", "checkpoints"),
     )
     assert result["success"]
     assert result["mode"] == ("cp" if transport == "cp" else "checkpoint")
@@ -1907,6 +1944,7 @@ def test_overview_cache_survives_reload_and_returns_isolated_payload(lab, monkey
     def build(root, limit):
         calls.append(1)
         return dict(success=True, board=[dict(name="one")], counts=dict(running=1), total=1)
+
     monkeypatch.setattr(core, "_build_overview", build)
     core.overview(root, 5)["board"].clear()
     assert core.overview(root, 5)["board"][0]["name"] == "one"
@@ -1924,8 +1962,7 @@ def test_overview_cache_survives_reload_and_returns_isolated_payload(lab, monkey
 
 def test_stale_overview_refreshes_once_and_cannot_restore_deleted_cache(lab, monkeypatch):
     _, core, root = lab
-    monkeypatch.setattr(core, "_build_overview", lambda *args: dict(success=True, board=["old"],
-        total=1))
+    monkeypatch.setattr(core, "_build_overview", lambda *args: dict(success=True, board=["old"], total=1))
     assert core.overview(root, 5)["board"] == ["old"]
     now = time.monotonic() + core.OVERVIEW_TTL + 1
     monkeypatch.setattr(core, "time", SimpleNamespace(**(vars(time) | {"monotonic": lambda: now})))
@@ -1938,6 +1975,7 @@ def test_stale_overview_refreshes_once_and_cannot_restore_deleted_cache(lab, mon
         start.set()
         assert release.wait(5)
         return dict(success=True, board=["new"], total=1)
+
     monkeypatch.setattr(core, "_build_overview", build)
     try:
         value = core.overview(root, 5)
@@ -1948,13 +1986,12 @@ def test_stale_overview_refreshes_once_and_cannot_restore_deleted_cache(lab, mon
         assert core.delete_run(root, "one")["success"]
     finally:
         release.set()
-    thread, = threads
+    (thread,) = threads
     thread.join(5)
     assert not thread.is_alive()
     assert len(calls) == 1
     assert not (core.lab_state_dir(root) / "overview-cache-5.json").exists()
-    monkeypatch.setattr(core, "_build_overview", lambda *args: dict(success=True, board=["rebuilt"],
-        total=1))
+    monkeypatch.setattr(core, "_build_overview", lambda *args: dict(success=True, board=["rebuilt"], total=1))
     assert core.overview(root, 5)["board"] == ["rebuilt"]
 
 
@@ -1978,8 +2015,7 @@ def test_overview_config_reuses_unchanged_inputs_and_invalidates_edit(lab, monke
     recipe = host / "input/recipe.yaml"
     recipe.write_text("first")
     calls = []
-    monkeypatch.setattr(core, "_build_overview_config", lambda *a: calls.append(1)
-        or dict(primary_metric="score"))
+    monkeypatch.setattr(core, "_build_overview_config", lambda *a: calls.append(1) or dict(primary_metric="score"))
     row = dict(name="one", run_root=str(host), status="running")
     assert core._overview_config(root, row, {}, {})["primary_metric"] == "score"
     core._overview_config(root, dict(row, status="completed"), {}, {})
@@ -1993,18 +2029,19 @@ def test_overview_build_uses_light_state_without_copying_or_full_detail(lab, mon
     _, core, root = lab
     run = RecordBuilder(root / "local_runs/one/run")
     run.fact(
-        "evaluation_recorded", evaluation_id="baseline", purpose="val",
-        metrics=dict(score=42), metadata=dict(complete=True),
+        "evaluation_recorded",
+        evaluation_id="baseline",
+        purpose="val",
+        metrics=dict(score=42),
+        metadata=dict(complete=True),
     )
-    rows = [dict(
-        name="one", run_root=str(run.directory.parent), run_dir=str(run.directory),
-        status="completed"
-    )]
+    rows = [dict(name="one", run_root=str(run.directory.parent), run_dir=str(run.directory), status="completed")]
     monkeypatch.setattr(core, "discover_runs", lambda *args, **kwargs: rows)
     monkeypatch.setattr(core, "_overview_config", lambda *a: dict(primary_metric="score"))
 
     def forbidden(*a, **k):
         pytest.fail("Overview must use light event summaries, not full detail or container copies")
+
     monkeypatch.setattr(core, "_read_archive", forbidden)
     monkeypatch.setattr(core, "sync_container_run", forbidden)
     value = core.overview(root, 5)
@@ -2012,16 +2049,34 @@ def test_overview_build_uses_light_state_without_copying_or_full_detail(lab, mon
     assert value["board"][0]["score"] == 42
 
 
-
 def test_agent_native_usage_deduplicates_sessions_and_includes_separate_framework_calls(lab):
     _, core, root = lab
     run = RecordBuilder(root / "run")
-    run.fact("usage_recorded", artifacts=[run.reference(dict(context=dict(run_id="experiment"),
-        call_id="framework-call", call_count=1, metering="provider", usage=dict(known_tokens=7,
-            complete=True)))])
-    value = dict(native_session_id="session-A", sequence=0, call_id="agent-call",
+    run.fact(
+        "usage_recorded",
+        artifacts=[
+            run.reference(
+                dict(
+                    context=dict(run_id="experiment"),
+                    call_id="framework-call",
+                    call_count=1,
+                    metering="provider",
+                    usage=dict(known_tokens=7, complete=True),
+                )
+            )
+        ],
+    )
+    value = dict(
+        native_session_id="session-A",
+        sequence=0,
+        call_id="agent-call",
         source="agentic_session_sqlite",
-        input_tokens=100, output_tokens=20, total_tokens=120, calls=2, complete=True)
+        input_tokens=100,
+        output_tokens=20,
+        total_tokens=120,
+        calls=2,
+        complete=True,
+    )
     reference = run.reference(value, "executions/a/artifacts/native-usage.json")
     for _ in range(2):
         run.fact("runtime_recorded", metadata=dict(execution_id="a"), artifacts=[reference])
@@ -2042,7 +2097,11 @@ def test_opro_preset_attempts_match_preview_and_saved_configuration(scope_projec
     assert expected == 4
     for action, override in (("preview-yaml", {}), ("save", {}), ("save", {"max_attempts": 2})):
         result = _scope_call(
-            api, root, base, "opro", action,
+            api,
+            root,
+            base,
+            "opro",
+            action,
             name=f"opro-{action}-{override.get('max_attempts', 'default')}",
             **override,
         )
@@ -2057,19 +2116,31 @@ def test_tree_branch_summary_connects_new_attempt_to_inherited_parent(lab, monke
     run = RecordBuilder(root / "run")
     run.fact("snapshot_recorded", snapshot={"snapshot_id": "root-snapshot"})
     nodes = [
-        dict(node_id="root", snapshot_id="root-snapshot", parent_node_id=None,
-             status="root", evaluations=[]),
-        dict(node_id="attempt-0-branch-0", snapshot_id="parent", parent_node_id="root",
-             parent_snapshot_id="root-snapshot", status="admitted", evolution_round="round-0",
-             evaluations=[dict(evaluation_id="candidate", snapshot_id="parent", purpose="val",
-                               complete=True, metrics={"score": 2})]),
+        dict(node_id="root", snapshot_id="root-snapshot", parent_node_id=None, status="root", evaluations=[]),
+        dict(
+            node_id="attempt-0-branch-0",
+            snapshot_id="parent",
+            parent_node_id="root",
+            parent_snapshot_id="root-snapshot",
+            status="admitted",
+            evolution_round="round-0",
+            evaluations=[
+                dict(
+                    evaluation_id="candidate", snapshot_id="parent", purpose="val", complete=True, metrics={"score": 2}
+                )
+            ],
+        ),
     ]
     reference = run.reference(nodes, "checkpoints/imported-candidates.json")
-    run.fact("checkpoint_imported", metadata=dict(method="tree_exploration",
-        current_version="parent"),
-             artifacts=[reference])
-    run.fact("attempt_started", attempt_id="attempt-1-branch-0",
-             metadata={"evolution_round": "round-1"}, parent={"snapshot_id": "parent"})
+    run.fact(
+        "checkpoint_imported", metadata=dict(method="tree_exploration", current_version="parent"), artifacts=[reference]
+    )
+    run.fact(
+        "attempt_started",
+        attempt_id="attempt-1-branch-0",
+        metadata={"evolution_round": "round-1"},
+        parent={"snapshot_id": "parent"},
+    )
     summary = core.records.cached_summary(run.directory)
     tree = summary["evolution_tree"]
     assert tree["selected_version"] == "parent"
@@ -2086,26 +2157,19 @@ def test_round_progress_separates_branches_from_loop_budget(lab, flow):
     _, core, root = lab
     run = RecordBuilder(root / "run")
     parallel = flow != "serial"
-    config = dict(orchestrator=dict(use=flow, config=dict(num_agents=4, parents_per_round=4)),
-                  loop=dict(max_attempts=10))
+    config = dict(
+        orchestrator=dict(use=flow, config=dict(num_agents=4, parents_per_round=4)), loop=dict(max_attempts=10)
+    )
     run.runtime("recipe:identity", dict(config=config))
     for index in range(5):
         if flow == "artifact_group":
-            run.runtime(
-                f"attempt-{index}-group:plan", dict(round=index, orders=[["a", "b", "c", "d"]])
-            )
+            run.runtime(f"attempt-{index}-group:plan", dict(round=index, orders=[["a", "b", "c", "d"]]))
         if flow == "tree_exploration":
             control = f"attempt-{index}-selection"
             run.fact("attempt_started", attempt_id=control, metadata=dict(control=True))
             run.fact("stage_result", attempt_id=control, stage="select", status="completed")
         for slot in range(4 if parallel else 1):
-            suffix = (
-                f"-agent-player_{slot}"
-                if flow == "artifact_group"
-                else f"-branch-{slot}"
-                if parallel
-                else ""
-            )
+            suffix = f"-agent-player_{slot}" if flow == "artifact_group" else f"-branch-{slot}" if parallel else ""
             attempt = f"attempt-{index}{suffix}"
             run.fact("attempt_started", attempt_id=attempt)
             if index < 4:
@@ -2126,8 +2190,9 @@ def test_round_progress_separates_branches_from_loop_budget(lab, flow):
     assert progress["current_round"] == 5
     assert progress["completed_rounds"] == 4
     current = progress["rounds"][-1]
-    assert current["implementation"] == dict(completed=0, running=4 if parallel else 1,
-        failed=0, waiting=0, total=4 if parallel else 1)
+    assert current["implementation"] == dict(
+        completed=0, running=4 if parallel else 1, failed=0, waiting=0, total=4 if parallel else 1
+    )
     assert current["stages"]["optimize"]["completed"] == 0
     assert progress["rounds"][0]["implementation"]["completed"] == (4 if parallel else 1)
     phase = core._phase(root, run.directory, "running", archive, None)
@@ -2139,10 +2204,17 @@ def test_round_progress_separates_branches_from_loop_budget(lab, flow):
 def test_overview_scores_follow_retained_snapshot_not_last_parallel_result(lab, monkeypatch, flow):
     _, core, root = lab
     run = RecordBuilder(root / "local_runs/one/run")
+
     def evaluate(identity, snapshot, score, **metadata):
-        run.fact("evaluation_recorded", evaluation_id=identity, purpose="val",
-            snapshot=dict(snapshot_id=snapshot), metrics=dict(score=score),
-            metadata=dict(complete=True, **metadata))
+        run.fact(
+            "evaluation_recorded",
+            evaluation_id=identity,
+            purpose="val",
+            snapshot=dict(snapshot_id=snapshot),
+            metrics=dict(score=score),
+            metadata=dict(complete=True, **metadata),
+        )
+
     run.fact("snapshot_recorded", snapshot=dict(snapshot_id="root"))
     evaluate("baseline", "root", 40)
     attempt = (
@@ -2154,6 +2226,7 @@ def test_overview_scores_follow_retained_snapshot_not_last_parallel_result(lab, 
     )
     run.fact("attempt_started", attempt_id=attempt)
     evaluate(attempt + ":candidate-val", "kept", 60)
+
     def select(snapshot, index):
         if flow == "artifact_group":
             run.runtime(f"attempt-{index}-group:finished", dict(snapshot_id=snapshot))
@@ -2161,6 +2234,7 @@ def test_overview_scores_follow_retained_snapshot_not_last_parallel_result(lab, 
             run.runtime(f"evolution-round:round-{index}:commit", dict(selected=snapshot))
         else:
             run.fact("version_promoted", snapshot=dict(snapshot_id=snapshot))
+
     select("kept", 0)
     evaluate("rejected:candidate-val", "rejected", 99)
     evaluate("kept:showcase", "kept", 999)
@@ -2178,9 +2252,7 @@ def test_overview_scores_follow_retained_snapshot_not_last_parallel_result(lab, 
         ],
     )
     monkeypatch.setattr(core, "_overview_config", lambda *a: dict(primary_metric="score"))
-    monkeypatch.setattr(
-        core, "_read_archive", lambda *a: pytest.fail("Overview must not load full detail")
-    )
+    monkeypatch.setattr(core, "_read_archive", lambda *a: pytest.fail("Overview must not load full detail"))
     row = core._build_overview(root, 5)["board"][0]
     assert row["score"] == 60 and row["val"] == dict(score=60)
     assert row["selected_version"] == "kept" and not row["score_pending"]
@@ -2196,8 +2268,7 @@ def test_round_progress_preserves_explicit_one_based_rounds(lab):
     run = RecordBuilder(root / "rounds")
     run.runtime("recipe:identity", dict(config=dict(orchestrator=dict(use="rrsi"))))
     for index in range(6):
-        run.fact("attempt_started", attempt_id=f"attempt-{index}",
-                 metadata=dict(round=index // 3 + 1))
+        run.fact("attempt_started", attempt_id=f"attempt-{index}", metadata=dict(round=index // 3 + 1))
         if index < 3:
             run.fact("attempt_finished", attempt_id=f"attempt-{index}", status="completed")
     archive = core.records.summary(run.directory, lightweight=True)
@@ -2215,7 +2286,8 @@ def test_display_summary_preserves_unknown_and_observed_zero(lab):
     assert summarize(dict(known_tokens=0, known_token_records=1, complete=False))["tokens"] == 0
     assert summarize(dict(known_tokens=0, complete=True))["tokens"] == 0
     assert summarize(dict(reported_tokens=125, reported_complete=False)) == dict(
-        tokens=125, complete=False, source="reported")
+        tokens=125, complete=False, source="reported"
+    )
 
 
 def test_detail_api_scores_follow_retained_snapshot(lab):
@@ -2223,12 +2295,18 @@ def test_detail_api_scores_follow_retained_snapshot(lab):
     run = RecordBuilder(root / "local_runs/selected/run")
     run.fact("snapshot_recorded", snapshot=dict(snapshot_id="initial"))
     for snapshot, purpose, score, coverage in [
-        ("kept", "val", 42, 1), ("rejected", "val", 999, 1),
+        ("kept", "val", 42, 1),
+        ("rejected", "val", 999, 1),
         ("kept", "test", 88, 0.5),
     ]:
-        run.fact("evaluation_recorded", evaluation_id=f"{snapshot}:{purpose}", purpose=purpose,
-                 snapshot=dict(snapshot_id=snapshot), metrics=dict(score=score),
-                 metadata=dict(complete=True, coverage=coverage))
+        run.fact(
+            "evaluation_recorded",
+            evaluation_id=f"{snapshot}:{purpose}",
+            purpose=purpose,
+            snapshot=dict(snapshot_id=snapshot),
+            metrics=dict(score=score),
+            metadata=dict(complete=True, coverage=coverage),
+        )
     run.fact("version_promoted", snapshot=dict(snapshot_id="kept"))
     detail = core.describe_run(root, "selected")
     assert detail["selected_version"] == "kept"
@@ -2245,9 +2323,14 @@ def test_detail_without_retention_does_not_filter_by_tree_root(lab):
     _, core, root = lab
     run = RecordBuilder(root / "local_runs/unselected/run")
     run.fact("snapshot_recorded", snapshot=dict(snapshot_id="initial"))
-    run.fact("evaluation_recorded", evaluation_id="candidate:val", purpose="val",
-             snapshot=dict(snapshot_id="candidate"), metrics=dict(score=42),
-             metadata=dict(complete=True, coverage=1))
+    run.fact(
+        "evaluation_recorded",
+        evaluation_id="candidate:val",
+        purpose="val",
+        snapshot=dict(snapshot_id="candidate"),
+        metrics=dict(score=42),
+        metadata=dict(complete=True, coverage=1),
+    )
     detail = core.describe_run(root, "unselected")
     assert detail["selected_version"] is None
     assert detail["metrics"]["val"] == dict(score=42)

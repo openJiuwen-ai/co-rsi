@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """RRSI score floor, cost growth and within-band admission."""
 
@@ -26,9 +25,7 @@ class RRSIGate(GateOperator):
 
     def __init__(self, max_cost=None, min_retention=None, success_threshold=None):
         self.config = self.normalize_config(
-            dict(
-                max_cost=max_cost, min_retention=min_retention, success_threshold=success_threshold
-            ),
+            dict(max_cost=max_cost, min_retention=min_retention, success_threshold=success_threshold),
             base_dir=None,
         )
 
@@ -40,12 +37,8 @@ class RRSIGate(GateOperator):
         ):
             raise ValueError("RRSI requires comparable, bound parent/candidate reports")
         config = state["config"]
-        parent = measurement(
-            parent_val, config, ctx.config["primary_metric"], ctx.config["direction"]
-        )
-        candidate = measurement(
-            candidate_val, config, ctx.config["primary_metric"], ctx.config["direction"]
-        )
+        parent = measurement(parent_val, config, ctx.config["primary_metric"], ctx.config["direction"])
+        candidate = measurement(candidate_val, config, ctx.config["primary_metric"], ctx.config["direction"])
         screen = object_json(ctx.config["filter_metadata"])
         if (
             screen.get("schema") != "corsi.rrsi.screen.v1"
@@ -56,9 +49,7 @@ class RRSIGate(GateOperator):
         components = set(screen["components"])
         if not components <= config["components"].keys():
             raise ValueError("Unverified RRSI component")
-        novelty = len(
-            (components & set(config["structural_components"])) - set(state["winning_components"])
-        )
+        novelty = len((components & set(config["structural_components"])) - set(state["winning_components"]))
         result = judge(
             candidate,
             parent,
@@ -70,12 +61,8 @@ class RRSIGate(GateOperator):
         domain_ok = self.config["max_cost"] is None or candidate["cost"] <= self.config["max_cost"]
         if self.config["min_retention"] is not None:
             sign = 1 if ctx.config["direction"] == "maximize" else -1
-            previous = solved(
-                parent_val, ctx.config["primary_metric"], self.config["success_threshold"], sign
-            )
-            current = solved(
-                candidate_val, ctx.config["primary_metric"], self.config["success_threshold"], sign
-            )
+            previous = solved(parent_val, ctx.config["primary_metric"], self.config["success_threshold"], sign)
+            current = solved(candidate_val, ctx.config["primary_metric"], self.config["success_threshold"], sign)
             retention = len(previous & current) / len(previous) if previous else 1.0
             domain_ok = domain_ok and retention >= self.config["min_retention"]
             result["retention"] = retention

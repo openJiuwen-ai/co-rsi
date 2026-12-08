@@ -55,11 +55,7 @@ def load_environment(directory):
     if not path.is_file():
         raise ValueError("Codex source environment is missing; run explicit agent setup")
     value = json.loads(path.read_bytes())
-    if (
-        value["release"] != release_identity()
-        or value["toolchain"] != TOOLCHAIN
-        or value["profile"] != PROFILE
-    ):
+    if value["release"] != release_identity() or value["toolchain"] != TOOLCHAIN or value["profile"] != PROFILE:
         raise ValueError("Codex source environment release or toolchain identity changed")
     required_dirs = ("upstream", "cargo", "base-target", "artifacts")
     if not all((directory / name).is_dir() for name in required_dirs):
@@ -81,9 +77,7 @@ def _verify_source(source, expected):
 def release_lock(source, release):
     """Resolve the release tag's workspace versions without repinning dependencies."""
     workspace = source / "codex-rs"
-    version = load_toml((
-        workspace / "Cargo.toml"
-    ).read_text())["workspace"]["package"]["version"]
+    version = load_toml((workspace / "Cargo.toml").read_text())["workspace"]["package"]["version"]
     if version != release["version"]:
         raise ValueError("Codex release workspace version differs from the pinned tag")
     names = set()
@@ -94,37 +88,72 @@ def release_lock(source, release):
     raw = (workspace / "Cargo.lock").read_text()
     blocks = raw.split("[[package]]")
     for index, block in enumerate(blocks[1:], start=1):
-        package, = load_toml("[[package]]" + block)["package"]
+        (package,) = load_toml("[[package]]" + block)["package"]
         if "source" not in package and package["name"] in names and package["version"] == "0.0.0":
             blocks[index] = block.replace('version = "0.0.0"', f'version = "{version}"', 1)
     return "[[package]]".join(blocks).encode()
 
 
 async def _container(
-    image, platform, source, cargo, target, *, online, timeout, cancelled, lockfile=None,
+    image,
+    platform,
+    source,
+    cargo,
+    target,
+    *,
+    online,
+    timeout,
+    cancelled,
+    lockfile=None,
 ):
     if timeout <= 0:
         raise TimeoutError("Codex source build deadline expired before launch")
     docker = _docker()
     name = "corsi-codex-build-" + uuid.uuid4().hex
     argv = [
-        docker, "run", "--rm", "--pull=never", "--name", name, "--platform", platform,
-        "--cpus", "4", "--memory", "8g", "--cap-drop=ALL",
-        "--security-opt=no-new-privileges", "--pids-limit=512",
-        "--user", f"{os.getuid()}:{os.getgid()}",
-        "--env", "HOME=/tmp", "--env", "CARGO_HOME=/cargo",
-        "--env", "CARGO_TARGET_DIR=/target", "--env", "CARGO_NET_GIT_FETCH_WITH_CLI=true",
-        "--env", "CARGO_HTTP_TIMEOUT=120",
-        "--mount", f"type=bind,src={source},dst=/work,readonly",
-        "--mount", f"type=bind,src={cargo},dst=/cargo",
-        "--mount", f"type=bind,src={target},dst=/target",
-        "--workdir", "/work/codex-rs",
+        docker,
+        "run",
+        "--rm",
+        "--pull=never",
+        "--name",
+        name,
+        "--platform",
+        platform,
+        "--cpus",
+        "4",
+        "--memory",
+        "8g",
+        "--cap-drop=ALL",
+        "--security-opt=no-new-privileges",
+        "--pids-limit=512",
+        "--user",
+        f"{os.getuid()}:{os.getgid()}",
+        "--env",
+        "HOME=/tmp",
+        "--env",
+        "CARGO_HOME=/cargo",
+        "--env",
+        "CARGO_TARGET_DIR=/target",
+        "--env",
+        "CARGO_NET_GIT_FETCH_WITH_CLI=true",
+        "--env",
+        "CARGO_HTTP_TIMEOUT=120",
+        "--mount",
+        f"type=bind,src={source},dst=/work,readonly",
+        "--mount",
+        f"type=bind,src={cargo},dst=/cargo",
+        "--mount",
+        f"type=bind,src={target},dst=/target",
+        "--workdir",
+        "/work/codex-rs",
     ]
     if lockfile is not None:
         argv += ["--mount", f"type=bind,src={lockfile},dst=/work/codex-rs/Cargo.lock,readonly"]
     argv += [
-        "--env", "RUSTY_V8_ARCHIVE=/cargo/corsi-v8/archive.a.gz",
-        "--env", "RUSTY_V8_SRC_BINDING_PATH=/cargo/corsi-v8/binding.rs",
+        "--env",
+        "RUSTY_V8_ARCHIVE=/cargo/corsi-v8/archive.a.gz",
+        "--env",
+        "RUSTY_V8_SRC_BINDING_PATH=/cargo/corsi-v8/binding.rs",
     ]
     proxy = os.environ.get("CORSI_CODEX_BUILD_PROXY", "") if online else ""
     if proxy:
@@ -139,17 +168,37 @@ async def _container(
         argv += ["--env", f"{key}={value}", "--env", f"{key.lower()}={value}"]
     if not online:
         argv += ["--network", "none"]
-    argv += [image, "timeout", "--kill-after=10", str(max(1, int(timeout))),
-             "cargo", "+" + TOOLCHAIN, "build", "--locked", "--profile", PROFILE,
-             "--jobs", "4", "--bin", "codex"]
+    argv += [
+        image,
+        "timeout",
+        "--kill-after=10",
+        str(max(1, int(timeout))),
+        "cargo",
+        "+" + TOOLCHAIN,
+        "build",
+        "--locked",
+        "--profile",
+        PROFILE,
+        "--jobs",
+        "4",
+        "--bin",
+        "codex",
+    ]
     if not online:
         argv += ["--offline"]
     started = time.monotonic()
     initial_free = minimum_free = shutil.disk_usage(target).free
     process = ProcessRun()
-    job = asyncio.create_task(process.execute(
-        argv, b"", cwd=target, env=os.environ.copy(), timeout=timeout, output_limit=1024 * 1024,
-    ))
+    job = asyncio.create_task(
+        process.execute(
+            argv,
+            b"",
+            cwd=target,
+            env=os.environ.copy(),
+            timeout=timeout,
+            output_limit=1024 * 1024,
+        )
+    )
     try:
         while not job.done():
             if cancelled():
@@ -160,9 +209,7 @@ async def _container(
         stdout, stderr = await job
         (target / "corsi-build.log").write_bytes(stdout + stderr)
         if process.process.returncode or process.cleanup_error:
-            raise RuntimeError(
-                "Codex source build failed: " + stderr.decode(errors="replace")[-4000:]
-            )
+            raise RuntimeError("Codex source build failed: " + stderr.decode(errors="replace")[-4000:])
         return dict(
             elapsed_seconds=round(time.monotonic() - started, 3),
             observed_peak_disk_delta_bytes=initial_free - minimum_free,
@@ -183,16 +230,13 @@ async def _container(
             await cleanup.wait()
             raise ExecutionUncertain(f"Codex build container cleanup timed out: {name}") from exc
         if cleanup.returncode and b"No such container" not in error:
-            raise ExecutionUncertain(f"Codex build container cleanup"
-            f" could not be confirmed: {name}")
+            raise ExecutionUncertain(f"Codex build container cleanup could not be confirmed: {name}")
 
 
 def _stage_v8(source, cargo, architecture, cached=None):
     """Use the upstream release's verified V8 archive and bindings, also offline."""
     (index,) = (source / "third_party" / "v8").glob("rusty_v8_*_release_manifests.sha256")
-    version = index.name.removeprefix("rusty_v8_").removesuffix(
-        "_release_manifests.sha256"
-    ).replace("_", ".")
+    version = index.name.removeprefix("rusty_v8_").removesuffix("_release_manifests.sha256").replace("_", ".")
     locks = index.with_name(f"rusty_v8_{version.replace('.', '_')}.sha256")
     checksums = {}
     for line in locks.read_text().splitlines():
@@ -257,8 +301,7 @@ def setup_environment(directory, *, source_cache=None, offline=False, cancelled=
     try:
         image = json.loads(_command(docker, "image", "inspect", BUILDER))[0]
     except subprocess.CalledProcessError as exc:
-        raise ValueError("Build the dedicated Codex source"
-        " builder image before agent setup") from exc
+        raise ValueError("Build the dedicated Codex source builder image before agent setup") from exc
     if image["Os"] + "/" + image["Architecture"] != platform:
         raise ValueError("Local Codex builder platform differs from Docker's native platform")
     image = image["Id"]
@@ -274,9 +317,9 @@ def setup_environment(directory, *, source_cache=None, offline=False, cancelled=
         source.mkdir()
         _command("git", "init", "-q", str(source))
         run_supervised(
-            ["git", "-C", source, "fetch", "--depth", "1", release["repository"],
-             f"refs/tags/{release['tag']}"],
-            timeout=300, cancelled=cancelled,
+            ["git", "-C", source, "fetch", "--depth", "1", release["repository"], f"refs/tags/{release['tag']}"],
+            timeout=300,
+            cancelled=cancelled,
         )
         _command("git", "-C", str(source), "checkout", "--detach", "FETCH_HEAD")
     else:
@@ -289,14 +332,20 @@ def setup_environment(directory, *, source_cache=None, offline=False, cancelled=
     (directory / "base-target").mkdir(exist_ok=True)
     (directory / "artifacts").mkdir(exist_ok=True)
     _stage_v8(
-        source, directory / "cargo", architecture,
+        source,
+        directory / "cargo",
+        architecture,
         cached=source_cache / "cargo" / "corsi-v8" if source_cache is not None else None,
     )
     lockfile = directory / "release-Cargo.lock"
     lock_content = release_lock(source, release)
     inputs = dict(
-        release=release, toolchain=TOOLCHAIN, platform=platform, builder_image=image,
-        profile=PROFILE, lock_sha256=hashlib.sha256(lock_content).hexdigest(),
+        release=release,
+        toolchain=TOOLCHAIN,
+        platform=platform,
+        builder_image=image,
+        profile=PROFILE,
+        lock_sha256=hashlib.sha256(lock_content).hexdigest(),
     )
     saved = directory / "build-inputs.json"
     with (directory / "artifacts" / "build.lock").open("a") as lock:
@@ -311,10 +360,19 @@ def setup_environment(directory, *, source_cache=None, offline=False, cancelled=
         saved.write_text(json.dumps(inputs))
         lockfile.write_bytes(lock_content)
         try:
-            metrics = asyncio.run(_container(
-                image, platform, source, directory / "cargo", directory / "base-target",
-                online=True, timeout=3600, cancelled=cancelled, lockfile=lockfile,
-            ))
+            metrics = asyncio.run(
+                _container(
+                    image,
+                    platform,
+                    source,
+                    directory / "cargo",
+                    directory / "base-target",
+                    online=True,
+                    timeout=3600,
+                    cancelled=cancelled,
+                    lockfile=lockfile,
+                )
+            )
         except asyncio.CancelledError as exc:
             raise InterruptedError("Codex source preparation cancelled") from exc
         except ExecutionUncertain as error:
@@ -359,13 +417,23 @@ async def _copy_workspace(directory, stage, deadline, *, fresh_target=False):
         (stage / "target").mkdir()
     else:
         pairs += (("base-target", "target"),)
-    copy = asyncio.create_task(process.execute(
-        [sys.executable, "-I", "-c", _COPY_WORKSPACE, "project" if fresh_target else "legacy",
-         *(str(path) for origin, destination in pairs
-           for path in (directory / origin, stage / destination))],
-        b"", cwd=stage, env=os.environ.copy(), timeout=deadline - time.monotonic(),
-        output_limit=65536,
-    ))
+    copy = asyncio.create_task(
+        process.execute(
+            [
+                sys.executable,
+                "-I",
+                "-c",
+                _COPY_WORKSPACE,
+                "project" if fresh_target else "legacy",
+                *(str(path) for origin, destination in pairs for path in (directory / origin, stage / destination)),
+            ],
+            b"",
+            cwd=stage,
+            env=os.environ.copy(),
+            timeout=deadline - time.monotonic(),
+            output_limit=65536,
+        )
+    )
     try:
         while not copy.done():
             _disk(stage)
@@ -379,8 +447,7 @@ async def _copy_workspace(directory, stage, deadline, *, fresh_target=False):
             except asyncio.CancelledError:
                 pass
     if process.process.returncode:
-        raise RuntimeError("Could not stage Codex"
-        " build workspace: " + error.decode(errors="replace"))
+        raise RuntimeError("Could not stage Codex build workspace: " + error.decode(errors="replace"))
 
 
 def _published_artifact(receipt, binary, key):
@@ -397,8 +464,7 @@ def _published_artifact(receipt, binary, key):
     return recorded
 
 
-async def candidate_artifact(directory, identity, files, content=None, *, timeout, complete=False,
-    project=False):
+async def candidate_artifact(directory, identity, files, content=None, *, timeout, complete=False, project=False):
     from corsi.agents.codex.source import SESSION_DIR, is_session_source
 
     if project:
@@ -428,10 +494,12 @@ async def candidate_artifact(directory, identity, files, content=None, *, timeou
     lock_digest = identity.get("lock_sha256")
     if lock_digest is not None and binary_sha256(lockfile) != lock_digest:
         raise ValueError("Frozen Codex release lockfile identity changed")
-    key = hashlib.sha256(json.dumps(
-        build_inputs,
-        sort_keys=True,
-    ).encode()).hexdigest()
+    key = hashlib.sha256(
+        json.dumps(
+            build_inputs,
+            sort_keys=True,
+        ).encode()
+    ).hexdigest()
     root = directory / "artifacts"
     receipt = root / (key + ".json")
     binary = root / (key + ".codex")
@@ -497,15 +565,20 @@ async def candidate_artifact(directory, identity, files, content=None, *, timeou
                     for path, data in files.items():
                         destination = source / path
                         if destination.resolve() != destination:
-                            raise ValueError("Codex source artifact cannot"
-                            " overlay a symbolic link: " + path)
+                            raise ValueError("Codex source artifact cannot overlay a symbolic link: " + path)
                         destination.parent.mkdir(parents=True, exist_ok=True)
                         destination.write_bytes(data)
                 _disk(directory)
                 build_metrics = await _container(
-                    identity["builder_image"], identity["platform"], source, cargo, target,
-                    online=False, timeout=deadline - time.monotonic(),
-                    cancelled=lambda: False, lockfile=build_lock,
+                    identity["builder_image"],
+                    identity["platform"],
+                    source,
+                    cargo,
+                    target,
+                    online=False,
+                    timeout=deadline - time.monotonic(),
+                    cancelled=lambda: False,
+                    lockfile=build_lock,
                 )
             else:
                 target = directory / "base-target"
@@ -514,10 +587,10 @@ async def candidate_artifact(directory, identity, files, content=None, *, timeou
             if not changed and digest != identity["baseline_binary_sha256"]:
                 raise ValueError("Prepared Codex baseline binary identity changed")
             metrics = dict(
-                build=build_metrics, artifact_bytes=result.stat().st_size,
+                build=build_metrics,
+                artifact_bytes=result.stat().st_size,
                 preparation_seconds=round(time.monotonic() - started, 3),
-                observed_workspace_disk_delta_bytes=initial_free
-                - shutil.disk_usage(directory).free,
+                observed_workspace_disk_delta_bytes=initial_free - shutil.disk_usage(directory).free,
             )
             (stage / "metrics.json").write_text(json.dumps(metrics))
             ready = stage / "codex"

@@ -16,9 +16,7 @@ def construct(spec):
         cls = getattr(cls, part)
     if "prepared" in spec:
         prepared = decode(spec["prepared"])
-        return create_instance(
-            cls, prepared, ScoringContext(prepared, spec.get("config", {}), **spec["runtime"])
-        )
+        return create_instance(cls, prepared, ScoringContext(prepared, spec.get("config", {}), **spec["runtime"]))
     if "runtime" in spec:
         instance = cls.from_runtime(spec.get("config", {}), spec["runtime"])
     else:
@@ -41,6 +39,7 @@ def plan_dispatch(kernel, requests):
 
     from corsi.kernel.batching import _policy
     from corsi.kernel.execution.supervisor import encode
+
     cls = importlib.import_module(kernel.benchmark["module"])
     for part in kernel.benchmark["name"].split("."):
         cls = getattr(cls, part)
@@ -48,25 +47,16 @@ def plan_dispatch(kernel, requests):
     if enabled is None or not enabled(kernel.benchmark.get("config", {})):
         return None
     identity = encode(requests)
-    key = (
-        "evaluation-dispatch:"
-        + hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
-    )
+    key = "evaluation-dispatch:" + hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
 
     def validate(value):
-        error = (
-            "Benchmark dispatch requires one JSON assignment "
-            "with nonnegative wave/phase per evaluation"
-        )
+        error = "Benchmark dispatch requires one JSON assignment with nonnegative wave/phase per evaluation"
         if not isinstance(value, list) or len(value) != len(requests):
             raise ValueError(error)
         for assignment in value:
             if not isinstance(assignment, dict):
                 raise ValueError(error)
-            if any(
-                type(assignment.get(key)) is not int or assignment[key] < 0
-                for key in ("wave", "phase")
-            ):
+            if any(type(assignment.get(key)) is not int or assignment[key] < 0 for key in ("wave", "phase")):
                 raise ValueError(error)
 
     return _policy(kernel, key, kernel.benchmark, "plan_evaluations", [requests], validate)
@@ -74,7 +64,9 @@ def plan_dispatch(kernel, requests):
 
 def recipe_bindings(config, prepared, directory, run_id, root_id):
     public = dict(
-        directory=str(directory), run_id=run_id, root_id=root_id,
+        directory=str(directory),
+        run_id=run_id,
+        root_id=root_id,
         public_artifacts=prepared["public_artifacts"],
         conditions=prepared["conditions"]["execution"],
     )
@@ -129,11 +121,7 @@ class ManagedEvaluation:
                 from corsi.substrate.sandbox.audit import aggregate_usage
 
                 # Failed business execution does not erase a completed model bill.
-                component = (
-                    self.benchmark
-                    if (self.last_execution or {}).get("method") == "grade"
-                    else self.target
-                )
+                component = self.benchmark if (self.last_execution or {}).get("method") == "grade" else self.target
                 facts["token_usage"] = aggregate_usage(
                     result["sandbox_audits"],
                     provider=getattr(component, "usage_provider", ""),
@@ -179,28 +167,47 @@ class ManagedEvaluation:
                 deadline=deadline,
                 kwargs=dict(
                     timeout=timeout,
-                    **(
-                        {"previous_failures": previous_failures}
-                        if previous_failures is not None
-                        else {}
-                    ),
+                    **({"previous_failures": previous_failures} if previous_failures is not None else {}),
                 ),
                 cancelled=self.cancelled,
             )
         )
 
-
-    def iterate(self, stage, task, output, snapshot_id, timeout, execution_id, *,
-                deadline=None, previous_failures=None, cancelled=lambda: False):
+    def iterate(
+        self,
+        stage,
+        task,
+        output,
+        snapshot_id,
+        timeout,
+        execution_id,
+        *,
+        deadline=None,
+        previous_failures=None,
+        cancelled=lambda: False,
+    ):
         """Yield execution to the single-writer coordinator, without worker threads."""
         from corsi.kernel.scheduling import ExecutionRequest
-        args = [snapshot_id, task] if stage == 'execute' else [task, output]
-        spec = self.target_spec if stage == 'execute' else self.benchmark_spec
-        result = yield ExecutionRequest((execution_id, spec,
-            ('execute_with_recovery' if previous_failures is not None else 'execute')
-                if stage == 'execute' else 'grade', args),
-            dict(timeout=timeout, deadline=deadline,
-                 kwargs=dict(timeout=timeout, **({'previous_failures': previous_failures}
-                             if previous_failures is not None else {})),
-                 cancelled=lambda: self.cancelled() or cancelled()))
+
+        args = [snapshot_id, task] if stage == "execute" else [task, output]
+        spec = self.target_spec if stage == "execute" else self.benchmark_spec
+        result = yield ExecutionRequest(
+            (
+                execution_id,
+                spec,
+                ("execute_with_recovery" if previous_failures is not None else "execute")
+                if stage == "execute"
+                else "grade",
+                args,
+            ),
+            dict(
+                timeout=timeout,
+                deadline=deadline,
+                kwargs=dict(
+                    timeout=timeout,
+                    **({"previous_failures": previous_failures} if previous_failures is not None else {}),
+                ),
+                cancelled=lambda: self.cancelled() or cancelled(),
+            ),
+        )
         return self._value(result)

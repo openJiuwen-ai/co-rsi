@@ -1,12 +1,11 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 import json
 
 import pytest
 
 from corsi.contracts.models import OperatorContext, TrainTask
-from library.algorithms.gepa.operators.rollout.gepa_minibatch_sampler import GEPAMinibatchSampler
 from library.algorithms.gepa.config import budget, normalize_population
+from library.algorithms.gepa.operators.rollout.gepa_minibatch_sampler import GEPAMinibatchSampler
 
 pytestmark = pytest.mark.unit
 

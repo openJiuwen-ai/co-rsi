@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Candidate project bundles crossing the adapter boundary as archive artifacts."""
 

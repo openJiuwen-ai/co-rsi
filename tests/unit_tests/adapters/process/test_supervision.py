@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Real OS process-tree tests with synthetic child programs, no Agent/API claims."""
 
@@ -114,9 +113,7 @@ class ProcessTests(unittest.IsolatedAsyncioTestCase):
                 task = asyncio.create_task(
                     run.execute(
                         [sys.executable, str(FIXTURE)],
-                        json.dumps(
-                            {"mode": "hang_tree", "pid_file": str(Path(directory) / "unused.json")}
-                        ).encode(),
+                        json.dumps({"mode": "hang_tree", "pid_file": str(Path(directory) / "unused.json")}).encode(),
                         cwd=directory,
                         env=os.environ.copy(),
                         timeout=5,
@@ -141,9 +138,7 @@ class ProcessTests(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaisesRegex(RuntimeError, "assignment failure"):
                     await run.execute(
                         [sys.executable, str(FIXTURE)],
-                        json.dumps(
-                            {"mode": "hang_tree", "pid_file": str(Path(directory) / "unused.json")}
-                        ).encode(),
+                        json.dumps({"mode": "hang_tree", "pid_file": str(Path(directory) / "unused.json")}).encode(),
                         cwd=directory,
                         env=os.environ.copy(),
                         timeout=5,

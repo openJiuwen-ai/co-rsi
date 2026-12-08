@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Strict JSON loading and atomic publication."""
 
@@ -37,8 +36,12 @@ def write_json_atomic(path, value):
     temporary = None
     try:
         with tempfile.NamedTemporaryFile(
-            mode="w", encoding="utf-8", prefix="." + path.name + ".",
-            suffix=".tmp", dir=path.parent, delete=False,
+            mode="w",
+            encoding="utf-8",
+            prefix="." + path.name + ".",
+            suffix=".tmp",
+            dir=path.parent,
+            delete=False,
         ) as stream:
             temporary = Path(stream.name)
             stream.write(payload)

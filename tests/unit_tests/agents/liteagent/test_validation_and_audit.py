@@ -36,7 +36,6 @@ class ValidationTests(unittest.TestCase):
                 asyncio.run(agent.run("no request"))
             process.assert_not_called()
 
-
     def test_terminal_rejects_malformed_protocol_fields(self):
         from corsi.agents.liteagent.runtime.process import _terminal
 
@@ -48,9 +47,7 @@ class ValidationTests(unittest.TestCase):
             "usage": [],
         }
         for field, value in (("messages", "invalid"), ("turns", True), ("stop_reason", None)):
-            with self.subTest(field=field), self.assertRaisesRegex(
-                ValueError, "Invalid LiteAgent result protocol"
-            ):
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, "Invalid LiteAgent result protocol"):
                 _terminal({**terminal, field: value})
 
 
@@ -66,9 +63,9 @@ class AuditTests(unittest.IsolatedAsyncioTestCase):
             source = self.source(root)
             working = root / "task"
             working.mkdir()
-            output, steps, usage, error = await create_target(
-                {"api_key": "audit-key"}, timeout=5
-            ).arun_task(source, "audit", working)
+            output, steps, usage, error = await create_target({"api_key": "audit-key"}, timeout=5).arun_task(
+                source, "audit", working
+            )
             self.assertEqual((usage.llm_calls, usage.total_tokens), (0, 0))
             self.assertTrue(usage.usage_unknown)
             self.assertIn("TimeoutError", error)
@@ -106,9 +103,7 @@ class AuditTests(unittest.IsolatedAsyncioTestCase):
             source = self.source(root)
             work = root / "work"
             work.mkdir()
-            task = asyncio.create_task(
-                create_target({}, timeout=10).arun_task(source, "audit", work)
-            )
+            task = asyncio.create_task(create_target({}, timeout=10).arun_task(source, "audit", work))
             for _ in range(300):
                 if (work / "ready").exists():
                     break
@@ -175,9 +170,7 @@ class EditorScopeTests(unittest.IsolatedAsyncioTestCase):
             root = Path(temporary)
             for name in ("editable.txt", "readonly.txt"):
                 (root / name).write_text("original", encoding="utf-8")
-            bundle = WorkspaceBundle(
-                root=root, system_prompt=""
-            )
+            bundle = WorkspaceBundle(root=root, system_prompt="")
             attach(bundle, root, editable_paths=["editable.txt"])
             self.assertNotIn("delete_file", bundle.tools)
             self.assertNotIn("delete_file", bundle.system_prompt)

@@ -17,9 +17,9 @@ import pytest
 from corsi.agents.liteagent import materialize_benchmark
 from corsi.agents.liteagent.runner import LiteAgentAdapter
 from corsi.substrate.sandbox.docker_api import DockerAPI
-from tests.system_tests.substrate.sandbox.broker_experiment import experiment_broker_scene as experiment_broker_fixture
-from tests.support.liteagent_http import provider
 from tests.support.container_resources import address, assert_clean
+from tests.support.liteagent_http import provider
+from tests.system_tests.substrate.sandbox.broker_experiment import experiment_broker_scene as experiment_broker_fixture
 
 __all__ = ["experiment_broker_fixture"]
 
@@ -120,13 +120,11 @@ def test_native_shell_isolated_from_parent_and_metered(tmp_path, profile):
     source = materialize_benchmark(tmp_path / "source", profile=profile)
     if profile == "benchmark-evolution":
         (source / "skills/main/SKILL.md").write_text(
-            "---\nname: main\ndescription: Supplied evidence"
-            " procedure\n---\nEVOLVED_CONTAINER_SKILL\n"
+            "---\nname: main\ndescription: Supplied evidence procedure\n---\nEVOLVED_CONTAINER_SKILL\n"
         )
     private_file = shlex.quote(str(tmp_path / "private-answer"))
     command = (
-        f"test ! -e {private_file} && test ! -S /var/run/docker.sock && "
-        "test ! -e /run/secrets/model.env && printf 42"
+        f"test ! -e {private_file} && test ! -S /var/run/docker.sock && test ! -e /run/secrets/model.env && printf 42"
     )
     inspected = []
 
@@ -141,18 +139,32 @@ def test_native_shell_isolated_from_parent_and_metered(tmp_path, profile):
         if profile == "benchmark-evolution" and len(calls) == 1:
             response["choices"][0].update(
                 finish_reason="tool_calls",
-                message={"role": "assistant", "content": None, "tool_calls": [
-                    {"id": "skill", "type": "function",
-                     "function": {"name": "read_skill", "arguments": '{"skill":"main"}'}},
-                ]},
+                message={
+                    "role": "assistant",
+                    "content": None,
+                    "tool_calls": [
+                        {
+                            "id": "skill",
+                            "type": "function",
+                            "function": {"name": "read_skill", "arguments": '{"skill":"main"}'},
+                        },
+                    ],
+                },
             )
         elif profile == "benchmark-evolution" and len(calls) == 2:
             response["choices"][0].update(
                 finish_reason="tool_calls",
-                message={"role": "assistant", "content": None, "tool_calls": [
-                    {"id": "shell", "type": "function",
-                     "function": {"name": "shell", "arguments": json.dumps({"command": command})}},
-                ]},
+                message={
+                    "role": "assistant",
+                    "content": None,
+                    "tool_calls": [
+                        {
+                            "id": "shell",
+                            "type": "function",
+                            "function": {"name": "shell", "arguments": json.dumps({"command": command})},
+                        },
+                    ],
+                },
             )
 
     with provider(host="0.0.0.0", shell_command=command, transform=inspect) as (config, calls):
@@ -178,11 +190,7 @@ def test_native_shell_isolated_from_parent_and_metered(tmp_path, profile):
         )
     assert_clean()
     isolation = next(row for row in trace if row.get("type") == "task_container")
-    assert (
-        isolation["mounts"] == 0
-        and isolation["removed"] is True
-        and isolation["model_only_network"] is True
-    )
+    assert isolation["mounts"] == 0 and isolation["removed"] is True and isolation["model_only_network"] is True
     assert {tool["function"]["name"] for tool in calls[0]["tools"]} == {
         "shell",
         "list_files",
@@ -331,19 +339,28 @@ def test_delegation_uses_same_trusted_physical_budget(tmp_path, max_calls):
         if len(calls) == 1:
             response["choices"][0].update(
                 finish_reason="tool_calls",
-                message=dict(role="assistant", content=None, tool_calls=[
-                    dict(id="review-call", type="function", function=dict(
-                        name="delegate", arguments='{"name":"review","task":"Check the evidence"}'
-                    ))
-                ]),
+                message=dict(
+                    role="assistant",
+                    content=None,
+                    tool_calls=[
+                        dict(
+                            id="review-call",
+                            type="function",
+                            function=dict(name="delegate", arguments='{"name":"review","task":"Check the evidence"}'),
+                        )
+                    ],
+                ),
             )
 
     with provider(host="0.0.0.0", transform=reply) as (config, calls):
         output, trace, usage, error = LiteAgentAdapter(
             dict(address(config), model_api="chat_completions"),
-            max_turns=3, max_calls=max_calls, timeout=30,
+            max_turns=3,
+            max_calls=max_calls,
+            timeout=30,
             container_image=os.environ["CORSI_TASK_IMAGE"],
-            model_only_network=True, trusted_model_gateway=True,
+            model_only_network=True,
+            trusted_model_gateway=True,
         ).run_task(source, "Evaluate the result", tmp_path)
     assert usage.llm_calls == len(calls) == max_calls
     assert calls[1]["messages"] == [
@@ -365,8 +382,7 @@ def test_delegation_uses_same_trusted_physical_budget(tmp_path, max_calls):
     assert_owned_removed(trace)
 
 
-def test_web_fetch_reaches_only_authorized_service_without_extra_model_call(tmp_path,
-    experiment_broker_scene):
+def test_web_fetch_reaches_only_authorized_service_without_extra_model_call(tmp_path, experiment_broker_scene):
     source = materialize_benchmark(tmp_path / "source", profile="benchmark-evolution")
     agent = source / "agent.yaml"
     agent.write_text(agent.read_text().replace("tools: [shell]", "tools: [web_fetch]"))
@@ -376,11 +392,17 @@ def test_web_fetch_reaches_only_authorized_service_without_extra_model_call(tmp_
         if len(calls) == 1:
             response["choices"][0].update(
                 finish_reason="tool_calls",
-                message=dict(role="assistant", content=None, tool_calls=[dict(
-                    id="browse-call", type="function", function=dict(
-                        name="web_fetch", arguments='{"url":"https://fixture.invalid"}'
-                    )
-                )]),
+                message=dict(
+                    role="assistant",
+                    content=None,
+                    tool_calls=[
+                        dict(
+                            id="browse-call",
+                            type="function",
+                            function=dict(name="web_fetch", arguments='{"url":"https://fixture.invalid"}'),
+                        )
+                    ],
+                ),
             )
 
     with provider(host="0.0.0.0", transform=reply, document_requests=documents) as (config, calls):
@@ -388,8 +410,7 @@ def test_web_fetch_reaches_only_authorized_service_without_extra_model_call(tmp_
         policy = experiment_broker_scene.gateways[config["model_name"]]
         base = urlsplit(routed["base_url"])
         fetch_url = urlunsplit(
-            (base.scheme, base.netloc, posixpath.join(base.path, "document"), base.query,
-                base.fragment)
+            (base.scheme, base.netloc, posixpath.join(base.path, "document"), base.query, base.fragment)
         )
         policy["web"] = dict(fetch_url=fetch_url, api_key="document-fixture-key")
         runtime = source / "runtime/agent.py"
@@ -409,13 +430,17 @@ async def run(*args, **kwargs):
 """)
 
         output, trace, usage, error = LiteAgentAdapter(
-            routed, max_turns=2, max_calls=2, timeout=30,
-            container_image=os.environ["CORSI_TASK_IMAGE"], model_only_network=True,
+            routed,
+            max_turns=2,
+            max_calls=2,
+            timeout=30,
+            container_image=os.environ["CORSI_TASK_IMAGE"],
+            model_only_network=True,
         ).run_task(source, "Find evidence", tmp_path)
-    assert (output, error, usage.llm_calls, usage.total_tokens) == ("42", None, 2, 12), (trace,
-        calls, documents)
+    assert (output, error, usage.llm_calls, usage.total_tokens) == ("42", None, 2, 12), (trace, calls, documents)
     assert [call["_test_path"] for call in calls] == [
-        "/v1/chat/completions", "/v1/chat/completions",
+        "/v1/chat/completions",
+        "/v1/chat/completions",
     ]
     assert "Retrieved page evidence" in str(calls[1]["messages"])
     audit = next(row for row in trace if row["type"] == "trusted_model_gateway")

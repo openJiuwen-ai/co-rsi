@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Prioritize measured Train failures while reserving seeded exploration."""
 
@@ -46,9 +45,7 @@ class CachedFailureSampler(RolloutOperator):
                     < direction(ctx) * self.success_threshold
                 )
                 elapsed = sum(
-                    max(0, call.get("elapsed", 0))
-                    for call in item.get("calls", ())
-                    if call.get("stage") == "execute"
+                    max(0, call.get("elapsed", 0)) for call in item.get("calls", ()) if call.get("stage") == "execute"
                 )
                 old = latest.get(item["task_id"], (False, 0))
                 latest[item["task_id"]] = (old[0] or failed, max(old[1], elapsed))
@@ -62,9 +59,7 @@ class CachedFailureSampler(RolloutOperator):
 
             ranked = sorted((task for task in ids if task in evidence), key=rank)
             selected = ranked[:focused]
-            selected += rng.sample(
-                [task for task in ids if task not in selected], count - len(selected)
-            )
+            selected += rng.sample([task for task in ids if task not in selected], count - len(selected))
         else:
             selected = rng.sample(ids, count)
         batch = tuple(task for task in ids if task in selected)

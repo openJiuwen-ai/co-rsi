@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """ACE-specific native playbook reflection, leaving generic diagnosis unchanged."""
 
@@ -6,11 +5,11 @@ import json
 
 from corsi.contracts.models import DiagnosisReport
 from library.algorithms.ace.operators._shared.ace.playbook import parse_json, split
-from library.common.operators._shared.structured_prompt import invoke
 from library.algorithms.ace.operators.diagnose.ace_reflection_diagnoser import (
     ACEReflectionDiagnoser,
 )
 from library.common.operators._shared.evidence import bounded_evidence, public_task_evidence
+from library.common.operators._shared.structured_prompt import invoke
 
 PROMPT = """[ACE: reflect] Analyze the public training evidence and current playbook.
 Identify conceptual errors, wrong strategies, root causes, a correct approach and reusable lessons.
@@ -32,7 +31,8 @@ class ACEPlaybookReflector(ACEReflectionDiagnoser):
         config = json.loads(ctx.config["ace"])
         inputs = ctx.inputs["train_inputs"]
         evidence = bounded_evidence(
-            public_task_evidence(rollout["items"], inputs), config["max_evidence_chars"],
+            public_task_evidence(rollout["items"], inputs),
+            config["max_evidence_chars"],
             marker="[truncated; full public evidence retained in Archive]",
         )
         raw = invoke(ctx, "diagnosis", PROMPT, dict(playbook=book, evidence=evidence))

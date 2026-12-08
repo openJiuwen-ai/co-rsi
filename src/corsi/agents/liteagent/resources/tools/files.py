@@ -27,8 +27,7 @@ class TaskFiles:
     def checked_path(self, name, *, modify=False):
         target = resource_path(self.root, name)
         relative = target.relative_to(self.root)
-        if not relative.parts or any(os.path.normcase(p) in {".git", "__pycache__"}
-                                     for p in relative.parts):
+        if not relative.parts or any(os.path.normcase(p) in {".git", "__pycache__"} for p in relative.parts):
             raise ValueError("Reserved task path")
         if target.exists():
             info = target.stat()
@@ -108,25 +107,30 @@ TOOLS = [
         "name": "read_file",
         "description": "Read up to 1 MiB of UTF-8 text from a workspace-relative path.",
         "parameters": {
-            "type": "object", "properties": {"path": {"type": "string"}},
-            "required": ["path"], "additionalProperties": False,
+            "type": "object",
+            "properties": {"path": {"type": "string"}},
+            "required": ["path"],
+            "additionalProperties": False,
         },
     },
     {
         "name": "write_file",
         "description": "Save UTF-8 text at a workspace-relative path if edits are allowed there.",
         "parameters": {
-            "type": "object", "properties": {"path": {"type": "string"},
-                "content": {"type": "string"}},
-            "required": ["path", "content"], "additionalProperties": False,
+            "type": "object",
+            "properties": {"path": {"type": "string"}, "content": {"type": "string"}},
+            "required": ["path", "content"],
+            "additionalProperties": False,
         },
     },
     {
         "name": "delete_file",
         "description": "Remove a workspace file if its path permits edits.",
         "parameters": {
-            "type": "object", "properties": {"path": {"type": "string"}},
-            "required": ["path"], "additionalProperties": False,
+            "type": "object",
+            "properties": {"path": {"type": "string"}},
+            "required": ["path"],
+            "additionalProperties": False,
         },
     },
 ]

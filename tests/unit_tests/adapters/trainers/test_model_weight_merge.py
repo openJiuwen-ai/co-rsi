@@ -87,7 +87,13 @@ def test_safetensors_streaming_linear_and_ties_merge_and_zero_base_lora(tmp_path
         safetensors_torch.save_file({"w": torch.tensor(val, dtype=torch.float32)}, str(d / "model.safetensors"))
         (d / "config.json").write_text('{"model_type": "qwen3_5"}', encoding="utf-8")
         sha, sz = blob_store.put_directory(d)
-        return ModelRef(model_id=name, base_model="Qwen/Qwen3.5-4B", format="hf_full_safetensors", blob_sha256=sha, blob_size_bytes=sz)
+        return ModelRef(
+            model_id=name,
+            base_model="Qwen/Qwen3.5-4B",
+            format="hf_full_safetensors",
+            blob_sha256=sha,
+            blob_size_bytes=sz,
+        )
 
     f_base = _put_full("full-base", [1.0, 1.0, 1.0, 1.0])
     f_good = _put_full("full-good", [2.0, 1.0, 1.0, 1.0])
@@ -104,8 +110,6 @@ def test_safetensors_streaming_linear_and_ties_merge_and_zero_base_lora(tmp_path
     lin_slot = blob_store.resolve(lin_res.model_ref.blob_sha256, verify=True)
     lin_w = safetensors_torch.load_file(str(lin_slot / "model.safetensors"))["w"].tolist()
     assert lin_w == pytest.approx([2.0, 0.0, 1.0, 1.0], abs=1e-5)
-
-
 
 
 def test_portable_linear_merge_subtracts_degraded_direction():

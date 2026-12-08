@@ -57,9 +57,7 @@ class CannforgeAgent:
         result["dataset_root"] = _path(result["dataset_root"], base_dir, "dataset_root")
         if not isinstance(result["rsi_root"], str):
             raise ConfigurationError("rsi_root", "Expected text")
-        result["rsi_root"] = (
-            _path(result["rsi_root"], base_dir, "rsi_root") if result["rsi_root"].strip() else ""
-        )
+        result["rsi_root"] = _path(result["rsi_root"], base_dir, "rsi_root") if result["rsi_root"].strip() else ""
         if result["mode"] not in ("agent", "stub"):
             raise ConfigurationError("mode", "Expected one of: agent, stub")
         if result["mode"] == "agent" and not result["rsi_root"]:
@@ -91,9 +89,7 @@ class CannforgeAgent:
 
     def execute(self, snapshot_id, task, *, timeout):
         started = time.monotonic()
-        store = SnapshotStore(
-            self.directory, FileRules(lambda _: True, "cannbench-seed"), create=False
-        )
+        store = SnapshotStore(self.directory, FileRules(lambda _: True, "cannbench-seed"), create=False)
         snapshot = store.load(snapshot_id)
         workspace = self.directory / "target-workspaces" / uuid.uuid4().hex
         workspace.mkdir(parents=True, exist_ok=True)
@@ -113,8 +109,7 @@ class CannforgeAgent:
             "README.md": f"# {task.task_id} stub project\n\nmarker: {marker}\n",
             "build.sh": "#!/bin/sh\nexit 0\n",
             f"src/{_slug(task.task_id)}.cpp": (
-                f"// stub kernel for {task.public_input['official_name']}\n"
-                f"// brief sha256: {marker}\n"
+                f"// stub kernel for {task.public_input['official_name']}\n// brief sha256: {marker}\n"
             ),
             "note.md": "stub 目标：只验证平台流程，没有运行真实 agent，也没有真实评测。\n",
         }
@@ -244,9 +239,7 @@ class CannforgeAgent:
 
 
 def _slug(task_id):
-    return "".join(
-        character if character.isalnum() or character in "._-" else "-" for character in task_id
-    )
+    return "".join(character if character.isalnum() or character in "._-" else "-" for character in task_id)
 
 
 def _path(value, base_dir, path):
@@ -254,9 +247,7 @@ def _path(value, base_dir, path):
     candidate = Path(value)
     if not candidate.is_absolute():
         if base_dir is None:
-            raise ConfigurationError(
-                path, "Absolute path is required when the base directory is unknown"
-            )
+            raise ConfigurationError(path, "Absolute path is required when the base directory is unknown")
         candidate = Path(base_dir) / candidate
     return str(candidate.resolve())
 

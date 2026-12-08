@@ -40,9 +40,7 @@ def test_harness_template_drives_the_preview_and_run(tmp_path, monkeypatch):
     assert config["agent"]["environment"] == "/opt/corsi-backends/jiuwenswarm"
     draft = tmp_path / "expanded.yaml"
     draft.write_text(preview["content"], encoding="utf-8")
-    assert core._check_yaml_schema(tmp_path, draft, content=draft.read_text())["editable"] == [
-        "prompts/system.md"
-    ]
+    assert core._check_yaml_schema(tmp_path, draft, content=draft.read_text())["editable"] == ["prompts/system.md"]
 
     saved = core.create_experiment(tmp_path, form)
     planned = core.start_run(tmp_path, {"run_name": "try-jiuwen", "experiment": saved["path"]})
@@ -50,13 +48,16 @@ def test_harness_template_drives_the_preview_and_run(tmp_path, monkeypatch):
     prepare = next(command for command in planned["commands"] if command["step"] == "prepare")
     assert f"/opt/corsi/{saved['path']}" in prepare["argv"]
     method_form = dict(
-        base=base, name="try-jiuwen-gepa", method="gepa", max_attempts=1, training_mode="attempts", action="preview-yaml"
+        base=base,
+        name="try-jiuwen-gepa",
+        method="gepa",
+        max_attempts=1,
+        training_mode="attempts",
+        action="preview-yaml",
     )
     prompt_preview = yaml.safe_load(core.create_experiment(tmp_path, method_form)["content"])
     assert prompt_preview["agent"]["backend"] == "jiuwenswarm"
     assert prompt_preview["evolution"]["strategy"] == "gepa"
     assert prompt_preview["orchestrator"]["config"]["max_iterations"] == 1
     draft.write_text(yaml.safe_dump(prompt_preview), encoding="utf-8")
-    assert core._check_yaml_schema(tmp_path, draft, content=draft.read_text())["editable"] == [
-        "prompts/system.md"
-    ]
+    assert core._check_yaml_schema(tmp_path, draft, content=draft.read_text())["editable"] == ["prompts/system.md"]

@@ -36,9 +36,7 @@ def test_target_none_usage_retained_without_budget_stop(source):
     target.metering = source
 
     def execute(*args, **kwargs):
-        return dict(
-            output="answer", elapsed=0, status="completed", token_usage=None
-        )
+        return dict(output="answer", elapsed=0, status="completed", token_usage=None)
 
     target.execute = execute
     meter = UsageMeter("run", lambda fact: None)
@@ -101,13 +99,10 @@ def test_snapshot_harness_usage_requirement_is_independent(tmp_path, required):
     harness = object.__new__(SnapshotHarness)
     harness.requires_usage = required
     harness.config = dict(
-        backend="liteagent", provider="fixture", failure_policy="stop", max_tokens=16,
-        max_retry_tokens=16
+        backend="liteagent", provider="fixture", failure_policy="stop", max_tokens=16, max_retry_tokens=16
     )
     harness.run_id = "run"
-    adapter = SimpleNamespace(
-        run_task=lambda *args, **kwargs: ("answer", [], UsageStats(usage_unknown=True), None)
-    )
+    adapter = SimpleNamespace(run_task=lambda *args, **kwargs: ("answer", [], UsageStats(usage_unknown=True), None))
     store = SimpleNamespace(materialize=lambda snapshot: nullcontext(tmp_path))
     archive = SimpleNamespace(write_json_artifact=lambda path, value: dict(path=path))
     task = SimpleNamespace(task_id="task", content_id="content", repetition=0)
@@ -131,9 +126,7 @@ def test_snapshot_harness_usage_requirement_is_independent(tmp_path, required):
 
 @pytest.mark.parametrize("attempts,enabled", [(0, True), (1, False)])
 @pytest.mark.usefixtures("local_component_checks")
-def test_cost_limit_only_requires_prices_for_active_models(
-    recipe_config, tmp_path, attempts, enabled
-):
+def test_cost_limit_only_requires_prices_for_active_models(recipe_config, tmp_path, attempts, enabled):
     prices = tmp_path / "prices.yaml"
     import yaml
 
@@ -148,9 +141,7 @@ def test_cost_limit_only_requires_prices_for_active_models(
                                 currency="USD",
                                 pricing=dict(
                                     mode="fixed",
-                                    rates=dict(
-                                        input="1", output="2", cache_read="1", cache_write="1"
-                                    ),
+                                    rates=dict(input="1", output="2", cache_read="1", cache_write="1"),
                                 ),
                             )
                         )
@@ -159,12 +150,8 @@ def test_cost_limit_only_requires_prices_for_active_models(
             )
         )
     )
-    recipe_config["target"]["adapter"].update(
-        module=__name__, name="PricedTarget"
-    )
-    recipe_config["loop"].update(
-        max_attempts=attempts, budget=dict(cost_limit="1", price_file=str(prices))
-    )
+    recipe_config["target"]["adapter"].update(module=__name__, name="PricedTarget")
+    recipe_config["loop"].update(max_attempts=attempts, budget=dict(cost_limit="1", price_file=str(prices)))
     directory = tmp_path / "run"
     with create_run(resolve(recipe_config, tmp_path), run_dir=directory) as prepared:
         policy = journal(directory, prepared.run_id).get("recipe:cost-policy")

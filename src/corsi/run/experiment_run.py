@@ -74,9 +74,7 @@ def stage(root, name):
             except Exception as logging_error:
                 if failure is None:
                     raise
-                failure.add_note(
-                    "Stage diagnostics could not be completed: " + clean(str(logging_error))
-                )
+                failure.add_note("Stage diagnostics could not be completed: " + clean(str(logging_error)))
 
 
 def _initialize(
@@ -110,9 +108,7 @@ def _initialize(
     dataset_plan = plan["profile"]["dataset_plan"]
     root = root_path(directory)
     if root.exists() and any(root.iterdir()):
-        raise ValueError(
-            "New experiment output must be empty; use --resume for a managed experiment"
-        )
+        raise ValueError("New experiment output must be empty; use --resume for a managed experiment")
     ensure_directory(root)
     with owner(root, ".experiment.lock"):
         # Another creator may have acquired/released ownership before us.
@@ -158,18 +154,14 @@ def _configuration(root):
         raise ValueError(f"reports/experiment.yaml.schema_version: expected 3, got {version!r}")
     envelope_version = meta["experiment"].get("schema_version")
     if type(envelope_version) is not int or envelope_version != 3:
-        raise ValueError(
-            f"reports/experiment.json.experiment.schema"
-            f"_version: expected 3, got {envelope_version!r}"
-        )
+        raise ValueError(f"reports/experiment.json.experiment.schema_version: expected 3, got {envelope_version!r}")
     from corsi.run.experiment_composition import verify_frozen
 
     verify_frozen(meta["experiment"], flat)
     if "operation_sha256" in meta and (
         meta.get("operation") not in ("run", "evaluate")
-        or meta["operation_sha256"] != _operation_digest(
-            meta["experiment"], meta["operation"], meta.get("dataset_plan")
-        )
+        or meta["operation_sha256"]
+        != _operation_digest(meta["experiment"], meta["operation"], meta.get("dataset_plan"))
     ):
         raise ValueError("Frozen experiment operation changed; use a new output directory")
     return root / "reports/experiment.yaml"
@@ -187,8 +179,7 @@ def _validate_action(resolved, action):
 
 def _check_prepared_recipe(root):
     recorded = json.loads(read_regular(root, "reports/input.json"))
-    if hashlib.sha256(read_regular(root,
-        "input/recipe.yaml")).hexdigest() != recorded["recipe_sha256"]:
+    if hashlib.sha256(read_regular(root, "input/recipe.yaml")).hexdigest() != recorded["recipe_sha256"]:
         raise ValueError("Prepared Recipe changed; use a new experiment directory")
     for path, digest in recorded.get("dataset_files", {}).items():
         if hashlib.sha256(read_regular(root, "input/" + path)).hexdigest() != digest:
@@ -208,9 +199,7 @@ def _prepare(root, *, dataset_cache, offline, cancelled, plan):
     with stage(root, "prepare"):
         if cancelled():
             raise InterruptedError("Experiment preparation cancelled")
-        prepare_validated_experiment(
-            plan, temporary, dataset_cache=dataset_cache, offline=offline, cancelled=cancelled
-        )
+        prepare_validated_experiment(plan, temporary, dataset_cache=dataset_cache, offline=offline, cancelled=cancelled)
         dataset_files = {
             item["path"]: hashlib.sha256(read_regular(temporary, item["path"])).hexdigest()
             for item in (plan["profile"]["dataset_plan"] or {}).get("generated_resources", ())
@@ -221,8 +210,7 @@ def _prepare(root, *, dataset_cache, offline, cancelled, plan):
             "reports/input.json",
             json.dumps(
                 dict(
-                    recipe_sha256=hashlib.sha256(read_regular(temporary,
-                        "recipe.yaml")).hexdigest(),
+                    recipe_sha256=hashlib.sha256(read_regular(temporary, "recipe.yaml")).hexdigest(),
                     dataset_files=dataset_files,
                 )
             ),
@@ -232,7 +220,6 @@ def _prepare(root, *, dataset_cache, offline, cancelled, plan):
     if not any((root / "_debug").iterdir()):
         (root / "_debug").rmdir()
     return destination / "recipe.yaml"
-
 
 
 def _validate_run_dataset(config, *, prepare_only, evaluate_only):
@@ -278,9 +265,7 @@ def execute(
             operation=_action(prepare_only, evaluate_only),
         )
         _validate_action(plan["resolved"], _action(prepare_only, evaluate_only))
-        _validate_run_dataset(
-            plan["resolved"]["config"], prepare_only=prepare_only, evaluate_only=evaluate_only
-        )
+        _validate_run_dataset(plan["resolved"]["config"], prepare_only=prepare_only, evaluate_only=evaluate_only)
         root = _initialize(
             directory,
             config,
@@ -303,9 +288,7 @@ def execute(
             from corsi.views.reporting import read_report
 
             evaluate_only = read_report(root / "run").get("mode") == "frozen_evaluation"
-    _validate_action(
-        metadata(root, canonical=False)["experiment"], _action(prepare_only, evaluate_only)
-    )
+    _validate_action(metadata(root, canonical=False)["experiment"], _action(prepare_only, evaluate_only))
     if source_evolves:
         recorded_evaluation = meta.get("operation") == "evaluate"
         if prepare_only:
@@ -313,9 +296,7 @@ def execute(
         elif bool(evaluate_only) != recorded_evaluation:
             command = "evaluate" if recorded_evaluation else "run"
             raise ValueError(f"Frozen experiment operation requires corsi {command} --resume")
-    _validate_run_dataset(
-        source_config, prepare_only=prepare_only, evaluate_only=evaluate_only
-    )
+    _validate_run_dataset(source_config, prepare_only=prepare_only, evaluate_only=evaluate_only)
     if resume:
         # Validate before refreshing logs or reports in an existing experiment.
         from corsi.doctor import PreflightError, environment_checks, failed, input_resource_checks
@@ -325,8 +306,7 @@ def execute(
             receipt = metadata(root, canonical=False)
             expected = _harness_identity(receipt["experiment"])
             if any(receipt.get(key) != value for key, value in expected.items()):
-                raise ValueError("Frozen LiteAgent implementation changed"
-                ". Resume with the original release.")
+                raise ValueError("Frozen LiteAgent implementation changed. Resume with the original release.")
         prepared_input = root / "input/recipe.yaml"
         if prepared_input.is_file():
             _check_prepared_recipe(root)
@@ -335,9 +315,7 @@ def execute(
             captured_prices = root / "run/preparation/prices.yaml"
             if captured_prices.is_file():
                 env_config["loop"]["budget"]["price_file"] = str(captured_prices)
-            checks = environment_checks(
-                env_config, run_dir=root, resume=True, input_resources=checked.input_resources
-            )
+            checks = environment_checks(env_config, run_dir=root, resume=True, input_resources=checked.input_resources)
             if not (root / "run/archive.jsonl").is_file():
                 checks = [item for item in checks if item["id"] != "input.resources"]
                 checks.extend(input_resource_checks(env_config, checked.input_resources))
@@ -382,9 +360,7 @@ def execute(
                         json.dumps(receipt, ensure_ascii=False, indent=2),
                     )
             summarize(root)
-            _prepare(
-                root, dataset_cache=dataset_cache, offline=offline, cancelled=cancelled, plan=plan
-            )
+            _prepare(root, dataset_cache=dataset_cache, offline=offline, cancelled=cancelled, plan=plan)
             prepared_view = summarize(root)
             if prepare_only:
                 return dict(prepared_view, model_calls=0), 1 if prepared_view["report_error"] else 0
@@ -408,32 +384,30 @@ def execute(
 
             if has_archive:
                 context = open_preflighted_run(
-                    run_dir, checked_recipe=checked, resume=True, cancelled=cancelled,
+                    run_dir,
+                    checked_recipe=checked,
+                    resume=True,
+                    cancelled=cancelled,
                     execution_environment=environment,
                 )
             else:
                 with stage(root, "init"):
                     if cancelled():
                         raise InterruptedError("Experiment initialization cancelled")
-                    with open_preflighted_run(
-                        run_dir, checked_recipe=checked, resume=False, cancelled=cancelled
-                    ):
+                    with open_preflighted_run(run_dir, checked_recipe=checked, resume=False, cancelled=cancelled):
                         pass
                 summarize(root)
-                context = open_preflighted_run(
-                    run_dir, checked_recipe=checked, resume=True, cancelled=cancelled
-                )
+                context = open_preflighted_run(run_dir, checked_recipe=checked, resume=True, cancelled=cancelled)
             with stage(root, "run"):
                 summarize(root)
                 with context as run:
                     result = run.evaluate_frozen() if evaluate_only else run.run()
                     from corsi.run.native_methods import audit_eligible, completed
 
-                    config = effective_experiment_config(
-                        source_config, _action(False, evaluate_only)
-                    )
+                    config = effective_experiment_config(source_config, _action(False, evaluate_only))
                     complete = completed(result, config)
                     from corsi.run.game_finish import selected_game, showcase
+
                     game_selected = not evaluate_only and selected_game(run_dir, result)
                     final_required = audit_final or game_selected
                     if final_required and not evaluate_only and audit_eligible(result, config):

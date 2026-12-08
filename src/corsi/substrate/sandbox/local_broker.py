@@ -51,22 +51,24 @@ def docker(*args, optional=False):
 def engine():
     endpoint = os.environ.get("DOCKER_HOST")
     if not endpoint or os.environ.get("DOCKER_CONTEXT"):
-        endpoint = docker(
-            "context", "inspect", "--format", "{{.Endpoints.docker.Host}}"
-        )
+        endpoint = docker("context", "inspect", "--format", "{{.Endpoints.docker.Host}}")
     unix = endpoint and endpoint.startswith("unix:///")
     pipe = endpoint and endpoint.lower() in {
         "npipe:////./pipe/docker_engine",
         "npipe:////./pipe/dockerdesktoplinuxengine",
     }
     if not unix and not (sys.platform == "win32" and pipe):
-        raise RuntimeError("Automatic Broker setup requires a local Unix socket or Docker Desktop named pipe. "
-                           "For a remote Engine, configure an external Broker.")
+        raise RuntimeError(
+            "Automatic Broker setup requires a local Unix socket or Docker Desktop named pipe. "
+            "For a remote Engine, configure an external Broker."
+        )
     value = json.loads(docker("info", "--format", "{{json .}}"))
     arch = {"aarch64": "arm64", "x86_64": "amd64"}.get(value["Architecture"], value["Architecture"])
     if value["OSType"] != "linux":
-        raise RuntimeError("Automatic Broker setup requires Linux containers. "
-                           "Switch Docker Desktop to Linux containers or configure an external Broker.")
+        raise RuntimeError(
+            "Automatic Broker setup requires Linux containers. "
+            "Switch Docker Desktop to Linux containers or configure an external Broker."
+        )
     if arch not in {"amd64", "arm64"} or not value.get("ID"):
         raise RuntimeError("Automatic Broker setup requires an identified Linux amd64 or arm64 Engine")
     desktop = value.get("OperatingSystem") == "Docker Desktop"
@@ -83,8 +85,12 @@ def source_root():
 def source_inputs(root):
     directories = ("src", "library", "adapters", "config", "examples")
     files = (
-        "pyproject.toml", "uv.lock", "LICENSE", "Third_Party_Open_Source_Software_Notice.txt",
-        ".dockerignore", DOCKERFILE.as_posix(),
+        "pyproject.toml",
+        "uv.lock",
+        "LICENSE",
+        "Third_Party_Open_Source_Software_Notice.txt",
+        ".dockerignore",
+        DOCKERFILE.as_posix(),
     )
     for name in files:
         entry = root / name
@@ -132,7 +138,8 @@ def image(target, platform, root, digest, cancelled, offline, *, probe):
         platform, suffix = "linux/amd64", "linux-amd64"
     repository = os.environ.get("CORSI_IMAGE_REPOSITORY", "").rstrip("/")
     ref = (
-        f"corsi-runtime/{target}:{digest[:32]}-{suffix}" if root
+        f"corsi-runtime/{target}:{digest[:32]}-{suffix}"
+        if root
         else f"{repository + '/' if repository else ''}corsi-runtime-{target}:{release}-{suffix}"
     )
     candidate = inspect_image(ref)
@@ -152,16 +159,30 @@ def image(target, platform, root, digest, cancelled, offline, *, probe):
                 if source_digest(context) != digest:
                     raise RuntimeError("CO-RSI sources changed during build preparation. Retry with stable sources.")
                 run_supervised(
-                    ["docker", "build", "--platform", platform, "--target", target, "--file",
-                     context / DOCKERFILE, "--label", f"org.corsi.source={digest}",
-                     "--label", f"org.opencontainers.image.version={release}", "--tag", ref, context],
-                    timeout=3600, cancelled=cancelled,
+                    [
+                        "docker",
+                        "build",
+                        "--platform",
+                        platform,
+                        "--target",
+                        target,
+                        "--file",
+                        context / DOCKERFILE,
+                        "--label",
+                        f"org.corsi.source={digest}",
+                        "--label",
+                        f"org.opencontainers.image.version={release}",
+                        "--tag",
+                        ref,
+                        context,
+                    ],
+                    timeout=3600,
+                    cancelled=cancelled,
                 )
         else:
             if not repository or offline:
                 raise RuntimeError(f"Load the matching image {ref} or set CORSI_IMAGE_REPOSITORY for a registry pull")
-            run_supervised(["docker", "pull", "--platform", platform, ref],
-                           timeout=1800, cancelled=cancelled)
+            run_supervised(["docker", "pull", "--platform", platform, ref], timeout=1800, cancelled=cancelled)
         candidate = inspect_image(ref)
     if candidate is None:
         raise RuntimeError("Prepared Docker image was not found")
@@ -182,8 +203,10 @@ def runtime_dir(*, probe):
         root = Path(os.environ.get("CORSI_RUNTIME_DIR") or default).absolute()
         private_directory(root, probe=probe)
         return root
-    root = Path(os.environ.get("CORSI_RUNTIME_DIR") or
-                Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "corsi/broker")
+    root = Path(
+        os.environ.get("CORSI_RUNTIME_DIR")
+        or Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "corsi/broker"
+    )
     root = root.resolve()
     if probe and not root.exists():
         return root
@@ -198,9 +221,7 @@ def check_private(path, *, directory=False):
     if sys.platform == "win32":
         return  # Windows ACLs are checked when selecting the runtime directory.
     info = path.lstat()
-    valid_type = stat.S_ISDIR(info.st_mode) if directory else (
-        stat.S_ISREG(info.st_mode) and info.st_nlink == 1
-    )
+    valid_type = stat.S_ISDIR(info.st_mode) if directory else (stat.S_ISREG(info.st_mode) and info.st_nlink == 1)
     if not valid_type or info.st_uid != os.getuid() or info.st_mode & 0o077:
         kind = "directory" if directory else "file"
         raise RuntimeError(f"Broker credential {kind} must be private and owned by the current user")
@@ -277,9 +298,7 @@ def connect(name, identity, secret_file, capabilities, cancelled, *, probe):
             url = "http://127.0.0.1:" + bindings[0]["HostPort"]
             secret = read_private(secret_file)
             try:
-                reply = BrokerClient(url, secret).call(
-                    "health", dict(run_id="local-readiness", execution_id="health")
-                )
+                reply = BrokerClient(url, secret).call("health", dict(run_id="local-readiness", execution_id="health"))
             except (OSError, SandboxError):
                 pass
             else:
@@ -292,8 +311,7 @@ def connect(name, identity, secret_file, capabilities, cancelled, *, probe):
     raise RuntimeError("Local Broker did not pass authenticated readiness checks")
 
 
-def prepare(images, capabilities, policy, *, pinned=None, offline=False, probe=False,
-            cancelled=lambda: False):
+def prepare(images, capabilities, policy, *, pinned=None, offline=False, probe=False, cancelled=lambda: False):
     """Return the endpoint and non-secret provenance for a locally managed Broker."""
     if cancelled():
         raise InterruptedError("Broker preparation cancelled")
@@ -314,8 +332,10 @@ def prepare(images, capabilities, policy, *, pinned=None, offline=False, probe=F
             for ref in sorted(images):
                 if ref in TARGETS:
                     target = TARGETS[ref]
-                    resolved[ref] = broker_image if target == "framework" else image(
-                        target, platform, source, digest, cancelled, offline, probe=probe
+                    resolved[ref] = (
+                        broker_image
+                        if target == "framework"
+                        else image(target, platform, source, digest, cancelled, offline, probe=probe)
                     )
                 else:
                     allowed = os.environ.get("CORSI_TRUSTED_TASK_IMAGES", "").split(",")
@@ -366,19 +386,41 @@ def prepare(images, capabilities, policy, *, pinned=None, offline=False, probe=F
                 private_file(files / "policy.json", json.dumps(dict(images=resolved, **policy)))
                 volume = name + "-" + secrets.token_hex(8)
                 created = docker(
-                    "create", "--name", name, "--label", f"{LABEL}={identity}",
-                    "--init", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
-                    "--read-only", "--tmpfs", "/tmp:rw,noexec,nosuid,nodev,size=16m",
-                    "--publish", f"127.0.0.1:{loopback_port()}:8081",
-                    "--mount", bind_mount(docker_socket, "/var/run/docker.sock"),
-                    "--mount", bind_mount(files, "/run/corsi-broker", readonly=True),
-                    "--mount", f"type=volume,source={volume},target=/state",
-                    "-e", "CORSI_BROKER_BIND=0.0.0.0",
-                    "-e", f"CORSI_BROKER_ENGINE_ID={engine_id}",
-                    "-e", "CORSI_BROKER_SECRET_FILE=/run/corsi-broker/auth",
-                    "-e", "CORSI_BROKER_LOCAL_POLICY=/run/corsi-broker/policy.json",
-                    "--entrypoint", "/opt/corsi-env/bin/python", broker_image,
-                    "-B", "-m", "corsi.substrate.sandbox.experiment_broker",
+                    "create",
+                    "--name",
+                    name,
+                    "--label",
+                    f"{LABEL}={identity}",
+                    "--init",
+                    "--cap-drop",
+                    "ALL",
+                    "--security-opt",
+                    "no-new-privileges",
+                    "--read-only",
+                    "--tmpfs",
+                    "/tmp:rw,noexec,nosuid,nodev,size=16m",
+                    "--publish",
+                    f"127.0.0.1:{loopback_port()}:8081",
+                    "--mount",
+                    bind_mount(docker_socket, "/var/run/docker.sock"),
+                    "--mount",
+                    bind_mount(files, "/run/corsi-broker", readonly=True),
+                    "--mount",
+                    f"type=volume,source={volume},target=/state",
+                    "-e",
+                    "CORSI_BROKER_BIND=0.0.0.0",
+                    "-e",
+                    f"CORSI_BROKER_ENGINE_ID={engine_id}",
+                    "-e",
+                    "CORSI_BROKER_SECRET_FILE=/run/corsi-broker/auth",
+                    "-e",
+                    "CORSI_BROKER_LOCAL_POLICY=/run/corsi-broker/policy.json",
+                    "--entrypoint",
+                    "/opt/corsi-env/bin/python",
+                    broker_image,
+                    "-B",
+                    "-m",
+                    "corsi.substrate.sandbox.experiment_broker",
                 )
             if created or not existing["State"]["Running"]:
                 docker("start", created or existing["Id"])
@@ -390,9 +432,7 @@ def prepare(images, capabilities, policy, *, pinned=None, offline=False, probe=F
                 try:
                     if created is None:
                         observed = owned_container(name, identity)
-                        if observed and any(
-                            mount.get("Name") == volume for mount in observed["Mounts"]
-                        ):
+                        if observed and any(mount.get("Name") == volume for mount in observed["Mounts"]):
                             created = observed["Id"]
                     if created:
                         docker("rm", "-f", created)
@@ -400,11 +440,18 @@ def prepare(images, capabilities, policy, *, pinned=None, offline=False, probe=F
                     if volume in volumes.splitlines():
                         docker("volume", "rm", volume)
                 except RuntimeError as exc:
-                    raise RuntimeError(
-                        f"Could not confirm cleanup of Broker {name} and state volume {volume}"
-                    ) from exc
+                    raise RuntimeError(f"Could not confirm cleanup of Broker {name} and state volume {volume}") from exc
             raise
-        return url, secret_file, dict(
-            identity=identity, url=url, engine=engine_id, platform=platform, source=digest,
-            broker_image=broker_image, images=resolved,
+        return (
+            url,
+            secret_file,
+            dict(
+                identity=identity,
+                url=url,
+                engine=engine_id,
+                platform=platform,
+                source=digest,
+                broker_image=broker_image,
+                images=resolved,
+            ),
         )

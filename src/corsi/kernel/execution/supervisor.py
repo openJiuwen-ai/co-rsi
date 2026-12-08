@@ -79,11 +79,7 @@ def _encode(value, buffers):
     if dataclasses.is_dataclass(value):
         fields = {}
         for field in dataclasses.fields(value):
-            if (
-                isinstance(value, models.OperatorContext)
-                and field.name == "inputs"
-                and not value.inputs
-            ):
+            if isinstance(value, models.OperatorContext) and field.name == "inputs" and not value.inputs:
                 continue
             fields[field.name] = _encode(getattr(value, field.name), buffers)
         return {"$type": type(value).__name__, "fields": fields}
@@ -93,8 +89,11 @@ def _encode(value, buffers):
             if digest not in buffers:
                 packed = zlib.compress(value, level=1)
                 compressed = len(packed) < len(value)
-                buffers[digest] = dict(size=len(value), codec="zlib" if compressed else "raw",
-                    data=base64.b64encode(packed if compressed else value).decode())
+                buffers[digest] = dict(
+                    size=len(value),
+                    codec="zlib" if compressed else "raw",
+                    data=base64.b64encode(packed if compressed else value).decode(),
+                )
             return {"$buffer": digest}
         return {"$bytes": base64.b64encode(value).decode()}
     if isinstance(value, tuple):
@@ -180,9 +179,7 @@ def _kill_group(pid, identity=None):
         # complete observation with no live member permits skipping this signal;
         # wait/reaping and two empty observations are still required afterwards.
         observation = ProcessProbe().observe({pid})
-        if not observation.get("complete") or any(
-            not row["zombie"] for row in observation["members"]
-        ):
+        if not observation.get("complete") or any(not row["zombie"] for row in observation["members"]):
             raise
 
 
@@ -221,9 +218,7 @@ def _supervise(directory, owner_fd, parent_fd):
             stderr=subprocess.STDOUT,
         )
         worker_identity = register(scope_directory, worker.pid, source="worker")
-        capture = OutputCapture(
-            worker.stdout, directory / "worker.log", secrets_from(request)
-        ).start()
+        capture = OutputCapture(worker.stdout, directory / "worker.log", secrets_from(request)).start()
         publish(
             directory / "owner.json",
             dict(pid=worker.pid, execution_id=request["execution_id"], started_at=time.time()),
@@ -327,9 +322,7 @@ def _supervise_windows(directory):
                 creationflags=0x00000004,  # CREATE_SUSPENDED
             )
             scope.attach(worker.pid)
-            capture = OutputCapture(
-                worker.stdout, directory / "worker.log", secrets_from(request)
-            ).start()
+            capture = OutputCapture(worker.stdout, directory / "worker.log", secrets_from(request)).start()
             publish(
                 directory / "owner.json",
                 dict(pid=worker.pid, execution_id=request["execution_id"], started_at=time.time()),
@@ -354,19 +347,29 @@ def _supervise_windows(directory):
             observations, empty = scope.terminate_and_confirm()
             worker.wait(timeout=5)
             capture.finish()
-            publish(directory / "finished.json", dict(
-                execution_id=request["execution_id"],
-                status=reason or ("completed" if returncode == 0 else "failed"),
-                returncode=worker.returncode,
-                ended_at=time.time(),
-                termination=dict(
-                    schema_version=1, backend="windows_job", confirmed=True,
-                    observations=observations, empty_observations=empty,
-                    last_observation=dict(complete=True, active_processes=0),
-                    residual=[], error=None, admission_closed=True, in_flight=0,
-                    direct_children_reaped=True, scope_ids=[worker.pid],
+            publish(
+                directory / "finished.json",
+                dict(
+                    execution_id=request["execution_id"],
+                    status=reason or ("completed" if returncode == 0 else "failed"),
+                    returncode=worker.returncode,
+                    ended_at=time.time(),
+                    termination=dict(
+                        schema_version=1,
+                        backend="windows_job",
+                        confirmed=True,
+                        observations=observations,
+                        empty_observations=empty,
+                        last_observation=dict(complete=True, active_processes=0),
+                        residual=[],
+                        error=None,
+                        admission_closed=True,
+                        in_flight=0,
+                        direct_children_reaped=True,
+                        scope_ids=[worker.pid],
+                    ),
                 ),
-            ))
+            )
         finally:
             scope.close()
             if worker is not None and worker.poll() is None:
@@ -432,21 +435,15 @@ def _work(directory):
         if request.get("probe"):
             from corsi.kernel.evaluation.probe import WorkerProbe
 
-            args[-1] = dataclasses.replace(
-                args[-1], probe=WorkerProbe(directory, request["deadline"])
-            )
+            args[-1] = dataclasses.replace(args[-1], probe=WorkerProbe(directory, request["deadline"]))
         if request.get("history"):
             from corsi.kernel.state.history import WorkerHistory
 
-            args[-1] = dataclasses.replace(
-                args[-1], history=WorkerHistory(directory, request["deadline"])
-            )
+            args[-1] = dataclasses.replace(args[-1], history=WorkerHistory(directory, request["deadline"]))
         if request.get("trainer") is not None:
             from corsi.kernel.execution.worker_model import build_trainer_capabilities
 
-            catalog_view, bound_trainer = build_trainer_capabilities(
-                directory, request["trainer"]
-            )
+            catalog_view, bound_trainer = build_trainer_capabilities(directory, request["trainer"])
             if hasattr(args[-1], "model_catalog"):
                 args[-1] = dataclasses.replace(args[-1], model_catalog=catalog_view)
             if bound_trainer is not None and hasattr(args[-1], "trainer"):
@@ -483,9 +480,7 @@ def _work(directory):
             reason=f"{type(exc).__name__}: {exc}",
             retryable=isinstance(exc, WorkerRecoverableExecutionError)
             or (isinstance(exc, AdapterError) and exc.retryable),
-            fatal=not initialized
-            or getattr(exc, "fatal", False)
-            or isinstance(exc, MeterPersistenceError),
+            fatal=not initialized or getattr(exc, "fatal", False) or isinstance(exc, MeterPersistenceError),
             budget_exhausted=isinstance(exc, BudgetExhausted),
             failure_kind=type(exc).__name__,
             cancelled=getattr(exc, "cancelled", False),
@@ -555,9 +550,7 @@ class ProcessExecutor:
         if trainer is not None:
             logical["trainer"] = trainer
         capture_context = event_context is None and self.run_id
-        if capture_context and (
-            not request_path.exists() or read(request_path).get("event_context")
-        ):
+        if capture_context and (not request_path.exists() or read(request_path).get("event_context")):
             from corsi.substrate.storage.run_events import event_context as current_context
 
             inherited = current_context.get()
@@ -597,8 +590,7 @@ class ProcessExecutor:
         emit("execution_dispatch", execution_id=execution_id, method=method)
         windows = os.name == "nt"
         dispatch = (
-            FileLock(directory / "dispatch.lock", timeout=0, preserve_lock_file=True)
-            if windows else nullcontext()
+            FileLock(directory / "dispatch.lock", timeout=0, preserve_lock_file=True) if windows else nullcontext()
         )
         with dispatch:
             if windows and request_path.exists():
@@ -611,9 +603,7 @@ class ProcessExecutor:
             try:
                 if windows:
                     arguments = ["supervise-windows", str(directory)]
-                    options = dict(
-                        stdin=parent_read, creationflags=subprocess.CREATE_NEW_PROCESS_GROUP
-                    )
+                    options = dict(stdin=parent_read, creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
                 else:
                     owner = os.open(directory / "owner.lock", os.O_CREAT | os.O_RDWR, 0o600)
                     if not lock_descriptor(owner, blocking=False):
@@ -622,9 +612,7 @@ class ProcessExecutor:
                     options = dict(pass_fds=(owner, parent_read), start_new_session=True)
                 publish(
                     request_path,
-                    dict(logical, deadline=min(
-                        time.time() + timeout, deadline if deadline is not None else math.inf
-                    )),
+                    dict(logical, deadline=min(time.time() + timeout, deadline if deadline is not None else math.inf)),
                 )
                 # Dispatch owns the immutable request; release encoded duplicates.
                 del logical, args, kwargs
@@ -753,9 +741,7 @@ class ProcessExecutor:
 
                 audits = reconcile_scopes(directory / "sandbox-scopes")
             except Exception as exc:
-                raise ExecutionUncertain(
-                    "Sandbox resource cleanup or audit recovery is not confirmed"
-                ) from exc
+                raise ExecutionUncertain("Sandbox resource cleanup or audit recovery is not confirmed") from exc
             if (directory / "result.json").exists() and finished["status"] in (
                 "completed",
                 "scheduler_exited",
@@ -772,9 +758,7 @@ class ProcessExecutor:
                     raise ExecutionUncertain("Saved execution deadline is invalid")
                 returned_at = result.get("ended_at")
                 returned_on_time = (
-                    type(returned_at) in (int, float)
-                    and math.isfinite(returned_at)
-                    and returned_at <= deadline
+                    type(returned_at) in (int, float) and math.isfinite(returned_at) and returned_at <= deadline
                 )
                 if result["status"] == "completed" and not returned_on_time:
                     result = dict(
@@ -790,9 +774,7 @@ class ProcessExecutor:
                     status=result["status"],
                     **{k: v for k, v in execution.items() if k != "execution_id"},
                 )
-                return dict(
-                    result, execution=execution, **({"sandbox_audits": audits} if audits else {})
-                )
+                return dict(result, execution=execution, **({"sandbox_audits": audits} if audits else {}))
             emit(
                 "execution_observed",
                 execution_id=execution_id,
@@ -811,8 +793,7 @@ class ProcessExecutor:
                 status="failed",
                 reason=finished["status"],
                 fatal=execution["method"] == "grade" and finished["status"] == "timeout",
-                retryable=recoverable_exit
-                and read(directory / "request.json")["operator"].get("retry_safe", False),
+                retryable=recoverable_exit and read(directory / "request.json")["operator"].get("retry_safe", False),
                 cancelled=finished["status"] == "cancelled",
             )
 
@@ -855,4 +836,3 @@ if __name__ == "__main__":
                     raise
         finally:
             sink.close()
-

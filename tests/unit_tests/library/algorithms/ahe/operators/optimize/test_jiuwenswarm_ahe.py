@@ -5,8 +5,8 @@ import pytest
 
 from corsi.agents.registry import harness
 from corsi.run.experiment import load_experiment, plan_experiment
-from tests.unit_tests.run.experiment_configurations import write_config
 from tests.unit_tests.agents.jiuwenswarm.planning_fixtures import _native
+from tests.unit_tests.run.experiment_configurations import write_config
 
 
 def test_jiuwen_ahe_rejects_retired_evolution_agent_field(tmp_path):
@@ -18,17 +18,13 @@ def test_jiuwen_ahe_rejects_retired_evolution_agent_field(tmp_path):
             harness="jiuwenswarm",
             dataset="sampled",
             overrides=dict(
-                evolution=dict(
-                    agent=dict(backend="command", command="unused-editor", args=["{prompt_file}"])
-                )
+                evolution=dict(agent=dict(backend="command", command="unused-editor", args=["{prompt_file}"]))
             ),
         )
         load_experiment(path)
 
 
-def test_jiuwen_ahe_accepts_shared_nullable_budget_without_expanding_permissions(
-    tmp_path, monkeypatch
-):
+def test_jiuwen_ahe_accepts_shared_nullable_budget_without_expanding_permissions(tmp_path, monkeypatch):
     _native(tmp_path, monkeypatch)
     path = tmp_path / "ahe.yaml"
     write_config(path, method="ahe", harness="jiuwenswarm", dataset="sampled")

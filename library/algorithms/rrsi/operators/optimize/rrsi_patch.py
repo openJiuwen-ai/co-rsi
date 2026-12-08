@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Annealed, tagged proposals; all changes still pass CandidateWorkspace."""
 
@@ -35,9 +34,7 @@ def experience_history(experiences):
     """Only pass bounded aggregate facts, never task inputs or free-form summaries."""
     records = []
     for row in experiences[-40:]:
-        visible = {
-            key: row.get(key) for key in ("attempt_id", "parent_id", "candidate_id", "status")
-        }
+        visible = {key: row.get(key) for key in ("attempt_id", "parent_id", "candidate_id", "status")}
         evaluation_fields = (
             "evaluation_id",
             "split",
@@ -52,9 +49,7 @@ def experience_history(experiences):
             if item.get("split") == "val"
         ]
         records.append(visible)
-    return dict(
-        total=len(experiences), omitted=max(0, len(experiences) - len(records)), records=records
-    )
+    return dict(total=len(experiences), omitted=max(0, len(experiences) - len(records)), records=records)
 
 
 class RRSIPatch(OptimizeOperator):
@@ -70,9 +65,7 @@ class RRSIPatch(OptimizeOperator):
         return result
 
     def __init__(self, objective, max_input_chars=131072):
-        self.config = self.normalize_config(
-            dict(objective=objective, max_input_chars=max_input_chars), base_dir=None
-        )
+        self.config = self.normalize_config(dict(objective=objective, max_input_chars=max_input_chars), base_dir=None)
 
     def optimize(self, candidate, diagnosis, ctx):
         feedback = json.loads(ctx.config["rrsi_feedback"])
@@ -107,7 +100,5 @@ class RRSIPatch(OptimizeOperator):
         apply_operations(candidate, [e["operation"] for e in edits])
         ctx.record(
             "mutation-metadata",
-            dict(
-                schema="corsi.rrsi.proposal.v1", parent_id=diagnosis.parent_snapshot_id, edits=edits
-            ),
+            dict(schema="corsi.rrsi.proposal.v1", parent_id=diagnosis.parent_snapshot_id, edits=edits),
         )

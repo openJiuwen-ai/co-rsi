@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Task-configured per-role comparison of formal, comparable evaluation reports."""
 
@@ -22,11 +21,7 @@ class GroupLexicographic(GateOperator):
             if not isinstance(criterion, dict) or set(criterion) != {"metric", "direction"}:
                 raise ValueError(error)
             metric = criterion["metric"]
-            if (
-                not isinstance(metric, str)
-                or not metric
-                or criterion["direction"] not in ("minimize", "maximize")
-            ):
+            if not isinstance(metric, str) or not metric or criterion["direction"] not in ("minimize", "maximize"):
                 raise ValueError(error)
             remainder = metric.replace("{agent}", "")
             if "{" in remainder or "}" in remainder:
@@ -44,10 +39,7 @@ class GroupLexicographic(GateOperator):
         pairs = []
         for criterion in self.criteria:
             key = criterion["metric"].replace("{agent}", ctx.config["agent_id"])
-            if (
-                candidate_val["conditions"]["metrics"].get(key, {}).get("direction")
-                != criterion["direction"]
-            ):
+            if candidate_val["conditions"]["metrics"].get(key, {}).get("direction") != criterion["direction"]:
                 raise ValueError("Task metric direction differs from the Gate configuration")
             values = [r["metrics"].get(key) for r in (candidate_val, parent_val)]
             if any(type(v) not in (int, float) or not math.isfinite(v) for v in values):

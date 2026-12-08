@@ -77,9 +77,7 @@ def worker_gateway(llm, max_calls, timeout, *, downstream_sse=False, settlement_
             Path(temporary) / "audit.json",
         )
         with WorkerServer(("127.0.0.1", 0), handler(gateway)) as server:
-            thread = threading.Thread(
-                target=server.serve_forever, kwargs=dict(poll_interval=0.01), daemon=True
-            )
+            thread = threading.Thread(target=server.serve_forever, kwargs=dict(poll_interval=0.01), daemon=True)
             thread.start()
             try:
                 yield (

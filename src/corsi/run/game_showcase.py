@@ -3,6 +3,7 @@
 Uses an immutable recorded snapshot and the task's declared Game implementation.
 It never changes candidate selection or publishes a Train/Valid/Test score.
 """
+
 import argparse
 import hashlib
 import importlib
@@ -31,12 +32,14 @@ def managed_showcase(runtime, snapshot, key, players):
         saved = runtime.record(key + ":showcase-seed", dict(seed=seed))
     seed = saved["seed"]
     group = dict(seed=0, order=players, round=key)
-    content = hashlib.sha256(
-        json.dumps([task.content_id, group, seed], sort_keys=True).encode()
-    ).hexdigest()
-    witness = Task(task.task_id + "@showcase", content, "train",
-                   dict(task.public_input, seed=seed, optimization_group=group,
-                        evaluation_purpose="showcase"), seed=seed)
+    content = hashlib.sha256(json.dumps([task.content_id, group, seed], sort_keys=True).encode()).hexdigest()
+    witness = Task(
+        task.task_id + "@showcase",
+        content,
+        "train",
+        dict(task.public_input, seed=seed, optimization_group=group, evaluation_purpose="showcase"),
+        seed=seed,
+    )
     runtime.execute_showcase(key + ":showcase", snapshot, witness)
 
 
@@ -59,17 +62,14 @@ def execute_managed(kernel, key, snapshot, task):
     old = kernel.archive.evaluation(key)
     if old is not None:
         event = old["event"]
-        if (event.get("metadata", {}).get("invocation") != "manual"
-                and event["conditions"]["task_ids"] == [task.task_id]):
+        if event.get("metadata", {}).get("invocation") != "manual" and event["conditions"]["task_ids"] == [
+            task.task_id
+        ]:
             report = EvaluationRecorder(kernel.archive).load(key)[-1]["report"]
-            if (
-                report["snapshot_id"] != snapshot
-                or not report["complete"]
-            ):
+            if report["snapshot_id"] != snapshot or not report["complete"]:
                 raise InvalidEvaluationResult("Archived showcase did not finish completely")
-            if (
-                report["conditions"]["tasks"] != [[task.task_id, task.content_id]]
-                or any(item["status"] != "graded" for item in report["items"])
+            if report["conditions"]["tasks"] != [[task.task_id, task.content_id]] or any(
+                item["status"] != "graded" for item in report["items"]
             ):
                 raise InvalidEvaluationResult("Archived showcase did not finish completely")
             return
@@ -88,8 +88,7 @@ def execute_managed(kernel, key, snapshot, task):
         raise BudgetExhausted(stop)
     result, error = {}, None
     try:
-        result = calls.run("execute", task, None, snapshot, timeout, execution_id,
-                           deadline=kernel.deadline)
+        result = calls.run("execute", task, None, snapshot, timeout, execution_id, deadline=kernel.deadline)
         evidence = _execution_result(result, task, snapshot, calls.target)
         _validate_execution_artifacts(kernel.archive.directory, evidence["artifacts"])
     except (OSError, ValueError) as exc:
@@ -119,26 +118,26 @@ def execute_managed(kernel, key, snapshot, task):
         metering=getattr(calls.target, "metering", "none"),
     )
     if error is not None or result.get("status") != "completed":
-        raise InvalidEvaluationResult(
-            "Selected lineup showcase did not finish completely"
-        ) from error
+        raise InvalidEvaluationResult("Selected lineup showcase did not finish completely") from error
     output = result["output"]
     rollout = output.get("rollout") if isinstance(output, dict) else None
-    kernel.journal.put(key + ":result", dict(snapshot_id=snapshot, content_id=task.content_id,
-                                            execution_id=execution_id, rollout=rollout))
+    kernel.journal.put(
+        key + ":result",
+        dict(snapshot_id=snapshot, content_id=task.content_id, execution_id=execution_id, rollout=rollout),
+    )
 
 
 def selected_snapshot(directory):
     selected = None
-    for line in (directory / 'archive.jsonl').read_text(encoding='utf-8').splitlines():
-        event = json.loads(line)['event']
-        if event['kind'] == 'attempt_finished' and event.get('status') == 'updated':
-            selected = event.get('candidate', {}).get('snapshot_id') or selected
-        if event.get('metadata', {}).get('key') == 'run:finished':
-            value = json.loads((directory / event['artifacts'][0]['path']).read_bytes())
-            selected = value.get('selected_version') or selected
+    for line in (directory / "archive.jsonl").read_text(encoding="utf-8").splitlines():
+        event = json.loads(line)["event"]
+        if event["kind"] == "attempt_finished" and event.get("status") == "updated":
+            selected = event.get("candidate", {}).get("snapshot_id") or selected
+        if event.get("metadata", {}).get("key") == "run:finished":
+            value = json.loads((directory / event["artifacts"][0]["path"]).read_bytes())
+            selected = value.get("selected_version") or selected
     if not selected:
-        raise ValueError('No selected version has been published yet')
+        raise ValueError("No selected version has been published yet")
     return selected
 
 
@@ -146,70 +145,63 @@ def create(directory, snapshot=None, *, excluded_seeds=(), rules=None, reuse=Fal
     """Publish one new random-seed replay; failures leave no complete artifact."""
     directory = Path(directory).resolve()
     config = {}
-    for line in (directory / 'archive.jsonl').read_text(encoding='utf-8').splitlines():
-        event = json.loads(line)['event']
-        if event.get('metadata', {}).get('key') == 'recipe:identity':
-            identity = json.loads((directory / event['artifacts'][0]['path']).read_bytes())
-            config = identity['config']
+    for line in (directory / "archive.jsonl").read_text(encoding="utf-8").splitlines():
+        event = json.loads(line)["event"]
+        if event.get("metadata", {}).get("key") == "recipe:identity":
+            identity = json.loads((directory / event["artifacts"][0]["path"]).read_bytes())
+            config = identity["config"]
             break
     if rules is None:
-        rules = config.get('target', {}).get('adapter', {}).get('config', {})
+        rules = config.get("target", {}).get("adapter", {}).get("config", {})
     snapshot = snapshot or selected_snapshot(directory)
-    store = SnapshotStore(directory, FileRules(lambda _: True, 'spectator-showcase'), create=False)
+    store = SnapshotStore(directory, FileRules(lambda _: True, "spectator-showcase"), create=False)
     frozen = store.load(snapshot)
     if reuse:
-        for path in sorted((directory / 'game-rollouts' / snapshot).glob('*/manifest.json'),
-                           key=lambda p: p.stat().st_mtime_ns, reverse=True):
+        for path in sorted(
+            (directory / "game-rollouts" / snapshot).glob("*/manifest.json"),
+            key=lambda p: p.stat().st_mtime_ns,
+            reverse=True,
+        ):
             value = json.loads(path.read_bytes())
-            if value.get('complete') is True and value.get('purpose') == 'showcase':
-                return dict(
-                    snapshot_id=snapshot, seed=value["seed"], manifest=str(path), purpose="showcase"
-                )
+            if value.get("complete") is True and value.get("purpose") == "showcase":
+                return dict(snapshot_id=snapshot, seed=value["seed"], manifest=str(path), purpose="showcase")
     excluded = {17, 101, 211, 307, 1009, *excluded_seeds}
-    for seeds in (
-        config.get("evaluation", {})
-        .get("benchmark", {})
-        .get("config", {})
-        .get("seed_sets", {})
-        .values()
-    ):
+    for seeds in config.get("evaluation", {}).get("benchmark", {}).get("config", {}).get("seed_sets", {}).values():
         excluded.update(seeds)
-    for manifest in (directory / 'game-rollouts').glob('*/*/manifest.json'):
+    for manifest in (directory / "game-rollouts").glob("*/*/manifest.json"):
         try:
-            excluded.add(json.loads(manifest.read_bytes()).get('seed'))
+            excluded.add(json.loads(manifest.read_bytes()).get("seed"))
         except (OSError, ValueError):
             continue
     seed = secrets.randbelow(2**31 - 1) + 1
     while seed in excluded:
         seed = secrets.randbelow(2**31 - 1) + 1
-    evidence = directory / 'showcase-evidence' / uuid.uuid4().hex
+    evidence = directory / "showcase-evidence" / uuid.uuid4().hex
     with store.materialize(frozen) as workspace:
-        descriptor = json.loads((workspace / 'context/game.json').read_bytes())
-        module, name = descriptor['implementation'].split(':')
+        descriptor = json.loads((workspace / "context/game.json").read_bytes())
+        module, name = descriptor["implementation"].split(":")
         game = getattr(importlib.import_module(module), name)()
         if game.requires_managed_model_calls(rules or {}):
-            raise ValueError('Model-driven showcases must use managed orchestrator showcase calls')
-        result = game.run(workspace, evidence, dict(seed=seed, rules=rules or {},
-            evaluation_purpose='showcase'), rules or {})
-        if result.get('complete') is not True or result.get('invalid'):
-            raise ValueError('Incomplete showcase')
-        manifest = directory / game.publish(result, evidence, directory, snapshot,
-            'independent-showcase', workspace=workspace, purpose='showcase')
+            raise ValueError("Model-driven showcases must use managed orchestrator showcase calls")
+        result = game.run(
+            workspace, evidence, dict(seed=seed, rules=rules or {}, evaluation_purpose="showcase"), rules or {}
+        )
+        if result.get("complete") is not True or result.get("invalid"):
+            raise ValueError("Incomplete showcase")
+        manifest = directory / game.publish(
+            result, evidence, directory, snapshot, "independent-showcase", workspace=workspace, purpose="showcase"
+        )
     value = json.loads(manifest.read_bytes())
-    return dict(
-        snapshot_id=snapshot, seed=value["seed"], manifest=str(manifest), purpose="showcase"
-    )
+    return dict(snapshot_id=snapshot, seed=value["seed"], manifest=str(manifest), purpose="showcase")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--run-dir', type=Path, required=True)
-    parser.add_argument('--snapshot')
+    parser.add_argument("--run-dir", type=Path, required=True)
+    parser.add_argument("--snapshot")
     args = parser.parse_args()
-    progress_logger(__name__, sys.stdout).info(
-        "%s", json.dumps(create(args.run_dir, args.snapshot))
-    )
+    progress_logger(__name__, sys.stdout).info("%s", json.dumps(create(args.run_dir, args.snapshot)))
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()

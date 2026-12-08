@@ -87,10 +87,7 @@ class Rail(AgentRail):
             return
         result = await hook(answer, agent_ctx)
         if isinstance(result, dict) and result.get("action") == "continue":
-            agent_ctx.state["_jev_final_continues"] = (
-                int(agent_ctx.state.get("_jev_final_continues", 0)) + 1
-            )
+            agent_ctx.state["_jev_final_continues"] = int(agent_ctx.state.get("_jev_final_continues", 0)) + 1
             agent_ctx.state["_jev_continue_feedback"] = str(
-                result.get("feedback")
-                or "Verify your evidence and run another targeted check before answering."
+                result.get("feedback") or "Verify your evidence and run another targeted check before answering."
             )

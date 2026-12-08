@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Portable operator checks: capabilities, Train projection, strict Gate."""
 
@@ -28,9 +27,7 @@ class WorkerPromptWritebackTests(unittest.TestCase):
                 files=files,
                 error=None,
                 records=[],
-                agent_usage=dict(
-                    complete=complete, usage=dict(input_tokens=4, output_tokens=2), call_count=1
-                ),
+                agent_usage=dict(complete=complete, usage=dict(input_tokens=4, output_tokens=2), call_count=1),
             )
 
         return SimpleNamespace(invoke=invoke), calls
@@ -42,20 +39,14 @@ class WorkerPromptWritebackTests(unittest.TestCase):
                 (root / "prompts").mkdir()
                 (root / "prompts/system.md").write_bytes(b"original")
                 (root / "hidden.txt").write_bytes(b"private")
-                candidate = CandidateDirectory(
-                    root, "parent", ScopeGuard(ScopeSpec(("prompts/system.md",)))
-                )
+                candidate = CandidateDirectory(root, "parent", ScopeGuard(ScopeSpec(("prompts/system.md",))))
                 model, calls = self.model(complete)
                 ctx = OptimizeContext(call_id="one", config={}, model=model)
                 if complete:
-                    NativeOptimize().optimize(
-                        candidate, DiagnosisReport("parent", "train only"), ctx
-                    )
+                    NativeOptimize().optimize(candidate, DiagnosisReport("parent", "train only"), ctx)
                 else:
                     with self.assertRaises(ValueError):
-                        NativeOptimize().optimize(
-                            candidate, DiagnosisReport("parent", "train only"), ctx
-                        )
+                        NativeOptimize().optimize(candidate, DiagnosisReport("parent", "train only"), ctx)
                 self.assertEqual(set(calls[0]["files"]), {"prompts/system.md"})
                 self.assertEqual(
                     candidate.read_bytes("prompts/system.md"),

@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Portable operator checks: capabilities, Train projection, strict Gate."""
 
@@ -24,9 +23,7 @@ class WorkerTrainProjectionTests(unittest.TestCase):
                 files=files,
                 error=None,
                 records=[],
-                agent_usage=dict(
-                    complete=complete, usage=dict(input_tokens=4, output_tokens=2), call_count=1
-                ),
+                agent_usage=dict(complete=complete, usage=dict(input_tokens=4, output_tokens=2), call_count=1),
             )
 
         return SimpleNamespace(invoke=invoke), calls
@@ -57,9 +54,7 @@ class WorkerTrainProjectionTests(unittest.TestCase):
                 )
             ],
         )
-        diagnosis = NativeDiagnose().diagnose(
-            ScopeView("parent", {"prompts/system.md": b"system"}), report, ctx
-        )
+        diagnosis = NativeDiagnose().diagnose(ScopeView("parent", {"prompts/system.md": b"system"}), report, ctx)
         self.assertEqual(diagnosis.parent_snapshot_id, "parent")
         self.assertIn("train answer", calls[0]["instruction"])
         self.assertNotIn("DO_NOT_INCLUDE", calls[0]["instruction"])

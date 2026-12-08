@@ -15,7 +15,8 @@ def test_scoped_filter_uses_only_selected_harness(monkeypatch):
         raise ValueError("LiteAgent-only rule")
 
     ctx = FilterContext(
-        call_id="filter", scope=ScopeSpec(("AGENTS.md", "codex-rs/**"), ("agent.yaml",)),
+        call_id="filter",
+        scope=ScopeSpec(("AGENTS.md", "codex-rs/**"), ("agent.yaml",)),
         inputs=dict(candidate_values={}, reference_values=[]),
     )
     with monkeypatch.context() as patch:

@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """RRSI decisions use measured costs, accepted trajectories and explicit units."""
 
@@ -35,9 +34,7 @@ def test_normal_screening_rejections_record_bound_public_feedback(mode):
         call_id="attempt",
         config=dict(
             rrsi_feedback=json.dumps(feedback),
-            mutation_metadata=json.dumps(
-                dict(schema="corsi.rrsi.proposal.v1", parent_id="parent", edits=[edit])
-            ),
+            mutation_metadata=json.dumps(dict(schema="corsi.rrsi.proposal.v1", parent_id="parent", edits=[edit])),
         ),
         model=Model(answer if mode == "critic" else RuntimeError("No model call expected")),
         record=artifacts.__setitem__,
@@ -113,12 +110,8 @@ def test_domain_rules_inspect_plus_prefixed_added_text_before_model_calls(conten
     ctx = FilterContext(
         call_id="attempt",
         config=dict(
-            rrsi_feedback=json.dumps(
-                dict(edit_budget=1, components={"prompt": [path]}, untried=[])
-            ),
-            mutation_metadata=json.dumps(
-                dict(schema="corsi.rrsi.proposal.v1", parent_id="parent", edits=[edit])
-            ),
+            rrsi_feedback=json.dumps(dict(edit_budget=1, components={"prompt": [path]}, untried=[])),
+            mutation_metadata=json.dumps(dict(schema="corsi.rrsi.proposal.v1", parent_id="parent", edits=[edit])),
         ),
         model=Model(RuntimeError("Domain rejection must not call the model")),
         record=artifacts.__setitem__,
@@ -151,16 +144,10 @@ def test_domain_rules_exclude_each_file_header_but_keep_all_added_bodies():
     ctx = FilterContext(
         call_id="attempt",
         config=dict(
-            rrsi_feedback=json.dumps(
-                dict(edit_budget=2, components={"prompt": ["prompts/**"]}, untried=[])
-            ),
-            mutation_metadata=json.dumps(
-                dict(schema="corsi.rrsi.proposal.v1", parent_id="parent", edits=edits)
-            ),
+            rrsi_feedback=json.dumps(dict(edit_budget=2, components={"prompt": ["prompts/**"]}, untried=[])),
+            mutation_metadata=json.dumps(dict(schema="corsi.rrsi.proposal.v1", parent_id="parent", edits=edits)),
         ),
-        model=Model(
-            json.dumps(dict(accept=True, reason="general mechanisms", components=["prompt"]))
-        ),
+        model=Model(json.dumps(dict(accept=True, reason="general mechanisms", components=["prompt"]))),
         record=artifacts.__setitem__,
     )
     decision = RRSICritic(deny_patterns=["forbidden"]).check(
@@ -219,9 +206,7 @@ def test_visible_binary_files_are_explicitly_omitted_without_allowing_text_rewri
     )
     if write_binary:
         with pytest.raises(FileOperationError, match="utf-8"):
-            RRSIPatch("objective").optimize(
-                workspace, DiagnosisReport("parent", "Train evidence"), ctx
-            )
+            RRSIPatch("objective").optimize(workspace, DiagnosisReport("parent", "Train evidence"), ctx)
         assert "mutation-metadata" not in artifacts
     else:
         RRSIPatch("objective").optimize(workspace, DiagnosisReport("parent", "Train evidence"), ctx)
@@ -235,7 +220,4 @@ def test_visible_binary_files_are_explicitly_omitted_without_allowing_text_rewri
 
 
 def test_legacy_feedback_scope_is_normalized():
-    assert (
-        normalize_search(dict(feedback_scope="gate_aggregates"))["feedback_scope"]
-        == "val_aggregates"
-    )
+    assert normalize_search(dict(feedback_scope="gate_aggregates"))["feedback_scope"] == "val_aggregates"

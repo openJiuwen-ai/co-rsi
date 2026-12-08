@@ -97,9 +97,7 @@ class FormalAgentComponents(unittest.TestCase):
         )
 
     def test_unknown_usage_never_writes_back(self):
-        self.assert_worker_edit_rejected(
-            lambda _: None, "execution or billing is incomplete", unknown=True
-        )
+        self.assert_worker_edit_rejected(lambda _: None, "execution or billing is incomplete", unknown=True)
 
     def test_no_change(self):
         self.assertEqual(edit_candidate(self.candidate(), self.worker(lambda _: None), "edit"), ())
@@ -117,26 +115,24 @@ class FormalAgentComponents(unittest.TestCase):
 
     def benchmark(self):
         scene = PROJECT / "tests/fixtures/harness/tasks"
-        config = ReferenceAnswerBenchmark.resolve_config(
-            dict(train="train.jsonl", val="val.jsonl"), base_dir=scene
-        )
+        config = ReferenceAnswerBenchmark.resolve_config(dict(train="train.jsonl", val="val.jsonl"), base_dir=scene)
         prepared = ReferenceAnswerBenchmark.prepare(config, ArtifactSink(self.root))
         context = ScoringContext(
-            prepared, config, directory=self.root, run_id="test-run", root_id="root",
+            prepared,
+            config,
+            directory=self.root,
+            run_id="test-run",
+            root_id="root",
         )
         return prepared, ReferenceAnswerBenchmark.create(prepared, context)
 
     def target_call(self, *, unknown=False, error=None, cancel=False):
         store = SnapshotStore(self.root, FileRules(lambda _: True, "test"))
         parent = store.save(build_snapshot({"prompts/system.md": FileState(b"parent")}))
-        child = store.save(
-            build_snapshot({"prompts/system.md": FileState(b"candidate")}, parent=parent)
-        )
+        child = store.save(build_snapshot({"prompts/system.md": FileState(b"candidate")}, parent=parent))
         target = SnapshotHarness(self.root, "test-run", {})
         task = Task("public-task", "content", "train", dict(prompt="question"))
-        usage = UsageStats(
-            prompt_tokens=3, completion_tokens=2, total_tokens=5, llm_calls=1, usage_unknown=unknown
-        )
+        usage = UsageStats(prompt_tokens=3, completion_tokens=2, total_tokens=5, llm_calls=1, usage_unknown=unknown)
         observed = {}
 
         def run(adapter, resources, prompt, working, ctx=None):

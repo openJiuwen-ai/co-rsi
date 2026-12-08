@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Shared test components for experience operator fixtures."""
 
@@ -24,15 +23,16 @@ class RejectGate:
 
 
 def make(
-    tmp_path, mode="facts", response="本轮调整新增文件，但评分未提升，下一轮需选择更有效的机制。",
-    *, max_attempts=2,
+    tmp_path,
+    mode="facts",
+    response="本轮调整新增文件，但评分未提升，下一轮需选择更有效的机制。",
+    *,
+    max_attempts=2,
 ):
     from tests.support.operator_pipeline import make_kernel, spec
 
     kernel, root = make_kernel(tmp_path, max_attempts=max_attempts)
-    kernel.operators["optimize"] = spec(
-        __name__, "HistoryMutator", log=str(tmp_path / "history-input.jsonl")
-    )
+    kernel.operators["optimize"] = spec(__name__, "HistoryMutator", log=str(tmp_path / "history-input.jsonl"))
     kernel.operators["gate"] = spec(__name__, "RejectGate")
     operator = spec(
         "library.common.experience.summary",

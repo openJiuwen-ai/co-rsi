@@ -19,9 +19,7 @@ def native_environment():
     if not directory:
         pytest.skip("Select a managed Linux JiuwenSwarm environment")
     metadata = check_environment(directory)
-    return dict(
-        environment=directory, **{key: metadata[key] for key in ("source_dir", "python_executable")}
-    )
+    return dict(environment=directory, **{key: metadata[key] for key in ("source_dir", "python_executable")})
 
 
 def client(monkeypatch, llm, native):
@@ -65,9 +63,7 @@ def assert_gateway_receipt(result, requests):
         and row["response_mode"] == "sse"
         for row in audit["records"]
     )
-    assert result["agent_usage"]["usage"] == dict(
-        input_tokens=4 * len(requests), output_tokens=2 * len(requests)
-    )
+    assert result["agent_usage"]["usage"] == dict(input_tokens=4 * len(requests), output_tokens=2 * len(requests))
     assert all(
         request["stream"]
         and request["stream_options"] == dict(include_usage=True)
@@ -77,25 +73,19 @@ def assert_gateway_receipt(result, requests):
     )
 
 
-def test_native_ask_uses_downstream_sse_and_counts_all_actual_calls(
-    native_environment, monkeypatch
-):
+def test_native_ask_uses_downstream_sse_and_counts_all_actual_calls(native_environment, monkeypatch):
     with provider() as (llm, requests):
         selected = client(monkeypatch, llm, native_environment)
         result = asyncio.run(selected.invoke(instruction="TRAIN_PUBLIC_CLIENT: Return only 42."))
     assert result["error"] is None and result["output"].strip() == "42"
     assert result["agent_usage"]["complete"] is True
     assert_gateway_receipt(result, requests)
-    turns = [
-        request for request in requests if "TRAIN_PUBLIC_CLIENT" in json.dumps(request["messages"])
-    ]
+    turns = [request for request in requests if "TRAIN_PUBLIC_CLIENT" in json.dumps(request["messages"])]
     assert turns and all(not request.get("tools") for request in turns)
     assert llm["api_key"] not in str(result) and llm["base_url"] not in str(result)
 
 
-def test_native_cancel_settles_late_gateway_bill_without_accepting_answer(
-    native_environment, monkeypatch
-):
+def test_native_cancel_settles_late_gateway_bill_without_accepting_answer(native_environment, monkeypatch):
     started, release = threading.Event(), threading.Event()
     marker = "TRAIN_CANCEL_CLIENT"
 
@@ -112,9 +102,7 @@ def test_native_cancel_settles_late_gateway_bill_without_accepting_answer(
             task = asyncio.create_task(selected.invoke(instruction=marker + ": Return briefly."))
             timer = None
             try:
-                assert await asyncio.to_thread(started.wait, 60), (
-                    "Native Worker did not reach the local provider"
-                )
+                assert await asyncio.to_thread(started.wait, 60), "Native Worker did not reach the local provider"
                 # The provider runs in a separate thread because bounded
                 # gateway exit deliberately settles synchronously after cancel.
                 timer = threading.Timer(0.1, release.set)
@@ -145,7 +133,6 @@ def test_native_cancel_settles_late_gateway_bill_without_accepting_answer(
             if step.get("type") == "process_lifecycle":
                 lifecycles.append(step["lifecycle"])
     assert lifecycles and all(
-        life["scope_closed"] and life["process_exited"] and life["cleanup_error"] is None
-        for life in lifecycles
+        life["scope_closed"] and life["process_exited"] and life["cleanup_error"] is None for life in lifecycles
     )
     assert llm["api_key"] not in str(result) and llm["base_url"] not in str(result)

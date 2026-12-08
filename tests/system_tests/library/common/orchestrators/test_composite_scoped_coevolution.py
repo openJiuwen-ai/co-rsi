@@ -128,7 +128,7 @@ def test_recipe_rejects_stage_scope_exceeding_root_scope_and_invalid_dag_rules(t
 
 @pytest.mark.usefixtures("local_component_checks")
 def test_stage_scope_blocks_cross_layer_writes_at_runtime(tmp_path: Path):
-    """Stage-H has `prompts/system.md` editable (narrowed from `prompts/**`); writing `model/checkpoint_ref.json` fails with ScopeViolation."""
+    """Check that Stage-H can edit its scoped prompt and raises ScopeViolation on model writes."""
     cfg = dict(
         mode="sequence",
         outer_rounds=1,
@@ -194,9 +194,7 @@ def test_composite_sequence_distinct_stage_operators_snapshot_handoff_and_frozen
                 loop=dict(max_attempts=1),
                 scope=dict(editable=["prompts/**"]),
                 operators=dict(
-                    diagnose=dict(
-                        module=HELPER_MOD, name="HarnessStageDiagnoser", config=dict(tag="h1")
-                    ),
+                    diagnose=dict(module=HELPER_MOD, name="HarnessStageDiagnoser", config=dict(tag="h1")),
                     optimize=dict(
                         module=HELPER_MOD,
                         name="HarnessStageOptimizer",
@@ -506,5 +504,3 @@ def test_composite_same_stage_streak_does_not_collide_baseline(tmp_path: Path) -
         res_re = resumed.run()
         assert res_re["selected_version"] == res["selected_version"]
         assert len(call_log.read_text(encoding="utf-8").splitlines()) == 4
-
-

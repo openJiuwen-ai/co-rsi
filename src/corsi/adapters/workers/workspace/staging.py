@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Temporary Worker staging using the public ScopeGuard permission matcher.
 
@@ -62,16 +61,12 @@ def checked_changes(before, after, editable):
 
 def scope_guard(scope):
     """Use the public permission matcher for existing and future paths alike."""
-    return ScopeGuard(
-        FrozenScopeSpec(scope.editable_globs, scope.readonly_globs, scope.no_access_globs)
-    )
+    return ScopeGuard(FrozenScopeSpec(scope.editable_globs, scope.readonly_globs, scope.no_access_globs))
 
 
 def scoped_changes(before, after, scope):
     guard = scope_guard(scope)
-    changed = sorted(
-        name for name in before.keys() | after.keys() if before.get(name) != after.get(name)
-    )
+    changed = sorted(name for name in before.keys() | after.keys() if before.get(name) != after.get(name))
     if any(guard.resolve(name) != "editable" for name in changed):
         raise ValueError("Worker changed files outside editable scope")
     return changed
@@ -114,11 +109,7 @@ async def edit_scoped(checkout_dir, instruction, scope, record, invoke, secrets)
             readonly_globs=list(scope.readonly_globs),
             no_access_globs=list(scope.no_access_globs),
         )
-        visible = {
-            name: value
-            for name, value in before.items()
-            if guard.resolve(name) in ("editable", "readonly")
-        }
+        visible = {name: value for name, value in before.items() if guard.resolve(name) in ("editable", "readonly")}
         with TemporaryDirectory(prefix="corsi-worker-edit-") as temporary:
             stage = Path(temporary)
             for name, value in visible.items():
@@ -128,9 +119,7 @@ async def edit_scoped(checkout_dir, instruction, scope, record, invoke, secrets)
             try:
                 await invoke(stage, instruction)
                 after = tree(stage)
-                discarded = {
-                    name for name in after if name not in visible and _runtime_artifact(name)
-                }
+                discarded = {name for name in after if name not in visible and _runtime_artifact(name)}
                 record["discarded_runtime_paths"] = sorted(discarded)
                 after = {name: value for name, value in after.items() if name not in discarded}
                 changed = scoped_changes(visible, after, scope)
@@ -149,8 +138,7 @@ async def edit_scoped(checkout_dir, instruction, scope, record, invoke, secrets)
                     committed=True,
                     changed_paths=changed,
                     changed_sha256={
-                        name: hashlib.sha256(after[name]).hexdigest() if name in after else None
-                        for name in changed
+                        name: hashlib.sha256(after[name]).hexdigest() if name in after else None for name in changed
                     },
                 )
                 return changed
@@ -158,9 +146,7 @@ async def edit_scoped(checkout_dir, instruction, scope, record, invoke, secrets)
                 try:
                     after = tree(stage)
                     record["staged_changed_paths"] = sorted(
-                        name
-                        for name in visible.keys() | after.keys()
-                        if visible.get(name) != after.get(name)
+                        name for name in visible.keys() | after.keys() if visible.get(name) != after.get(name)
                     )
                 except (OSError, ValueError) as error:
                     record["staging_audit_error_type"] = type(error).__name__
@@ -214,9 +200,7 @@ async def edit_existing(checkout_dir, instruction, scope, record, invoke, secret
                 record.update(
                     committed=True,
                     changed_paths=changed,
-                    changed_sha256={
-                        name: hashlib.sha256(after[name]).hexdigest() for name in changed
-                    },
+                    changed_sha256={name: hashlib.sha256(after[name]).hexdigest() for name in changed},
                 )
                 return changed
             finally:

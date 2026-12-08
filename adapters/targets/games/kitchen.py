@@ -19,18 +19,18 @@ from adapters.targets.games.game import execute_snapshot
 
 
 class KitchenGame(Game):
-    game_id = 'kitchen'
-    variant = 'team'
-    viewer_path = 'context/viewer.html'
+    game_id = "kitchen"
+    variant = "team"
+    viewer_path = "context/viewer.html"
     execution_timeout = 600
 
     def prepare(self, workspace, evidence, public_input, rules):
-        if public_input.get('rules', rules) != rules:
-            raise ValueError('Target rules differ from frozen Benchmark conditions')
-        group = public_input.get('optimization_group') or {}
-        order = group.get('order', list(ROLES))
+        if public_input.get("rules", rules) != rules:
+            raise ValueError("Target rules differ from frozen Benchmark conditions")
+        group = public_input.get("optimization_group") or {}
+        order = group.get("order", list(ROLES))
         if len(order) != 4 or set(order) != set(ROLES):
-            raise ValueError('Kitchen requires four declared roles')
+            raise ValueError("Kitchen requires four declared roles")
         descriptor = self.describe(workspace)
         if descriptor.get("schema_version") != 1 or descriptor.get("entrypoint") != ENTRYPOINT:
             raise ValueError("Unsupported Kitchen policy protocol")
@@ -40,9 +40,8 @@ class KitchenGame(Game):
         agents = (workspace / "agents").resolve()
         policies = {p["id"]: (workspace / p["policy"]).resolve() for p in players}
         expected_count = 1 if self.variant == "self-play" else len(ROLES)
-        if (
-            len(set(policies.values())) != expected_count
-            or any(not path.is_relative_to(agents) for path in policies.values())
+        if len(set(policies.values())) != expected_count or any(
+            not path.is_relative_to(agents) for path in policies.values()
         ):
             raise ValueError("Kitchen workspace does not match the required lineup")
         # The task owns the world seed; group seeds arrange seats, never alter evaluation games.
@@ -51,12 +50,11 @@ class KitchenGame(Game):
             rules=rules,
             capture=self.capture(public_input),
             output=str(evidence.resolve()),
-            roster=[dict(id=role, source=policies[role].read_text(encoding="utf-8"))
-                    for role in order],
+            roster=[dict(id=role, source=policies[role].read_text(encoding="utf-8")) for role in order],
         )
-        if 'practice_ticks' in public_input:
-            request['practice_ticks'] = public_input['practice_ticks']
-        return [sys.executable, str(workspace / 'context/match.py')], request
+        if "practice_ticks" in public_input:
+            request["practice_ticks"] = public_input["practice_ticks"]
+        return [sys.executable, str(workspace / "context/match.py")], request
 
     def finish(self, result, request, evidence):
         order = [player["id"] for player in request["roster"]]
@@ -65,25 +63,24 @@ class KitchenGame(Game):
             or result.get("schema_version") != 1
             or result.get("rules_version") != VERSION
         ):
-            raise ValueError('Invalid kitchen result identity or terminal state')
+            raise ValueError("Invalid kitchen result identity or terminal state")
         if (
             result.get("seed") != request["seed"]
             or result.get("rules") != request["rules"]
             or [player["id"] for player in result["roster"]] != order
         ):
-            raise ValueError('Invalid kitchen result identity or terminal state')
-        if (
-            set(result["standings"]) != set(order)
-            or any(result["standings"][role]["seat"] != seat for seat, role in enumerate(order))
+            raise ValueError("Invalid kitchen result identity or terminal state")
+        if set(result["standings"]) != set(order) or any(
+            result["standings"][role]["seat"] != seat for seat, role in enumerate(order)
         ):
-            raise ValueError('Invalid kitchen result identity or terminal state')
-        expected_ticks = request.get('practice_ticks', SHIFT_TICKS)
+            raise ValueError("Invalid kitchen result identity or terminal state")
+        expected_ticks = request.get("practice_ticks", SHIFT_TICKS)
         reason = "shift_complete" if expected_ticks == SHIFT_TICKS else "practice_limit"
         if result["duration_ticks"] != expected_ticks or result["reason"] != reason:
-            raise ValueError('Truncated kitchen shift')
-        for player, expected in zip(result['roster'], request['roster'], strict=True):
-            if player['source_sha256'] != hashlib.sha256(expected['source'].encode()).hexdigest():
-                raise ValueError('Wrong policy identity')
+            raise ValueError("Truncated kitchen shift")
+        for player, expected in zip(result["roster"], request["roster"], strict=True):
+            if player["source_sha256"] != hashlib.sha256(expected["source"].encode()).hexdigest():
+                raise ValueError("Wrong policy identity")
         return dict(
             result,
             lineup=self.variant,
@@ -92,9 +89,7 @@ class KitchenGame(Game):
         )
 
     def viewer(self):
-        return Path(kitchen.__file__).with_name("context").joinpath("viewer.html").read_text(
-            encoding="utf-8"
-        )
+        return Path(kitchen.__file__).with_name("context").joinpath("viewer.html").read_text(encoding="utf-8")
 
     def practice(self, workspace, evidence, source, role, seed, order, ticks, *, timeout=None):
         result = self.run(
@@ -106,12 +101,13 @@ class KitchenGame(Game):
             policy_override={role: source},
         )
         seat, trace = order.index(role), []
-        for line in (evidence / 'training.jsonl').read_text().splitlines():
+        for line in (evidence / "training.jsonl").read_text().splitlines():
             event = json.loads(line)
-            if event['type'] == 'decision' and event['seat'] == seat:
-                observation = event['observation']
-                trace.append(dict(tick=event['tick'], observation=observation,
-                    action=event['action'], fault=event['fault']))
+            if event["type"] == "decision" and event["seat"] == seat:
+                observation = event["observation"]
+                trace.append(
+                    dict(tick=event["tick"], observation=observation, action=event["action"], fault=event["fault"])
+                )
         return dict(
             schema_version=1,
             game_id=self.game_id,
@@ -172,16 +168,15 @@ class SelfPlayGame(KitchenGame):
         if policy_override:
             values = set(policy_override.values())
             if len(values) != 1 or set(policy_override) - set(ROLES):
-                raise ValueError('Self-play requires one identical policy for every seat')
+                raise ValueError("Self-play requires one identical policy for every seat")
             source = next(iter(values))
             policy_override = {role: source for role in ROLES}
-        return super().run(workspace, evidence, public_input, rules, timeout=timeout,
-                           policy_override=policy_override)
+        return super().run(workspace, evidence, public_input, rules, timeout=timeout, policy_override=policy_override)
 
     def finish(self, result, request, evidence):
         result = super().finish(result, request, evidence)
-        if len({p['source_sha256'] for p in result['roster']}) != 1:
-            raise ValueError('Self-play lineup contains different policies')
+        if len({p["source_sha256"] for p in result["roster"]}) != 1:
+            raise ValueError("Self-play lineup contains different policies")
         return result
 
 

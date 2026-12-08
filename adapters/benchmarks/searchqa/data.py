@@ -10,9 +10,7 @@ from corsi.adapters.benchmarks.pinned_data import digest, encode, fetch_sources,
 from corsi.substrate.json_io import load_json_strict
 from corsi.substrate.storage._archive_storage import read_regular
 
-PREFIX = (
-    "Answer the question using the supplied context. Return only the short answer.\n\nContext:\n"
-)
+PREFIX = "Answer the question using the supplied context. Return only the short answer.\n\nContext:\n"
 SEPARATOR = "\n\nQuestion:\n"
 ROLES = {"train": "train", "val": "dev", "test": "test"}
 SCORERS = ("skillopt_hard_f1", "text_em_f1")
@@ -97,17 +95,15 @@ def build(raw, *, counts, seed, scoring="skillopt_hard_f1"):
             if not isinstance(row["input"], str) or not row["input"].startswith(PREFIX):
                 raise ValueError(row_error)
             answers = row["answers"]
-            if not isinstance(answers, list) or not answers or any(
-                not isinstance(answer, str) or not answer.strip() for answer in answers
+            if (
+                not isinstance(answers, list)
+                or not answers
+                or any(not isinstance(answer, str) or not answer.strip() for answer in answers)
             ):
                 raise ValueError(row_error)
             context, separator, question = row["input"][len(PREFIX):].rpartition(SEPARATOR)
             has_context_question = bool(context.strip()) and bool(question.strip())
-            if (
-                not separator
-                or not has_context_question
-                or PREFIX + context + SEPARATOR + question != row["input"]
-            ):
+            if not separator or not has_context_question or PREFIX + context + SEPARATOR + question != row["input"]:
                 raise ValueError("SearchQA prompt cannot be reconstructed losslessly")
             question_id = digest(" ".join(question.split()).casefold().encode())
             if row["id"] in ids or question_id in questions:
@@ -131,10 +127,7 @@ def build(raw, *, counts, seed, scoring="skillopt_hard_f1"):
             else range(len(pool))
         )
         pools[role] = [pool[index] for index in indices]
-    files = {
-        role + ".jsonl": b"\n".join(encode(row) for row in rows) + b"\n"
-        for role, rows in pools.items()
-    }
+    files = {role + ".jsonl": b"\n".join(encode(row) for row in rows) + b"\n" for role, rows in pools.items()}
     manifest = dict(
         schema_version=1,
         dataset="searchqa",
@@ -206,8 +199,7 @@ def resolve_splits(benchmark, base_dir):
     if not isinstance(files, dict):
         return
     options["splits"] = {
-        split: str((base_dir / required_text(path, f"{split} path")).resolve())
-        for split, path in files.items()
+        split: str((base_dir / required_text(path, f"{split} path")).resolve()) for split, path in files.items()
     }
 
 
@@ -237,8 +229,7 @@ def counts_for(config):
     if "counts" not in config:
         paths = config["options"]["splits"]
         config["counts"] = {
-            split: sum(1 for _ in _rows(_read(paths[split]))) if split in paths else 0
-            for split in SPLITS
+            split: sum(1 for _ in _rows(_read(paths[split]))) if split in paths else 0 for split in SPLITS
         }
     config.setdefault("seed", 0)
     counts = config["counts"]
@@ -282,10 +273,14 @@ def build_local(files, scoring, *, cancelled):
         payloads[f"{split}.jsonl"] = b"".join(encode(task) + b"\n" for task in tasks)
     source = local_definition()
     manifest = dict(
-        schema_version=1, dataset=source["benchmark"].lower(),
-        selection=SELECTION, scoring=scoring, source=source,
+        schema_version=1,
+        dataset=source["benchmark"].lower(),
+        selection=SELECTION,
+        scoring=scoring,
+        source=source,
         counts={split: len(ids) for split, ids in members.items()},
-        members=members, inputs=inputs,
+        members=members,
+        inputs=inputs,
         sha256={name: digest(payload) for name, payload in payloads.items()},
     )
     return manifest, payloads
@@ -316,9 +311,7 @@ def verify_local_dataset(path, scoring):
     membership_error = "Invalid QA dataset membership or files"
     if not isinstance(members, dict) or "test" not in members or members.keys() - set(SPLITS):
         raise ValueError(membership_error)
-    if not isinstance(checksums, dict) or checksums.keys() != {
-        f"{split}.jsonl" for split in members
-    }:
+    if not isinstance(checksums, dict) or checksums.keys() != {f"{split}.jsonl" for split in members}:
         raise ValueError(membership_error)
     splits = {}
     for split in members:
@@ -336,10 +329,16 @@ def verify_local_dataset(path, scoring):
 
 
 SKILLOPT_DATASET = SplitDataset(
-    sys.modules[__name__], source="skillopt2000", local=True,
-    scoring="skillopt_hard_f1", supports_full_pool=True,
+    sys.modules[__name__],
+    source="skillopt2000",
+    local=True,
+    scoring="skillopt_hard_f1",
+    supports_full_pool=True,
 )
 TEXT_DATASET = SplitDataset(
-    sys.modules[__name__], source="skillopt2000", local=True,
-    scoring="text_em_f1", supports_full_pool=True,
+    sys.modules[__name__],
+    source="skillopt2000",
+    local=True,
+    scoring="text_em_f1",
+    supports_full_pool=True,
 )

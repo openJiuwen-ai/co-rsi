@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 import json
 import sys
@@ -55,7 +54,8 @@ def ahe_recipe(config, tmp_path, editor_source):
 def test_ahe_publishes_round_after_saved_activation(recipe_config, tmp_path, monkeypatch):
     directory = tmp_path / "run"
     recipe = ahe_recipe(
-        recipe_config, tmp_path,
+        recipe_config,
+        tmp_path,
         r"""import json
 import sys
 from pathlib import Path
@@ -79,6 +79,7 @@ print("<MANIFEST>" + json.dumps(manifest) + "</MANIFEST>")
     edit_log = tmp_path / "agent.jsonl"
     target_log = directory / "target-calls.jsonl"
     with create_run(recipe, run_dir=directory) as run:
+
         def stop_after_gate(label):
             if label == "call:committed" and run._kernel.journal.get("call:attempt-1:gate:terminal"):
                 raise RoundCommitted
@@ -91,7 +92,9 @@ print("<MANIFEST>" + json.dumps(manifest) + "</MANIFEST>")
         assert mismatch["event"]["reason"] == "AHE manifest paths differ from actual diff"
         assert archive.get("attempt-1:activate") is None
         diagnosed = OrchestrationRuntime(run._kernel).artifact(
-            "attempt-1:diagnose", "ahe-evidence", required=True,
+            "attempt-1:diagnose",
+            "ahe-evidence",
+            required=True,
         )
         assert diagnosed["declined_edits"] == [
             {"step": 0, "problem": mismatch["event"]["reason"]},
@@ -100,6 +103,7 @@ print("<MANIFEST>" + json.dumps(manifest) + "</MANIFEST>")
     gate_prefix = {path: path.read_bytes() for path in (edit_log, target_log)}
 
     with resume_run(directory) as run:
+
         def stop_after_activation(label):
             if label == "ahe:activated":
                 raise ActivationSaved
@@ -132,12 +136,8 @@ print("<MANIFEST>" + json.dumps(manifest) + "</MANIFEST>")
             "solver.py": b"def solve():\n    return 3\n",
         }
         filter_input = decode(journal.get("call:attempt-1:filter:identity")["input"])
-        assert filter_input["artifacts"]["manifest"] == ArtifactRef(
-            "attempt-1:optimize", "ahe-manifest"
-        )
-        parent_view, candidate_view, _, _, filter_context = decode(
-            journal.get("attempt-1:filter:start:0")["args"]
-        )
+        assert filter_input["artifacts"]["manifest"] == ArtifactRef("attempt-1:optimize", "ahe-manifest")
+        parent_view, candidate_view, _, _, filter_context = decode(journal.get("attempt-1:filter:start:0")["args"])
         assert filter_context.inputs["declared_paths"] == ["solver.py"]
         assert filter_context.inputs["candidate_values"] == dict(candidate_view.files)
         assert dict(parent_view.files) in filter_context.inputs["reference_values"]
@@ -166,7 +166,10 @@ print("<MANIFEST>" + json.dumps(manifest) + "</MANIFEST>")
     assert prefix[edit_log].splitlines() == [b"0", b"1"]
     calls = [json.loads(line) for line in prefix[target_log].splitlines()]
     assert [(row["snapshot"], row["split"], row["score"]) for row in calls] == [
-        (root, "train", 0), (root, "train", 1), (edit, "train", 1), (edit, "train", 0),
+        (root, "train", 0),
+        (root, "train", 1),
+        (edit, "train", 1),
+        (edit, "train", 0),
     ]
 
     with resume_run(directory) as run:
@@ -183,8 +186,10 @@ print("<MANIFEST>" + json.dumps(manifest) + "</MANIFEST>")
         with pytest.raises(RoundCommitted):
             run.run()
 
-        assert [row["event"]["metadata"]["checkpoint_id"]
-                for row in archive.query(kind="checkpoint_committed")] == ["round:1", "round:2"]
+        assert [row["event"]["metadata"]["checkpoint_id"] for row in archive.query(kind="checkpoint_committed")] == [
+            "round:1",
+            "round:2",
+        ]
         assert archive.get("attempt-0:terminal") == rejected
         assert archive.get("attempt-1:terminal") == retained
         assert archive.get("attempt-1:activate") == activation
@@ -195,18 +200,27 @@ print("<MANIFEST>" + json.dumps(manifest) + "</MANIFEST>")
         saved = journal.get("ahe:step:1")
         assert state["current"] == saved["current_version"] == edit
         assert state["report"] == saved["evaluation_id"] == "attempt-1:candidate-train"
-        assert state["previous"] == saved["previous"] == {
-            "optimize_call": "attempt-1:optimize",
-            "gate_call": "attempt-1:gate",
-            "rollback_sources": {
-                "solver.py": {"existed": True, "content": "def solve():\n    return 1\n"},
-            },
-        }
-        assert state["declined"] == saved["declined"] == [
-            {"step": 0, "problem": "AHE manifest paths differ from actual diff"},
-        ]
+        assert (
+            state["previous"]
+            == saved["previous"]
+            == {
+                "optimize_call": "attempt-1:optimize",
+                "gate_call": "attempt-1:gate",
+                "rollback_sources": {
+                    "solver.py": {"existed": True, "content": "def solve():\n    return 1\n"},
+                },
+            }
+        )
+        assert (
+            state["declined"]
+            == saved["declined"]
+            == [
+                {"step": 0, "problem": "AHE manifest paths differ from actual diff"},
+            ]
+        )
         assert set(state["evidence"]) == {
-            "attempt-1:optimize/ahe-manifest", "attempt-1:gate/ahe-attribution",
+            "attempt-1:optimize/ahe-manifest",
+            "attempt-1:gate/ahe-attribution",
         }
         assert state["evidence"]["attempt-1:gate/ahe-attribution"] == dict(
             stage="gate", train_feedback=True, value=attribution
@@ -231,6 +245,7 @@ print("<MANIFEST>" + json.dumps(manifest) + "</MANIFEST>")
     moved = directory.rename(tmp_path / "moved-source")
     (tmp_path / "seed").rename(tmp_path / "moved-seed")
     with resume_run(branch) as run:
+
         def stop_after_diagnosis(label):
             if label == "diagnose:saved":
                 raise DiagnosisSaved
@@ -251,7 +266,8 @@ print("<MANIFEST>" + json.dumps(manifest) + "</MANIFEST>")
         assert diagnosis.parent_snapshot_id == edit
         evidence = OrchestrationRuntime(run._kernel).artifact(key, "ahe-evidence", required=True)
         assert evidence["previous_change_evaluation"] == dict(
-            attribution, manifest=manifest,
+            attribution,
+            manifest=manifest,
             rollback_sources=saved["previous"]["rollback_sources"],
         )
         assert evidence["declined_edits"] == saved["declined"]
@@ -271,7 +287,8 @@ print("<MANIFEST>" + json.dumps(manifest) + "</MANIFEST>")
 @pytest.mark.usefixtures("direct_evaluation")
 def test_ahe_malformed_manifest_reaches_next_diagnosis(recipe_config, tmp_path):
     recipe = ahe_recipe(
-        recipe_config, tmp_path,
+        recipe_config,
+        tmp_path,
         r"""import json
 import sys
 from pathlib import Path
@@ -299,6 +316,7 @@ else:
     diagnosis = "attempt-1:diagnose"
     reason = "manifest is not valid JSON"
     with create_run(recipe, run_dir=directory) as run:
+
         def stop_at_first_edit(label):
             if label == "optimize:saved" and run._kernel.journal.get("attempt-0:optimize") is not None:
                 raise FirstEditSaved
@@ -308,7 +326,9 @@ else:
             run.run()
         saved = run._kernel.journal.get("attempt-0:optimize")
         assert OrchestrationRuntime(run._kernel).artifact(
-            "attempt-0:optimize", "ahe-declined", required=True,
+            "attempt-0:optimize",
+            "ahe-declined",
+            required=True,
         ) == {"problem": reason}
         assert run._kernel.journal.get("call:attempt-1:diagnose:identity") is None
     assert (tmp_path / "agent.calls").read_text().splitlines() == ["edit"]
@@ -321,9 +341,7 @@ else:
             if label == "optimize:saved" and journal.get("attempt-1:optimize") is not None:
                 assert journal.get("call:attempt-1:filter:identity") is None
                 assert run.version_state()["current_version"] == run.root_id
-                assert [
-                    node["snapshot_id"] for node in run.candidates() if node.get("snapshot_id")
-                ] == [run.root_id]
+                assert [node["snapshot_id"] for node in run.candidates() if node.get("snapshot_id")] == [run.root_id]
                 assert len((directory / "target-calls.jsonl").read_text().splitlines()) == 2
             if label == "ahe:activated":
                 raise ActivationSaved
@@ -394,11 +412,7 @@ class RecoveryTarget(BaseTarget):
         )
         if not (task.split == "train"):
             raise AssertionError("AHE must never score Gate or Test")
-        score = int(
-            ("return 1" not in text) if task.task_id == "train-0" else "return 3" not in text
-        )
+        score = int(("return 1" not in text) if task.task_id == "train-0" else "return 3" not in text)
         with (directory / "target-calls.jsonl").open("a", encoding="utf-8") as stream:
-            stream.write(
-                json.dumps(dict(snapshot=snapshot_id, split=task.split, score=score)) + "\n"
-            )
+            stream.write(json.dumps(dict(snapshot=snapshot_id, split=task.split, score=score)) + "\n")
         return dict(status="completed", output=score, elapsed=0.01)

@@ -12,8 +12,7 @@ from dataclasses import dataclass, field
 RULES_VERSION = "local-tank-v1"
 HULL = ((0, -1), (1, 0), (0, 1), (-1, 0))
 TURRET = ((0, -1), (1, -1), (1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1))
-SKILLS = {"shield": (120, 30), "boost": (100, 40), "cloak": (140, 40),
-          "repair": (150, 0), "pierce": (110, 60)}
+SKILLS = {"shield": (120, 30), "boost": (100, 40), "cloak": (140, 40), "repair": (150, 0), "pierce": (110, 60)}
 
 
 def parse_packet(packet, first):
@@ -26,11 +25,7 @@ def parse_packet(packet, first):
     commands, speech = packet.get("commands", []), packet.get("speech", [])
     if not isinstance(commands, list) or len(commands) > 16:
         raise ValueError("Invalid commands")
-    if (
-        not isinstance(speech, list)
-        or len(speech) > 1
-        or any(not isinstance(s, str) for s in speech)
-    ):
+    if not isinstance(speech, list) or len(speech) > 1 or any(not isinstance(s, str) for s in speech):
         raise ValueError("Invalid speech")
     for cmd in commands:
         if not isinstance(cmd, dict):
@@ -98,10 +93,10 @@ class Tank:
     @property
     def position(self):
         if not self.movement:
-            return self.cell[0] + .5, self.cell[1] + .5
+            return self.cell[0] + 0.5, self.cell[1] + 0.5
         m = self.movement
         ratio = m["progress"] / m["total"]
-        return tuple(m["start"][i] + .5 + (m["target"][i] - m["start"][i]) * ratio for i in (0, 1))
+        return tuple(m["start"][i] + 0.5 + (m["target"][i] - m["start"][i]) * ratio for i in (0, 1))
 
     @property
     def near_cell(self):
@@ -127,9 +122,7 @@ class Arena:
             x, y = self.spawns[-1]
             self.spawns.append((map_size - 1 - y, x))
         self.grid = self._generate_map() if map_rows is None else [list(row) for row in map_rows]
-        if len(self.grid) != map_size or any(
-            len(row) != map_size or set(row) - set(".sbmgw") for row in self.grid
-        ):
+        if len(self.grid) != map_size or any(len(row) != map_size or set(row) - set(".sbmgw") for row in self.grid):
             raise ValueError("Invalid map")
         edges = (0, map_size - 1)
         for y, row in enumerate(self.grid):
@@ -147,8 +140,9 @@ class Arena:
         self.tanks = []
         for seat in range(4):
             index = (seat + seed % 4) % 4
-            self.tanks.append(Tank(seat, self.spawns[index], (1 + index) % 4,
-                                   (3 + 2 * index) % 8, self.spawns[index], lives=lives))
+            self.tanks.append(
+                Tank(seat, self.spawns[index], (1 + index) % 4, (3 + 2 * index) % 8, self.spawns[index], lives=lives)
+            )
         self.shells, self.bombs, self.pickups, self.events = [], [], [], []
         self.serial, self.pending = 0, {}
         self.reason = None
@@ -245,19 +239,25 @@ class Arena:
             hull=tank.hull,
             turret=tank.turret,
             hp=tank.hp,
-            effects={
-                k: v
-                for k, v in tank.effects.items()
-                if own or k in ("shield", "boost", "spawn_guard")
-            },
+            effects={k: v for k, v in tank.effects.items() if own or k in ("shield", "boost", "spawn_guard")},
         )
         if own:
-            value.update(ammo=tank.ammo, reload=tank.reload, fireCd=tank.fire_cd,
-                         skillCd=tank.skill_cd, bombCd=tank.bomb_cd, skill=tank.skill,
-                         shieldHp=tank.shield_hp, pierce=tank.pierce,
-                         bombActive=any(b["owner"] == tank.seat for b in self.bombs),
-                         lives=tank.lives, score=tank.score, kills=tank.kills,
-                         deaths=tank.deaths, stars=tank.stars)
+            value.update(
+                ammo=tank.ammo,
+                reload=tank.reload,
+                fireCd=tank.fire_cd,
+                skillCd=tank.skill_cd,
+                bombCd=tank.bomb_cd,
+                skill=tank.skill,
+                shieldHp=tank.shield_hp,
+                pierce=tank.pierce,
+                bombActive=any(b["owner"] == tank.seat for b in self.bombs),
+                lives=tank.lives,
+                score=tank.score,
+                kills=tank.kills,
+                deaths=tank.deaths,
+                stars=tank.stars,
+            )
         return value
 
     def observe(self, seat):
@@ -268,18 +268,12 @@ class Arena:
                 continue
             adjacent = max(abs(origin[i] - rival.near_cell[i]) for i in (0, 1)) <= 1
             if not adjacent:
-                if "cloak" in rival.effects or (
-                    self.tile(*rival.near_cell) == "g" and self.tick > rival.reveal_until
-                ):
+                if "cloak" in rival.effects or (self.tile(*rival.near_cell) == "g" and self.tick > rival.reveal_until):
                     continue
             rivals.append(self._state(rival))
         x, y = tank.position
         shells = sorted(
-            (
-                s
-                for s in self.shells
-                if s["owner"] == seat or self.visible(origin, (s["hx"] // 2, s["hy"] // 2))
-            ),
+            (s for s in self.shells if s["owner"] == seat or self.visible(origin, (s["hx"] // 2, s["hy"] // 2))),
             key=lambda s: ((s["hx"] / 2 - x) ** 2 + (s["hy"] / 2 - y) ** 2, s["id"]),
         )[:12]
         bombs = []
@@ -310,8 +304,9 @@ class Arena:
         self.tick += 1
         self.phase = "decisions"
         # Freeze all observations before admitting even the first seat's action.
-        self.pending = {t.seat: self.observe(t.seat) for t in self.tanks
-                        if t.alive and not t.queue and self.tick - t.last_call >= 2}
+        self.pending = {
+            t.seat: self.observe(t.seat) for t in self.tanks if t.alive and not t.queue and self.tick - t.last_call >= 2
+        }
         return deepcopy(self.pending)
 
     def lock(self, seat, reason):
@@ -442,9 +437,18 @@ class Arena:
                     tank.reload = 12
                 self.serial += 1
                 x, y = tank.near_cell
-                self.shells.append(dict(id=self.serial, hx=2 * x + 1, hy=2 * y + 1, dir=tank.turret,
-                                        owner=tank.seat, damage=2 if tank.pierce else 1,
-                                        pierce=tank.pierce, bounces=0))
+                self.shells.append(
+                    dict(
+                        id=self.serial,
+                        hx=2 * x + 1,
+                        hy=2 * y + 1,
+                        dir=tank.turret,
+                        owner=tank.seat,
+                        damage=2 if tank.pierce else 1,
+                        pierce=tank.pierce,
+                        bounces=0,
+                    )
+                )
                 tank.pierce = False
                 tank.effects.pop("pierce", None)
                 tank.effects.pop("cloak", None)
@@ -455,14 +459,10 @@ class Arena:
                 if active or tank.bomb_cd:
                     self._reject(tank, kind, "bomb_active" if active else "bomb_cooldown")
                 else:
-                    self.bombs.append(
-                        dict(x=tank.cell[0], y=tank.cell[1], owner=tank.seat, fuse=20)
-                    )
+                    self.bombs.append(dict(x=tank.cell[0], y=tank.cell[1], owner=tank.seat, fuse=20))
             elif kind == "turn":
                 tank.hull = (tank.hull + (1 if cmd["side"] == "right" else -1)) % 4
-        moves = sorted(
-            (t for t, c in admitted if c["type"] == "go"), key=lambda t: (t.seat - self.tick) % 4
-        )
+        moves = sorted((t for t, c in admitted if c["type"] == "go"), key=lambda t: (t.seat - self.tick) % 4)
         for tank in moves:
             dx, dy = HULL[tank.hull]
             target = (tank.cell[0] + dx, tank.cell[1] + dy)
@@ -479,8 +479,9 @@ class Arena:
             elif target in occupied:
                 self._reject(tank, "go", "blocked_tank")
             else:
-                tank.movement = dict(start=tank.cell, target=target, progress=0,
-                                     total=2 if "boost" in tank.effects else 3)
+                tank.movement = dict(
+                    start=tank.cell, target=target, progress=0, total=2 if "boost" in tank.effects else 3
+                )
 
     def _shell_half(self, hits, terrain):
         previous = {s["id"]: (s["hx"], s["hy"]) for s in self.shells}
@@ -495,7 +496,7 @@ class Arena:
                 if not tank.alive or tank.seat == shell["owner"] and not shell["bounces"]:
                     continue
                 x, y = tank.position
-                if abs(x - shell["hx"] / 2) < .45 and abs(y - shell["hy"] / 2) < .45:
+                if abs(x - shell["hx"] / 2) < 0.45 and abs(y - shell["hy"] / 2) < 0.45:
                     hits[tank.seat].append((shell["owner"], shell["damage"]))
                     dead.add(shell["id"])
         active = [s for s in self.shells if s["id"] not in dead]
@@ -515,8 +516,11 @@ class Arena:
             back = ((2 * hx - dx) // 4, (2 * hy - dy) // 4)
             side_x, side_y = (front[0], back[1]), (back[0], front[1])
             blocked_x, blocked_y = self.tile(*side_x) in "sbm", self.tile(*side_y) in "sbm"
-            contacts = [front] if self.tile(*front) in "sbm" else (
-                [side_x, side_y] if dx and dy and blocked_x and blocked_y else [])
+            contacts = (
+                [front]
+                if self.tile(*front) in "sbm"
+                else ([side_x, side_y] if dx and dy and blocked_x and blocked_y else [])
+            )
             if not contacts:
                 continue
             steel = any(self.tile(*p) == "s" for p in contacts)
@@ -699,17 +703,12 @@ class Arena:
                     if (
                         len(set(orbit)) == 4
                         and (x, y) == min(orbit)
-                        and all(
-                            self.tile(*p) == "." and p not in occupied and p not in self.spawns
-                            for p in orbit
-                        )
+                        and all(self.tile(*p) == "." and p not in occupied and p not in self.spawns for p in orbit)
                     ):
                         candidates.append(orbit)
             if candidates:
                 kind = "ammo" if (self.tick // 150) % 2 == 0 else "repair"
-                self.pickups.extend(
-                    dict(kind=kind, x=x, y=y) for x, y in self.rng.choice(candidates)
-                )
+                self.pickups.extend(dict(kind=kind, x=x, y=y) for x, y in self.rng.choice(candidates))
 
     def standings(self):
         keys = {

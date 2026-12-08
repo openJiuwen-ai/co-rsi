@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Experiment Worker defaults and explicit execution selectors."""
 
@@ -8,8 +7,8 @@ import yaml
 from corsi.adapters.workers.client import AgentClient
 from corsi.run.broker_environment import required_capabilities, requirements
 from corsi.run.experiment import load_experiment, plan_experiment
-from tests.unit_tests.agents.jiuwenswarm.planning_fixtures import _native
 from tests.support.paths import PROJECT
+from tests.unit_tests.agents.jiuwenswarm.planning_fixtures import _native
 
 
 @pytest.mark.parametrize("execution", [None, "broker", "process"])
@@ -23,8 +22,7 @@ def test_experiment_freezes_selected_worker_execution(tmp_path, monkeypatch, exe
     if execution is not None:
         worker["execution"] = execution
     if execution != "process":
-        worker.update(container_image="fixture:jiuwen", model_only_network=True,
-                      trusted_model_gateway=True)
+        worker.update(container_image="fixture:jiuwen", model_only_network=True, trusted_model_gateway=True)
     native = _native(tmp_path, monkeypatch)
     path = tmp_path / "experiment.yaml"
     path.write_text(yaml.safe_dump(value))

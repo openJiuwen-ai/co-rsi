@@ -7,7 +7,7 @@ id: N-20261126-compaction-empty-delivery
 modules:
 - operator-library
 files:
-- src/corsi/adapters/benchmarks/cannbench/operator_probe.py
+- adapters/benchmarks/cannbench/measurements/public_validation.py
 - tests/unit_tests/adapters/benchmarks/cannbench/test_public_validation.py
 status: frozen
 sources:

@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Actual CLI subprocess delivery and Scope enforcement, without paid model calls."""
 
@@ -59,14 +58,8 @@ if backend=='pi': print(json.dumps({'type':'error' if mode=='protocol_error' els
 
 def test_defaults_and_objective_override():
     normalized = AgenticMutator.normalize_config({}, base_dir=None)
-    assert (
-        normalized["objective"] == DEFAULT_OBJECTIVE
-        and normalized["agent"]["backend"] == "workswarm"
-    )
-    assert (
-        AgenticMutator(objective="User-defined objective").config["objective"]
-        == "User-defined objective"
-    )
+    assert normalized["objective"] == DEFAULT_OBJECTIVE and normalized["agent"]["backend"] == "workswarm"
+    assert AgenticMutator(objective="User-defined objective").config["objective"] == "User-defined objective"
 
 
 @pytest.mark.parametrize(
@@ -91,9 +84,7 @@ def test_invalid_configuration_is_rejected(value):
 
 @pytest.mark.parametrize("backend", ["workswarm", "codex", "pi", "command"])
 @pytest.mark.skipif(os.name != "posix", reason="Managed executor requires POSIX")
-def test_all_protocols_deliver_add_delete_and_receive_history(
-    tmp_path, script, backend, monkeypatch
-):
+def test_all_protocols_deliver_add_delete_and_receive_history(tmp_path, script, backend, monkeypatch):
     monkeypatch.setenv("CORSI_CANNBENCH_PASSWORD", "not-for-agent")
     monkeypatch.setenv("EXTRA_TEST_TOKEN", "sensitive-test-value")
     store, parent, guard, scope = candidate(tmp_path)
@@ -148,10 +139,7 @@ def test_task_file_includes_only_available_context(tmp_path, script, with_servic
         assert b"return 2" in view.read_bytes("main.py")
     prompt = task.read_text()
     assert prompt == records["agentic-input"]["prompt"]
-    assert all(
-        f"## {name}" in prompt
-        for name in ("Platform delivery rules", "Workspace and scope", "Evidence")
-    )
+    assert all(f"## {name}" in prompt for name in ("Platform delivery rules", "Workspace and scope", "Evidence"))
     assert "Use public Train evidence" in prompt
     assert ("## Platform services" in prompt) is with_service
     assert ("Use the fixture probe only when needed" in prompt) is with_service
@@ -185,16 +173,12 @@ def test_failed_delivery_cleans_staging_before_retry(tmp_path, script):
     failed_records, retry_records = {}, {}
     with store.edit(parent, guard) as view:
         with pytest.raises(InvalidOperatorOutput, match="Agent reported failed delivery"):
-            CapturingMutator(**config(script, mode="exit")).optimize(
-                view, diagnosis, context(scope, failed_records)
-            )
+            CapturingMutator(**config(script, mode="exit")).optimize(view, diagnosis, context(scope, failed_records))
         assert not any(path.exists() for path in staged[0])
         assert view.read_bytes("main.py") == parent.files["main.py"].content
         assert view.read_bytes("old.py") == b"old"
 
-        CapturingMutator(**config(script)).optimize(
-            view, diagnosis, context(scope, retry_records)
-        )
+        CapturingMutator(**config(script)).optimize(view, diagnosis, context(scope, retry_records))
         assert b"return 2" in view.read_bytes("main.py")
 
     assert staged[1] != staged[0]
@@ -218,9 +202,9 @@ def test_zero_exit_cannot_hide_protocol_failure(backend):
     assert not completion(backend, 0, '{"type":"error"}\n')
 
 
-
 def test_large_evidence_uses_readable_lossless_sidecar_outside_product(tmp_path):
     from library.common.operators.optimize.agentic_mutator import evidence_reference
+
     evidence = "公共反馈及完整路径\n" * 60000
     state = tmp_path / "state"
     state.mkdir()
@@ -243,6 +227,7 @@ def test_large_stage_evidence_does_not_flood_managed_agent_prompt(tmp_path, scri
         def prepare_session(self, workspace, state, prompt_file, ctx):
             captured["prompt"] = prompt_file.read_text()
             captured["evidence"] = (state / "evidence-stage-inputs.txt").read_text()
+
     ctx = replace(context(scope, records), inputs={"public_feedback": large})
     with store.edit(parent, guard) as view:
         diagnosis = DiagnosisReport(parent.snapshot_id, "Implement direction")

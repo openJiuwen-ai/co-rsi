@@ -12,8 +12,8 @@ from corsi.contracts.models import ScopeSpec
 from corsi.run.experiment import ExperimentError, load_experiment, plan_experiment
 from corsi.run.harness import _recipe
 from corsi.substrate.storage.scope_guard import ScopeGuard
-from tests.unit_tests.run.experiment_profiles import write_experiment_profile
 from tests.support.paths import PROJECT
+from tests.unit_tests.run.experiment_profiles import write_experiment_profile
 
 
 def test_experiment_uses_selected_manifest_and_independent_worker(tmp_path):
@@ -28,9 +28,7 @@ def test_experiment_uses_selected_manifest_and_independent_worker(tmp_path):
             components={"skill": ["skills/*/SKILL.md"], "prompt": ["prompts/system.md"]},
             worker=dict(backend="liteagent", max_turns=1),
         ),
-        evolution=dict(
-            strategy="bounded_patch", editable_components=["skill"], readonly_components=["prompt"]
-        ),
+        evolution=dict(strategy="bounded_patch", editable_components=["skill"], readonly_components=["prompt"]),
     )
     path.write_text(yaml.safe_dump(value))
     config = load_experiment(path)["config"]
@@ -81,9 +79,7 @@ def test_experiment_uses_selected_manifest_and_independent_worker(tmp_path):
         ("custom", "skills/strict_output/SKILL.md", False),
     ],
 )
-def test_experiment_plan_checks_paths_within_registered_category(
-    tmp_path, monkeypatch, category, resource, accepted
-):
+def test_experiment_plan_checks_paths_within_registered_category(tmp_path, monkeypatch, category, resource, accepted):
     from corsi.agents.jiuwenswarm import environment
 
     monkeypatch.setattr(
@@ -99,10 +95,7 @@ def test_experiment_plan_checks_paths_within_registered_category(
     from corsi.run.experiment import _merge
 
     template = yaml.safe_load(
-        (
-            PROJECT
-            / "experiments/harness-method-comparison/jiuwenswarm-searchqa-component-prompt.yaml"
-        ).read_text()
+        (PROJECT / "experiments/harness-method-comparison/jiuwenswarm-searchqa-component-prompt.yaml").read_text()
     )
     value = _merge(
         template,
@@ -144,7 +137,9 @@ def test_builtin_hello_world_uses_the_public_jiuwenswarm_contract():
     assert config["system_prompt"].strip()
     assert config["benchmark"]["config"]["counts"] == dict(train=0, val=0, test=1)
     result = query_experiment_scope(
-        config, {"ahe": {"evolution": {"strategy": "ahe"}}}, method="ahe",
+        config,
+        {"ahe": {"evolution": {"strategy": "ahe"}}},
+        method="ahe",
     )
     assert result["selection"]["kind"] == "frozen"
     assert result["selection"]["frozen_reason"] == "initial"

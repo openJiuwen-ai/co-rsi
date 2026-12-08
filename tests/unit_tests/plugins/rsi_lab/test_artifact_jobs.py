@@ -23,44 +23,45 @@ def artifact_api():
 def test_werewolf_catalog_and_group_preview_preserve_native_roles(artifact_api):
     core = artifact_api.load_core()
     rows, warnings = core.list_artifact_templates(PROJECT)
-    task = next(row for row in rows if row['path'] == 'artifact:werewolf_arena')
-    assert task['optimization_objects'] == ['harness']
-    assert task['configuration_kind'] == 'file_recipe'
-    assert len(task['task_agents']) == len(task['editable_files']) == 6
-    assert 'artifact_single_agent' in task['operator_choices']['optimize']
-    result = artifact_api.dispatch('POST', '/api/experiment', body=dict(
-        root=str(PROJECT), base=task['path'], name='werewolf-preview-only',
-        optimization_object='harness', method='artifact_group', action='preview-yaml'))
-    assert result['success'], result
-    recipe = yaml.safe_load(result['content'])
-    flow = recipe['orchestrator']
-    assert flow['config']['rollout_workers'] == 4
-    assert flow['config']['optimization_workers'] == 6
-    assert flow['config']['persistent_sessions'] is False
-    roles = flow['operators']['optimize']['config']['role_agents']
+    task = next(row for row in rows if row["path"] == "artifact:werewolf_arena")
+    assert task["optimization_objects"] == ["harness"]
+    assert task["configuration_kind"] == "file_recipe"
+    assert len(task["task_agents"]) == len(task["editable_files"]) == 6
+    assert "artifact_single_agent" in task["operator_choices"]["optimize"]
+    result = artifact_api.dispatch(
+        "POST",
+        "/api/experiment",
+        body=dict(
+            root=str(PROJECT),
+            base=task["path"],
+            name="werewolf-preview-only",
+            optimization_object="harness",
+            method="artifact_group",
+            action="preview-yaml",
+        ),
+    )
+    assert result["success"], result
+    recipe = yaml.safe_load(result["content"])
+    flow = recipe["orchestrator"]
+    assert flow["config"]["rollout_workers"] == 4
+    assert flow["config"]["optimization_workers"] == 6
+    assert flow["config"]["persistent_sessions"] is False
+    roles = flow["operators"]["optimize"]["config"]["role_agents"]
     assert len(roles) == 6
-    assert sum('jiuwenswarm' in role['args'] for role in roles.values()) == 2
-    assert sum('liteagent' in role['args'] for role in roles.values()) == 2
-    assert sum('codex' in role['args'] for role in roles.values()) == 2
-    assert flow[
-        'operators'
-    ]['gate']['config']['criteria'][0]['metric'] == '{agent}.balanced_win_rate'
-    _, _, manifest = core._artifact_template(PROJECT, task['path'])
-    manifest = core._artifact_method_manifest(PROJECT, manifest, 'artifact_group')
-    assert manifest['run_paths'] == {}
-    assert manifest['runtime_python'] == '/opt/corsi-env/bin/python'
+    assert sum("jiuwenswarm" in role["args"] for role in roles.values()) == 2
+    assert sum("liteagent" in role["args"] for role in roles.values()) == 2
+    assert sum("codex" in role["args"] for role in roles.values()) == 2
+    assert flow["operators"]["gate"]["config"]["criteria"][0]["metric"] == "{agent}.balanced_win_rate"
+    _, _, manifest = core._artifact_template(PROJECT, task["path"])
+    manifest = core._artifact_method_manifest(PROJECT, manifest, "artifact_group")
+    assert manifest["run_paths"] == {}
+    assert manifest["runtime_python"] == "/opt/corsi-env/bin/python"
 
 
 def test_operator_catalog_lists_every_registered_operator_in_supported_stages(artifact_api):
-    catalog = artifact_api.dispatch(
-        "GET", "/api/bootstrap", query={"refresh": "true"}, default_root=str(PROJECT)
-    )
+    catalog = artifact_api.dispatch("GET", "/api/bootstrap", query={"refresh": "true"}, default_root=str(PROJECT))
     stages = {"select", "rollout", "diagnose", "optimize", "filter", "gate"}
-    expected = {
-        (entry.stage, entry.name): entry
-        for entry in builtin_registry().list()
-        if entry.stage in stages
-    }
+    expected = {(entry.stage, entry.name): entry for entry in builtin_registry().list() if entry.stage in stages}
     rows = catalog["operators"]
     keys = [(row["stage"], row["name"]) for row in rows]
     assert len(set(keys)) == len(keys)
@@ -110,19 +111,13 @@ def test_paper_form_allows_stage_replacement_and_narrows_scope(artifact_api):
     assert recipe["orchestrator"]["operators"]["gate"]["use"] == "task_function_gate"
     assert recipe["evaluation"]["pairwise"]["name"] == "PaperPairwiseEvaluator"
     assert recipe["scope"]["editable"] == files
-    assert {"evidence/**", "refs.bib", "main.tex", "sections/method.tex"} <= set(
-        recipe["scope"]["readonly"]
-    )
+    assert {"evidence/**", "refs.bib", "main.tex", "sections/method.tex"} <= set(recipe["scope"]["readonly"])
     assert not set(files).intersection(recipe["scope"]["readonly"])
     for invalid in (["refs.bib"], ["evidence/numbers.json"], ["sections/*.tex"], ["../main.tex"]):
-        assert (
-            request("POST", "/api/experiment", **form, editable_paths=invalid)["code"]
-            == "SCOPE_NOT_ALLOWED"
-        )
+        assert request("POST", "/api/experiment", **form, editable_paths=invalid)["code"] == "SCOPE_NOT_ALLOWED"
     assert request("POST", "/api/experiment", **form, editable_paths=[])["code"] == "SCOPE_REQUIRED"
     assert (
-        request("POST", "/api/experiment", **form, operators={"select": "resource_guard"})["code"]
-        == "OPERATOR_UNKNOWN"
+        request("POST", "/api/experiment", **form, operators={"select": "resource_guard"})["code"] == "OPERATOR_UNKNOWN"
     )
     default = request("POST", "/api/experiment", **form)
     assert default["surface"]["editable"] == ["main.tex", "sections/*.tex"]
@@ -130,26 +125,25 @@ def test_paper_form_allows_stage_replacement_and_narrows_scope(artifact_api):
 
 @pytest.mark.parametrize("line_ending", ["", "\n", "\r\n"])
 @pytest.mark.parametrize("parallel", [False, True])
-def test_cannbench_choices_survive_preview_save_and_launch(artifact_api, tmp_path, monkeypatch,
-    line_ending, parallel):
+def test_cannbench_choices_survive_preview_save_and_launch(artifact_api, tmp_path, monkeypatch, line_ending, parallel):
     core = artifact_api.load_core()
     runner = core._cannbench_runner()
     monkeypatch.setattr(core, "local_runs_dir", lambda root: tmp_path / "runs")
-    form = dict(root=str(PROJECT), base="artifact:cannbench_operator", name="generic-cann",
-                optimization_object="artifact", operators={"select": "latest_accepted",
-                    "diagnose": "artifact_agent_diagnoser", "optimize": "artifact_agent"})
+    form = dict(
+        root=str(PROJECT),
+        base="artifact:cannbench_operator",
+        name="generic-cann",
+        optimization_object="artifact",
+        operators={"select": "latest_accepted", "diagnose": "artifact_agent_diagnoser", "optimize": "artifact_agent"},
+    )
     if parallel:
-        form.update(method='tree_exploration', operators={}, exploration_workers=6,
-            evaluation_workers=2)
-    catalog = runner.catalog(core, PROJECT, form["base"], dict(title="CANN", description="source"),
-        check_image=False)
+        form.update(method="tree_exploration", operators={}, exploration_workers=6, evaluation_workers=2)
+    catalog = runner.catalog(core, PROJECT, form["base"], dict(title="CANN", description="source"), check_image=False)
     assert "artifact_agent" in catalog["operator_choices"]["optimize"]
-    preview = artifact_api.dispatch("POST", "/api/experiment", body=dict(form,
-        action="preview-yaml"))
+    preview = artifact_api.dispatch("POST", "/api/experiment", body=dict(form, action="preview-yaml"))
     assert preview["success"], preview
     values = yaml.safe_load(preview["content"])
-    assert values["operators"]["select"] == ("batch_function_selector" if parallel
-        else "latest_accepted")
+    assert values["operators"]["select"] == ("batch_function_selector" if parallel else "latest_accepted")
     assert artifact_api.dispatch("POST", "/api/experiment", body=form)["success"]
     descriptor = core._read_json(core._artifact_descriptor(PROJECT, form["name"]))
     assert descriptor["overrides"] == values
@@ -163,36 +157,45 @@ def test_cannbench_choices_survive_preview_save_and_launch(artifact_api, tmp_pat
     calls = []
     monkeypatch.setattr(core, "launch_pipeline", lambda *args: calls.append(args))
     run_root = tmp_path / "runs/generic-cann"
-    result = runner.start(core, PROJECT, PROJECT, run_root, "generic-cann", "artifact:generic-cann",
-                          descriptor, dict(title="CANN"), dict(dry_run=False))
+    result = runner.start(
+        core,
+        PROJECT,
+        PROJECT,
+        run_root,
+        "generic-cann",
+        "artifact:generic-cann",
+        descriptor,
+        dict(title="CANN"),
+        dict(dry_run=False),
+    )
     assert result["success"] and len(calls) == 1
     selected = json.loads((run_root / "input/operators.json").read_text())
     assert selected == values["operators"]
     argv = calls[0][2][0]["argv"]
     assert argv[-5] == image
-    assert argv[argv.index('--memory') + 1] == '8g'
-    runtime_settings = core._read_json(run_root / 'input/runtime-settings.json')
-    assert runtime_settings['optimization_flow'] == ('tree_exploration' if parallel else 'default')
+    assert argv[argv.index("--memory") + 1] == "8g"
+    runtime_settings = core._read_json(run_root / "input/runtime-settings.json")
+    assert runtime_settings["optimization_flow"] == ("tree_exploration" if parallel else "default")
     if parallel:
-        assert runtime_settings['exploration_workers'] == 6
-        assert runtime_settings['evaluation_workers'] == 2
-    assert any('/inputs/runtime-settings.json' in arg for arg in argv)
+        assert runtime_settings["exploration_workers"] == 6
+        assert runtime_settings["evaluation_workers"] == 2
+    assert any("/inputs/runtime-settings.json" in arg for arg in argv)
     assert core._read_json(run_root / "input/artifact.json")["image"] == image
-    assert any("containers/cannbench/launch.py,target=/usr"
-    "/local/libexec/corsi-launch.py,readonly" in arg.replace("\\",
-        "/") for arg in argv)
-    assert any("examples/__init__.py,target=/opt"
-    "/corsi/examples/__init__.py,readonly" in arg.replace("\\",
-        "/") for arg in argv)
+    assert any(
+        "containers/cannbench/launch.py,target=/usr/local/libexec/corsi-launch.py,readonly" in arg.replace("\\", "/")
+        for arg in argv
+    )
+    assert any(
+        "examples/__init__.py,target=/opt/corsi/examples/__init__.py,readonly" in arg.replace("\\", "/") for arg in argv
+    )
     assert any("/inputs/operators.json" in arg for arg in argv)
-    invalid = artifact_api.dispatch("POST", "/api/experiment",
-        body=dict(form, action="preview-yaml", operators={"diagnose": "raw_passthrough"}))
+    invalid = artifact_api.dispatch(
+        "POST", "/api/experiment", body=dict(form, action="preview-yaml", operators={"diagnose": "raw_passthrough"})
+    )
     assert invalid["success"] is not parallel
 
 
-def test_tetris_generic_parameters_survive_catalog_preview_save_and_plan(
-    artifact_api, tmp_path, monkeypatch
-):
+def test_tetris_generic_parameters_survive_catalog_preview_save_and_plan(artifact_api, tmp_path, monkeypatch):
     core = artifact_api.load_core()
     monkeypatch.setattr(core, "local_runs_dir", lambda root: tmp_path / "runs")
     monkeypatch.setattr(core, "docker_text", lambda *args, **kwargs: "sha256:test-image")
@@ -213,9 +216,7 @@ def test_tetris_generic_parameters_survive_catalog_preview_save_and_plan(
         orchestrator_config=dict(optimization_workers=3),
         operator_configs=dict(optimize=dict(timeout=1850)),
     )
-    preview = artifact_api.dispatch(
-        "POST", "/api/experiment", body=dict(form, action="preview-yaml")
-    )
+    preview = artifact_api.dispatch("POST", "/api/experiment", body=dict(form, action="preview-yaml"))
     assert preview["success"], preview
     recipe = yaml.safe_load(preview["content"])
     assert recipe["orchestrator"]["config"]["optimization_workers"] == 3
@@ -225,17 +226,12 @@ def test_tetris_generic_parameters_survive_catalog_preview_save_and_plan(
     assert private["history_directory"].endswith("tetris-history")
     assert artifact_api.dispatch("POST", "/api/experiment", body=form)["success"]
     env_file = tmp_path / "model.env"
-    env_file.write_text(
-        "MODEL_NAME=test-model\nOPENAI_API_KEY=test-key\nOPENAI_BASE_URL=http://unused.invalid\n"
-    )
+    env_file.write_text("MODEL_NAME=test-model\nOPENAI_API_KEY=test-key\nOPENAI_BASE_URL=http://unused.invalid\n")
     commands, saved, _ = core._artifact_pipeline(
         PROJECT, tmp_path / "runs/new-tetris", "artifact:tetris-form-test", env_file, False
     )
     actual = saved["recipe"]
-    assert (
-        actual["loop"]["max_attempts"] == 2
-        and actual["loop"]["concurrency"]["max_active_workers"] == 12
-    )
+    assert actual["loop"]["max_attempts"] == 2 and actual["loop"]["concurrency"]["max_active_workers"] == 12
     assert actual["orchestrator"]["config"]["optimization_workers"] == 3
     config = actual["orchestrator"]["operators"]["optimize"]["config"]
     assert config["timeout"] == 1850 and config["history_directory"] == "/work/tetris-history"
@@ -272,7 +268,10 @@ def test_paper_preview_reads_filter_build_parameters(artifact_api, tmp_path):
     recipe = dict(orchestrator=dict(operators=dict(filter=dict(config=dict(parameters=parameters)))))
     (directory / "recipe.yaml").write_text(yaml.safe_dump(recipe), encoding="utf-8")
     assert core._paper_build_config(tmp_path) == dict(
-        image="tex:test", main="draft.tex", timeout=25, cache_dir=tmp_path / "custom",
+        image="tex:test",
+        main="draft.tex",
+        timeout=25,
+        cache_dir=tmp_path / "custom",
     )
 
 
@@ -324,24 +323,31 @@ def test_paper_artifacts_skip_malformed_archive_lines(artifact_api, tmp_path):
 def test_single_method_preserves_task_protocols(artifact_api):
     core = artifact_api.load_core()
     methods = core.list_method_templates(PROJECT)
-    assert next(m for m in methods if m['id']
-        == 'artifact_single')['operators']['optimize'] == 'artifact_agent'
-    result = artifact_api.dispatch('POST', '/api/experiment',
-        body=dict(root=str(PROJECT), base='artifact:paper_refinement', name='single-parity-preview',
-            method='artifact_single', optimization_object='artifact', action='preview-yaml'))
-    assert result['success'], result
-    recipe = yaml.safe_load(result['content'])
-    baseline, _ = core._load_artifact_template(PROJECT / 'examples/paper_refinement'
-    '/rsi-lab-artifact.yaml')
-    original = core._artifact_recipe(baseline,
-        core._load_artifact_template(PROJECT / 'examples/paper_refinement'
-        '/rsi-lab-artifact.yaml')[1], {})
-    assert recipe['evaluation'] == original['evaluation']
-    bindings = recipe['orchestrator']['operators']
-    assert bindings['filter']['use'] == 'task_function_filter'
-    assert bindings['filter']['config']['parameters']['max_diff_ratio'] == 0.3
-    assert bindings['gate']['use'] == 'task_function_gate'
-    assert bindings['gate']['config']['function']['module'] == 'examples.paper_refinement.gate'
+    assert next(m for m in methods if m["id"] == "artifact_single")["operators"]["optimize"] == "artifact_agent"
+    result = artifact_api.dispatch(
+        "POST",
+        "/api/experiment",
+        body=dict(
+            root=str(PROJECT),
+            base="artifact:paper_refinement",
+            name="single-parity-preview",
+            method="artifact_single",
+            optimization_object="artifact",
+            action="preview-yaml",
+        ),
+    )
+    assert result["success"], result
+    recipe = yaml.safe_load(result["content"])
+    baseline, _ = core._load_artifact_template(PROJECT / "examples/paper_refinement/rsi-lab-artifact.yaml")
+    original = core._artifact_recipe(
+        baseline, core._load_artifact_template(PROJECT / "examples/paper_refinement/rsi-lab-artifact.yaml")[1], {}
+    )
+    assert recipe["evaluation"] == original["evaluation"]
+    bindings = recipe["orchestrator"]["operators"]
+    assert bindings["filter"]["use"] == "task_function_filter"
+    assert bindings["filter"]["config"]["parameters"]["max_diff_ratio"] == 0.3
+    assert bindings["gate"]["use"] == "task_function_gate"
+    assert bindings["gate"]["config"]["function"]["module"] == "examples.paper_refinement.gate"
     # Selecting the existing method preserves its task-owned stage bindings.
     for stage in ("diagnose", "optimize"):
         assert bindings[stage] == original["orchestrator"]["operators"][stage]
@@ -352,50 +358,63 @@ def test_single_method_preserves_task_protocols(artifact_api):
     assert runner.OPERATORS["gate"] == "task_function_gate"
 
 
-
-
-@pytest.mark.parametrize('explore,evaluate', [(4, 4), (2, 1), (6, 3)])
-def test_cann_parallel_method_preserves_counts_and_generic_bindings(artifact_api, explore,
-    evaluate):
+@pytest.mark.parametrize("explore,evaluate", [(4, 4), (2, 1), (6, 3)])
+def test_cann_parallel_method_preserves_counts_and_generic_bindings(artifact_api, explore, evaluate):
     core = artifact_api.load_core()
     runner = core._cannbench_runner()
-    method = next(m for m in core.list_method_templates(PROJECT) if m['id'] == 'tree_exploration')
-    assert method['operators']['diagnose'] == 'artifact_joint_agent_diagnoser'
-    preview = artifact_api.dispatch('POST', '/api/experiment', body=dict(root=str(PROJECT),
-        base='artifact:cannbench_operator', name='parallel-preview', method='tree_exploration',
-        action='preview-yaml', exploration_workers=explore, evaluation_workers=evaluate))
-    assert preview['success'], preview
-    settings = yaml.safe_load(preview['content'])
-    assert settings['optimization_flow'] == 'tree_exploration'
-    assert settings['exploration_workers'] == explore
-    assert settings['evaluation_workers'] == evaluate
-    assert settings['operators'] == runner.PARALLEL_OPERATORS
-    assert settings['memory_mb'] == 8192
-    for invalid in (0, -1, True, '4'):
+    method = next(m for m in core.list_method_templates(PROJECT) if m["id"] == "tree_exploration")
+    assert method["operators"]["diagnose"] == "artifact_joint_agent_diagnoser"
+    preview = artifact_api.dispatch(
+        "POST",
+        "/api/experiment",
+        body=dict(
+            root=str(PROJECT),
+            base="artifact:cannbench_operator",
+            name="parallel-preview",
+            method="tree_exploration",
+            action="preview-yaml",
+            exploration_workers=explore,
+            evaluation_workers=evaluate,
+        ),
+    )
+    assert preview["success"], preview
+    settings = yaml.safe_load(preview["content"])
+    assert settings["optimization_flow"] == "tree_exploration"
+    assert settings["exploration_workers"] == explore
+    assert settings["evaluation_workers"] == evaluate
+    assert settings["operators"] == runner.PARALLEL_OPERATORS
+    assert settings["memory_mb"] == 8192
+    for invalid in (0, -1, True, "4"):
         with pytest.raises(core.LabError):
-            runner.configuration(core, PROJECT, dict(method='tree_exploration',
-                exploration_workers=invalid))
+            runner.configuration(core, PROJECT, dict(method="tree_exploration", exploration_workers=invalid))
 
 
 def test_cann_runtime_forwards_custom_parallel_counts_and_preserves_resume(artifact_api):
     import sys
-    sys.path.insert(0, str(PROJECT / 'plugins/rsi-lab/tools'))
+
+    sys.path.insert(0, str(PROJECT / "plugins/rsi-lab/tools"))
     try:
         from rsi_lab_cannbench_runtime import run_command
-        settings = dict(optimization_flow='tree_exploration', exploration_workers=6,
-            evaluation_workers=2)
-        command = run_command('run', '1', settings, True)
-        assert command[command.index('--exploration-workers') + 1] == '6'
-        assert command[command.index('--evaluation-workers') + 1] == '2'
-        assert '--operators-config' in command
-        assert '--optimization-flow' not in run_command('resume', '1', settings, True)
+
+        settings = dict(optimization_flow="tree_exploration", exploration_workers=6, evaluation_workers=2)
+        command = run_command("run", "1", settings, True)
+        assert command[command.index("--exploration-workers") + 1] == "6"
+        assert command[command.index("--evaluation-workers") + 1] == "2"
+        assert "--operators-config" in command
+        assert "--optimization-flow" not in run_command("resume", "1", settings, True)
     finally:
         sys.path.pop(0)
     core = artifact_api.load_core()
-    phase = core._phase(PROJECT, None, 'running', dict(optimization_flow='tree_exploration',
-        attempt_order=['attempt-0-selection', 'attempt-0-branch-0', 'attempt-0-branch-1',
-            'attempt-0-diagnosis'],
-        calls=[dict(call_id='joint', stage='diagnose')]), {})
-    assert phase['attempts_started'] == 1
-    assert '诊断' in phase['label']
-
+    phase = core._phase(
+        PROJECT,
+        None,
+        "running",
+        dict(
+            optimization_flow="tree_exploration",
+            attempt_order=["attempt-0-selection", "attempt-0-branch-0", "attempt-0-branch-1", "attempt-0-diagnosis"],
+            calls=[dict(call_id="joint", stage="diagnose")],
+        ),
+        {},
+    )
+    assert phase["attempts_started"] == 1
+    assert "诊断" in phase["label"]

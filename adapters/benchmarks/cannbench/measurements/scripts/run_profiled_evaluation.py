@@ -20,8 +20,7 @@ def stage_evaluator(source, destination, group):
 
     destination.mkdir()
     for name in ("scripts", "src"):
-        shutil.copytree(source / name, destination / name,
-                        ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+        shutil.copytree(source / name, destination / name, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
     for entry in source.iterdir():
         if entry.name not in ("src", "scripts") and not destination.is_relative_to(entry):
             (destination / entry.name).symlink_to(entry, target_is_directory=entry.is_dir())

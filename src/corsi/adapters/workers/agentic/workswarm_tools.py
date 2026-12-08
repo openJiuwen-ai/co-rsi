@@ -46,16 +46,17 @@ def main():
 
 def discover(endpoint):
     listing = exchange(endpoint, {"method": "tools/list"})
-    return [dict(name=row["name"], description=row["description"], input_schema=row["inputSchema"])
-            for row in listing["tools"]]
+    return [
+        dict(name=row["name"], description=row["description"], input_schema=row["inputSchema"])
+        for row in listing["tools"]
+    ]
 
 
 def relay(command, frame, endpoint, *, keep_tool_events=False, event_stream=None):
     if event_stream is None:
         event_stream = sys.stdout
     envelope = {key: frame[key] for key in ("schema_version", "request_id")}
-    with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
-                          encoding="utf-8") as child:
+    with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8") as child:
         try:
             write_json_line(child.stdin, frame)
             for line in child.stdout:
@@ -67,14 +68,18 @@ def relay(command, frame, endpoint, *, keep_tool_events=False, event_stream=None
                 if not tool_requested:
                     continue
                 call = event["payload"]
-                result = exchange(endpoint, dict(method="tools/call", params={
-                    "name": call["name"], "arguments": call["arguments"],
-                }))
-                content = (
-                    json.loads(result["content"][0]["text"]) if not result["isError"] else None
+                result = exchange(
+                    endpoint,
+                    dict(
+                        method="tools/call",
+                        params={
+                            "name": call["name"],
+                            "arguments": call["arguments"],
+                        },
+                    ),
                 )
-                response = dict(envelope, type="tool_result", session_id=event["session_id"],
-                                call_id=call["call_id"])
+                content = json.loads(result["content"][0]["text"]) if not result["isError"] else None
+                response = dict(envelope, type="tool_result", session_id=event["session_id"], call_id=call["call_id"])
                 if result["isError"]:
                     response["error"] = result["content"][0]["text"]
                 else:

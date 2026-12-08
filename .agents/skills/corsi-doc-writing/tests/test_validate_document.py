@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Exercise the public document validator against a real Git index."""
 
@@ -16,7 +15,10 @@ SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 
 def git(repo: Path, *args: str) -> None:
     """Set up a real repository and a tracked fixture."""
-    subprocess.run(["git", "-C", str(repo), *args], capture_output=True, check=True)
+    executable = shutil.which("git")
+    if executable is None:
+        raise FileNotFoundError("git executable not found")
+    subprocess.run([Path(executable).absolute(), "-C", str(repo), *args], capture_output=True, check=True)
 
 
 def write(root: Path, path: str, content: str) -> Path:
@@ -27,9 +29,7 @@ def write(root: Path, path: str, content: str) -> Path:
     return target
 
 
-def document(
-    root: Path, path: str, kind: str = "N", *, body: str = "# Example\n", **fields: object
-) -> Path:
+def document(root: Path, path: str, kind: str = "N", *, body: str = "# Example\n", **fields: object) -> Path:
     """Write current metadata using the same explicit fields as the templates."""
     metadata = {
         "title": "Example",
@@ -71,7 +71,11 @@ def run(root: Path, *documents: Path, extra: tuple[str, ...] = ()) -> subprocess
     before = snapshot(repo.parent)
     result = subprocess.run(
         [sys.executable, str(tool / "validate_document.py"), "--root", str(root), *args, *extra],
-        cwd=repo.parent, env=env, capture_output=True, text=True, check=False,
+        cwd=repo.parent,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
     )
     assert snapshot(repo.parent) == before
     return result
@@ -92,22 +96,27 @@ def test_current_documents_accept_tracked_references(root: Path) -> None:
     write(repo, "src/kernel implementation.py", "code\n")
     image = write(root, "notes/diagram.svg", "<svg/>\n")
     design = document(
-        root, "designs/D-20261105-kernel/design.md", "D",
+        root,
+        "designs/D-20261105-kernel/design.md",
+        "D",
         files=["src/kernel implementation.py"],
-        body='# Kernel\n\n[Spec](../../specs/S-01-run.md#run) · [Note][note]\n\n'
-        '[note]: ../../notes/N-20261118-recovery.md\n\n'
+        body="# Kernel\n\n[Spec](../../specs/S-01-run.md#run) · [Note][note]\n\n"
+        "[note]: ../../notes/N-20261118-recovery.md\n\n"
         '<a href="../../../../src/kernel%20implementation.py">source</a>\n'
-        '![Diagram](../../notes/diagram.svg)\n',
+        "![Diagram](../../notes/diagram.svg)\n",
     )
     spec = document(
-        root, "specs/S-01-run.md", "S",
+        root,
+        "specs/S-01-run.md",
+        "S",
         body="# Run\n\n[Design](../designs/D-20261105-kernel/design.md)\n",
     )
     note = document(
-        root, "notes/N-20261118-recovery.md",
-        body="# Recovery\n\n[External](https://example.com/ref) · [Here](#recovery)\n\n"
-        "`[literal](/tmp/example)`\n",
-        author=None, author_note="Historical attribution unavailable",
+        root,
+        "notes/N-20261118-recovery.md",
+        body="# Recovery\n\n[External](https://example.com/ref) · [Here](#recovery)\n\n`[literal](/tmp/example)`\n",
+        author=None,
+        author_note="Historical attribution unavailable",
         modules=["kernel", "sandbox"],
     )
     git(repo, "add", ".")
@@ -136,9 +145,7 @@ def test_current_documents_accept_tracked_references(root: Path) -> None:
         ("notes/N-20261118-recovery.md", "N", {"modules": []}, "modules must contain"),
     ],
 )
-def test_document_layout_rejected_without_writes(
-    root: Path, path: str, kind: str, fields: dict, reason: str
-) -> None:
+def test_document_layout_rejected_without_writes(root: Path, path: str, kind: str, fields: dict, reason: str) -> None:
     selected = document(root, path, kind, **fields)
     git(root.parents[1], "add", ".")
     result = run(root, selected)
@@ -149,28 +156,65 @@ def test_document_layout_rejected_without_writes(
 def test_historical_metadata_remains_readable(root: Path) -> None:
     repo = root.parents[1]
     design = write(
-        root, "designs/active/SDD-001-kernel/design.md",
+        root,
+        "designs/active/SDD-001-kernel/design.md",
         "---\nid: SDD-001\nstage: active\nowner: '@old-dri'\n---\n\n# Original design\n",
     )
     feature = write(
-        root, "features/kernel/F_01_change.md",
+        root,
+        "features/kernel/F_01_change.md",
         "---\nauthor: original\ndesigns: [SDD-001]\n---\n\n# Historical feature\n",
     )
     bugfix = write(root, "bugfix/kernel/B_01_old.md", "---\ndesigns: null\n---\n\n# History\n")
     spec = write(
-        root, "specs/corsi/S_13_old.md",
+        root,
+        "specs/corsi/S_13_old.md",
         "---\nauthor: null\nauthor_note: unknown\n---\n\n# Spec\n",
     )
     write(root, "INDEX.md", "# Historical index\n")
     write(root, "features/F_02_legacy.md", "# Unrelated\n\n[Old evidence](/tmp/probe.log)\n")
     git(repo, "add", ".")
     git(
-        repo, "-c", "user.name=test", "-c", "user.email=test@example.invalid",
-        "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", "commit", "-qm", "History",
+        repo,
+        "-c",
+        "user.name=test",
+        "-c",
+        "user.email=test@example.invalid",
+        "-c",
+        "commit.gpgsign=false",
+        "-c",
+        "core.hooksPath=/dev/null",
+        "commit",
+        "-qm",
+        "History",
     )
     result = run(root, design, feature, bugfix, spec)
     assert result.returncode == 0, result.stderr
     assert "Validated 4 source document(s)" in result.stdout
+
+
+def test_current_schema_rejects_committed_spec_without_email(root: Path) -> None:
+    repo = root.parents[1]
+    spec = document(root, "specs/S-01-events.md", "S")
+    spec.write_text(spec.read_text().replace("author_email: null\n", ""))
+    git(repo, "add", ".")
+    git(
+        repo,
+        "-c",
+        "user.name=test",
+        "-c",
+        "user.email=test@example.invalid",
+        "-c",
+        "commit.gpgsign=false",
+        "-c",
+        "core.hooksPath=/dev/null",
+        "commit",
+        "-qm",
+        "Spec",
+    )
+    result = run(root, spec, extra=("--current-schema",))
+    assert result.returncode == 2
+    assert "missing required fields: author_email" in result.stderr
 
 
 @pytest.mark.parametrize("field", ["author", "author_email", "type", "id"])
@@ -206,9 +250,7 @@ def test_missing_field_rejected_without_writes(root: Path, field: str) -> None:
         ("# Invalid files list", ["untracked.py"], "tracked by this Git repository"),
     ],
 )
-def test_bad_reference_rejected_without_writes(
-    root: Path, body: str, files: list[str], reason: str
-) -> None:
+def test_bad_reference_rejected_without_writes(root: Path, body: str, files: list[str], reason: str) -> None:
     repo = root.parents[1]
     valid = document(root, "notes/N-20261118-valid.md")
     invalid = document(root, "notes/N-20261118-invalid.md", body=body, files=files)

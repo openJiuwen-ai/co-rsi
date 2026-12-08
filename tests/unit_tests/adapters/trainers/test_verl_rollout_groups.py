@@ -55,4 +55,3 @@ def test_agent_lightning_rollout_level_grouping_and_loss_weights():
     assert prepared[0]["per_token_loss_weight"] == pytest.approx(1.0 / 6.0)
     assert prepared[1]["per_token_loss_weight"] == pytest.approx(1.0 / 6.0)
     assert prepared[2]["per_token_loss_weight"] == pytest.approx(1.0 / 2.0)
-

@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Bounded Skill text edits; no filesystem, evaluation, or selection authority."""
 
@@ -97,19 +96,9 @@ def apply(files, edits, budget):
             if before.count(target) != 1:
                 raise ValueError("Skill target must match exactly once")
             start, stop = before.index(target), before.index(target) + len(target)
-            if (
-                no_access is not None
-                and start < before.index(END) + len(END)
-                and stop > before.index(START)
-            ):
+            if no_access is not None and start < before.index(END) + len(END) and stop > before.index(START):
                 raise ValueError("Fast edit targets the slow-update section")
-            replacement = (
-                target + "\n" + content
-                if op == "insert_after"
-                else ""
-                if op == "delete"
-                else content
-            )
+            replacement = target + "\n" + content if op == "insert_after" else "" if op == "delete" else content
             changed = before[:start] + replacement + before[stop:]
         if section(changed) != no_access:
             raise ValueError("Fast edit changed slow-update guidance")
@@ -119,9 +108,7 @@ def apply(files, edits, budget):
 
 def ranked(text, size, budget):
     indices = document(text).get("selected_indices")
-    if not isinstance(indices, list) or any(
-        type(i) is not int or not 0 <= i < size for i in indices
-    ):
+    if not isinstance(indices, list) or any(type(i) is not int or not 0 <= i < size for i in indices):
         raise ValueError("Invalid edit ranking")
     if len(indices) > budget or len(set(indices)) != len(indices):
         raise ValueError("Invalid edit ranking")

@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """A started batch recovers its generated edits, screened siblings and Train reports."""
 
@@ -24,13 +23,20 @@ def test_multi_candidate_recovers_shared_generation_and_candidate_train(recipe_c
     flow.update(use="multi_candidate", config=dict(candidate_count=2))
     flow["operators"]["filter"]["config"] = dict(required_entries={path: True})
     flow["operators"]["gate"]["config"] = dict(strict=True)
-    flow["operators"]["diagnose"] = dict(use="gepa_reflection", config=dict(
-        components=dict(instruction=[path]),
-        optimization_object=dict(kind="instruction", paths=[path]),
-    ))
-    flow["operators"]["optimize"] = dict(use="gepa_instruction", config=dict(
-        objective="Improve", optimization_object=dict(kind="instruction", paths=[path]),
-    ))
+    flow["operators"]["diagnose"] = dict(
+        use="gepa_reflection",
+        config=dict(
+            components=dict(instruction=[path]),
+            optimization_object=dict(kind="instruction", paths=[path]),
+        ),
+    )
+    flow["operators"]["optimize"] = dict(
+        use="gepa_instruction",
+        config=dict(
+            objective="Improve",
+            optimization_object=dict(kind="instruction", paths=[path]),
+        ),
+    )
     config["loop"].update(max_attempts=2, candidate_train=True)
     seed = tmp_path / "seed" / path
     seed.parent.mkdir(parents=True)
@@ -50,12 +56,12 @@ def test_multi_candidate_recovers_shared_generation_and_candidate_train(recipe_c
         def interrupt(label):
             if label == boundary:
                 raise InterruptedError(boundary)
+
         return interrupt
 
     def candidate_train_reports():
         return [
-            row for row in read_report(directory)["evaluations"]
-            if row["evaluation_id"].endswith(":candidate-train")
+            row for row in read_report(directory)["evaluations"] if row["evaluation_id"].endswith(":candidate-train")
         ]
 
     with create_run(recipe, run_dir=directory) as run:
@@ -88,7 +94,7 @@ def test_multi_candidate_recovers_shared_generation_and_candidate_train(recipe_c
         first_candidate = first_terminal["event"]["candidate"]["snapshot_id"]
         assert decode(second_filter["input"])["screened_siblings"] == (first_candidate,)
     assert model_log.read_bytes() == generated
-    first_report, = candidate_train_reports()
+    (first_report,) = candidate_train_reports()
     assert first_report["evaluation_id"] == f"{first}:candidate-train"
     assert first_report["complete"] and first_report["snapshot_id"] == first_candidate
 
@@ -106,7 +112,8 @@ def test_multi_candidate_recovers_shared_generation_and_candidate_train(recipe_c
     reports = candidate_train_reports()
     assert len(reports) == 2 and reports[0] == first_report
     assert [row["evaluation_id"] for row in reports] == [
-        f"{first}:candidate-train", f"{second}:candidate-train",
+        f"{first}:candidate-train",
+        f"{second}:candidate-train",
     ]
     assert reports[1]["complete"] and reports[1]["conditions"] == first_report["conditions"]
 
@@ -126,24 +133,22 @@ def test_multi_candidate_recovers_shared_generation_and_candidate_train(recipe_c
         assert duplicate["reason"] == "duplicate_instruction"
         assert duplicate["snapshot_id"] != first_candidate
         snapshots = run._kernel.snapshots
-        assert snapshots.load(duplicate["snapshot_id"]).files[path] == (
-            snapshots.load(first_candidate).files[path]
-        )
+        assert snapshots.load(duplicate["snapshot_id"]).files[path] == (snapshots.load(first_candidate).files[path])
         assert failed_node["parent_snapshot_id"] == winner
         assert failed_node["snapshot_id"] is None
         failed = run._kernel.archive.get("attempt-1-candidate-0:terminal")["event"]
         assert failed["status"] == "failed"
         assert "may only write/replace declared optimization objects" in failed["reason"]
-        assert not any(
-            run._kernel.journal.get(f"call:attempt-1-candidate-{slot}:gate:identity")
-            for slot in (0, 1)
-        )
+        assert not any(run._kernel.journal.get(f"call:attempt-1-candidate-{slot}:gate:identity") for slot in (0, 1))
     assert candidate_train_reports() == reports
     assert target_log.read_bytes().splitlines() == scored_calls.splitlines() + [
         json.dumps(dict(snapshot=winner, split="train")).encode()
     ]
-    assert [row["snapshot"] for row in map(json.loads, scored_calls.splitlines())
-            if row["split"] == "train"] == [root, first_candidate, winner]
+    assert [row["snapshot"] for row in map(json.loads, scored_calls.splitlines()) if row["split"] == "train"] == [
+        root,
+        first_candidate,
+        winner,
+    ]
     finished_messages = model_log.read_bytes()
     assert finished_messages.startswith(generated)
     assert len(finished_messages.splitlines()) == 6

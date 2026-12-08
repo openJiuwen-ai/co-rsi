@@ -8,9 +8,9 @@ from corsi.contracts.models import FileState, ScopeSpec, Stage
 from corsi.kernel.runtime import Kernel
 from corsi.substrate.storage.archive import Archive
 from corsi.substrate.storage.snapshot_store import FileRules, SnapshotStore, build_snapshot
+from tests.support.benchmark import evaluation_prepared
 from tests.unit_tests.kernel.runtime_scenarios import Benchmark as BaseBenchmark
 from tests.unit_tests.kernel.runtime_scenarios import Operators as BaseOperators
-from tests.support.benchmark import evaluation_prepared
 
 
 class Operators(BaseOperators):
@@ -52,9 +52,7 @@ def make_kernel(directory, *, use="population"):
         return dict(module=__name__, name=name, config=config, retry_safe=True)
 
     operators = {stage.value: spec("Operators", log=str(directory / "ops.log")) for stage in Stage}
-    operators["optimize"]["config"]["optimization_object"] = dict(
-        kind="instruction", paths=["main.py"]
-    )
+    operators["optimize"]["config"]["optimization_object"] = dict(kind="instruction", paths=["main.py"])
     operators["rollout"] = dict(
         module="library.algorithms.gepa.operators.rollout.gepa_minibatch_sampler",
         name="GEPAMinibatchSampler",

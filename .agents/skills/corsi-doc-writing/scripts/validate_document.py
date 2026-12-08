@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Validate selected managed documents without changing files or the Git index."""
 
@@ -13,9 +12,9 @@ from pathlib import Path
 # Direct invocation must not create bytecode files for the imported helpers.
 sys.dont_write_bytecode = True
 
-import yaml
-from document_support import committed_text, repository_root, tracked_files, validate_references
-from lib_frontmatter import is_legacy, parse_frontmatter, validate_metadata
+import yaml  # noqa: E402
+from document_support import committed_text, repository_root, tracked_files, validate_references  # noqa: E402
+from lib_frontmatter import is_legacy, parse_frontmatter, validate_metadata  # noqa: E402
 
 
 def validate_spec_number(path: Path) -> None:
@@ -27,31 +26,36 @@ def validate_spec_number(path: Path) -> None:
             raise ValueError(f"duplicate Spec number S-{number:02d}: {path.name}, {sibling.name}")
 
 
-def validate_documents(root: Path, documents: list[Path]) -> int:
+def validate_documents(root: Path, documents: list[Path], *, current_schema: bool = False) -> int:
     """Check the requested source documents against the current Git worktree."""
     root = root.resolve()
     repo = repository_root(root)
     tracked = tracked_files(repo)
     paths = dict.fromkeys(path.absolute() for path in documents)
     for path in paths:
-        if (
-            path != path.resolve()
-            or not path.is_relative_to(root)
-            or not path.is_relative_to(repo)
-            or not path.is_file()
-            or path.suffix != ".md"
-            or path.name == "INDEX.md"
-            or path.is_relative_to(root / "designs" / "testing")
-        ):
+        if path != path.resolve() or not path.is_relative_to(root) or not path.is_relative_to(repo):
             raise ValueError(f"{path}: select a source Markdown file inside the managed root")
+        if not path.is_file() or path.suffix != ".md":
+            raise ValueError(f"{path}: expected a Markdown file")
+        if path.name == "INDEX.md" or path.is_relative_to(root / "designs" / "testing"):
+            raise ValueError(f"{path}: excluded from managed source documents")
         if path not in tracked:
             raise ValueError(f"{path}: source document must be tracked by Git")
         try:
             metadata, body = parse_frontmatter(path.read_text(encoding="utf-8"))
             relative = path.relative_to(root)
-            original = committed_text(repo, path) if relative.parts[0] in {
-                "designs", "specs", "features", "bugfix",
-            } else None
+            original = (
+                committed_text(repo, path)
+                if not current_schema
+                and relative.parts[0]
+                in {
+                    "designs",
+                    "specs",
+                    "features",
+                    "bugfix",
+                }
+                else None
+            )
             legacy = original is not None and is_legacy(relative, original)
             files = validate_metadata(relative, metadata, legacy=legacy)
             if not legacy and metadata.get("type") == "S":
@@ -68,9 +72,12 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--root", type=Path, default=repo / ".agents/agent-docs")
     parser.add_argument("--document", type=Path, action="append", required=True)
+    parser.add_argument(
+        "--current-schema", action="store_true", help="require current metadata even for committed files"
+    )
     args = parser.parse_args(argv)
     try:
-        count = validate_documents(args.root, args.document)
+        count = validate_documents(args.root, args.document, current_schema=args.current_schema)
     except (OSError, ValueError, RuntimeError) as exc:
         print(f"Document validation failed: {exc}", file=sys.stderr)
         return 2

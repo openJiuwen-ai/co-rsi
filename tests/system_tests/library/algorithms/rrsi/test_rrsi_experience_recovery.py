@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """RRSI experience follows committed rounds and keeps frozen Gate references."""
 
@@ -8,8 +7,8 @@ from corsi.kernel.assembly import create_run, resume_run
 from corsi.kernel.recipe import normalize_recipe
 from corsi.kernel.state.experience import evidence_for
 from corsi.substrate.reporting import read_report
-from tests.unit_tests.library.algorithms.rrsi.rrsi_recipe import recipe
 from tests.system_tests.library.algorithms.rrsi.rrsi_experience import configured, proposals
+from tests.unit_tests.library.algorithms.rrsi.rrsi_recipe import recipe
 
 
 @pytest.mark.usefixtures("direct_evaluation")
@@ -81,7 +80,7 @@ def test_resume_round_projection_preserves_winners_and_gate_experience(tmp_path)
         assert run._kernel.journal.get(round_key) == decision
         assert run._kernel.archive.get("attempt-0:terminal") == first
         assert run._kernel.archive.get("attempt-1:terminal") is None
-        saved_experience, = run._kernel.archive.query(kind="experience_recorded")
+        (saved_experience,) = run._kernel.archive.query(kind="experience_recorded")
         assert saved_experience["event"]["attempt_id"] == "attempt-0"
         assert run._kernel.journal.get("rrsi:round-1:plan") is None
     assert summaries == [(deadline, True)]
@@ -116,15 +115,14 @@ def test_resume_round_projection_preserves_winners_and_gate_experience(tmp_path)
             event = kernel.archive.get(row["attempt_id"] + ":terminal")["event"]
             gates = [ref["evaluation_id"] for ref in event["evaluation_refs"]]
             assert gates
-            assert [
-                item["evaluation_id"] for item in row["evaluations"] if item["split"] == "val"
-            ] == gates
+            assert [item["evaluation_id"] for item in row["evaluations"] if item["split"] == "val"] == gates
         with pytest.raises(ValueError, match="does not match"):
             evidence_for(kernel, first["event"], parent_val_evaluation="attempt-3:candidate-val")
         for winner, parent_eval in (("attempt-1", "baseline"), ("attempt-2", "attempt-1:candidate-val")):
             event = kernel.archive.get(winner + ":terminal")["event"]
             assert {ref["evaluation_id"] for ref in event["evaluation_refs"]} == {
-                parent_eval, f"{winner}:candidate-val",
+                parent_eval,
+                f"{winner}:candidate-val",
             }
 
         assert result["usage"]["incomplete_usage"] == 9  # deterministic grading
@@ -153,9 +151,7 @@ def test_resume_round_projection_preserves_winners_and_gate_experience(tmp_path)
         assert history["total"] == 2 and history["omitted"] == 0
         for actual, expected in zip(history["records"], rows[:2], strict=True):
             assert actual["attempt_id"] == expected["attempt_id"]
-            assert actual["evaluations"] == [
-                row for row in expected["evaluations"] if row["split"] == "val"
-            ]
+            assert actual["evaluations"] == [row for row in expected["evaluations"] if row["split"] == "val"]
 
 
 @pytest.mark.usefixtures("direct_evaluation")
@@ -186,7 +182,7 @@ def test_model_summary_is_not_recalled_after_committed_experience_recovery(tmp_p
         run._kernel.checkpoint = stop
         with pytest.raises(Interrupted):
             run.run()
-        first, = run._kernel.archive.query(kind="experience_recorded")
+        (first,) = run._kernel.archive.query(kind="experience_recorded")
         assert first["event"]["attempt_id"] == "attempt-0"
         assert all(run._kernel.archive.get(f"attempt-{index}:terminal") for index in range(2))
         assert run._kernel.journal.get("rrsi:round-1:plan") is None

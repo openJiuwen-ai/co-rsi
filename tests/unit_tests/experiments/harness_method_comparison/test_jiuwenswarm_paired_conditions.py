@@ -5,7 +5,6 @@ import yaml
 
 from tests.support.paths import PROJECT
 
-
 STUDY = PROJECT / "experiments/harness-method-comparison"
 
 

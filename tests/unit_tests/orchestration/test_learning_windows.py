@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Managed call delivery and activation across independent runtime instances."""
 
@@ -31,20 +30,25 @@ def test_resume_delivered_diagnosis_and_activated_update(tmp_path):
         common = dict(attempt=attempt, parent=parent, ctx=ctx)
         ops = runtime.operators
         report = runtime.call(
-            ops.rollout, key=f"{attempt}:rollout",
+            ops.rollout,
+            key=f"{attempt}:rollout",
             stage_input=dict(common, tasks=(TrainTask("train", "{}"),), cached=()),
         )
         diagnosis = runtime.call(
-            ops.diagnose, key=diagnosis_key, stage_input=dict(common, report=report),
+            ops.diagnose,
+            key=diagnosis_key,
+            stage_input=dict(common, report=report),
         )
         mutation = runtime.call(
-            ops.optimize, key=optimize_key,
+            ops.optimize,
+            key=optimize_key,
             stage_input=dict(common, diagnosis=diagnosis, history=()),
         )
         candidate = mutation["snapshot_id"]
         runtime.record_candidate(attempt, parent, mutation, report)
         decision = runtime.call(
-            ops.filter, key=f"{attempt}:filter",
+            ops.filter,
+            key=f"{attempt}:filter",
             stage_input=dict(common, mutation=mutation, report=report, history=()),
         )
         assert decision.accepted

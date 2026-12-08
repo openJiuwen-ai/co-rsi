@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Common object-constrained patch strategy for bundled optimization methods."""
 
@@ -31,9 +30,7 @@ class MethodMutator(LLMPatchMutator):
         for path in self.optimization_object["paths"]:
             if candidate.access(path) != "editable":
                 raise InvalidOperatorOutput(f"Optimization object is not editable: {path}")
-        read_object(
-            {p: candidate.read_bytes(p) for p in candidate.list_paths()}, self.optimization_object
-        )
+        read_object({p: candidate.read_bytes(p) for p in candidate.list_paths()}, self.optimization_object)
         if not diagnosis.findings:
             if ctx.record is not None:
                 ctx.record("mutation-skipped", dict(reason="No grounded findings"))

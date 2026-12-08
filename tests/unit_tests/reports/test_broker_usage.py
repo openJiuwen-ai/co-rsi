@@ -29,9 +29,7 @@ def test_model_usage_explanation_is_conservative_and_keeps_raw_facts():
         incomplete_cost=1,
     )
     assert (usage, facts) == original
-    assert (
-        explain(usage, facts, dict(mode="none", no_model=False))["incomplete_usage"] == 2
-    )
+    assert explain(usage, facts, dict(mode="none", no_model=False))["incomplete_usage"] == 2
 
 
 def test_new_grading_record_cannot_hide_model_usage_missing_in_older_report(tmp_path):

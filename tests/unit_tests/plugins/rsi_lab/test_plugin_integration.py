@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Installation behavior at the Jiuwen application-plugin boundary."""
 
@@ -14,9 +13,7 @@ from tests.support.paths import PROJECT
 
 
 def test_catalog_and_docker_batches_read_in_parallel(tmp_path, monkeypatch):
-    spec = importlib.util.spec_from_file_location(
-        "rsi_parallel_test", PROJECT / "plugins/rsi-lab/tools/rsi_lab_api.py"
-    )
+    spec = importlib.util.spec_from_file_location("rsi_parallel_test", PROJECT / "plugins/rsi-lab/tools/rsi_lab_api.py")
     api = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(api)
     core = api.load_core()
@@ -115,9 +112,7 @@ def test_api_and_chat_tools_share_only_their_own_installed_core(tmp_path, monkey
 
 
 def test_upgrade_preserves_instance_settings_and_is_repeatable(tmp_path):
-    spec = importlib.util.spec_from_file_location(
-        "rsi_deploy_test", PROJECT / "plugins/rsi-lab/deploy.py"
-    )
+    spec = importlib.util.spec_from_file_location("rsi_deploy_test", PROJECT / "plugins/rsi-lab/deploy.py")
     deploy = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(deploy)
     source = tmp_path / "release"
@@ -180,11 +175,7 @@ def test_host_dispatch_binds_native_services_only_for_native_post(monkeypatch):
         return client
 
     async def run():
-        plugin = (
-            await extension.register_extensions(
-                SimpleNamespace(register_application_plugin=lambda _: None)
-            )
-        )[0]
+        plugin = (await extension.register_extensions(SimpleNamespace(register_application_plugin=lambda _: None)))[0]
         plugin.bind_web_channel(Channel(), SimpleNamespace(require_agent_client=require_client))
         http = handlers["plugin.rsi_lab.http"]
         api = plugin._load_api()

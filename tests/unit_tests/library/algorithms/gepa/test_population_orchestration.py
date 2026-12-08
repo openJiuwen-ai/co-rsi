@@ -3,11 +3,12 @@
 
 from types import SimpleNamespace
 from unittest.mock import Mock
+
 import pytest
+
 from corsi.contracts.models import OperatorContext, VersionSummary
 from library.algorithms.gepa.config import normalize_population
 from library.algorithms.gepa.orchestrator import PopulationOrchestrator
-
 from tests.unit_tests.library.orchestration_script import scripted_runtime
 
 pytestmark = pytest.mark.unit
@@ -27,14 +28,10 @@ def test_population_terminal_selection(direction, scores, selected):
     rt.config = {"evaluation_options": {}, "primary_metric": "score"}
     rt.metric_calls.return_value = 4
     rt.terminal.return_value = dict(status="admitted", candidate={"snapshot_id": "child"})
-    rt.validation_report.return_value = {
-        "conditions": {"metrics": {"score": {"direction": direction}}}
-    }
+    rt.validation_report.return_value = {"conditions": {"metrics": {"score": {"direction": direction}}}}
 
     def versions(ids):
-        return tuple(
-            VersionSummary(v, val_score=scores[i]) for i, v in enumerate(ids)
-        )
+        return tuple(VersionSummary(v, val_score=scores[i]) for i, v in enumerate(ids))
 
     rt.versions.side_effect = versions
     rt.load_record.return_value = {"population": [], "metric_calls": 4}
@@ -58,13 +55,9 @@ def test_population_budget_admission(calls, attempts, reason):
     rt.config = {"evaluation_options": {}, "primary_metric": "score"}
     rt.metric_calls.side_effect = calls
     rt.terminal.return_value = None
-    rt.validation_report.return_value = {
-        "conditions": {"metrics": {"score": {"direction": "maximize"}}}
-    }
+    rt.validation_report.return_value = {"conditions": {"metrics": {"score": {"direction": "maximize"}}}}
     rt.load_record.return_value = {"population": [], "metric_calls": calls[-1]}
-    config = normalize_population(
-        {"max_metric_calls": 4, "num_epochs": 1, "reflection_minibatch_size": 1}
-    )
+    config = normalize_population({"max_metric_calls": 4, "num_epochs": 1, "reflection_minibatch_size": 1})
     policy = PopulationOrchestrator()
     policy.attempt = Mock()
     rt.terminal.side_effect = [None, dict(status="no_change"), None, dict(status="no_change")]
@@ -171,16 +164,13 @@ def test_population_passes_reference_versions_to_filter_and_honors_duplicate_res
 )
 def test_population_budget_only_blocks_new_rounds(started, scored, expected_rounds):
     rt = scripted_runtime()
-    rt.tasks = [SimpleNamespace(split="train", task_id="train", public_input={}),
-                SimpleNamespace(split="val")]
+    rt.tasks = [SimpleNamespace(split="train", task_id="train", public_input={}), SimpleNamespace(split="val")]
     rt.config = {"evaluation_options": {}, "primary_metric": "score"}
     rt.started.side_effect = lambda attempt: started and attempt == "attempt-0"
     terminal = {}
     rt.terminal.side_effect = terminal.get
     rt.metric_calls.side_effect = lambda: scored
-    rt.validation_report.return_value = {
-        "conditions": {"metrics": {"score": {"direction": "maximize"}}}
-    }
+    rt.validation_report.return_value = {"conditions": {"metrics": {"score": {"direction": "maximize"}}}}
     records = {}
     rt.record.side_effect = records.__setitem__
     rt.load_record.side_effect = records.__getitem__
@@ -230,13 +220,10 @@ def test_population_diagnosis_child_failure_never_dispatches_optimize(tmp_path):
     rt.register_parent.side_effect = actual.register_parent
     rt.terminal.side_effect = actual.terminal
     rt.fail.side_effect = actual.fail
-    rt.tasks = [SimpleNamespace(split="train", task_id="train", public_input={}),
-                SimpleNamespace(split="val")]
+    rt.tasks = [SimpleNamespace(split="train", task_id="train", public_input={}), SimpleNamespace(split="val")]
     rt.config = {"evaluation_options": {}, "primary_metric": "score"}
     rt.metric_calls.return_value = 3
-    rt.validation_report.return_value = {
-        "conditions": {"metrics": {"score": {"direction": "maximize"}}}
-    }
+    rt.validation_report.return_value = {"conditions": {"metrics": {"score": {"direction": "maximize"}}}}
     records = {}
     rt.record.side_effect = records.__setitem__
     rt.load_record.side_effect = records.__getitem__
@@ -270,14 +257,11 @@ def test_population_propagates_stop_from_filter_without_rejection_or_gate(reason
     from corsi.substrate.metering.llm_meter import BudgetExhausted
 
     rt = scripted_runtime()
-    rt.tasks = [SimpleNamespace(split="train", task_id="train", public_input={}),
-                SimpleNamespace(split="val")]
+    rt.tasks = [SimpleNamespace(split="train", task_id="train", public_input={}), SimpleNamespace(split="val")]
     rt.config = {"evaluation_options": {}, "primary_metric": "score"}
     rt.terminal.return_value = None
     rt.metric_calls.return_value = 4
-    rt.validation_report.return_value = {
-        "conditions": {"metrics": {"score": {"direction": "maximize"}}}
-    }
+    rt.validation_report.return_value = {"conditions": {"metrics": {"score": {"direction": "maximize"}}}}
     records = {}
     rt.record.side_effect = records.__setitem__
     rt.load_record.side_effect = records.__getitem__
@@ -293,7 +277,11 @@ def test_population_propagates_stop_from_filter_without_rejection_or_gate(reason
     PopulationOrchestrator().run(SimpleNamespace(runtime=rt, root="root", config=config))
 
     assert [entry.args[0] for entry in rt.call.call_args_list] == [
-        "select", "rollout", "diagnose", "optimize", "filter",
+        "select",
+        "rollout",
+        "diagnose",
+        "optimize",
+        "filter",
     ]
     rt.gate_reports.assert_not_called()
     rt.conclude_gate.assert_not_called()
@@ -308,8 +296,11 @@ def test_population_keeps_specialists_and_promotes_only_at_end():
     from library.algorithms.gepa.operators.select.gepa_pareto_selector import GEPAParetoSelector
 
     rt = scripted_runtime()
-    rt.tasks = [SimpleNamespace(split="train", task_id="train", public_input={"input": "question"}),
-                SimpleNamespace(split="val"), SimpleNamespace(split="val")]
+    rt.tasks = [
+        SimpleNamespace(split="train", task_id="train", public_input={"input": "question"}),
+        SimpleNamespace(split="val"),
+        SimpleNamespace(split="val"),
+    ]
     rt.config = {"evaluation_options": {}, "primary_metric": "score"}
     rt.context.side_effect = lambda attempt: OperatorContext(
         call_id=attempt, config={"direction": "maximize", "primary_metric": "score"}
@@ -318,21 +309,29 @@ def test_population_keeps_specialists_and_promotes_only_at_end():
 
     def report(snapshot):
         mean = sum(scores[snapshot]) / 2
-        return {"complete": True, "split": "val", "metrics": {"score": mean},
-                "conditions": {"metrics": {"score": {"direction": "maximize"}}}}
+        return {
+            "complete": True,
+            "split": "val",
+            "metrics": {"score": mean},
+            "conditions": {"metrics": {"score": {"direction": "maximize"}}},
+        }
 
     def versions(ids):
         return tuple(
-            VersionSummary(snapshot, val_score=report(snapshot)["metrics"]["score"],
-                           per_task=dict(zip(("g0", "g1"), scores[snapshot], strict=True)),
-                           conditions_id="formal-val")
+            VersionSummary(
+                snapshot,
+                val_score=report(snapshot)["metrics"]["score"],
+                per_task=dict(zip(("g0", "g1"), scores[snapshot], strict=True)),
+                conditions_id="formal-val",
+            )
             for snapshot in ids
         )
 
     rt.versions.side_effect = versions
     rt.validation_report.side_effect = report
     rt.gate_reports.side_effect = lambda attempt, parent, candidate, **kwargs: (
-        report(candidate), kwargs["parent_report"]
+        report(candidate),
+        kwargs["parent_report"],
     )
     terminal, records = {}, {}
     rt.terminal.side_effect = terminal.get
@@ -352,16 +351,17 @@ def test_population_keeps_specialists_and_promotes_only_at_end():
             mutations.append((item["parent"], candidate))
             return {"snapshot_id": candidate}
         if operator == "gate":
-            return PopulationAdmissionGate().decide(
-                item["child_report"], item["parent_report"], item["ctx"]
-            )
+            return PopulationAdmissionGate().decide(item["child_report"], item["parent_report"], item["ctx"])
         return dispatch(operator, key=key, stage_input=item)
 
     def conclude(attempt, parent, candidate, decision, reports, *, accept, admission):
         assert admission and accept and decision.accepted
         rt.promote.assert_not_called()
-        terminal[attempt] = {"status": "admitted", "parent": {"snapshot_id": parent},
-                             "candidate": {"snapshot_id": candidate}}
+        terminal[attempt] = {
+            "status": "admitted",
+            "parent": {"snapshot_id": parent},
+            "candidate": {"snapshot_id": candidate},
+        }
 
     rt.call.side_effect = call
     rt.conclude_gate.side_effect = conclude
@@ -371,10 +371,12 @@ def test_population_keeps_specialists_and_promotes_only_at_end():
     assert selection_inputs == [("root",), ("root", "specialist")]
     assert mutations == [("root", "specialist"), ("specialist", "best")]
     assert [entry.args[:2] for entry in rt.rollout_input.call_args_list] == [
-        ("attempt-0", "root"), ("attempt-1", "specialist"),
+        ("attempt-0", "root"),
+        ("attempt-1", "specialist"),
     ]
     assert [entry.args[:3] for entry in rt.gate_reports.call_args_list] == [
-        ("attempt-0", "root", "specialist"), ("attempt-1", "specialist", "best"),
+        ("attempt-0", "root", "specialist"),
+        ("attempt-1", "specialist", "best"),
     ]
     for entry in rt.call.call_args_list:
         if entry.args[0] == "diagnose":

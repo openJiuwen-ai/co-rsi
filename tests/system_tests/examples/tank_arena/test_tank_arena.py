@@ -9,6 +9,10 @@ import yaml
 
 from tests.support.paths import PROJECT
 
+# Imports the shared transport's path fixture for native-session subprocesses.
+from tests.unit_tests.adapters.workers.continuous_session.session_inputs import (
+    fixture_import_path as fixture_import_path,
+)
 
 ROOT = PROJECT
 CASE = ROOT / "examples/tank_arena"
@@ -19,6 +23,7 @@ def test_real_tank_recipe_group_evaluations_and_resume(tmp_path):
     from corsi.kernel.assembly import create_run, resume_run
     from corsi.kernel.recipe import normalize_recipe
     from tests.unit_tests.adapters.workers.continuous_session.session_inputs import config as session_config
+
     config = yaml.safe_load((CASE / "recipe.yaml").read_text())
     rules = dict(map_size=21, max_ticks=300, lives=3)
     config["target"]["source"] = str(CASE / "task")
@@ -27,14 +32,20 @@ def test_real_tank_recipe_group_evaluations_and_resume(tmp_path):
     config["loop"]["max_attempts"] = 1
     config["loop"]["total_timeout"] = 600
     session = session_config(tmp_path)["session"]
-    session.update(adapter=dict(module="tests.support.tank_arena", name="Driver"),
-                   driver=dict(trace=str(tmp_path / "turns"), env_names=["PYTHONPATH"]))
+    session.update(
+        adapter=dict(module="tests.support.tank_arena", name="Driver"),
+        driver=dict(trace=str(tmp_path / "turns"), env_names=["PYTHONPATH"]),
+    )
     # Legacy session compatibility remains covered independently of the private
     # stateless production Worker selected by the tank Recipe.
     config["orchestrator"]["config"].update(
-        persistent_sessions=True, showcase=False, report_train=False,
+        persistent_sessions=True,
+        showcase=False,
+        report_train=False,
     )
-    config["orchestrator"]["operators"]["optimize"] = dict(use="artifact_single_session", config=dict(session=session, timeout=45))
+    config["orchestrator"]["operators"]["optimize"] = dict(
+        use="artifact_single_session", config=dict(session=session, timeout=45)
+    )
     directory = tmp_path / "run"
 
     def checkpoint(label):
@@ -54,12 +65,12 @@ def test_real_tank_recipe_group_evaluations_and_resume(tmp_path):
     summaries = [json.loads(p.read_text()) for p in evidence]
     assert all(s["lifecycle"]["scope_closed"] for s in summaries)
     assert Counter(s["result"]["seed"] for s in summaries) == {101: 20, 211: 20, 307: 20}
-    rotations = Counter(
-        (s["result"]["seed"], tuple(p["id"] for p in s["result"]["roster"])) for s in summaries
-    )
+    rotations = Counter((s["result"]["seed"], tuple(p["id"] for p in s["result"]["roster"])) for s in summaries)
     assert len(rotations) == 12 and set(rotations.values()) == {5}
     assert Counter(s["result"]["seed"] for s in summaries if s["snapshot"] == root_id) == {
-        101: 4, 211: 4, 307: 4,
+        101: 4,
+        211: 4,
+        307: 4,
     }
     for summary in summaries:
         result = summary["result"]
@@ -76,10 +87,7 @@ def test_real_tank_recipe_group_evaluations_and_resume(tmp_path):
     assert {r["status"] for r in result["group_rounds"][0]["decisions"].values()} == {"rejected_gate"}
     with resume_run(directory) as run:
         assert run.run() == result
-    assert identities == {str(p): hashlib.sha256(p.read_bytes()).hexdigest()
-                          for p in (directory / "task-evidence").glob("*/summary.json")}
+    assert identities == {
+        str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in (directory / "task-evidence").glob("*/summary.json")
+    }
     assert traces == {str(p): p.read_bytes() for p in (tmp_path / "turns").glob("*.json")}
-
-
-# Imports the shared transport's path fixture for native-session subprocesses.
-from tests.unit_tests.adapters.workers.continuous_session.session_inputs import fixture_import_path as fixture_import_path

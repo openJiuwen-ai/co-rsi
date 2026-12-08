@@ -8,12 +8,12 @@ from corsi.contracts.interfaces import OptimizeOperator
 from corsi.contracts.validation import InvalidOperatorOutput
 from corsi.orchestration.worker_capability import invoke_worker
 from corsi.substrate.configuration import fields
-from library.common.operators.optimize.agentic_mutator import PLATFORM_DELIVERY_RULES
 from library.algorithms.ahe.operators.optimize.ahe_agentic_mutator import (
     AHE_MANIFEST_INSTRUCTIONS,
     ManifestError,
     parse_manifest,
 )
+from library.common.operators.optimize.agentic_mutator import PLATFORM_DELIVERY_RULES
 
 NATIVE_AHE_TASK = (
     "Improve the supplied Harness using the objective and diagnosis. "

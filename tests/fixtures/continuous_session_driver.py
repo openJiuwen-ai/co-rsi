@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Offline native-session double, exercised through the real command dispatcher.
 
@@ -42,14 +41,14 @@ class OfflineSessionDriver(SessionDriver):
             raise AssertionError
         if not ("not visible" not in prompt):
             raise AssertionError
-        if not ("current WORKSPACE contains the parent chosen by CO-RSI" in prompt):
+        if "current WORKSPACE contains the parent chosen by CO-RSI" not in prompt:
             raise AssertionError
-        if not ("outer wall-clock limit, including API waits" in prompt):
+        if "outer wall-clock limit, including API waits" not in prompt:
             raise AssertionError
         checkpoint = Path(turn["directory"]) / "offline-native.json"
         previous = read_json(checkpoint) if checkpoint.exists() else None
         if previous is None:
-            if not (turn["previous_session_id"] is None):
+            if turn["previous_session_id"] is not None:
                 raise AssertionError
             session_id, history = "offline-native-session", []
         else:
@@ -69,17 +68,12 @@ class OfflineSessionDriver(SessionDriver):
         mode = config["mode"]
         if mode == "hang" or mode == "hang-second-attempt" and turn["attempt_id"] == "attempt-1":
             time.sleep(60)
-        workspace.joinpath("main.py").write_text(
-            parent + "# edited by offline turn\n", encoding="utf-8"
-        )
+        workspace.joinpath("main.py").write_text(parent + "# edited by offline turn\n", encoding="utf-8")
         if mode == "readonly":
             workspace.joinpath("reference.txt").write_text("tampered", encoding="utf-8")
         if mode == "missing_receipt":
             return dict(status="completed")
-        fields = {
-            key: turn[key]
-            for key in ("schema", "scope_id", "binding", "backend", "attempt_id", "sequence")
-        }
+        fields = {key: turn[key] for key in ("schema", "scope_id", "binding", "backend", "attempt_id", "sequence")}
         write_json(
             Path(turn["receipt_path"]),
             dict(

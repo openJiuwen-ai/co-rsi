@@ -9,14 +9,11 @@ NORMAL_ENDINGS = {
     "gepa": ("epoch_limit", "metric_budget", "attempt_limit"),
     "ace": ("stream_finished",),
     "ahe": ("max_steps", "target_score"),
-
 }
 
 
 METHOD_FLOWS = {"gepa": "population", "ace": "ace", "ahe": "ahe", "opro": "opro"}
 METHODS = frozenset(METHOD_FLOWS)
-
-
 
 
 def method_recipe(method, path=None, *, sources=None):
@@ -30,11 +27,7 @@ def method_recipe(method, path=None, *, sources=None):
     from corsi.run.experiment import _no_secrets
     from corsi.substrate.yaml_config import load_configuration
 
-    resource = (
-        Path(path)
-        if path is not None
-        else files("library").joinpath("algorithms", method, "recipe.yaml")
-    )
+    resource = Path(path) if path is not None else files("library").joinpath("algorithms", method, "recipe.yaml")
     try:
         raw = resource.read_bytes()
         overlay = fields(load_configuration(raw), {"loop": {}}, ("orchestrator",))
@@ -74,11 +67,7 @@ def configure(config, *, sources=None):
         raise ValueError("orchestrator.operators must be a mapping")
     for stage in override["operators"]:
         if stage in fixed or stage not in roles:
-            reason = (
-                "fixed by this orchestrator"
-                if stage in fixed
-                else "not called by this orchestrator"
-            )
+            reason = "fixed by this orchestrator" if stage in fixed else "not called by this orchestrator"
             raise ValueError(f"orchestrator.operators.{stage}: {reason}")
     from corsi.orchestration.assembly import load
 
@@ -88,8 +77,7 @@ def configure(config, *, sources=None):
     config["orchestrator"] = dict(use=use, config=flow_config, operators=override["operators"])
     optimize_override = override["operators"].get("optimize", {})
     default_ahe = method == "ahe" and recipe_path is None
-    if default_ahe and isinstance(optimize_override,
-        dict) and not optimize_override.keys() & {"use", "module", "name"}:
+    if default_ahe and isinstance(optimize_override, dict) and not optimize_override.keys() & {"use", "module", "name"}:
         optimize = definition["operators"]["optimize"]
         optimize["use"] = "ahe_liteagent_mutator"
         del optimize["config"]["agent"], optimize["config"]["timeout"]
@@ -106,17 +94,14 @@ def configure(config, *, sources=None):
         if method == "gepa":
             from library.algorithms.gepa.config import budget
 
-            _, _, iterations = budget(
-                flow_config, counts["train"], counts["val"], config["evaluation"]["repetitions"]
-            )
+            _, _, iterations = budget(flow_config, counts["train"], counts["val"], config["evaluation"]["repetitions"])
             loop["max_attempts"] = iterations or 10
         elif method == "ace":
             batches = (counts["train"] + flow_config["batch_size"] - 1) // flow_config["batch_size"]
             steps = flow_config["num_epochs"] * batches
             loop["max_attempts"] = 2 * min(steps, flow_config["max_steps"] or steps)
         else:
-            loop["max_attempts"] = flow_config.get("max_steps", template["loop"].get("max_attempts",
-                1))
+            loop["max_attempts"] = flow_config.get("max_steps", template["loop"].get("max_attempts", 1))
     if loop.get("stage_timeout") is None:
         loop.pop("stage_timeout", None)
     config["loop"] = _merge(template["loop"], loop)
@@ -129,9 +114,7 @@ def harness_adaptations(policy, *, instruction_file):
     if method == "ahe":
         return dict(
             diagnose=dict(config={}),
-            optimize=dict(
-                config=dict(optimization_object=dict(kind="harness"), objective=policy["objective"])
-            ),
+            optimize=dict(config=dict(optimization_object=dict(kind="harness"), objective=policy["objective"])),
             filter=dict(
                 module="library.algorithms.ahe.operators.filter.ahe_manifest_filter",
                 name="AHEManifestFilter",
@@ -139,9 +122,7 @@ def harness_adaptations(policy, *, instruction_file):
             ),
         )
     if method == "opro":
-        return dict(
-            diagnose=dict(config={}), optimize=dict(config=dict(objective=policy["objective"]))
-        )
+        return dict(diagnose=dict(config={}), optimize=dict(config=dict(objective=policy["objective"])))
     obj = dict(kind="instruction", paths=[instruction_file])
     diagnose = dict(
         components=dict(instruction=[instruction_file]),

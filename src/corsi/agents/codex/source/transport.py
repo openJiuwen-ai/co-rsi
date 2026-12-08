@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Validate immutable source artifacts before exposing one binary to a Task."""
 
@@ -11,9 +10,10 @@ from corsi.agents.codex.source.build import ARTIFACT_PATH, binary_sha256
 
 
 def task_mounts(descriptor):
-    if not isinstance(descriptor, dict) or set(descriptor) != {"key", "sha256"} or not all(
-        isinstance(value, str) and re.fullmatch(r"[a-f0-9]{64}", value)
-        for value in descriptor.values()
+    if (
+        not isinstance(descriptor, dict)
+        or set(descriptor) != {"key", "sha256"}
+        or not all(isinstance(value, str) and re.fullmatch(r"[a-f0-9]{64}", value) for value in descriptor.values())
     ):
         raise ValueError("Invalid Codex source artifact identity")
     required_root = os.environ.get("CORSI_CODEX_SOURCE_ARTIFACTS")

@@ -27,9 +27,7 @@ def publish(kernel, method, index, state, snapshots, *, baseline="baseline"):
         ):
             raise ValueError(f"Checkpoint content conflict: {key}")
         artifact = dict(path=path, sha256=artifact_digest(archive.directory, path))
-        journal.event(
-            f"checkpoint:{key}", "checkpoint_committed", artifacts=[artifact], metadata=metadata
-        )
+        journal.event(f"checkpoint:{key}", "checkpoint_committed", artifacts=[artifact], metadata=metadata)
         return value
     inherited = journal.get("branch:state")
     requested_snapshots = snapshots
@@ -51,9 +49,7 @@ def publish(kernel, method, index, state, snapshots, *, baseline="baseline"):
         if diagnosis_history:
             from corsi.kernel.runtime import operator_class
 
-            history_reports = not getattr(
-                operator_class(diagnostic), "comparable_train_history", False
-            )
+            history_reports = not getattr(operator_class(diagnostic), "comparable_train_history", False)
         lineage_fields = (
             "node_id",
             "attempt_id",
@@ -76,10 +72,7 @@ def publish(kernel, method, index, state, snapshots, *, baseline="baseline"):
             through = commit["sequence"]
             events = []
             for row in archive.history():
-                if (
-                    row["sequence"] <= through
-                    and row["event"].get("metadata", {}).get("invocation") != "manual"
-                ):
+                if row["sequence"] <= through and row["event"].get("metadata", {}).get("invocation") != "manual":
                     events.append(row["event"])
             candidates = CandidateTree(archive, events=events).committed_nodes()
             lineage_fields += ("direction", "selection_reason", "evolution_round", "reason")
@@ -107,20 +100,13 @@ def publish(kernel, method, index, state, snapshots, *, baseline="baseline"):
         if through is not None and row["sequence"] > through:
             continue
         event = row["event"]
-        sid, purpose, evaluation_id = (
-            event["snapshot"]["snapshot_id"], event["purpose"], event["evaluation_id"]
-        )
-        if (
-            not event.get("metadata", {}).get("complete")
-            or event.get("metadata", {}).get("invocation") == "manual"
-        ):
+        sid, purpose, evaluation_id = (event["snapshot"]["snapshot_id"], event["purpose"], event["evaluation_id"])
+        if not event.get("metadata", {}).get("complete") or event.get("metadata", {}).get("invocation") == "manual":
             continue
         if evaluation_id in required:
             selected.add(sid)
             records[evaluation_id] = row["sequence"]
-        if sid in selected and (
-            nodes or method in ("default", "multi_candidate", "population", "rrsi")
-        ):
+        if sid in selected and (nodes or method in ("default", "multi_candidate", "population", "rrsi")):
             if purpose == "train" or (purpose == "val" and history_reports):
                 records[evaluation_id] = row["sequence"]
             elif purpose == "val" and sid in requested_snapshots:
@@ -163,14 +149,11 @@ def publish(kernel, method, index, state, snapshots, *, baseline="baseline"):
         candidate_nodes=nodes,
         metric_calls=metric_calls(kernel, through=through) + prior_metrics,
         experiences=experiences,
-        planning_run_id=inherited.get("planning_run_id", archive.run_id)
-        if inherited
-        else archive.run_id,
+        planning_run_id=inherited.get("planning_run_id", archive.run_id) if inherited else archive.run_id,
     )
     artifact = archive.write_json_artifact(path, value)
     kernel.checkpoint("checkpoint:before-commit")
-    journal.event(f"checkpoint:{key}", "checkpoint_committed", artifacts=[artifact],
-                  metadata=metadata)
+    journal.event(f"checkpoint:{key}", "checkpoint_committed", artifacts=[artifact], metadata=metadata)
     return value
 
 
@@ -212,8 +195,9 @@ def report_conditions(evaluator, report, evaluation):
 def validate_imported_reports(archive, tasks, target, benchmark, evaluation, prepared):
     from corsi.substrate.evaluation.evaluator import Evaluator
 
-    evaluator = Evaluator(tasks, target, benchmark, None, prepared=prepared,
-                          primary_metric=evaluation.get("primary_metric"))
+    evaluator = Evaluator(
+        tasks, target, benchmark, None, prepared=prepared, primary_metric=evaluation.get("primary_metric")
+    )
     for row in archive.query(kind="evaluation_recorded"):
         event = row["event"]
         if event.get("metadata", {}).get("imported_from"):
@@ -231,11 +215,14 @@ def report_for(archive, evaluator, evaluation, key, snapshot_id, split, task_ids
         if event and event["event"].get("metadata", {}).get("imported_from"):
             report = EvaluationRecorder(archive).load(key)[-1]["report"]
             expected = evaluator.conditions(
-                split, task_ids=task_ids,
+                split,
+                task_ids=task_ids,
                 **_condition_options(evaluation),
             )
             if (report["snapshot_id"], report["split"], report["conditions"]) != (
-                snapshot_id, split, expected,
+                snapshot_id,
+                split,
+                expected,
             ):
                 raise ValueError(f"Imported evaluation does not match the requested plan: {key}")
             return report

@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Fail-closed validation for decoded results, shared by all execution modes.
 
@@ -15,20 +14,7 @@ from corsi.contracts.models import (
     DiagnosticFinding,
     EvalReport,
     EvaluationConditions,
-    RolloutPlan,
-    Selection,
     ParentSelection,
-    VersionSummary,
-)
-
-
-from corsi.contracts.models import (
-    CachedRollout,
-    Decision,
-    DiagnosisReport,
-    DiagnosticFinding,
-    EvalReport,
-    EvaluationConditions,
     RolloutPlan,
     Selection,
     VersionSummary,
@@ -58,11 +44,7 @@ def _text(value: object) -> bool:
 
 
 def _identifiers(value: object) -> bool:
-    return (
-        isinstance(value, tuple)
-        and all(_text(item) for item in value)
-        and len(set(value)) == len(value)
-    )
+    return isinstance(value, tuple) and all(_text(item) for item in value) and len(set(value)) == len(value)
 
 
 def validate_selection(
@@ -82,9 +64,7 @@ def validate_selection(
         ):
             raise InvalidOperatorOutput(invalid_selection)
         if len(set(result.parent_ids)) != min(count, len(eligible)):
-            raise InvalidOperatorOutput(
-                "Use distinct parents when available; cover the eligible pool before repeating"
-            )
+            raise InvalidOperatorOutput("Use distinct parents when available; cover the eligible pool before repeating")
         return result
     if not isinstance(result, Selection) or not _text(result.parent_id):
         raise InvalidOperatorOutput("Select must return Selection with a nonempty parent_id")
@@ -100,6 +80,7 @@ def validate_joint_diagnosis(result, branches):
     Returns the parsed public plan; this function has no execution side effects.
     """
     import json
+
     if not isinstance(result, DiagnosisReport) or not isinstance(result.plan, str):
         raise InvalidOperatorOutput("Joint diagnosis requires a structured JSON plan")
     try:
@@ -134,10 +115,7 @@ def validate_joint_diagnosis(result, branches):
                 raise ValueError(invalid_direction)
             seen.add(slot)
         # Identical parents need actual independent directions, not four copies.
-        pairs = [
-            (r["parent_snapshot_id"], " ".join(r["direction"].split()).casefold())
-            for r in plan["directions"]
-        ]
+        pairs = [(r["parent_snapshot_id"], " ".join(r["direction"].split()).casefold()) for r in plan["directions"]]
         if len(set(pairs)) != len(pairs):
             raise ValueError("Repeated parent slots require distinct directions")
         return plan
@@ -189,9 +167,7 @@ def validate_diagnosis(
     if not isinstance(result.findings, tuple):
         raise InvalidOperatorOutput("Diagnosis findings must be a tuple")
     for finding in result.findings:
-        if not isinstance(finding, DiagnosticFinding) or not isinstance(
-            finding.insufficient_evidence, str
-        ):
+        if not isinstance(finding, DiagnosticFinding) or not isinstance(finding.insufficient_evidence, str):
             raise InvalidOperatorOutput("Invalid structured finding")
         if not _text(finding.observation) or not _text(finding.hypothesis):
             raise InvalidOperatorOutput("Invalid structured finding")
@@ -200,26 +176,18 @@ def validate_diagnosis(
             (finding.paths, paths),
             (finding.components, None),
         ):
-            if not _identifiers(references) or (
-                allowed is not None and not set(references) <= set(allowed)
-            ):
+            if not _identifiers(references) or (allowed is not None and not set(references) <= set(allowed)):
                 raise InvalidOperatorOutput("Diagnosis references unavailable evidence")
     return result
 
 
 def validate_optimize_result(result: object) -> None:
     if result is not None:
-        raise InvalidOperatorOutput(
-            "Optimize must return None; actual changes come from the substrate"
-        )
+        raise InvalidOperatorOutput("Optimize must return None; actual changes come from the substrate")
 
 
 def validate_decision(result: object) -> Decision:
-    if (
-        not isinstance(result, Decision)
-        or not isinstance(result.accepted, bool)
-        or not _text(result.reason)
-    ):
+    if not isinstance(result, Decision) or not isinstance(result.accepted, bool) or not _text(result.reason):
         raise InvalidOperatorOutput("Decision requires an explicit boolean and nonempty reason")
     return result
 
@@ -237,9 +205,7 @@ def validate_probe_request(
         raise InvalidProbeRequest("Probe requires unique identifiers from the allowed Train set")
 
 
-def validate_evaluation(
-    report: object, *, snapshot_id: str, conditions: EvaluationConditions
-) -> EvalReport:
+def validate_evaluation(report: object, *, snapshot_id: str, conditions: EvaluationConditions) -> EvalReport:
     from corsi.contracts.evaluation import validate_report
 
     try:
@@ -253,9 +219,7 @@ def validate_evaluation(
     return report
 
 
-def validate_train_feedback(
-    report: object, *, parent_id: str, conditions: EvaluationConditions
-) -> EvalReport:
+def validate_train_feedback(report: object, *, parent_id: str, conditions: EvaluationConditions) -> EvalReport:
     report = validate_evaluation(report, snapshot_id=parent_id, conditions=conditions)
     if report["split"] != "train":
         raise InvalidEvaluationResult("Rollout requires Train feedback")

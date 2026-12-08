@@ -2,10 +2,11 @@
 """OPRO limits and full-pool search configuration."""
 
 from functools import partial
+
 import pytest
+
 from corsi.run.experiment import load_legacy_experiment as load_experiment
 from tests.unit_tests.run.experiment_configurations import write_config as _write_config
-
 
 write_config = partial(_write_config, legacy=True)
 
@@ -25,13 +26,9 @@ def test_opro_invalid_history_limit_is_rejected_before_preparation(recipe_config
 @pytest.mark.parametrize("benchmark", ["searchqa", "hotpotqa"])
 def test_opro_full_search_uses_official_rounds_and_per_call_deadlines(benchmark, tmp_path):
     baseline = load_experiment(
-        write_config(
-            tmp_path / "baseline.yaml", benchmark=benchmark, method="opro", mode="baseline"
-        )
+        write_config(tmp_path / "baseline.yaml", benchmark=benchmark, method="opro", mode="baseline")
     )["config"]
-    opro = load_experiment(
-        write_config(tmp_path / "opro.yaml", benchmark=benchmark, method="opro")
-    )["config"]
+    opro = load_experiment(write_config(tmp_path / "opro.yaml", benchmark=benchmark, method="opro"))["config"]
     assert opro["loop"]["total_timeout"] is None
     assert opro["agent"]["target"] == baseline["agent"]["target"]
     assert opro["benchmark"] == baseline["benchmark"]

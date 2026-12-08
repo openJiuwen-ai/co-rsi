@@ -46,7 +46,8 @@ def assert_outer_timeout_cleanup(tmp_path, monkeypatch, *, broker_type, image):
         deadline=time.time() + 30,
         image=image,
         argv=[
-            "/opt/corsi-env/bin/python", "-c",
+            "/opt/corsi-env/bin/python",
+            "-c",
             "import time; print('interrupted-task-started', flush=True); time.sleep(60)",
         ],
         files={},
@@ -69,8 +70,7 @@ def assert_outer_timeout_cleanup(tmp_path, monkeypatch, *, broker_type, image):
             receipt = broker.logs("timeout-test", "task")
             assert receipt["cleanup_confirmed"]
             scopes = [
-                json.loads(path.read_text())
-                for path in (tmp_path / "executions").glob("*/sandbox-scopes/*.json")
+                json.loads(path.read_text()) for path in (tmp_path / "executions").glob("*/sandbox-scopes/*.json")
             ]
             (scope,) = scopes
             assert (scope["run_id"], scope["execution_id"]) == ("timeout-test", "task")

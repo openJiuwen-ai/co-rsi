@@ -67,9 +67,7 @@ class Orchestrator:
             signal.signal(signal.SIGUSR1, previous)
         if any(item.failed for item in result):
             raise RuntimeError("Acceptance call failed")
-        runtime.finish_attempt(
-            "attempt-0", "no_change", "Acceptance only observes calls", parent=ctx.root
-        )
+        runtime.finish_attempt("attempt-0", "no_change", "Acceptance only observes calls", parent=ctx.root)
         return runtime.finish_selected("attempt_limit", [ctx.root], ctx.root)
 
 
@@ -93,9 +91,7 @@ class Diagnose:
             if time.monotonic() > until:
                 raise TimeoutError("Acceptance B was not released")
             time.sleep(0.05)
-        reply = asyncio.run(
-            ctx.model.invoke(messages=[dict(role="user", content=f"Reply OK {marker}")])
-        )
+        reply = asyncio.run(ctx.model.invoke(messages=[dict(role="user", content=f"Reply OK {marker}")]))
         return DiagnosisReport(parent.snapshot_id, reply.content)
 
 
@@ -134,16 +130,13 @@ class Target:
             status="completed",
             output=1,
             elapsed=0.01,
-            token_usage=dict(
-                usage=dict(input_tokens=3, output_tokens=2), provider="test", model="offline-lab"
-            ),
+            token_usage=dict(usage=dict(input_tokens=3, output_tokens=2), provider="test", model="offline-lab"),
         )
 
 
 class Benchmark:
     grader_id, runtime_id = "lab-grader", "lab-runtime"
-    metrics = {"score": metric("Score", "Result of the fixture", unit="count",
-                               failure_score=0, format="number")}
+    metrics = {"score": metric("Score", "Result of the fixture", unit="count", failure_score=0, format="number")}
     grading_timeout = 5
     retry_safe = True
 
@@ -154,9 +147,7 @@ class Benchmark:
     @classmethod
     def prepare(cls, config, context):
         return prepared_benchmark(
-            tasks=[
-                Task(split, split, split, {"input": split}) for split in ("train", "val", "test")
-            ],
+            tasks=[Task(split, split, split, {"input": split}) for split in ("train", "val", "test")],
             public_artifacts=[],
             private_artifacts=[],
             grader_id=cls.grader_id,

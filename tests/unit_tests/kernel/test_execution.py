@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Managed process lifecycle, termination and wire encoding."""
 
@@ -24,9 +23,7 @@ def running(pid):
             return state != "Z"
         except FileNotFoundError:
             return False
-    result = subprocess.run(
-        ["/bin/ps", "-p", str(pid), "-o", "stat="], capture_output=True, text=True
-    )
+    result = subprocess.run(["/bin/ps", "-p", str(pid), "-o", "stat="], capture_output=True, text=True)
     return bool(result.stdout.strip()) and not result.stdout.strip().startswith("Z")
 
 
@@ -35,9 +32,7 @@ def test_process_group_ends_including_background_child(tmp_path, delay, status):
     executor = ProcessExecutor(tmp_path / "executions")
     log = tmp_path / "pids"
     # The deadline includes cold stage-process startup before the operator runs.
-    result = executor.execute(
-        "call", spec("Operators", log), "background", [], timeout=8, kwargs={"delay": delay}
-    )
+    result = executor.execute("call", spec("Operators", log), "background", [], timeout=8, kwargs={"delay": delay})
     assert result["status"] == ("completed" if status == "completed" else "failed")
     assert result["execution"]["termination_reason"] == status
     pids = [int(p) for p in log.read_text().split()]
@@ -64,9 +59,7 @@ def test_unconfirmed_execution_blocks_new_work(tmp_path):
 def test_cancel_reaps_background_processes(tmp_path):
     executor = ProcessExecutor(tmp_path / "executions")
     log = tmp_path / "pids"
-    result = executor.execute(
-        "cancel", spec("Operators", log), "background", [], timeout=5, cancelled=log.exists
-    )
+    result = executor.execute("cancel", spec("Operators", log), "background", [], timeout=5, cancelled=log.exists)
     assert result["cancelled"] and not result["retryable"]
     assert all(not running(int(pid)) for pid in log.read_text().split())
 
@@ -84,9 +77,7 @@ def test_legacy_completion_rechecked_without_rewriting_history(tmp_path):
 
     executor = ProcessExecutor(tmp_path / "executions")
     log = tmp_path / "pids"
-    result = executor.execute(
-        "legacy", spec("Operators", log), "background", [], timeout=2, kwargs={"delay": 0}
-    )
+    result = executor.execute("legacy", spec("Operators", log), "background", [], timeout=2, kwargs={"delay": 0})
     finished = next((tmp_path / "executions").glob("*/finished.json"))
     value = json.loads(finished.read_text())
     value.pop("termination")
@@ -112,12 +103,8 @@ def test_invalid_new_proof_is_not_treated_as_legacy(current_execution_copy):
     assert not (finished.parent / "termination-recheck.json").exists()
 
 
-@pytest.mark.parametrize(
-    "complete,zombie,allowed", [(True, True, True), (True, False, False), (False, True, False)]
-)
-def test_signal_permission_error_requires_complete_empty_observation(
-    monkeypatch, complete, zombie, allowed
-):
+@pytest.mark.parametrize("complete,zombie,allowed", [(True, True, True), (True, False, False), (False, True, False)])
+def test_signal_permission_error_requires_complete_empty_observation(monkeypatch, complete, zombie, allowed):
     from types import SimpleNamespace
 
     import corsi.kernel.execution.supervisor as execution
@@ -129,9 +116,7 @@ def test_signal_permission_error_requires_complete_empty_observation(
     monkeypatch.setattr(
         execution,
         "ProcessProbe",
-        lambda: SimpleNamespace(
-            observe=lambda groups: dict(complete=complete, members=[dict(pid=123, zombie=zombie)])
-        ),
+        lambda: SimpleNamespace(observe=lambda groups: dict(complete=complete, members=[dict(pid=123, zombie=zombie)])),
     )
     if allowed:
         execution._kill_group(123)
@@ -150,9 +135,7 @@ def test_empty_confirmation_reobserves_after_signal_exit_race(monkeypatch):
 
     def observe(groups):
         observations.append(True)
-        return dict(
-            complete=True, members=[dict(pid=123, zombie=False)] if len(observations) <= 2 else []
-        )
+        return dict(complete=True, members=[dict(pid=123, zombie=False)] if len(observations) <= 2 else [])
 
     def denied(*args):
         raise PermissionError("Exited while signal was sent")
@@ -192,12 +175,15 @@ def test_signal_denial_with_live_members_never_confirms_cleanup(monkeypatch):
 
 def test_large_shared_views_use_one_compressed_verified_buffer():
     import json
+
     from corsi.contracts.models import ScopeView
     from corsi.kernel.execution.supervisor import decode, encode
 
     knowledge = b"immutable SDK knowledge\n" * 100000
-    source = (ScopeView("parent", {"context/sdk.md": knowledge}),
-              ScopeView("child", {"context/sdk.md": knowledge, "project/op.cpp": b"changed"}))
+    source = (
+        ScopeView("parent", {"context/sdk.md": knowledge}),
+        ScopeView("child", {"context/sdk.md": knowledge, "project/op.cpp": b"changed"}),
+    )
     wire = encode(source)
     assert len(wire["$wire_buffers"]) == 1
     assert len(json.dumps(wire)) < len(knowledge) // 20
@@ -213,10 +199,13 @@ def test_large_shared_views_use_one_compressed_verified_buffer():
 def test_wire_legacy_bytes_and_incompressible_payload_remain_readable():
     import base64
     import os
+
     from corsi.kernel.execution.supervisor import decode, encode
 
     data = os.urandom(8192)
     assert decode({"$bytes": base64.b64encode(data).decode()}) == data
     assert decode(encode(data)) == data
     assert decode(encode({"$buffer": "literal", "$wire_buffers": "literal"})) == {
-        "$buffer": "literal", "$wire_buffers": "literal"}
+        "$buffer": "literal",
+        "$wire_buffers": "literal",
+    }

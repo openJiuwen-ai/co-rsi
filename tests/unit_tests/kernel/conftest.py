@@ -15,8 +15,12 @@ def completed_current_execution(tmp_path_factory):
     directory = tmp_path_factory.mktemp("current-execution")
     executor = ProcessExecutor(directory / "executions")
     result = executor.execute(
-        "current", spec("Operators", directory / "pids"), "background", [],
-        timeout=5, kwargs={"delay": 0},
+        "current",
+        spec("Operators", directory / "pids"),
+        "background",
+        [],
+        timeout=5,
+        kwargs={"delay": 0},
     )
     assert result["status"] == "completed"
     return executor.directory / hashlib.sha256(b"current").hexdigest()

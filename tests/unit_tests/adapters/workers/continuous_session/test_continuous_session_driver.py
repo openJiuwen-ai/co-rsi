@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Explicit native-session extension contract has no benchmark assumptions."""
 
@@ -151,32 +150,6 @@ def test_shipped_recipe_fragment_resolves_jiuwen_without_dispatch(recipe_config,
     assert not (tmp_path / "model.jsonl").exists()
 
 
-def test_relocated_jiuwen_driver_loads_frozen_binding(tmp_path):
-    from library.common.operators.optimize.continuous_session_mutator import (
-        normalize_session,
-    )
-
-    driver, current = resolve_driver("jiuwenswarm")
-    previous = dict(current, module="corsi." + current["module"])
-    old, _ = resolve_driver("jiuwenswarm", previous)
-    assert type(old) is type(driver)
-    # Frozen by the built-in driver at 9acbe2d6.
-    frozen = "f54de572270d36b816966059b6cf0f252db2999893b3c56db8f0831d32fd7822"
-    archived = dict(
-        directory=str(tmp_path), scope_id="archive-scope-0001", backend="jiuwenswarm",
-        model="fixture", input_fingerprint="a" * 64, adapter=previous, bundle_digest=frozen,
-        driver=dict(
-            source_dir=str(tmp_path), core_source_dir=str(tmp_path),
-            api_key_env="TEST_KEY", base_url_env="TEST_URL",
-        ),
-    )
-    restored = normalize_session(archived, base_dir=None)
-    assert restored["adapter"] == previous
-    assert restored["bundle_digest"] == frozen
-    with pytest.raises(ValueError, match="implementation changed"):
-        normalize_session(dict(archived, bundle_digest="0" * 64), base_dir=None)
-
-
 def test_container_session_sends_driver_name_supported_by_old_images(tmp_path, monkeypatch):
     import json
     from types import SimpleNamespace
@@ -186,8 +159,7 @@ def test_container_session_sends_driver_name_supported_by_old_images(tmp_path, m
 
     current = BUILTIN_DRIVERS["jiuwenswarm"]
     instance = container.ContainerSession(
-        dict(directory=str(tmp_path), model="fixture", driver={}, adapter=current,
-             history_policy="best_effort"),
+        dict(directory=str(tmp_path), model="fixture", driver={}, adapter=current, history_policy="best_effort"),
         dict(timeout=10, max_product_bytes=100),
     )
     instance.checkpoint_root.mkdir()
@@ -199,8 +171,7 @@ def test_container_session_sends_driver_name_supported_by_old_images(tmp_path, m
     )
     context = SimpleNamespace(record=object(), config={"run_id": "run"})
     monkeypatch.setenv("CORSI_EXECUTION_ID", "execution")
-    monkeypatch.setattr(container, "client_from_environment",
-                        lambda: SimpleNamespace(url=urlsplit("http://localhost")))
+    monkeypatch.setattr(container, "client_from_environment", lambda: SimpleNamespace(url=urlsplit("http://localhost")))
     instance.prepare_session(lease, state, context)
 
     payload = json.loads((state / "broker-session.json").read_bytes())

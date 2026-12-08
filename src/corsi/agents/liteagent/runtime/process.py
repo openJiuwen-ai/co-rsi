@@ -40,8 +40,18 @@ def _secrets(config):
 
 def _environment():
     names = {
-        "PATH", "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "TMP", "TEMP", "TMPDIR",
-        "LANG", "LC_ALL", "LC_CTYPE", "CORSI_EXECUTION_SCOPES",
+        "PATH",
+        "SYSTEMROOT",
+        "WINDIR",
+        "COMSPEC",
+        "PATHEXT",
+        "TMP",
+        "TEMP",
+        "TMPDIR",
+        "LANG",
+        "LC_ALL",
+        "LC_CTYPE",
+        "CORSI_EXECUTION_SCOPES",
     }
     return {name: value for name, value in os.environ.items() if name.upper() in names}
 
@@ -72,8 +82,19 @@ def _terminal(value):
 
 
 async def execute_candidate(
-    source, prompt, working, config, *, system_prompt_append="", enable_file_tools=False,
-    model_address, task_token, session_id=None, history=None, settle_model=None, on_event=None,
+    source,
+    prompt,
+    working,
+    config,
+    *,
+    system_prompt_append="",
+    enable_file_tools=False,
+    model_address,
+    task_token,
+    session_id=None,
+    history=None,
+    settle_model=None,
+    on_event=None,
 ):
     llm = config.get("llm", {})
     timeout = config.get("timeout", 300)
@@ -88,11 +109,17 @@ async def execute_candidate(
     }
     web = config.get("web", {})
     request = {
-        "question": prompt, "workspace_dir": str(source), "working_dir": str(working),
-        "llm_config": client, "web_config": web, "max_turns": turns,
+        "question": prompt,
+        "workspace_dir": str(source),
+        "working_dir": str(working),
+        "llm_config": client,
+        "web_config": web,
+        "max_turns": turns,
         "system_prompt_append": system_prompt_append,
-        "enable_file_tools": enable_file_tools, "editable_paths": config.get("editable_paths"),
-        "session_id": session_id, "conversation_history": history,
+        "enable_file_tools": enable_file_tools,
+        "editable_paths": config.get("editable_paths"),
+        "session_id": session_id,
+        "conversation_history": history,
     }
     secrets = _secrets((config, client))
     if config.get("jev_token"):
@@ -115,15 +142,17 @@ async def execute_candidate(
         events = TaskAudit(stream, secrets, on_event)
         try:
             _, stderr = await process.execute(
-                [sys.executable, "-I", "-B",
-                    str(Path(__file__).resolve().with_name("run_agent.py"))],
-                json.dumps(request).encode("utf-8"), cwd=working, env=environment,
-                timeout=timeout, output_limit=4 * 1024 * 1024, fail_on_output_limit=True,
+                [sys.executable, "-I", "-B", str(Path(__file__).resolve().with_name("run_agent.py"))],
+                json.dumps(request).encode("utf-8"),
+                cwd=working,
+                env=environment,
+                timeout=timeout,
+                output_limit=4 * 1024 * 1024,
+                fail_on_output_limit=True,
                 on_stdout=events.receive,
             )
             if process.process.returncode:
-                raise RuntimeError("LiteAgent process failed: " + stderr.decode("utf-8",
-                    errors="replace")[-4000:])
+                raise RuntimeError("LiteAgent process failed: " + stderr.decode("utf-8", errors="replace")[-4000:])
             value = _terminal(events.result)
         except asyncio.CancelledError as exc:
             cancelled = exc
@@ -146,13 +175,15 @@ async def execute_candidate(
             error = error or value["stop_reason"]
         if value is None:
             for event in interrupted_delegations(
-                events.events, "cancelled" if cancelled is not None else "interrupted",
+                events.events,
+                "cancelled" if cancelled is not None else "interrupted",
             ):
                 events.record(event)
         records = audit.get("records", [])
         recovered = bool(records) and not records[-1].get("error")
         failures = audit.get("violations", []) + [
-            record["error"] for record in records
+            record["error"]
+            for record in records
             if record.get("error") and not (recovered and record.get("retryable_timeout"))
         ]
         if failures:
@@ -162,12 +193,17 @@ async def execute_candidate(
             status="error" if error else "finished",
             output=value["answer"] if value else "",
             messages=value["messages"] if value else events.messages,
-            usage=dict(model_calls=records, turns=value["turns"] if value else 0,
-                       trace_complete=trace_complete,
-                       interrupted=value is None, audit_recovered=value is None
-                       and bool(events.events),
-                       latency_ms=round((perf_counter() - started) * 1000, 3)),
-            error_message=error, trace_events=events.events, audit=audit,
+            usage=dict(
+                model_calls=records,
+                turns=value["turns"] if value else 0,
+                trace_complete=trace_complete,
+                interrupted=value is None,
+                audit_recovered=value is None and bool(events.events),
+                latency_ms=round((perf_counter() - started) * 1000, 3),
+            ),
+            error_message=error,
+            trace_events=events.events,
+            audit=audit,
         )
     if cancelled is not None:
         cancelled.agent_result = result

@@ -17,21 +17,15 @@ from adapters.benchmarks.cannbench.measurements.profiling import validate_reques
 
 
 def test_metric_projection_step_timing_and_request_boundaries(tmp_path, monkeypatch):
-    case = dict(
-        case_id="level1/exp_1", elapsed_us=7, op_times=dict(device_kernels=dict(load=2, reduce=5))
-    )
+    case = dict(case_id="level1/exp_1", elapsed_us=7, op_times=dict(device_kernels=dict(load=2, reduce=5)))
     (tmp_path / "cann_final_eval_test.json").write_text(
-        json.dumps(
-            dict(result_stage="final", operators=[dict(rel_path="level1/exp", cases=[case])])
-        )
+        json.dumps(dict(result_stage="final", operators=[dict(rel_path="level1/exp", cases=[case])]))
     )
     (tmp_path / "zz_correctness_eval_test.json").write_text(
         json.dumps(
             dict(
                 result_stage="correctness",
-                operators=[
-                    dict(rel_path="level1/exp", cases=[dict(case_id="level1/exp_1", op_times={})])
-                ],
+                operators=[dict(rel_path="level1/exp", cases=[dict(case_id="level1/exp_1", op_times={})])],
             )
         )
     )
@@ -60,13 +54,9 @@ def test_metric_projection_step_timing_and_request_boundaries(tmp_path, monkeypa
     value["raw_log"] = "SERVER_SECRET"
     result = public_measurement(value, request, "level1/exp_1")
     assert result["steps"][0]["summed_kernel_us"] == 7
-    assert (
-        result["steps"][1]["available"] is False and result["steps"][1]["summed_kernel_us"] is None
-    )
+    assert result["steps"][1]["available"] is False and result["steps"][1]["summed_kernel_us"] is None
     assert {r["kernel"] for r in result["counters"]} == {"load", "reduce"}
-    assert not any(
-        s in json.dumps(result) for s in ("SECRET", "golden", "Address", "Input Shapes", "raw_log")
-    )
+    assert not any(s in json.dumps(result) for s in ("SECRET", "golden", "Address", "Input Shapes", "raw_log"))
     assert not public_measurement(value, request, "level1/other_1")["available"]
     for bad in (
         {"case_id": "2"},
@@ -98,8 +88,7 @@ def test_probe_runs_official_entry_with_only_requested_metric_changed(tmp_path, 
     scripts = official / "scripts"
     scripts.mkdir(parents=True)
     (scripts / "run_evaluation.sh").write_text(
-        'python3 -c "from kernel_eval.eval.perf_eval import value; print(value)"\n'
-        'echo "$1"\n'
+        'python3 -c "from kernel_eval.eval.perf_eval import value; print(value)"\necho "$1"\n'
     )
     package = official / "src/kernel_eval/eval"
     package.mkdir(parents=True)
@@ -122,25 +111,28 @@ value = chosen(aic_metrics=torch_npu.profiler.AiCMetrics.AiCoreNone)
 
 @pytest.mark.parametrize("runtime,device_log", [(False, False), (True, False), (True, True)])
 def test_failed_probe_summary_carries_filtered_log_through_platform(tmp_path, runtime, device_log):
-    case = dict(case_id="level1/exp_1", status="failed", error_msg=(
-        'Traceback (most recent call last):\n  File "/work/user/launch.py", line 9, in run\n'
-        'RuntimeError: launch failed\noutput=tensor([123456])' if runtime
-        else '精度不达标: MARE(0.2) >= mare_threshold(0.01)\nexpected=[123456]'))
-    if not runtime:
-        case["accuracy"] = dict(
-            passed=False, metadata=dict(mismatch_count=4, total_count=32, max_diff=0.2)
-        )
-    (tmp_path / "cann_correctness_eval_test.json").write_text(
-        json.dumps(
-            dict(result_stage="correctness", operators=[dict(rel_path="level1/exp", cases=[case])])
+    case = dict(
+        case_id="level1/exp_1",
+        status="failed",
+        error_msg=(
+            'Traceback (most recent call last):\n  File "/work/user/launch.py", line 9, in run\n'
+            "RuntimeError: launch failed\noutput=tensor([123456])"
+            if runtime
+            else "精度不达标: MARE(0.2) >= mare_threshold(0.01)\nexpected=[123456]"
         ),
+    )
+    if not runtime:
+        case["accuracy"] = dict(passed=False, metadata=dict(mismatch_count=4, total_count=32, max_diff=0.2))
+    (tmp_path / "cann_correctness_eval_test.json").write_text(
+        json.dumps(dict(result_stage="correctness", operators=[dict(rel_path="level1/exp", cases=[case])])),
         encoding="utf-8",
     )
     if device_log:
-        logs = tmp_path / 'device-logs'
+        logs = tmp_path / "device-logs"
         logs.mkdir()
-        (logs / 'device.log').write_text('fault kernel_name=exp_kernel\nerrcode:(32) errorStr: '
-            'vector MTE failure subErrType: 0x800000\n')
+        (logs / "device.log").write_text(
+            "fault kernel_name=exp_kernel\nerrcode:(32) errorStr: vector MTE failure subErrType: 0x800000\n"
+        )
     value = summarize(tmp_path, "level1/exp", "level1/exp_1")
     result = public_measurement(value, dict(metric_group="timing"), "level1/exp_1")
     assert result["correctness_status"] == "failed"
@@ -166,9 +158,7 @@ def test_failure_log_reports_truncation_and_keeps_recent_failure():
         failure_log,
     )
 
-    result = failure_log(
-        "RuntimeError: earlier context\n" * 10000 + "RuntimeError: final failure", "runtime"
-    )
+    result = failure_log("RuntimeError: earlier context\n" * 10000 + "RuntimeError: final failure", "runtime")
     assert result["truncated"] is True
     assert len(result["text"].encode()) <= FAILURE_LOG_BYTES
     assert result["text"].endswith("RuntimeError: final failure")
@@ -183,24 +173,27 @@ def test_profile_stages_verifier_resources_before_dispatch(tmp_path, monkeypatch
 
     dataset, source, _ = inputs(tmp_path)
     (dataset / "tasks/level1/exp/cases.yaml").write_text("cases: [{case_id: 1}]")
-    config = CannBench.resolve_config(dict(
-        variant="fixed-operator", dataset_root=str(dataset), operators=["level1/exp"],
-        mode="official", eval=dict(command="bash scripts/run_evaluation.sh", timeout=20),
-    ), base_dir=None)
+    config = CannBench.resolve_config(
+        dict(
+            variant="fixed-operator",
+            dataset_root=str(dataset),
+            operators=["level1/exp"],
+            mode="official",
+            eval=dict(command="bash scripts/run_evaluation.sh", timeout=20),
+        ),
+        base_dir=None,
+    )
     verifier = tmp_path / "verifier"
     benchmark = CannBench(verifier, "test", config, "probe", "probe", "probe")
 
     def dispatch(argv, *, timeout):
         tools = next((verifier / "probe-workspaces").iterdir()) / "tools"
-        for name, module in (("run_profiled_evaluation.py", run_profiled_evaluation),
-                             ("summary.py", profile_summary)):
+        for name, module in (("run_profiled_evaluation.py", run_profiled_evaluation), ("summary.py", profile_summary)):
             assert (tools / name).read_bytes() == Path(module.__file__).read_bytes()
         assert str(tools / "run_profiled_evaluation.py") in " ".join(argv)
         assert json.loads((tools / "request.json").read_text())["metric_group"] == "Memory"
         return dict(code=124, timed_out=True, stdout="", stderr="")
 
     monkeypatch.setattr(profiling, "run", dispatch)
-    result = benchmark.measure_probe(
-        pack(source), {"case_id": "1", "metric_group": "Memory"}, timeout=10
-    )
+    result = benchmark.measure_probe(pack(source), {"case_id": "1", "metric_group": "Memory"}, timeout=10)
     assert result["reason"] == "probe_timeout"

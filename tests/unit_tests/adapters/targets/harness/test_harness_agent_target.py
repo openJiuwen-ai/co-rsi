@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Resource scope and the public snapshot bridge at the subprocess boundary."""
 
@@ -25,15 +24,11 @@ from corsi.substrate.storage.snapshot_store import (
 
 def _files(root):
     return {
-        path.relative_to(root).as_posix(): FileState(path.read_bytes())
-        for path in root.rglob("*")
-        if path.is_file()
+        path.relative_to(root).as_posix(): FileState(path.read_bytes()) for path in root.rglob("*") if path.is_file()
     }
 
 
-def test_agent_target_consumes_each_snapshot_and_preserves_legacy_zero_skills(
-    tmp_path, monkeypatch
-):
+def test_agent_target_consumes_each_snapshot_and_preserves_legacy_zero_skills(tmp_path, monkeypatch):
     source = tmp_path / "upstream"
     template = source / "jiuwenswarm/resources/config.yaml"
     template.parent.mkdir(parents=True)
@@ -64,13 +59,9 @@ def test_agent_target_consumes_each_snapshot_and_preserves_legacy_zero_skills(
         async def execute(self, argv, payload, *, env, **kwargs):
             request = json.loads(payload)
             workspace = Path(env["JIUWENSWARM_DATA_DIR"]) / "agent/workspace/skills"
-            content = {
-                name: (workspace / name / "SKILL.md").read_text() for name in request["skills"]
-            }
+            content = {name: (workspace / name / "SKILL.md").read_text() for name in request["skills"]}
             observed.append((request, content, workspace))
-            identity = dict(
-                schema_version="0.1", request_id=request["request_id"], session_id="fixture"
-            )
+            identity = dict(schema_version="0.1", request_id=request["request_id"], session_id="fixture")
             rows = [
                 dict(
                     identity,
@@ -103,9 +94,7 @@ def test_agent_target_consumes_each_snapshot_and_preserves_legacy_zero_skills(
     legacy = materialize_smoke(tmp_path / "legacy")
     base = materialize_benchmark(tmp_path / "base")
     skill = "skills/strict_output/SKILL.md"
-    task = SimpleNamespace(
-        public_input={"prompt": "Question"}, task_id="task", content_id="content", repetition=0
-    )
+    task = SimpleNamespace(public_input={"prompt": "Question"}, task_id="task", content_id="content", repetition=0)
     target = AgentTarget(
         run_dir,
         "test",
@@ -113,9 +102,7 @@ def test_agent_target_consumes_each_snapshot_and_preserves_legacy_zero_skills(
     )
     for label, files in (("legacy", _files(legacy)), ("A", _files(base)), ("B", _files(base))):
         files["prompts/system.md"] = FileState(f"prompt-{label}".encode())
-        files[skill] = FileState(
-            f"---\nname: strict_output\ndescription: Fixture\n---\nbody-{label}".encode()
-        )
+        files[skill] = FileState(f"---\nname: strict_output\ndescription: Fixture\n---\nbody-{label}".encode())
         target.validate_candidate(files)
         snapshot = store.save(build_snapshot(files))
         result = target.execute(snapshot.snapshot_id, task, timeout=5)
@@ -125,14 +112,8 @@ def test_agent_target_consumes_each_snapshot_and_preserves_legacy_zero_skills(
         assert result["output"]["answer"] == "42"
         request, registered, workspace = observed[-1]
         assert request["agent"]["instructions"] == f"prompt-{label}"
-        assert (
-            request["skills"]
-            == request["agent"]["skills"]
-            == ([] if label == "legacy" else ["strict_output"])
-        )
-        assert registered == (
-            {} if label == "legacy" else {"strict_output": files[skill].content.decode()}
-        )
+        assert request["skills"] == request["agent"]["skills"] == ([] if label == "legacy" else ["strict_output"])
+        assert registered == ({} if label == "legacy" else {"strict_output": files[skill].content.decode()})
         assert not workspace.exists()
 
     editable = ScopeGuard(ScopeSpec([skill]))

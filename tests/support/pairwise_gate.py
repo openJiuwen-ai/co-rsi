@@ -16,12 +16,8 @@ def paired_config(recipe_config, *, outcome="candidate_win", gate="PairedGate"):
     config = advanced_config(recipe_config)
     gate_config = config["orchestrator"]["operators"]["gate"]["config"]
     if gate == "PairedGate":
-        config["orchestrator"]["operators"]["gate"] = dict(
-            module=MODULE, name=gate, config=gate_config
-        )
-    config["evaluation"]["pairwise"] = dict(
-        module=MODULE, name="Evaluator", config=dict(outcome=outcome)
-    )
+        config["orchestrator"]["operators"]["gate"] = dict(module=MODULE, name=gate, config=gate_config)
+    config["evaluation"]["pairwise"] = dict(module=MODULE, name="Evaluator", config=dict(outcome=outcome))
     return config
 
 

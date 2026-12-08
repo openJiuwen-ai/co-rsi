@@ -39,10 +39,14 @@ def test_dispatch_uses_selected_transport(tmp_path, monkeypatch, image):
 
 def test_task_entry_consumes_request_and_emits_result(tmp_path, monkeypatch, capsys):
     request_file = tmp_path / "request.json"
-    request_file.write_text(json.dumps({
-        "question": "fixture",
-        "files": {"nested/input.txt": base64.b64encode(b"candidate").decode()},
-    }))
+    request_file.write_text(
+        json.dumps(
+            {
+                "question": "fixture",
+                "files": {"nested/input.txt": base64.b64encode(b"candidate").decode()},
+            }
+        )
+    )
     monkeypatch.setenv("CORSI_TASK_REQUEST", str(request_file))
     request = read_request()
     assert not request_file.exists()
@@ -54,7 +58,10 @@ def test_task_entry_consumes_request_and_emits_result(tmp_path, monkeypatch, cap
     steps = [{"type": "fixture"}]
     write_result("answer", steps, usage, None)
     assert json.loads(capsys.readouterr().out) == {
-        "output": "answer", "steps": steps, "usage": asdict(usage), "error": None,
+        "output": "answer",
+        "steps": steps,
+        "usage": asdict(usage),
+        "error": None,
     }
 
 
@@ -96,11 +103,18 @@ task_entry.prepare_task = partial(task_entry.prepare_task, task_root=Path(sys.ar
             path = tmp_path / "task-request.json"
             path.write_bytes(decode_files(request["files"])["corsi-task-request.json"])
             child = subprocess.run(
-                [sys.executable, "-c", child_runner + request["argv"][-1]
-                 .replace("/tmp/task/corsi-task-request.json", str(path))
-                 .replace("/tmp/corsi-task-request.json", str(tmp_path / "private-request.json")),
-                 str(tmp_path)],
-                env=dict(os.environ, CORSI_TASK_REQUEST=str(path)), capture_output=True, check=True,
+                [
+                    sys.executable,
+                    "-c",
+                    child_runner
+                    + request["argv"][-1]
+                    .replace("/tmp/task/corsi-task-request.json", str(path))
+                    .replace("/tmp/corsi-task-request.json", str(tmp_path / "private-request.json")),
+                    str(tmp_path),
+                ],
+                env=dict(os.environ, CORSI_TASK_REQUEST=str(path)),
+                capture_output=True,
+                check=True,
             )
             assert not path.exists() and not (tmp_path / "private-request.json").exists()
             message = child.stdout
@@ -108,15 +122,15 @@ task_entry.prepare_task = partial(task_entry.prepare_task, task_root=Path(sys.ar
             assert frames[0] == {"corsi_task_event": event}
             assert frames[-1]["output"] == "final answer"
             return dict(
-                run_id=request["run_id"], resources={"task": "fixture"}, image_id="fixture",
+                run_id=request["run_id"],
+                resources={"task": "fixture"},
+                image_id="fixture",
                 cleanup_confirmed=True,
                 result=dict(
-                    exit_code=0, timed_out=False,
-                    logs=base64.b64encode(struct.pack(">BxxxI", 1, len(message))
-                        + message).decode(),
-                    audit={"corsi-gateway-audit.json": base64.b64encode(
-                        b'{"records":[],"violations":[]}'
-                    ).decode()},
+                    exit_code=0,
+                    timed_out=False,
+                    logs=base64.b64encode(struct.pack(">BxxxI", 1, len(message)) + message).decode(),
+                    audit={"corsi-gateway-audit.json": base64.b64encode(b'{"records":[],"violations":[]}').decode()},
                 ),
             )
 

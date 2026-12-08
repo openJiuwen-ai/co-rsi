@@ -22,9 +22,7 @@ class Task:
 class AdapterError(Exception):
     """Classify an explicit adapter failure, optionally carrying evidence."""
 
-    def __init__(
-        self, reason, *, retryable=False, fatal=False, cancelled=False, wait=0, facts=None
-    ):
+    def __init__(self, reason, *, retryable=False, fatal=False, cancelled=False, wait=0, facts=None):
         super().__init__(reason)
         self.retryable = retryable
         self.fatal = fatal
@@ -143,15 +141,33 @@ class _MetricPresentation(TypedDict, total=False):
     format: str
 
 
-def metric(label, description, *, failure_score, unit="fraction", direction="maximize",
-           aggregation="mean", source="benchmark", visibility="summary", **presentation: Unpack[_MetricPresentation]):
+def metric(
+    label,
+    description,
+    *,
+    failure_score,
+    unit="fraction",
+    direction="maximize",
+    aggregation="mean",
+    source="benchmark",
+    visibility="summary",
+    **presentation: Unpack[_MetricPresentation],
+):
     display_format = presentation.pop("format", "percent")
     if presentation:
         key = next(iter(presentation))
         raise TypeError(f"metric() got an unexpected keyword argument {key!r}")
-    return dict(label=label, description=description, unit=unit, direction=direction,
-                aggregation=aggregation, failure_score=failure_score, source=source,
-                format=display_format, visibility=visibility)
+    return dict(
+        label=label,
+        description=description,
+        unit=unit,
+        direction=direction,
+        aggregation=aggregation,
+        failure_score=failure_score,
+        source=source,
+        format=display_format,
+        visibility=visibility,
+    )
 
 
 def accuracy(label="Accuracy"):
@@ -167,18 +183,38 @@ def f1():
 
 
 def observed_tokens():
-    return metric("Observed tokens", "Known input and output tokens", failure_score=0, unit="token",
-                  direction="minimize", source="observed_execution_tokens",
-                  format="number", visibility="detail")
+    return metric(
+        "Observed tokens",
+        "Known input and output tokens",
+        failure_score=0,
+        unit="token",
+        direction="minimize",
+        source="observed_execution_tokens",
+        format="number",
+        visibility="detail",
+    )
 
 
-def prepared_benchmark(*, tasks, public_artifacts, private_artifacts, grader_id, runtime_id,
-                       metrics, failure_scores=None, execution, grading, primary_metric=None):
+def prepared_benchmark(
+    *,
+    tasks,
+    public_artifacts,
+    private_artifacts,
+    grader_id,
+    runtime_id,
+    metrics,
+    failure_scores=None,
+    execution,
+    grading,
+    primary_metric=None,
+):
     """Assemble a JSON preparation from tasks and explicit metric declarations."""
     definitions = {}
     for name, definition in metrics.items():
         named = metric(
-            name, name, failure_score=0,
+            name,
+            name,
+            failure_score=0,
             format="percent" if definition.get("unit") == "fraction" else "number",
         )
         if failure_scores is not None:
@@ -195,9 +231,7 @@ def prepared_benchmark(*, tasks, public_artifacts, private_artifacts, grader_id,
             grader_id=grader_id,
             runtime_id=runtime_id,
             metrics=definitions,
-            primary_metric=primary_metric
-            if primary_metric is not None
-            else next(iter(definitions)),
+            primary_metric=primary_metric if primary_metric is not None else next(iter(definitions)),
             execution=deepcopy(execution),
             grading=deepcopy(grading),
         ),
@@ -213,8 +247,9 @@ def validate_metrics(metrics: dict[str, MetricDefinition]) -> None:
             raise ValueError(invalid)
         if set(definition) - MetricDefinition.__annotations__.keys():
             raise ValueError(invalid)
-        if not all(isinstance(definition.get(key), str) and definition[key].strip()
-                   for key in ("unit", "label", "description")):
+        if not all(
+            isinstance(definition.get(key), str) and definition[key].strip() for key in ("unit", "label", "description")
+        ):
             raise ValueError(invalid)
         failure = definition.get("failure_score")
         if (
@@ -223,18 +258,14 @@ def validate_metrics(metrics: dict[str, MetricDefinition]) -> None:
             or definition.get("source") not in ("benchmark", "observed_execution_tokens")
         ):
             raise ValueError(invalid)
-        if (
-            definition.get("format", "number") not in ("number", "percent", "integer")
-            or definition.get("visibility", "detail") not in ("summary", "detail")
-        ):
+        if definition.get("format", "number") not in ("number", "percent", "integer") or definition.get(
+            "visibility", "detail"
+        ) not in ("summary", "detail"):
             raise ValueError(invalid)
         zero_is_failure = definition.get("zero_is_failure", False)
         if zero_is_failure is not True and zero_is_failure is not False:
             raise ValueError(invalid)
-        if (
-            type(failure) not in (float, int)
-            or not isfinite(failure)
-        ):
+        if type(failure) not in (float, int) or not isfinite(failure):
             raise ValueError(invalid)
 
 

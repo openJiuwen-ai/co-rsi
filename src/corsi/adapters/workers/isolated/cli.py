@@ -19,12 +19,10 @@ from corsi.substrate.telemetry.runtime_logging import progress_logger
 def write_state(state, name, content):
     """Replace an owned output entry without following an Agent-planted link."""
     if state.is_symlink() or not state.is_dir() or Path(name).name != name:
-        raise ValueError('Invalid private worker state output')
+        raise ValueError("Invalid private worker state output")
     temporary = None
     try:
-        with tempfile.NamedTemporaryFile(
-            mode="w", encoding="utf-8", dir=state, delete=False
-        ) as stream:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=state, delete=False) as stream:
             temporary = Path(stream.name)
             stream.write(content)
         temporary.replace(state / name)
@@ -40,13 +38,8 @@ def owned_processes(uid):
             continue
         try:
             status = (path / "status").read_text()
-            if any(
-                line.startswith("Uid:") and int(line.split()[1]) == uid
-                for line in status.splitlines()
-            ):
-                if not any(
-                    line.startswith("State:") and "Z" in line for line in status.splitlines()
-                ):
+            if any(line.startswith("Uid:") and int(line.split()[1]) == uid for line in status.splitlines()):
+                if not any(line.startswith("State:") and "Z" in line for line in status.splitlines()):
                     result.append(int(path.name))
         except (OSError, ValueError):
             pass
@@ -62,12 +55,13 @@ def reap(uid):
                 pass
         deadline = time.monotonic() + 3
         while owned_processes(uid) and time.monotonic() < deadline:
-            time.sleep(.05)
+            time.sleep(0.05)
     return not owned_processes(uid)
 
 
 def child(args):
     from corsi.adapters.workers.isolated.landlock import restrict
+
     # No supplementary groups, capabilities or shared writable temp directory.
     os.umask(0o077)
     os.setgroups([])
@@ -76,23 +70,41 @@ def child(args):
     resource.setrlimit(resource.RLIMIT_NPROC, (192, 192))
     resource.setrlimit(resource.RLIMIT_NOFILE, (1024, 1024))
     root = args.workspace.parent
-    abi = restrict(["/usr", "/bin", "/lib", "/lib64", "/etc", "/dev",
-                    f'/proc/{os.getpid()}', '/proc/cpuinfo', '/proc/meminfo', '/proc/stat',
-                    '/proc/uptime', '/proc/sys/kernel/random/boot_id',
-                    "/opt/corsi-env", "/opt/corsi-process", "/opt/corsi/src", "/opt/corsi/library",
-                    root, "/.dockerenv"], [args.workspace, args.state_dir, "/dev/null"])
+    abi = restrict(
+        [
+            "/usr",
+            "/bin",
+            "/lib",
+            "/lib64",
+            "/etc",
+            "/dev",
+            f"/proc/{os.getpid()}",
+            "/proc/cpuinfo",
+            "/proc/meminfo",
+            "/proc/stat",
+            "/proc/uptime",
+            "/proc/sys/kernel/random/boot_id",
+            "/opt/corsi-env",
+            "/opt/corsi-process",
+            "/opt/corsi/src",
+            "/opt/corsi/library",
+            root,
+            "/.dockerenv",
+        ],
+        [args.workspace, args.state_dir, "/dev/null"],
+    )
     progress_logger(__name__, sys.stderr).info(
-        '%s', json.dumps(dict(type='worker.isolation', uid=os.getuid(), landlock_abi=abi)))
+        "%s", json.dumps(dict(type="worker.isolation", uid=os.getuid(), landlock_abi=abi))
+    )
     if args.probe:
         exec(args.probe.read_text(), {"__name__": "__main__"})
         return
     from corsi.agents.jiuwenswarm.runtime import ENTRY
+
     env = dict(os.environ)
-    env["PYTHONPATH"] += (
-        ":/opt/corsi-process/sources/jiuwenswarm:/opt/corsi-process/sources/agent-core"
-    )
-    command = ['/opt/corsi-process/venv/bin/python', '-B', str(ENTRY)]
-    arguments = ['--run-jsonl'] if args.corsi_stage_tools else ['--run-json', '-']
+    env["PYTHONPATH"] += ":/opt/corsi-process/sources/jiuwenswarm:/opt/corsi-process/sources/agent-core"
+    command = ["/opt/corsi-process/venv/bin/python", "-B", str(ENTRY)]
+    arguments = ["--run-jsonl"] if args.corsi_stage_tools else ["--run-json", "-"]
     os.execve(command[0], [*command, *arguments], env)
 
 
@@ -122,25 +134,31 @@ async def native_request(args, env):
         _config,
     )
     from corsi.agents.jiuwenswarm import runner as upstream
-    source = Path('/opt/corsi-process/sources/jiuwenswarm')
-    core = Path('/opt/corsi-process/sources/agent-core')
-    await upstream.verify_source(
-        source, upstream.SWARM_PIN, ["pyproject.toml", "jiuwenswarm", "gateway"]
-    )
-    await upstream.verify_source(core, upstream.CORE_PIN, ['pyproject.toml', 'openjiuwen'])
-    native = args.state_dir / 'fresh-conversation/native'
-    data, logs = native / 'data', native / 'logs'
-    (data / 'config').mkdir(parents=True)
+
+    source = Path("/opt/corsi-process/sources/jiuwenswarm")
+    core = Path("/opt/corsi-process/sources/agent-core")
+    await upstream.verify_source(source, upstream.SWARM_PIN, ["pyproject.toml", "jiuwenswarm", "gateway"])
+    await upstream.verify_source(core, upstream.CORE_PIN, ["pyproject.toml", "openjiuwen"])
+    native = args.state_dir / "fresh-conversation/native"
+    data, logs = native / "data", native / "logs"
+    (data / "config").mkdir(parents=True)
     logs.mkdir()
     cfg = dict(timeout=args.timeout, max_tokens=None, max_turns=None, allow_local_execution=True)
-    (data / 'config/config.yaml').write_text(_config(source, cfg))
-    env.update(JIUWENSWARM_DATA_DIR=str(data), JIUWENSWARM_CONFIG_DIR=str(data / 'config'),
-        JIUWENSWARM_HOME=str(native), CORSI_JIUWEN_LOG_DIR=str(logs),
-        OPENJIUWEN_RUNTIME_LOG_DIR=str(logs), OPENJIUWEN_RUNTIME_LOG_FILE=str(logs / 'runtime.log'),
-        CORSI_JIUWEN_SOURCE=str(source), CORSI_CORE_SOURCE=str(core),
-        CORSI_JIUWEN_KEY=env['CORSI_MODEL_API_KEY'], CORSI_JIUWEN_BASE=env['CORSI_MODEL_BASE_URL'],
-        CORSI_JIUWEN_MODEL=args.model)
-    tools = [*TOOLS, 'bash']
+    (data / "config/config.yaml").write_text(_config(source, cfg))
+    env.update(
+        JIUWENSWARM_DATA_DIR=str(data),
+        JIUWENSWARM_CONFIG_DIR=str(data / "config"),
+        JIUWENSWARM_HOME=str(native),
+        CORSI_JIUWEN_LOG_DIR=str(logs),
+        OPENJIUWEN_RUNTIME_LOG_DIR=str(logs),
+        OPENJIUWEN_RUNTIME_LOG_FILE=str(logs / "runtime.log"),
+        CORSI_JIUWEN_SOURCE=str(source),
+        CORSI_CORE_SOURCE=str(core),
+        CORSI_JIUWEN_KEY=env["CORSI_MODEL_API_KEY"],
+        CORSI_JIUWEN_BASE=env["CORSI_MODEL_BASE_URL"],
+        CORSI_JIUWEN_MODEL=args.model,
+    )
+    tools = [*TOOLS, "bash"]
     request = dict(
         schema_version="0.1",
         type="run",
@@ -149,10 +167,7 @@ async def native_request(args, env):
         + f"\nUse private scratch {args.state_dir / 'tmp'}."
         + f"\nWALL CLOCK BUDGET: {args.timeout} seconds including API waits, tools and training. "
         + f"Deadline Unix timestamp: {int(time.time()) + args.timeout}. "
-        + (
-            "Use the clock in your shell to track remaining "
-            "time. Reserve at least the final 60 seconds "
-        )
+        + ("Use the clock in your shell to track remaining time. Reserve at least the final 60 seconds ")
         + "for a bounded test, saving your own training evidence, and final delivery. "
         + "When time is short, preserve partial work and clearly state unfinished items; "
         + "finish instead of starting another long experiment.",
@@ -163,7 +178,7 @@ async def native_request(args, env):
         agent=dict(
             name="corsi_private_fresh",
             instructions="Complete the supplied CO-RSI delivery task. "
-            'Use only your private files and platform practice '
+            "Use only your private files and platform practice "
             'API. Set shell_type="bash" on each bash call. '
             "Deliver source and finish; this is a new independent agent for one round.",
             tools=tools,
@@ -195,11 +210,7 @@ async def supervise(args):
     root = args.workspace.parent
     if args.state_dir != root / "state" or args.prompt_file != args.state_dir / "TASK.md":
         raise ValueError("Worker paths must belong to one managed staging root")
-    env = {
-        k: os.environ[k]
-        for k in ("PATH", "CORSI_MODEL_API_KEY", "CORSI_MODEL_BASE_URL")
-        if k in os.environ
-    }
+    env = {k: os.environ[k] for k in ("PATH", "CORSI_MODEL_API_KEY", "CORSI_MODEL_BASE_URL") if k in os.environ}
     request = None if args.probe else await native_request(args, env)
     root.chmod(0o711)
     for tree in (args.workspace, args.state_dir):
@@ -211,12 +222,19 @@ async def supervise(args):
     temp = args.state_dir / "tmp"
     temp.mkdir(mode=0o700, exist_ok=True)
     os.chown(temp, args.uid, args.uid)
-    env.update(HOME=str(args.state_dir), TMPDIR=str(temp), PYTHONDONTWRITEBYTECODE="1",
-               USER=f'corsi-{args.uid}', LOGNAME=f'corsi-{args.uid}',
-               PYTHONPATH='/opt/corsi/src:/opt/corsi',
-               PYTHONUTF8="1", OMP_NUM_THREADS="1", MKL_NUM_THREADS="1",
-               CORSI_GAME_PROBE_MAILBOX=str(args.state_dir / "probe"),
-               CORSI_TANK_PROBE_MAILBOX=str(args.state_dir / "probe"))
+    env.update(
+        HOME=str(args.state_dir),
+        TMPDIR=str(temp),
+        PYTHONDONTWRITEBYTECODE="1",
+        USER=f"corsi-{args.uid}",
+        LOGNAME=f"corsi-{args.uid}",
+        PYTHONPATH="/opt/corsi/src:/opt/corsi",
+        PYTHONUTF8="1",
+        OMP_NUM_THREADS="1",
+        MKL_NUM_THREADS="1",
+        CORSI_GAME_PROBE_MAILBOX=str(args.state_dir / "probe"),
+        CORSI_TANK_PROBE_MAILBOX=str(args.state_dir / "probe"),
+    )
     run = ProcessRun()
     closed = False
 
@@ -227,31 +245,37 @@ async def supervise(args):
             if run.process is not None and run.process.returncode is not None:
                 reap(args.uid)
                 return
-            await asyncio.sleep(.05)
+            await asyncio.sleep(0.05)
+
     fence = asyncio.create_task(fence_detached_children())
     try:
         entry = "--relay-stage" if args.corsi_stage_tools and request else "--child"
         argv = [sys.executable, "-m", __package__ + ".cli", *sys.argv[1:], entry]
         stdout, stderr = await run.execute(
-            argv, json.dumps(request).encode() if request else b'', cwd=args.workspace, env=env,
-                                           timeout=args.timeout + 60, output_limit=32 * 1024 * 1024,
-                                           fail_on_output_limit=True)
+            argv,
+            json.dumps(request).encode() if request else b"",
+            cwd=args.workspace,
+            env=env,
+            timeout=args.timeout + 60,
+            output_limit=32 * 1024 * 1024,
+            fail_on_output_limit=True,
+        )
         if not reap(args.uid):
-            raise RuntimeError('Private UID still active before evidence capture')
+            raise RuntimeError("Private UID still active before evidence capture")
         if request:
             from corsi.agents.jiuwenswarm import runner as upstream
             from corsi.substrate.telemetry.log_redaction import redact_text
-            secrets = [env['CORSI_MODEL_API_KEY'], env['CORSI_MODEL_BASE_URL']]
-            write_state(
-                args.state_dir, "native-protocol.jsonl", redact_text(stdout.decode(), secrets)
-            )
+
+            secrets = [env["CORSI_MODEL_API_KEY"], env["CORSI_MODEL_BASE_URL"]]
+            write_state(args.state_dir, "native-protocol.jsonl", redact_text(stdout.decode(), secrets))
             write_state(
                 args.state_dir,
                 "native-stderr.txt",
                 redact_text(stderr.decode(errors="replace"), secrets),
             )
             result, records, usage = upstream.parse_response(
-                stdout.decode(), run.process.returncode, request['request_id'])
+                stdout.decode(), run.process.returncode, request["request_id"]
+            )
             receipt = dict(
                 status=result["status"],
                 native_session_id=result["session_id"],
@@ -267,9 +291,10 @@ async def supervise(args):
                     source="jiuwenswarm.process_cli",
                 ),
             )
-            write_state(args.state_dir, 'fresh-receipt.json', json.dumps(receipt))
+            write_state(args.state_dir, "fresh-receipt.json", json.dumps(receipt))
             progress_logger(__name__, sys.stdout).info(
-                '%s', json.dumps(dict(type='worker.final', answer=upstream.final_answer(records))))
+                "%s", json.dumps(dict(type="worker.final", answer=upstream.final_answer(records)))
+            )
         else:
             sys.stdout.buffer.write(stdout)
         sys.stderr.buffer.write(stderr)
@@ -283,10 +308,8 @@ async def supervise(args):
             active_processes=owned_processes(args.uid),
             process_lifecycle=run.state,
         )
-        write_state(args.state_dir, 'resource-cleanup.json', json.dumps(receipt))
-        progress_logger(__name__, sys.stdout).info(
-            "%s", json.dumps(dict(type="worker.cleanup", **receipt))
-        )
+        write_state(args.state_dir, "resource-cleanup.json", json.dumps(receipt))
+        progress_logger(__name__, sys.stdout).info("%s", json.dumps(dict(type="worker.cleanup", **receipt)))
     if not closed or not run.state.get("scope_closed") or run.process.returncode:
         raise RuntimeError("Private worker failed or resource cleanup was not confirmed")
 
@@ -309,11 +332,12 @@ def main():
         raise SystemExit(relay_stage(args))
     else:
         import fcntl
+
         if os.getuid() != 0 or args.uid < 20000:
-            raise ValueError('A supervisor-owned private UID is required')
-        leases = Path('/run/corsi-private/uid-leases')
+            raise ValueError("A supervisor-owned private UID is required")
+        leases = Path("/run/corsi-private/uid-leases")
         leases.mkdir(parents=True, mode=0o700, exist_ok=True)
-        with (leases / str(args.uid)).open('a') as lease:
+        with (leases / str(args.uid)).open("a") as lease:
             fcntl.flock(lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
             asyncio.run(supervise(args))
 

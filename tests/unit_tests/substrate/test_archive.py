@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """S_04 factual history, persistence failures and explicit repair acceptance."""
 
@@ -57,9 +56,7 @@ def parent(snapshots):
 @pytest.fixture
 def candidate(snapshots, parent):
     snapshot = snapshots.save(
-        build_snapshot(
-            {"operator.py": FileState(b"improved")}, parent=snapshots.load(parent["snapshot_id"])
-        )
+        build_snapshot({"operator.py": FileState(b"improved")}, parent=snapshots.load(parent["snapshot_id"]))
     )
     return {"run_id": "run", "snapshot_id": snapshot.snapshot_id}
 
@@ -71,8 +68,7 @@ def start(ledger, attempt_id="attempt"):
 def test_readonly_archive_rejects_mutations(ledger):
     start(ledger)
     directory = ledger.directory
-    before = {path.relative_to(directory): path.read_bytes()
-              for path in directory.rglob("*") if path.is_file()}
+    before = {path.relative_to(directory): path.read_bytes() for path in directory.rglob("*") if path.is_file()}
 
     archive = Archive(directory, "run", read_only=True)
     for action in (
@@ -83,8 +79,7 @@ def test_readonly_archive_rejects_mutations(ledger):
         with pytest.raises(ArchiveError, match="read-only"):
             action()
 
-    after = {path.relative_to(directory): path.read_bytes()
-             for path in directory.rglob("*") if path.is_file()}
+    after = {path.relative_to(directory): path.read_bytes() for path in directory.rglob("*") if path.is_file()}
     assert after == before
 
 
@@ -234,17 +229,16 @@ def test_same_snapshot_multiple_evaluations_remain_independent(ledger, parent):
     first = evaluate(ledger, parent, "first")
     second = evaluate(ledger, parent, "second")
     assert first["event"]["conditions"] == second["event"]["conditions"]
-    assert [
-        record["event"]["evaluation_id"] for record in ledger.query(snapshot=parent, purpose="val")
-    ] == ["first", "second"]
+    assert [record["event"]["evaluation_id"] for record in ledger.query(snapshot=parent, purpose="val")] == [
+        "first",
+        "second",
+    ]
     with pytest.raises(EventValidationError, match="evaluation_id"):
         ledger.append({**first["event"], "record_id": "duplicate-evaluation"})
     assert len(ledger.history()) == 2
 
 
-def test_promotion_is_reconstructed_only_from_durable_acceptance(
-    ledger, parent, candidate, snapshots
-):
+def test_promotion_is_reconstructed_only_from_durable_acceptance(ledger, parent, candidate, snapshots):
     terminal = promotion(ledger, parent, candidate)
     assert ledger.accepted_versions() == []
     accepted = ledger.append(terminal)
@@ -258,9 +252,7 @@ def test_promotion_is_reconstructed_only_from_durable_acceptance(
 
 def test_snapshot_facts_and_cross_run_references(ledger, parent, snapshots, tmp_path):
     ledger.append(event("snapshot_recorded", "snapshot", snapshot=parent))
-    external = Archive(
-        tmp_path / "external", "external", snapshots={"run": snapshots}, related={"run": ledger}
-    )
+    external = Archive(tmp_path / "external", "external", snapshots={"run": snapshots}, related={"run": ledger})
     evaluation = evaluate(ledger, parent, "shared")
     external.append(event("attempt_started", "start", run_id="external", attempt_id="a"))
     external.append(
@@ -272,9 +264,7 @@ def test_snapshot_facts_and_cross_run_references(ledger, parent, snapshots, tmp_
             stage="select",
             status="completed",
             parent=parent,
-            evaluation_refs=[
-                {"run_id": "run", "evaluation_id": evaluation["event"]["evaluation_id"]}
-            ],
+            evaluation_refs=[{"run_id": "run", "evaluation_id": evaluation["event"]["evaluation_id"]}],
         )
     )
     assert external.query(snapshot=parent)[0]["event"]["parent"]["run_id"] == "run"
@@ -447,15 +437,9 @@ def test_invalid_events_fail_before_append_without_becoming_corruption(ledger, c
 
 def test_missing_attempt_and_unknown_snapshot_references_are_event_errors(ledger):
     with pytest.raises(EventValidationError, match="start"):
-        ledger.append(
-            event("stage_result", "s", attempt_id="missing", stage="select", status="completed")
-        )
+        ledger.append(event("stage_result", "s", attempt_id="missing", stage="select", status="completed"))
     with pytest.raises(EventValidationError, match="Snapshot"):
-        ledger.append(
-            event(
-                "snapshot_recorded", "unknown", snapshot={"run_id": "run", "snapshot_id": "0" * 64}
-            )
-        )
+        ledger.append(event("snapshot_recorded", "unknown", snapshot={"run_id": "run", "snapshot_id": "0" * 64}))
     assert ledger.history() == []
 
 
@@ -534,9 +518,7 @@ def test_new_archive_append_syncs_file_then_directory_before_return(ledger, monk
     assert calls == ["file", "directory"]
 
 
-def test_promotion_sync_failure_pauses_state_until_disk_is_checked(
-    ledger, parent, candidate, monkeypatch
-):
+def test_promotion_sync_failure_pauses_state_until_disk_is_checked(ledger, parent, candidate, monkeypatch):
     terminal = promotion(ledger, parent, candidate)
     with monkeypatch.context() as patch:
 
@@ -594,9 +576,7 @@ def test_partial_append_pauses_and_can_only_be_explicitly_repaired(ledger, monke
     assert ledger.append(terminal)["sequence"] == 3
 
 
-@pytest.mark.parametrize(
-    "tail", [b'{"kind":"attempt_finished","status":"promoted"', b'{"message":"unfinished\xe4\xb8']
-)
+@pytest.mark.parametrize("tail", [b'{"kind":"attempt_finished","status":"promoted"', b'{"message":"unfinished\xe4\xb8'])
 def test_repair_retains_raw_tail_and_never_invents_terminal_or_promotion(ledger, tail):
     start(ledger)
     prefix = ledger.path.read_bytes()
@@ -606,9 +586,7 @@ def test_repair_retains_raw_tail_and_never_invents_terminal_or_promotion(ledger,
         ledger.reload()
     wrapper = ledger.repair_tail()
     raw = wrapper["event"]["raw"]
-    restored = (
-        raw["data"].encode("utf-8") if raw["encoding"] == "utf-8" else base64.b64decode(raw["data"])
-    )
+    restored = raw["data"].encode("utf-8") if raw["encoding"] == "utf-8" else base64.b64decode(raw["data"])
     assert restored == tail
     assert ledger.path.read_bytes().startswith(prefix)
     assert len(ledger.query(kind="corrupted_record")) == 1
@@ -637,9 +615,7 @@ def test_complete_invalid_json_event_is_not_tail_corruption(ledger, optimize):
     elif optimize == "bad_type":
         record["event"]["attempt_id"] = 4
     elif optimize == "bad_reference":
-        record["event"] = event(
-            "snapshot_recorded", "snapshot", snapshot={"run_id": "run", "snapshot_id": "0" * 64}
-        )
+        record["event"] = event("snapshot_recorded", "snapshot", snapshot={"run_id": "run", "snapshot_id": "0" * 64})
     else:
         record["sequence"] = True
     data = storage.encode_json(record) + b"\n"
@@ -743,9 +719,7 @@ def test_missing_previously_recorded_result_prevents_new_promotion(ledger, paren
     assert ledger.accepted_versions() == []
 
 
-def test_multiple_attempts_can_accept_the_same_snapshot_without_duplicate_version_state(
-    ledger, parent, candidate
-):
+def test_multiple_attempts_can_accept_the_same_snapshot_without_duplicate_version_state(ledger, parent, candidate):
     first = promotion(ledger, parent, candidate)
     ledger.append(first)
     start(ledger, "second")
@@ -776,12 +750,8 @@ def test_artifact_symlink_and_ancestor_symlink_are_rejected(ledger, tmp_path):
     assert not ledger.path.exists()
 
 
-@pytest.mark.parametrize(
-    "payload", [b'{"sequence":1,"sequence":2,"event":{}}\n', b'{"sequence":NaN,"event":{}}\n']
-)
-def test_duplicate_fields_and_nonfinite_json_are_contract_errors_not_repairable_tails(
-    ledger, payload
-):
+@pytest.mark.parametrize("payload", [b'{"sequence":1,"sequence":2,"event":{}}\n', b'{"sequence":NaN,"event":{}}\n'])
+def test_duplicate_fields_and_nonfinite_json_are_contract_errors_not_repairable_tails(ledger, payload):
     ledger.path.write_bytes(payload)
     with pytest.raises(EventValidationError):
         ledger.repair_tail()
@@ -856,9 +826,7 @@ def test_real_snapshot_edit_and_archive_acceptance_round_trip(ledger, snapshots,
         workspace.write_bytes("operator.py", b"actual candidate bytes")
         result = snapshots.create_candidate(parent_snapshot, workspace)
     child = {"run_id": "run", "snapshot_id": result.snapshot.snapshot_id}
-    diff = ledger.write_json_artifact(
-        "details/diff.json", [asdict(change) for change in result.diff]
-    )
+    diff = ledger.write_json_artifact("details/diff.json", [asdict(change) for change in result.diff])
     ledger.append(event("snapshot_recorded", "child", snapshot=child, attempt_id="attempt"))
     ledger.append(
         event(
@@ -891,9 +859,6 @@ def test_real_snapshot_edit_and_archive_acceptance_round_trip(ledger, snapshots,
     )
     reopened = Archive(ledger.directory, "run", snapshots={"run": snapshots})
     assert reopened.accepted_versions() == [child]
-    assert (
-        snapshots.load(child["snapshot_id"]).files["operator.py"].content
-        == b"actual candidate bytes"
-    )
+    assert snapshots.load(child["snapshot_id"]).files["operator.py"].content == b"actual candidate bytes"
     assert snapshots.load(parent["snapshot_id"]) == parent_snapshot
     assert len(reopened.query(attempt_id="attempt", stage="optimize")) == 1

@@ -1,4 +1,5 @@
 """Manage Co-RSI issues and pull requests on GitCode. Python 3, standard library."""
+
 import argparse
 import json
 import os
@@ -30,16 +31,21 @@ def load_token():
         key, separator, value = line.partition("=")
         if separator and key.strip() == "GITCODE_TOKEN" and value.strip():
             return value.strip()
-    raise ValueError(f"缺少 GITCODE_TOKEN。请设置环境变量，或将 {SKILL_DIR / '.env.example'} "
-                     "复制为同目录的 .env，在本地填入 Token 后重试 auth。")
+    raise ValueError(
+        f"缺少 GITCODE_TOKEN。请设置环境变量，或将 {SKILL_DIR / '.env.example'} "
+        "复制为同目录的 .env，在本地填入 Token 后重试 auth。"
+    )
 
 
 def api(method, path, payload=None):
     token = load_token()
     data = json.dumps(payload).encode() if payload is not None else None
-    request = Request("https://api.gitcode.com/api/v5/" + path, data=data,
-                      headers={"Authorization": "Bearer " + token,
-                               "Content-Type": "application/json"}, method=method)
+    request = Request(
+        "https://api.gitcode.com/api/v5/" + path,
+        data=data,
+        headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"},
+        method=method,
+    )
     with build_opener(NoRedirect()).open(request, timeout=30) as response:
         body = response.read()
     return json.loads(body) if body else None
@@ -81,8 +87,7 @@ def markdown_comments(text):
             offset = match.end()
             if fence.startswith("`") and "`" in match["info"]:
                 continue
-            closing = re.compile(r"^ {0,3}" + fence[0] + "{"
-                                 + str(len(fence)) + r",}[ \t]*$", re.M)
+            closing = re.compile(r"^ {0,3}" + fence[0] + "{" + str(len(fence)) + r",}[ \t]*$", re.M)
             end = closing.search(text, offset)
             if end is None:
                 return
@@ -92,7 +97,7 @@ def markdown_comments(text):
             if end == -1:
                 return
             offset = end + 3
-            yield text.count("\n", 0, match.start()) + 1, text[match.start():offset]
+            yield text.count("\n", 0, match.start()) + 1, text[match.start() : offset]
 
 
 def check_pr_comments(body, template):
@@ -101,7 +106,10 @@ def check_pr_comments(body, template):
     for line, expected in markdown_comments(path.read_text(encoding="utf-8")):
         if expected not in draft:
             preview = " ".join(expected[4:-3].split())[:60]
-            raise ValueError(f"{path.name} 第 {line} 行的注释未按原文及顺序出现：{preview}。请检查注释顺序和编辑器是否清除了行尾空格。")
+            raise ValueError(
+                f"{path.name} 第 {line} 行的注释未按原文及顺序出现：{preview}。请检查注释顺序"
+                "和编辑器是否清除了行尾空格。"
+            )
 
 
 def check_issue_section(body, issues):
@@ -111,7 +119,7 @@ def check_issue_section(body, issues):
     if len(sections) != 1:
         raise ValueError(f"PR 正文需要一个 {heading} 栏目")
     refs = []
-    for line in visible.splitlines()[sections[0] + 1:]:
+    for line in visible.splitlines()[sections[0] + 1 :]:
         line = line.strip()
         if line == "---" or line.startswith(("**What scenarios were tested", "**Code review checklist")):
             break
@@ -121,15 +129,13 @@ def check_issue_section(body, issues):
         if not match:
             raise ValueError("Issue 栏每行填写 Fixes #编号（修复）或 Refs #编号（仅关联）")
         refs.append(match.group(1))
-    if len(set(refs)) != len(refs) or sorted(refs) != sorted(issues):
-        raise ValueError("Issue 栏编号须与所有 --issue 一一对应")
+    if refs != issues or len(refs) != 1:
+        raise ValueError("Issue 栏编号须与该 PR 唯一的 --issue 一致")
 
 
 def check_message_language(message):
     subject = message.splitlines()[0].partition(":")[2]
-    if not re.search(r"[A-Za-z]", subject) or any(
-        char.isalpha() and not char.isascii() for char in message
-    ):
+    if not re.search(r"[A-Za-z]", subject) or any(char.isalpha() and not char.isascii() for char in message):
         raise ValueError("squash message 标题和正文请使用英文")
 
 
@@ -139,13 +145,13 @@ def prepare(args):
     refs = []
     for line in footer:
         if line.startswith("Refs:"):
-            for item in line[len("Refs:"):].split(","):
+            for item in line[len("Refs:") :].split(","):
                 match = re.fullmatch(r"#(\d+)", item.strip())
                 if not match:
-                    raise ValueError("Refs 格式示例：Refs: #123, #456")
+                    raise ValueError("Refs 格式示例：Refs: #123")
                 refs.append(match.group(1))
     if not refs or sorted(refs) != sorted(args.issue) or not message.split("\n\n")[:-1]:
-        raise ValueError("squash message 末段的 Refs: #编号 须与所有 --issue 一一对应")
+        raise ValueError("squash message 末段的 Refs: #编号 须与该 PR 唯一的 --issue 一致")
     check_message_language(message)
     body = args.body_file.read_text(encoding="utf-8").strip()
     check_issue_section(body, args.issue)
@@ -155,9 +161,16 @@ def prepare(args):
     head = args.head
     if args.source != args.repo:
         head = args.source.split("/")[0] + ":" + head
-    payload = dict(title=args.title, body=body, base=args.base, head=head,
-                   squash=True, squash_commit_message=message,
-                   inner_issue_nums=";".join(args.issue), close_related_issue=args.close)
+    payload = dict(
+        title=args.title,
+        body=body,
+        base=args.base,
+        head=head,
+        squash=True,
+        squash_commit_message=message,
+        inner_issue_nums=";".join(args.issue),
+        close_related_issue=args.close,
+    )
     if args.source != args.repo:
         payload["fork_path"] = args.source
     return payload
@@ -186,12 +199,14 @@ def publish(args, payload):
         raise ValueError("发现多个相同源和目标的 PR，需要确认")
     if matches:
         number = matches[0]["number"]
-        if args.close:
-            existing = {str(i["number"]) for i in pages(f"{pulls}/{number}/issues")}
-            if existing - set(args.issue):
-                raise ValueError("原 PR 还关联了其他 Issue，先核实关闭范围")
-        api("PATCH", f"{pulls}/{number}", dict(title=args.title, body=payload["body"],
-            squash_merge=True, close_related_issue=args.close))
+        existing = {str(i["number"]) for i in pages(f"{pulls}/{number}/issues")}
+        if existing - set(args.issue):
+            raise ValueError("原 PR 已关联其他 Issue，请先核实")
+        api(
+            "PATCH",
+            f"{pulls}/{number}",
+            dict(title=args.title, body=payload["body"], squash_merge=True, close_related_issue=args.close),
+        )
     else:
         number = api("POST", pulls, payload)["number"]
     path = f"{pulls}/{number}"
@@ -200,14 +215,18 @@ def publish(args, payload):
     issues = link_issues(path, args.issue)
     actual = api("GET", path)
     print("已关联 Issue:", ", ".join(sorted(issues)))
-    expected = {"title": args.title, "body": payload["body"], "close_related_issue": args.close,
-                "squash_commit_message": payload["squash_commit_message"]}
+    expected = {
+        "title": args.title,
+        "body": payload["body"],
+        "close_related_issue": args.close,
+        "squash_commit_message": payload["squash_commit_message"],
+    }
     pending = [key for key, value in expected.items() if actual.get(key) != value]
     if actual.get("squash_merge", actual.get("squash")) is not True:
         pending.append("squash")
     if actual["head"]["sha"] != args.sha or actual["base"]["ref"] != args.base:
         pending.append("head/base")
-    if not set(args.issue) <= issues:
+    if set(args.issue) != issues:
         pending.append("Issue 关联")
     if pending:
         raise ValueError("请在原 PR 核对或补设：" + ", ".join(pending))
@@ -216,12 +235,14 @@ def publish(args, payload):
 def link_issues(path, numbers):
     relation = path + "/issues"
     existing = {str(i["number"]) for i in pages(relation)}
+    if existing - set(numbers):
+        raise ValueError("原 PR 已关联其他 Issue，请先核实")
     missing = set(numbers) - existing
     if missing:
         api("POST", relation, sorted(missing))
         existing = {str(i["number"]) for i in pages(relation)}
-        if not set(numbers) <= existing:
-            raise ValueError("关联写入后仍缺少 Issue：" + ", ".join(sorted(set(numbers) - existing)))
+        if set(numbers) != existing:
+            raise ValueError("关联写入后的 Issue 与请求不一致")
     return existing
 
 
@@ -242,8 +263,7 @@ def issue_material(args):
         iid = args.number
         api("PATCH", f"repos/{owner}/issues/{iid}", payload)
     else:
-        prefix, issue_type = {"bug": ("[Bug]: ", "Bug-Report"),
-                              "feature": ("[Feature]: ", "Feature")}[args.kind]
+        prefix, issue_type = {"bug": ("[Bug]: ", "Bug-Report"), "feature": ("[Feature]: ", "Feature")}[args.kind]
         if not title.startswith(prefix):
             payload["title"] = prefix + title
         payload.update(labels=args.kind, issue_type=issue_type)
@@ -268,14 +288,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     resources = parser.add_subparsers(dest="resource", required=True)
     resources.add_parser("auth", help="核对当前账号", description="只读验证 Token，输出登录账号。")
-    issue = resources.add_parser("issue", help="查找、起草或提交 Issue").add_subparsers(
-        dest="operation", required=True)
-    pr = resources.add_parser("pr", help="查找、发布或关联 PR").add_subparsers(
-        dest="operation", required=True)
+    issue = resources.add_parser("issue", help="查找、起草或提交 Issue").add_subparsers(dest="operation", required=True)
+    pr = resources.add_parser("pr", help="查找、发布或关联 PR").add_subparsers(dest="operation", required=True)
     for group, label in ((issue, "Issue"), (pr, "PR")):
         listing = resource_command(group, "list", f"只读查询目标仓库的 {label} 列表")
-        listing.add_argument("--state", choices=("open", "closed", "all"), default="open",
-                             help="筛选状态，默认 open")
+        listing.add_argument("--state", choices=("open", "closed", "all"), default="open", help="筛选状态，默认 open")
         listing.add_argument("--search", default="", help="按标题或正文筛选，默认返回所有匹配状态的记录")
         view = resource_command(group, "view", f"按编号读取一个 {label} 的详情")
         view.add_argument("--number", required=True, type=number, help=f"目标仓库内的 {label} 编号")
@@ -290,32 +307,47 @@ def main():
         if operation == "update":
             sub.add_argument("--number", required=True, type=number, help="要更新的 Issue 编号")
         else:
-            sub.add_argument("--kind", choices=("bug", "feature"), required=True,
-                             help="bug 为缺陷报告，feature 为功能建议")
-    for op, description in (("link", "补充缺少的 Issue 关联并回读"),
-                            ("linked-issues", "只读列出 PR 已关联的 Issue")):
+            sub.add_argument(
+                "--kind", choices=("bug", "feature"), required=True, help="bug 为缺陷报告，feature 为功能建议"
+            )
+    for op, description in (("link", "补充缺少的 Issue 关联并回读"), ("linked-issues", "只读列出 PR 已关联的 Issue")):
         sub = resource_command(pr, op, description)
         sub.add_argument("--number", required=True, type=number, help="目标 PR 编号")
         if op == "link":
-            sub.add_argument("--issue", required=True, action="append", type=number,
-                             help="要关联的 Issue 编号；多个编号重复传入此参数")
-    for op, description in (("preview", "离线校验并输出 PR 发布请求"),
-                            ("publish", "创建或更新同源同目标 PR，设置 squash、关联 Issue 并回读")):
+            sub.add_argument(
+                "--issue",
+                required=True,
+                action="append",
+                type=number,
+                help="要关联的 Issue 编号（每个 PR 仅一个）",
+            )
+    for op, description in (
+        ("preview", "离线校验并输出 PR 发布请求"),
+        ("publish", "创建或更新同源同目标 PR，设置 squash、关联 Issue 并回读"),
+    ):
         sub = resource_command(pr, op, description)
-        sub.add_argument("--template", choices=PR_TEMPLATES, default="zh-CN",
-                         help="用于校验正文注释的仓内 PR 模板，默认 zh-CN")
+        sub.add_argument(
+            "--template", choices=PR_TEMPLATES, default="zh-CN", help="用于校验正文注释的仓内 PR 模板，默认 zh-CN"
+        )
         sub.add_argument("--source", required=True, type=repo_path, help="源仓库 owner/repo，跨仓时填 fork")
         sub.add_argument("--base", required=True, help="目标仓库的目标分支")
         sub.add_argument("--head", required=True, help="源仓库的分支名")
         sub.add_argument("--sha", required=True, help="已推送源提交的完整 40 位 SHA")
         sub.add_argument("--title", required=True, help="最终 PR 标题")
         sub.add_argument("--body-file", required=True, type=Path, help="含完整 PR 正文的 UTF-8 文件")
-        sub.add_argument("--message-file", required=True, type=Path,
-                         help="UTF-8 squash message 文件，末段 Refs 须对应全部 --issue")
-        sub.add_argument("--issue", required=True, action="append", type=number,
-                         help="关联 Issue 编号；多个编号重复传入此参数")
+        sub.add_argument(
+            "--message-file",
+            required=True,
+            type=Path,
+            help="UTF-8 squash message 文件，末段 Refs 须对应该 PR 唯一的 --issue",
+        )
+        sub.add_argument(
+            "--issue", required=True, action="append", type=number, help="关联 Issue 编号（每个 PR 仅一个）"
+        )
         sub.add_argument("--close", action="store_true", help="合入后关闭关联 Issue；默认保持开放")
     args = parser.parse_args()
+    if hasattr(args, "issue") and len(args.issue) != 1:
+        parser.error("每个 PR 只允许关联一个 Issue")
     if args.resource == "auth":
         print(api("GET", "user")["login"])
         return
@@ -323,8 +355,11 @@ def main():
     path = f"repos/{args.repo}/{collection}"
     if args.operation == "list":
         key = args.search.casefold()
-        result = [item for item in pages(path + "?state=" + args.state)
-                  if key in (item["title"] + " " + (item.get("body") or "")).casefold()]
+        result = [
+            item
+            for item in pages(path + "?state=" + args.state)
+            if key in (item["title"] + " " + (item.get("body") or "")).casefold()
+        ]
     elif args.operation == "view":
         result = api("GET", f"{path}/{args.number}")
     elif args.resource == "issue":

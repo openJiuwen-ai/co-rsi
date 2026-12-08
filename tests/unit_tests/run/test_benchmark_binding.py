@@ -10,9 +10,9 @@ import pytest
 import yaml
 
 from corsi.adapters.benchmarks.binding import resolve_reference, resolve_type
-from tests.unit_tests.run.experiment_configurations import configuration
 from tests.support.benchmarks.reference_answer import ReferenceAnswerBenchmark
 from tests.support.paths import PROJECT
+from tests.unit_tests.run.experiment_configurations import configuration
 
 
 @pytest.mark.parametrize("name", sorted(("aime", "searchqa", "hotpotqa", "nq", "triviaqa", "musique")))
@@ -35,28 +35,34 @@ def test_pair_and_registered_default(name):
     }
 
 
-@pytest.mark.parametrize(("variant", "source", "module", "name"), [
-    ("skillopt-hard-f1", "skillopt2000", "adapters.benchmarks.searchqa.benchmark", "SearchQA"),
-    ("text-em-f1", "local", "adapters.benchmarks.searchqa.benchmark", "SearchQAText"),
-])
+@pytest.mark.parametrize(
+    ("variant", "source", "module", "name"),
+    [
+        ("skillopt-hard-f1", "skillopt2000", "adapters.benchmarks.searchqa.benchmark", "SearchQA"),
+        ("text-em-f1", "local", "adapters.benchmarks.searchqa.benchmark", "SearchQAText"),
+    ],
+)
 def test_named_benchmark_resolves_protocol_and_metering(variant, source, module, name):
-    named = dict(use="searchqa", variant=variant, metering="none",
-                 config=dict(source=source, manifest="dataset/manifest.json"))
-    explicit = dict(module=module, name=name, config=dict(manifest="dataset/manifest.json"),
-                    metering="none")
+    named = dict(
+        use="searchqa", variant=variant, metering="none", config=dict(source=source, manifest="dataset/manifest.json")
+    )
+    explicit = dict(module=module, name=name, config=dict(manifest="dataset/manifest.json"), metering="none")
     if source == "local":
         explicit["config"]["source"] = source
     assert resolve_reference(named) == explicit
     assert resolve_type(named) is resolve_type(explicit)
 
 
-@pytest.mark.parametrize("reference", [
-    {"use": "searchqa"},
-    {"use": "aime", "variant": "text-em-f1"},
-    {"use": "hello_world", "module": "custom", "name": "Benchmark"},
-    {"module": "custom", "name": "Benchmark", "variant": "text-em-f1"},
-    {"use": "aime", "scoring": "old"},
-])
+@pytest.mark.parametrize(
+    "reference",
+    [
+        {"use": "searchqa"},
+        {"use": "aime", "variant": "text-em-f1"},
+        {"use": "hello_world", "module": "custom", "name": "Benchmark"},
+        {"module": "custom", "name": "Benchmark", "variant": "text-em-f1"},
+        {"use": "aime", "scoring": "old"},
+    ],
+)
 def test_invalid_benchmark_reference_rejected_at_selection(reference):
     with pytest.raises(ValueError, match="Benchmark"):
         resolve_reference(reference)
@@ -65,8 +71,10 @@ def test_invalid_benchmark_reference_rejected_at_selection(reference):
 def test_reference_answer_is_only_an_external_test_component():
     with pytest.raises(ValueError, match="Unknown registered benchmark: reference-answer"):
         resolve_reference({"use": "reference-answer"})
-    assert resolve_type(dict(module=ReferenceAnswerBenchmark.__module__,
-                             name=ReferenceAnswerBenchmark.__name__)) is ReferenceAnswerBenchmark
+    assert (
+        resolve_type(dict(module=ReferenceAnswerBenchmark.__module__, name=ReferenceAnswerBenchmark.__name__))
+        is ReferenceAnswerBenchmark
+    )
 
 
 class PlannedText(ReferenceAnswerBenchmark):
@@ -78,8 +86,7 @@ class PlannedText(ReferenceAnswerBenchmark):
             data=dict(benchmark=context["benchmark"], files={}),
             recipe_config=dict(train="fixture/train.jsonl", val="fixture/val.jsonl"),
             generated_resources=[
-                dict(field=split, path=f"fixture/{split}.jsonl", kind="file")
-                for split in ("train", "val")
+                dict(field=split, path=f"fixture/{split}.jsonl", kind="file") for split in ("train", "val")
             ],
             input_resources=[
                 dict(path=path, sha256=hashlib.sha256(Path(path).read_bytes()).hexdigest())
@@ -109,7 +116,9 @@ def test_experiment_materializes_the_selected_provider_without_rebinding(tmp_pat
     source = PROJECT / "examples/hello_world/pi.yaml"
     config = yaml.safe_load(source.read_text())
     config["benchmark"] = dict(
-        module=__name__, name="PlannedText", metering="none",
+        module=__name__,
+        name="PlannedText",
+        metering="none",
         config=dict(train="train.jsonl", val="val.jsonl"),
     )
     for split in ("train", "val"):
@@ -133,15 +142,15 @@ def test_experiment_materializes_the_selected_provider_without_rebinding(tmp_pat
     prepared = yaml.safe_load(recipe_path.read_text())
     assert prepared == plan["recipe"] and plan["checked_recipe"].config == checked_recipe
     assert prepared["evaluation"]["benchmark"] == dict(
-        module=__name__, name="PlannedText", metering="none",
+        module=__name__,
+        name="PlannedText",
+        metering="none",
         config=dict(train="fixture/train.jsonl", val="fixture/val.jsonl"),
     )
     assert "environment" not in plan["resolved"]["config"]["agent"]
     assert prepared["target"]["adapter"] == plan["recipe"]["target"]["adapter"]
     for split in ("train", "val"):
-        assert (staging / "fixture" / f"{split}.jsonl").read_bytes() == (
-            tmp_path / f"{split}.jsonl"
-        ).read_bytes()
+        assert (staging / "fixture" / f"{split}.jsonl").read_bytes() == (tmp_path / f"{split}.jsonl").read_bytes()
 
 
 def test_same_scoring_protocol_does_not_allow_another_datasets_manifest(tmp_path):

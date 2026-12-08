@@ -60,7 +60,9 @@ def test_automatic_docker_build_receives_only_runtime_sources(docker_source, mon
     digest = local_broker.source_digest(root)
     ref = f"corsi-runtime/framework:{digest[:32]}-linux-arm64"
     ready = {
-        "Id": "image-id", "Os": "linux", "Architecture": "arm64",
+        "Id": "image-id",
+        "Os": "linux",
+        "Architecture": "arm64",
         "Config": {"Labels": {"org.corsi.source": digest, "org.opencontainers.image.version": "0.0.1"}},
     }
     inspections = iter([None, ready])
@@ -82,17 +84,18 @@ def test_automatic_docker_build_receives_only_runtime_sources(docker_source, mon
     monkeypatch.setattr(local_broker, "version", lambda _: "0.0.1")
     monkeypatch.setattr(local_broker, "docker", lambda *args: None)
     monkeypatch.setattr(local_broker, "run_supervised", build)
-    assert local_broker.image(
-        "framework", "linux/arm64", root, digest, lambda: False, False, probe=False
-    ) == "image-id"
+    assert local_broker.image("framework", "linux/arm64", root, digest, lambda: False, False, probe=False) == "image-id"
 
 
-@pytest.mark.parametrize("name", [
-    "LICENSE",
-    "Third_Party_Open_Source_Software_Notice.txt",
-    "adapters/benchmarks/searchqa/assets/source.json",
-    "adapters/benchmarks/registry.py",
-])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "LICENSE",
+        "Third_Party_Open_Source_Software_Notice.txt",
+        "adapters/benchmarks/searchqa/assets/source.json",
+        "adapters/benchmarks/registry.py",
+    ],
+)
 def test_docker_build_digest_includes_benchmark_inputs_and_licenses(docker_source, name):
     root, _ = docker_source
     original = local_broker.source_digest(root)
@@ -136,9 +139,7 @@ def test_broker_distinguishes_installed_wheel_from_source_checkout(tmp_path, mon
         ("linux", "unix:///run/user/1000/docker.sock", "Ubuntu", "/run/user/1000/docker.sock"),
     ],
 )
-def test_broker_socket_depends_on_daemon_not_host_transport(
-    monkeypatch, platform, endpoint, operating_system, mount
-):
+def test_broker_socket_depends_on_daemon_not_host_transport(monkeypatch, platform, endpoint, operating_system, mount):
     monkeypatch.setattr(local_broker.sys, "platform", platform)
     monkeypatch.setenv("DOCKER_HOST", "ssh://unused")
     monkeypatch.setenv("DOCKER_CONTEXT", "selected")
@@ -148,10 +149,14 @@ def test_broker_socket_depends_on_daemon_not_host_transport(
         calls.append(args[0])
         if args[0] == "context":
             return endpoint
-        return json.dumps(dict(
-            ID="same-engine", OSType="linux", Architecture="aarch64",
-            OperatingSystem=operating_system,
-        ))
+        return json.dumps(
+            dict(
+                ID="same-engine",
+                OSType="linux",
+                Architecture="aarch64",
+                OperatingSystem=operating_system,
+            )
+        )
 
     monkeypatch.setattr(local_broker, "docker", docker)
     assert local_broker.engine() == ("same-engine", "linux/arm64", mount)
@@ -167,9 +172,17 @@ def test_remote_and_windows_engine_are_diagnosed_separately(monkeypatch):
         local_broker.engine()
 
     monkeypatch.setenv("DOCKER_HOST", "npipe:////./pipe/docker_engine")
-    monkeypatch.setattr(local_broker, "docker", lambda *_: json.dumps(dict(
-        ID="windows-engine", OSType="windows", Architecture="x86_64",
-    )))
+    monkeypatch.setattr(
+        local_broker,
+        "docker",
+        lambda *_: json.dumps(
+            dict(
+                ID="windows-engine",
+                OSType="windows",
+                Architecture="x86_64",
+            )
+        ),
+    )
     with pytest.raises(RuntimeError, match="Switch Docker Desktop to Linux containers"):
         local_broker.engine()
 
@@ -178,7 +191,10 @@ def test_broker_mount_preserves_native_path_and_readonly():
     path = r"C:\Users\本地 用户\路径,含逗号"
     mount = local_broker.bind_mount(path, "/run/corsi-broker", readonly=True)
     assert next(csv.reader([mount])) == [
-        "type=bind", "source=" + path, "target=/run/corsi-broker", "readonly",
+        "type=bind",
+        "source=" + path,
+        "target=/run/corsi-broker",
+        "readonly",
     ]
 
 
@@ -198,7 +214,8 @@ def test_broker_prepare_lock_is_released_on_process_exit(tmp_path):
 
     subprocess.run(
         [
-            sys.executable, "-c",
+            sys.executable,
+            "-c",
             "import os, sys; from filelock import lock_descriptor;"
             "f = open(sys.argv[1], 'ab');"
             "os._exit(0 if lock_descriptor(f.fileno(), blocking=False) else 1)",
@@ -226,8 +243,7 @@ def test_existing_broker_rejects_unsafe_credentials(tmp_path, monkeypatch, unsaf
     key = "test-identity"
     (root / "identity.key").write_text(key, encoding="utf-8")
     (root / "identity.key").chmod(0o600)
-    identity = hmac.new(key.encode(), json.dumps(["engine", "image", {}, {}]).encode(),
-                        hashlib.sha256).hexdigest()
+    identity = hmac.new(key.encode(), json.dumps(["engine", "image", {}, {}]).encode(), hashlib.sha256).hexdigest()
     credentials = root / identity
     credentials.mkdir(mode=0o700)
     for name in ("auth", "policy.json"):
@@ -242,15 +258,18 @@ def test_existing_broker_rejects_unsafe_credentials(tmp_path, monkeypatch, unsaf
     monkeypatch.setattr(local_broker, "engine", lambda: ("engine", "linux/arm64", "/dev/socket"))
     monkeypatch.setattr(local_broker, "source_root", lambda: None)
     monkeypatch.setattr(local_broker, "image", lambda *_args, **_kwargs: "image")
-    monkeypatch.setattr(local_broker, "owned_container", lambda *_: {
-        "Image": "image",
-        "State": {"Status": "running" if probe else "created", "Running": probe},
-        "NetworkSettings": {"Ports": {"8081/tcp": [{"HostIp": "127.0.0.1", "HostPort": "8080"}]}},
-    })
+    monkeypatch.setattr(
+        local_broker,
+        "owned_container",
+        lambda *_: {
+            "Image": "image",
+            "State": {"Status": "running" if probe else "created", "Running": probe},
+            "NetworkSettings": {"Ports": {"8081/tcp": [{"HostIp": "127.0.0.1", "HostPort": "8080"}]}},
+        },
+    )
     monkeypatch.setattr(local_broker, "BrokerClient", lambda *_: pytest.fail("Unsafe credential read"))
     monkeypatch.setattr(local_broker, "docker", lambda *_: pytest.fail("Unsafe Broker start"))
-    pinned = None if probe else dict(engine="engine", broker_image="image", images={},
-                                     source=None, identity=identity)
+    pinned = None if probe else dict(engine="engine", broker_image="image", images={}, source=None, identity=identity)
     with pytest.raises(RuntimeError, match="must be private"):
         local_broker.prepare([], set(), {}, pinned=pinned, probe=probe)
     assert (root / "prepare.lock").exists() is not probe

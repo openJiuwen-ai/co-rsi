@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Broker wiring for existing local-provider Docker acceptance scenarios."""
 
@@ -10,8 +9,8 @@ import pytest
 
 from corsi.substrate.sandbox.docker_api import DockerAPI, DockerError
 from corsi.substrate.sandbox.experiment_broker import ExperimentBroker
-from tests.unit_tests.run.synthetic_benchmark_plan import synthetic_source_plan
 from tests.support.sandbox_broker import SECRET, service
+from tests.unit_tests.run.synthetic_benchmark_plan import synthetic_source_plan
 
 
 @pytest.fixture(name="experiment_broker_scene")
@@ -28,9 +27,7 @@ def experiment_broker_scene(tmp_path, monkeypatch, request):
 
         with original(*args, **kwargs) as (llm, calls):
             for model in (llm["model_name"], "target-test"):
-                broker.gateways[model] = dict(
-                    llm=dict(address(llm), model_name=model), max_calls=10, timeout=5
-                )
+                broker.gateways[model] = dict(llm=dict(address(llm), model_name=model), max_calls=10, timeout=5)
             yield llm, calls
 
     monkeypatch.setattr(request.module, "provider", provider)
@@ -51,9 +48,7 @@ def experiment_broker_scene(tmp_path, monkeypatch, request):
                     with pytest.raises(DockerError) as error:
                         DockerAPI().json(
                             "GET",
-                            f"/networks/{name}"
-                            if role == "network"
-                            else f"/containers/{name}/json",
+                            f"/networks/{name}" if role == "network" else f"/containers/{name}/json",
                         )
                     if not (error.value.status == 404):
                         raise AssertionError

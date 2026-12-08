@@ -26,8 +26,9 @@ def test_registered_task_hands_backend_inputs_to_runner(backend, tmp_path, monke
     llm = {"model_name": "fixture"}
     expected = {"version": "fixture"}
     artifact = {"sha256": "fixture"}
-    request = dict(config=llm, runtime_identity=expected, timeout=20, source_artifact=artifact,
-                   deadline=123, max_calls=5)
+    request = dict(
+        config=llm, runtime_identity=expected, timeout=20, source_artifact=artifact, deadline=123, max_calls=5
+    )
 
     def run_registered(entry, **options):
         outputs = []
@@ -49,9 +50,7 @@ def test_registered_task_hands_backend_inputs_to_runner(backend, tmp_path, monke
         assert captured.pop() == ("prompt", target, working, private, options)
 
     error = run_registered(entry, **request, worker_operation="invalid")
-    assert error[
-        "error"
-    ].startswith("Unsupported ") and error["error"].endswith(" Worker operation")
+    assert error["error"].startswith("Unsupported ") and error["error"].endswith(" Worker operation")
     assert error["steps"] == [] and error["usage"]["usage_unknown"]
     assert not captured
 
@@ -59,7 +58,10 @@ def test_registered_task_hands_backend_inputs_to_runner(backend, tmp_path, monke
         source_entry = resolve(harness(f"{backend}-source").container_entry)
         assert run_registered(source_entry, **request) == {"output": "result"}
         assert captured.pop() == (
-            "prompt", source, working, private,
+            "prompt",
+            source,
+            working,
+            private,
             dict(llm=llm, expected=expected, timeout=20, tools_enabled=True, artifact=artifact),
         )
         if backend == "pi":

@@ -5,14 +5,15 @@ import sys
 import pytest
 
 
-@pytest.mark.skipif(sys.platform != 'linux', reason='Linux Landlock boundary')
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux Landlock boundary")
 def test_landlock_private_worker_cannot_read_opponent_tree(tmp_path):
     import subprocess
-    own, opponent = tmp_path / 'own', tmp_path / 'opponent'
+
+    own, opponent = tmp_path / "own", tmp_path / "opponent"
     own.mkdir()
     opponent.mkdir()
-    (own / 'policy').write_text('own')
-    (opponent / 'policy').write_text('opponent')
+    (own / "policy").write_text("own")
+    (opponent / "policy").write_text("opponent")
     program = """
 import json
 from pathlib import Path
@@ -29,5 +30,5 @@ else:
     raise AssertionError('opponent source visible')
 (own / 'delivery').write_text('updated')
 """
-    subprocess.run([sys.executable, '-c', program, str(own), str(opponent)], check=True)
-    assert (own / 'delivery').read_text() == 'updated'
+    subprocess.run([sys.executable, "-c", program, str(own), str(opponent)], check=True)
+    assert (own / "delivery").read_text() == "updated"

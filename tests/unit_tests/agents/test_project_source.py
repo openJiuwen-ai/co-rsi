@@ -24,14 +24,18 @@ from corsi.contracts.models import ScopeSpec
 from corsi.run.evolution import compile_policy
 from corsi.substrate.storage.scope_guard import ScopeGuard
 from corsi.substrate.storage.snapshot_store import FileRules, SnapshotStore
+from tests.support.paths import git_executable
 
 
-@pytest.mark.parametrize(("name", "build_file", "api"), [
-    ("codex", "codex-rs/Cargo.lock", "responses"),
-    ("dsh", "scripts/python-runtime-deploy.pnpmfile.mjs", "messages"),
-    ("pi", "package-lock.json", "chat_completions"),
-    ("jiuwenswarm", "jiuwenswarm/__init__.py", "chat_completions"),
-])
+@pytest.mark.parametrize(
+    ("name", "build_file", "api"),
+    [
+        ("codex", "codex-rs/Cargo.lock", "responses"),
+        ("dsh", "scripts/python-runtime-deploy.pnpmfile.mjs", "messages"),
+        ("pi", "package-lock.json", "chat_completions"),
+        ("jiuwenswarm", "jiuwenswarm/__init__.py", "chat_completions"),
+    ],
+)
 def test_registered_project_candidate(tmp_path, monkeypatch, name, build_file, api):
     selected = harness(name + "-source")
     source = import_module(f"corsi.agents.{name}.source")
@@ -42,8 +46,7 @@ def test_registered_project_candidate(tmp_path, monkeypatch, name, build_file, a
     checkout = upstream / "sources/jiuwenswarm" if name == "jiuwenswarm" else upstream
     core = source.CORE_FILE.removeprefix("sources/jiuwenswarm/")
     instruction = selected.instruction_file
-    files = {core: b"entry", build_file: b"baseline", "obsolete.txt": b"delete",
-             instruction: b"upstream instructions"}
+    files = {core: b"entry", build_file: b"baseline", "obsolete.txt": b"delete", instruction: b"upstream instructions"}
     for path, data in files.items():
         destination = checkout / path
         destination.parent.mkdir(parents=True, exist_ok=True)
@@ -56,19 +59,32 @@ def test_registered_project_candidate(tmp_path, monkeypatch, name, build_file, a
         manifest.write_text(json.dumps(build.tree_identity(upstream)))
         identity = dict(definition=build._definition(), files_sha256=sha256_file(manifest))
     else:
-        subprocess.run(["git", "init", "-q", checkout], check=True)
-        subprocess.run(["git", "-C", checkout, "add", "."], check=True)
+        subprocess.run([git_executable(), "init", "-q", checkout], check=True)
+        subprocess.run([git_executable(), "-C", checkout, "add", "."], check=True)
         subprocess.run(
-            ["git", "-C", checkout, "-c", "user.name=Fixture", "-c",
+            [
+                git_executable(),
+                "-C",
+                checkout,
+                "-c",
+                "user.name=Fixture",
+                "-c",
                 "user.email=fixture@example.org",
-             "-c", "commit.gpgsign=false", "commit", "-qm", "source"], check=True,
+                "-c",
+                "commit.gpgsign=false",
+                "commit",
+                "-qm",
+                "source",
+            ],
+            check=True,
         )
-        commit = subprocess.check_output(["git", "-C", checkout, "rev-parse", "HEAD"],
-            text=True).strip()
+        commit = subprocess.check_output([git_executable(), "-C", checkout, "rev-parse", "HEAD"], text=True).strip()
         (checkout / "ignored-cache").write_text("outside project")
         (checkout / ".git/info/exclude").write_text("ignored-cache\n")
-        release = dict(build.release_identity(), commit=commit) if name == "codex" else dict(
-            build.RECIPE.release_identity(), commit=commit
+        release = (
+            dict(build.release_identity(), commit=commit)
+            if name == "codex"
+            else dict(build.RECIPE.release_identity(), commit=commit)
         )
         if name == "codex":
             monkeypatch.setattr(build, "release_identity", lambda: release)
@@ -77,9 +93,14 @@ def test_registered_project_candidate(tmp_path, monkeypatch, name, build_file, a
             lock.write_bytes(b"prepared release lock")
             (root / "cargo").mkdir()
             (root / "base-target").mkdir()
-            identity = dict(release=release, toolchain=build.TOOLCHAIN, profile=build.PROFILE,
-                            platform="fixture", builder_image="fixture",
-                            lock_sha256=sha256_file(lock))
+            identity = dict(
+                release=release,
+                toolchain=build.TOOLCHAIN,
+                profile=build.PROFILE,
+                platform="fixture",
+                builder_image="fixture",
+                lock_sha256=sha256_file(lock),
+            )
         else:
             monkeypatch.setattr(source, "release_identity", lambda: release)
             monkeypatch.setattr(node_source, "MIN_FREE", 0)
@@ -89,8 +110,7 @@ def test_registered_project_candidate(tmp_path, monkeypatch, name, build_file, a
                 data = root / "prepared/packages/ai/src/providers/data"
                 data.mkdir(parents=True)
                 (data / "generated.json").write_text("{}")
-            identity = dict(release=release, builder="fixture",
-                build_script=sha256_file(build.RECIPE.script))
+            identity = dict(release=release, builder="fixture", build_script=sha256_file(build.RECIPE.script))
     (root / "environment.json").write_text(json.dumps(identity))
     seed = resolve(selected.resources)(tmp_path / "seed", source_environment=root)
     declaration, _ = read_component_file(seed / "components.yaml")
@@ -107,14 +127,21 @@ def test_registered_project_candidate(tmp_path, monkeypatch, name, build_file, a
 
     def scope_for(declarations):
         compiled, _ = compile_policy(
-            dict(orchestrator={}, target=dict(trusted_model_gateway=True),
-                 evolution=dict(strategy="ahe", editable_components=["code"],
-                     readonly_components=[],
-                                modules={"build": declarations["code"]})),
-            selected.no_access, declarations, backend=name + "-source",
+            dict(
+                orchestrator={},
+                target=dict(trusted_model_gateway=True),
+                evolution=dict(
+                    strategy="ahe",
+                    editable_components=["code"],
+                    readonly_components=[],
+                    modules={"build": declarations["code"]},
+                ),
+            ),
+            selected.no_access,
+            declarations,
+            backend=name + "-source",
         )
-        return ScopeGuard(ScopeSpec(compiled["editable"], compiled["readonly"],
-            compiled["no_access"]))
+        return ScopeGuard(ScopeSpec(compiled["editable"], compiled["readonly"], compiled["no_access"]))
 
     assert scope_for(declaration).resolve(f"{name}/node_modules/cache") == "no_access"
     with pytest.raises(ValueError, match="Private path"):
@@ -129,7 +156,9 @@ def test_registered_project_candidate(tmp_path, monkeypatch, name, build_file, a
         work.write_bytes(paths[2], b"#!/bin/sh\n")
         (work.path / paths[2]).chmod(0o755)
         candidate = store.create_candidate(
-            parent, work, validate=lambda fs: resolve(selected.candidate_check)(fs, {}),
+            parent,
+            work,
+            validate=lambda fs: resolve(selected.candidate_check)(fs, {}),
         ).snapshot
 
     observed = []
@@ -142,8 +171,7 @@ def test_registered_project_candidate(tmp_path, monkeypatch, name, build_file, a
         assert (checkout / instruction).read_bytes() == files[instruction]
         observed.append(name)
 
-    async def rust_builder(image, platform, checkout, cargo, target, *, online, lockfile,
-        **options):
+    async def rust_builder(image, platform, checkout, cargo, target, *, online, lockfile, **options):
         assert not online and lockfile is None
         inspect(checkout)
         result = target / build.PROFILE / "codex"
@@ -173,27 +201,31 @@ def test_registered_project_candidate(tmp_path, monkeypatch, name, build_file, a
         assert sha256_file(product) == source_artifact["sha256"]
         if name == "jiuwenswarm":
             with tarfile.open(product) as stream:
-                assert stream.extractfile("sources/jiuwenswarm/"
-                    + build_file).read() == b"changed build input"
+                assert stream.extractfile("sources/jiuwenswarm/" + build_file).read() == b"changed build input"
                 assert "sources/jiuwenswarm/obsolete.txt" not in stream.getnames()
                 assert stream.getmember("sources/jiuwenswarm/new-script.sh").mode == 0o755
-                assert stream.extractfile("sources/jiuwenswarm/"
-                    + instruction).read() == files[instruction]
+                assert stream.extractfile("sources/jiuwenswarm/" + instruction).read() == files[instruction]
         dispatches.append(source_artifact)
         return "evaluated", [], None, None
 
     monkeypatch.setattr(bridge, "run_task", dispatch)
-    options = dict(timeout=30, container_image="fixture", upstream_stream=True, max_calls=2,
-                   source_environment=str(root), source_build_identity=identity)
+    options = dict(
+        timeout=30,
+        container_image="fixture",
+        upstream_stream=True,
+        max_calls=2,
+        source_environment=str(root),
+        source_build_identity=identity,
+    )
     if name in ("codex", "jiuwenswarm"):
         options.update(model_only_network=True, trusted_model_gateway=True)
     if name == "jiuwenswarm":
         options["source_build_identity"] = dict(identity, task_image="fixture")
     else:
-        options[
-            "runtime_identity"
-        ] = resolve(selected.task).release_identity() if name != "codex" else (
-            import_module("corsi.agents.codex").release_identity()
+        options["runtime_identity"] = (
+            resolve(selected.task).release_identity()
+            if name != "codex"
+            else (import_module("corsi.agents.codex").release_identity())
         )
     model = dict(model_name="fixture", api_key="fixture", base_url="http://fixture", max_tokens=64)
     if name != "jiuwenswarm":

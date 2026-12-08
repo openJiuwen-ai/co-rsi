@@ -19,8 +19,13 @@ async def run_chat_task(execute, source, prompt, working, config, *, broker_owne
         if (llm.get("base_url"), llm.get("api_key")) != (TASK_MODEL_ADDRESS, TASK_MODEL_TOKEN):
             raise ValueError("Task requires its assigned model gateway")
         return await execute(
-            source, prompt, working, config,
-            model_address=TASK_MODEL_ADDRESS, task_token=TASK_MODEL_TOKEN, **options,
+            source,
+            prompt,
+            working,
+            config,
+            model_address=TASK_MODEL_ADDRESS,
+            task_token=TASK_MODEL_TOKEN,
+            **options,
         )
 
     max_calls = config.get("max_calls")
@@ -35,12 +40,19 @@ async def run_chat_task(execute, source, prompt, working, config, *, broker_owne
         api_key=llm.get("api_key") or "",
     )
     upstream.setdefault("max_tokens", 4096)
-    gateway = Gateway(dict(
-        llm=upstream, max_calls=max_calls, timeout=config.get("timeout", 300),
-        role="primary", request_path="/v1/chat/completions",
-        debug_llm_io=config.get("debug_llm_io", False),
-        upstream_stream=config.get("upstream_stream", False), retry_upstream_timeout=True,
-    ), audit_path=None)
+    gateway = Gateway(
+        dict(
+            llm=upstream,
+            max_calls=max_calls,
+            timeout=config.get("timeout", 300),
+            role="primary",
+            request_path="/v1/chat/completions",
+            debug_llm_io=config.get("debug_llm_io", False),
+            upstream_stream=config.get("upstream_stream", False),
+            retry_upstream_timeout=True,
+        ),
+        audit_path=None,
+    )
     token = secrets.token_urlsafe(32)
     with ThreadingHTTPServer(("127.0.0.1", 0), handler(gateway, token)) as server:
         thread = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
@@ -68,9 +80,14 @@ async def run_chat_task(execute, source, prompt, working, config, *, broker_owne
 
         try:
             return await execute(
-                source, prompt, working, config,
+                source,
+                prompt,
+                working,
+                config,
                 model_address=f"http://127.0.0.1:{server.server_port}/v1",
-                task_token=token, settle_model=settle, **options,
+                task_token=token,
+                settle_model=settle,
+                **options,
             )
         finally:
             if cleanup is None:

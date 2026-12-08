@@ -56,22 +56,14 @@ def normalize_search(value, max_attempts=None):
     if config["exploration_slots"] > config["candidates_per_round"]:
         raise ConfigurationError("exploration_slots", "Too many reserved candidate slots")
     if max_attempts is not None:
-        if (
-            type(max_attempts) is not int
-            or max_attempts <= 0
-            or max_attempts % config["candidates_per_round"]
-        ):
-            raise ConfigurationError(
-                "candidates_per_round", "max_attempts must be a positive multiple"
-            )
+        if type(max_attempts) is not int or max_attempts <= 0 or max_attempts % config["candidates_per_round"]:
+            raise ConfigurationError("candidates_per_round", "max_attempts must be a positive multiple")
     for key in ("beta0", "beta1", "w_s", "w_c", "w_n"):
         number(config[key], key, 0, inclusive=True)
     number(config["calibration_z"], "calibration_z")
     if config["noise_band"] is None:
         if config["calibration_repeats"] < 2:
-            raise ConfigurationError(
-                "calibration_repeats", "At least two base evaluations required"
-            )
+            raise ConfigurationError("calibration_repeats", "At least two base evaluations required")
     else:
         number(config["noise_band"], "noise_band", 0, inclusive=True)
         text(config["noise_note"], "noise_note")
@@ -91,12 +83,7 @@ def normalize_search(value, max_attempts=None):
             not isinstance(paths, list)
             or not paths
             or any(
-                not isinstance(p, str)
-                or not p
-                or p.startswith("/")
-                or "\\" in p
-                or ".." in p.split("/")
-                for p in paths
+                not isinstance(p, str) or not p or p.startswith("/") or "\\" in p or ".." in p.split("/") for p in paths
             )
         ):
             raise ConfigurationError("components", "Expected portable nonempty path patterns")
@@ -107,8 +94,6 @@ def normalize_search(value, max_attempts=None):
     if len(unique_components) != len(structural) or not unique_components <= components.keys():
         raise ConfigurationError("structural_components", "Expected unique declared components")
     return config
-
-
 
 
 def normalize_config(config):

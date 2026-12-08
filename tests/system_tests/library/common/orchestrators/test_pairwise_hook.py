@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Optional ``evaluation.pairwise`` port: one comparison per attempt, handed to ``decide_paired``."""
 
@@ -43,16 +42,15 @@ def test_pairwise_report_reaches_decide_paired_once_and_is_metered(recipe_config
         assert parent_gate == call["context"]["parent_gate"]
         assert pairwise == committed["report"]
         (grading,) = [
-            fact for fact in UsageRecorder(run._kernel.archive).facts()
+            fact
+            for fact in UsageRecorder(run._kernel.archive).facts()
             if fact["context"].get("evaluation_id") == "attempt-0:pairwise"
         ]
         assert grading["context"]["purpose"] == "grading_usage"
         assert grading["context"]["stage"] == "gate"
         assert grading["usage"]["input_tokens"] == grading["usage"]["output_tokens"] == 5
     terminal = result["attempts"][0]["terminal"]["event"]
-    assert terminal["status"] == "promoted" and terminal["reason"].endswith(
-        ";pairwise=candidate_win"
-    )
+    assert terminal["status"] == "promoted" and terminal["reason"].endswith(";pairwise=candidate_win")
     assert calls(directory) == before
     assert call["context"]["attempt_id"] == "attempt-0" and call["context"]["split"] == "val"
     assert call["parent"] != call["candidate"]

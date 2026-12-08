@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Task-owned artifact checks invoked through the managed Filter interface."""
 
@@ -28,9 +27,7 @@ class TaskFunctionFilter(FilterOperator):
 
     def __init__(self, function, parameters=None):
         self.parameters = {} if parameters is None else parameters
-        self.function = bind_task_function(
-            function, self.parameters, None, None, None, None, None
-        )
+        self.function = bind_task_function(function, self.parameters, None, None, None, None, None)
 
     def check(self, parent, candidate, diff, rollout, ctx):
         result = self.function(parent, candidate, diff, rollout, ctx, **self.parameters)

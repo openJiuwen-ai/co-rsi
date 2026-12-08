@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """C YAML adapters reuse existing methods without changing A/B."""
 
@@ -19,7 +18,9 @@ def test_ahe_timeout_skips_mutation_and_preserves_parent():
         )
     )
     report = dict(
-        evaluation_id="baseline", complete=True, metrics=dict(correct=0.5),
+        evaluation_id="baseline",
+        complete=True,
+        metrics=dict(correct=0.5),
         conditions=dict(tasks=[], metrics=dict(correct=dict(direction="maximize"))),
     )
     diagnosis = object()
@@ -39,9 +40,7 @@ def test_ahe_timeout_skips_mutation_and_preserves_parent():
         version_state=Mock(return_value=dict(current_version="root")),
         promote=Mock(),
         finish_selected=Mock(),
-        operators=SimpleNamespace(
-            rollout="rollout", diagnose="diagnose", optimize="optimize"
-        ),
+        operators=SimpleNamespace(rollout="rollout", diagnose="diagnose", optimize="optimize"),
     )
 
     def call(operator, **kwargs):
@@ -55,9 +54,7 @@ def test_ahe_timeout_skips_mutation_and_preserves_parent():
         raise AssertionError(f"Unexpected operator: {operator}")
 
     runtime.call = Mock(side_effect=call)
-    ahe.AHEOrchestrator().run(
-        SimpleNamespace(runtime=runtime, root="root", config=dict(max_steps=1, target_score=1))
-    )
+    ahe.AHEOrchestrator().run(SimpleNamespace(runtime=runtime, root="root", config=dict(max_steps=1, target_score=1)))
     assert [call.args[0] for call in runtime.call.call_args_list] == ["rollout", "diagnose", "optimize"]
     runtime.fail.assert_called_once_with("attempt-0", str(timeout))
     saved = runtime.record.call_args.args[1]
@@ -102,8 +99,6 @@ def test_ahe_deadline_retains_best_evaluated_version(monkeypatch):
         "_step",
         Mock(side_effect=[("best", report(0.82), None, []), ("latest", report(0.8), None, [])]),
     )
-    ahe.AHEOrchestrator().run(
-        SimpleNamespace(runtime=runtime, root="root", config=dict(max_steps=5, target_score=1))
-    )
+    ahe.AHEOrchestrator().run(SimpleNamespace(runtime=runtime, root="root", config=dict(max_steps=5, target_score=1)))
     runtime.promote.assert_called_once_with("best", key="ahe:promotion")
     runtime.finish_selected.assert_called_once_with("deadline", ["best"], "best")

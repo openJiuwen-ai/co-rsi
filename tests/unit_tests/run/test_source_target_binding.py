@@ -2,14 +2,15 @@
 """Compare the archived Target with the resolved Target during input planning."""
 
 from copy import deepcopy
+
 import pytest
+
 from corsi.adapters.shared.harness_options import normalize_native
 from corsi.run.experiment import load_experiment, plan_experiment
 from corsi.run.harness import target_configuration
-from tests.unit_tests.run.experiment_configurations import write_config
-from tests.unit_tests.agents.jiuwenswarm.planning_fixtures import _native
 from tests.support.paths import PROJECT
-
+from tests.unit_tests.agents.jiuwenswarm.planning_fixtures import _native
+from tests.unit_tests.run.experiment_configurations import write_config
 
 ROOT = PROJECT / "experiments"
 
@@ -18,9 +19,7 @@ ROOT = PROJECT / "experiments"
     "changed",
     [None, "environment", "source_dir", "python_executable", "max_calls", "container_image"],
 )
-def test_archived_target_must_match_complete_target_after_metadata_resolution(
-    tmp_path, monkeypatch, changed
-):
+def test_archived_target_must_match_complete_target_after_metadata_resolution(tmp_path, monkeypatch, changed):
     metadata = _native(tmp_path, monkeypatch)
     baseline = load_experiment(
         write_config(
@@ -33,14 +32,10 @@ def test_archived_target_must_match_complete_target_after_metadata_resolution(
     )["config"]
     native = {key: metadata[key] for key in ("source_dir", "python_executable")}
     native["environment"] = baseline["agent"]["environment"]
-    expected = normalize_native(
-        target_configuration("jiuwenswarm", native, baseline["agent"]["target"]), ROOT
-    )
+    expected = normalize_native(target_configuration("jiuwenswarm", native, baseline["agent"]["target"]), ROOT)
     source = deepcopy(expected)
     if changed:
-        source[changed] = (
-            expected["max_calls"] + 1 if changed == "max_calls" else "different-runtime-identity"
-        )
+        source[changed] = expected["max_calls"] + 1 if changed == "max_calls" else "different-runtime-identity"
     order = []
 
     def load(directory):

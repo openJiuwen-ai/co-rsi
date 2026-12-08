@@ -22,6 +22,7 @@ def measure(benchmark, task, data, *, timeout, correctness_only, read_report, fa
     reports = workspace / "reports"
     reports.mkdir(parents=True, exist_ok=True)
     from adapters.benchmarks.cannbench.device_selection import isolated_command, selected_config
+
     started = time.monotonic()
     config, assignment = selected_config(benchmark, timeout=timeout)
     values = dict(
@@ -47,8 +48,9 @@ def measure(benchmark, task, data, *, timeout, correctness_only, read_report, fa
         command += " --no-perf"
     if config["kind"] == "ssh":
         script = f"cd {shlex.quote(config['cwd'])} && {command}" if config["cwd"] else command
-        result = dispatch_remote(benchmark, workspace, config, values, script,
-                                 timeout=max(0.01, budget - (time.monotonic() - started)))
+        result = dispatch_remote(
+            benchmark, workspace, config, values, script, timeout=max(0.01, budget - (time.monotonic() - started))
+        )
     else:
         result = run(
             bash_command(command),
@@ -59,33 +61,34 @@ def measure(benchmark, task, data, *, timeout, correctness_only, read_report, fa
 
     result["device_assignment"] = assignment
 
-    compilation_failed = (
-        build_status(result.get("stdout", "") + "\n" + result.get("stderr", "")) == "failed"
-    )
+    compilation_failed = build_status(result.get("stdout", "") + "\n" + result.get("stderr", "")) == "failed"
     if compilation_failed:
         result["compile_log"] = compile_log_tail(
-            config, values["project"], timeout=budget - (time.monotonic() - started))
+            config, values["project"], timeout=budget - (time.monotonic() - started)
+        )
     log = json.dumps(result, ensure_ascii=False).encode("utf-8")
     log_ref = benchmark.write_evidence(f"cannbench/{workspace.name}-execution.json", log)
     if compilation_failed:
         # Compilation has no final report to download. Preserve its public
         # diagnostics before the missing-report path can obscure the cause.
-        raise AdapterError("Official evaluation compilation failed", retryable=True,
-                           facts=failure_facts(None, task, result))
+        raise AdapterError(
+            "Official evaluation compilation failed", retryable=True, facts=failure_facts(None, task, result)
+        )
     if result["timed_out"]:
-        raise AdapterError("Official evaluation timed out", retryable=True,
-                           facts=failure_facts(None, task, result))
+        raise AdapterError("Official evaluation timed out", retryable=True, facts=failure_facts(None, task, result))
     if config["kind"] == "ssh":
         try:
             download(config, reports, values, max(0.01, budget - (time.monotonic() - started)))
         except AdapterError as exc:
-            raise AdapterError("Official evaluation report download failed", retryable=True,
-                               facts=failure_facts(None, task, result)) from exc
+            raise AdapterError(
+                "Official evaluation report download failed", retryable=True, facts=failure_facts(None, task, result)
+            ) from exc
     report, artifact = read_report(reports)
     if report is None:
         raise AdapterError(
-            f"Official evaluation produced no report (exit {result['code']})", retryable=True,
-            facts=failure_facts(None, task, result)
+            f"Official evaluation produced no report (exit {result['code']})",
+            retryable=True,
+            facts=failure_facts(None, task, result),
         )
     return report, artifact, log_ref, result, config
 
@@ -94,9 +97,7 @@ def dispatch_remote(benchmark, workspace, config, values, script, *, timeout):
     """Record a verifier dispatch and stop retries when SSH cannot establish termination."""
     dispatch_ref = benchmark.write_evidence(
         f"cannbench/{workspace.name}-remote-dispatch.json",
-        json.dumps(
-            dict(attempt_id=values["nonce"], remote_reports=values["remote_reports"])
-        ).encode("utf-8"),
+        json.dumps(dict(attempt_id=values["nonce"], remote_reports=values["remote_reports"])).encode("utf-8"),
     )
     try:
         result = _ssh(config, script, timeout=timeout)
@@ -116,10 +117,12 @@ def dispatch_remote(benchmark, workspace, config, values, script, *, timeout):
 def _remote_uncertain(benchmark, workspace, dispatch_ref, *, log_ref=None):
     state = dict(status="uncertain", dispatch=dispatch_ref, execution_log=log_ref)
     ref = benchmark.write_evidence(
-        f"cannbench/{workspace.name}-remote-status.json", json.dumps(state).encode("utf-8"),
+        f"cannbench/{workspace.name}-remote-status.json",
+        json.dumps(state).encode("utf-8"),
     )
     return AdapterError(
-        "Remote evaluation completion is unconfirmed", fatal=True,
+        "Remote evaluation completion is unconfirmed",
+        fatal=True,
         facts=dict(remote_execution=dict(status="uncertain", evidence=ref)),
     )
 
@@ -133,9 +136,7 @@ def uncertain_session_evidence(benchmark, remote):
     log = status.get("execution_log")
     if log is not None:
         execution = json.loads(read_regular(benchmark.directory, log["path"]))
-        status["execution_log"] = {
-            key: execution[key] for key in ("code", "timed_out") if key in execution
-        }
+        status["execution_log"] = {key: execution[key] for key in ("code", "timed_out") if key in execution}
     status["dispatch"] = dispatch
     return status
 
@@ -155,13 +156,10 @@ def upload(config, workspace, values, budget):
     )
     from corsi.adapters.shared.project_bundle import pack
 
-    result = _ssh_binary(
-        config, prepare, timeout=min(budget, 300), data=pack(workspace / "project")
-    )
+    result = _ssh_binary(config, prepare, timeout=min(budget, 300), data=pack(workspace / "project"))
     if result["timed_out"] or result["code"] != 0:
         raise AdapterError(
-            f"Remote project staging failed (exit {result['code']}): "
-            f"{result['stderr'].strip()[:300]}",
+            f"Remote project staging failed (exit {result['code']}): {result['stderr'].strip()[:300]}",
             retryable=True,
         )
 
@@ -171,13 +169,9 @@ def download(config, reports, values, budget):
     remote = shlex.quote(values["remote_reports"])
     # Raw profiler trees contain host-specific, deeply nested paths that exceed
     # Windows MAX_PATH. Keep them on the verifier; fetch reports and logs only.
-    result = _ssh_binary(
-        config, "tar --exclude=prof_data -czf - -C " + remote + " .", timeout=min(budget, 300)
-    )
+    result = _ssh_binary(config, "tar --exclude=prof_data -czf - -C " + remote + " .", timeout=min(budget, 300))
     if result["timed_out"] or result["code"] != 0:
-        raise AdapterError(
-            f"Remote report download failed (exit {result['code']})", retryable=True
-        )
+        raise AdapterError(f"Remote report download failed (exit {result['code']})", retryable=True)
     try:
         unpack(result["stdout"], reports)
     except (ValueError, EOFError) as exc:
@@ -192,9 +186,7 @@ def _format(template, values):
 
 
 def _ssh_argv(config, script):
-    target = (
-        f"{config['ssh_user']}@{config['ssh_host']}" if config["ssh_user"] else config["ssh_host"]
-    )
+    target = f"{config['ssh_user']}@{config['ssh_host']}" if config["ssh_user"] else config["ssh_host"]
     return [
         "ssh",
         "-T",
@@ -230,9 +222,7 @@ def _ssh_binary(config, script, *, timeout, data=None):
     if not config.get("password_env"):
         from corsi.substrate.process.command import run_binary
 
-        return run_binary(
-            _ssh_argv(config, script), timeout=timeout, env=_ssh_env(config), data=data
-        )
+        return run_binary(_ssh_argv(config, script), timeout=timeout, env=_ssh_env(config), data=data)
     try:
         import paramiko
     except ImportError as exc:

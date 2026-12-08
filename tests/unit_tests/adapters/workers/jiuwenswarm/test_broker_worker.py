@@ -8,10 +8,10 @@ from pathlib import Path
 import pytest
 import yaml
 
+from adapters.workers import jiuwenswarm as container_entry
 from adapters.workers.jiuwenswarm import JiuwenSwarmBrokerWorker
 from corsi.adapters.shared import backends
 from corsi.adapters.shared.task_entry import prepare_task
-from adapters.workers import jiuwenswarm as container_entry
 from corsi.adapters.workers.client import AgentClient
 from corsi.adapters.workers.workspace.staging import ScopeSpec
 from corsi.substrate.metering.external_usage import UsageStats
@@ -40,8 +40,7 @@ def test_frozen_broker_configuration_requires_image_and_native_profile(tmp_path)
     config = dict(backend="jiuwenswarm", worker_execution="broker")
     with pytest.raises(ValueError, match="container_image"):
         AgentClient.normalize_config(config, base_dir=tmp_path)
-    config.update(container_image="fixture:jiuwen", model_only_network=True,
-        trusted_model_gateway=True)
+    config.update(container_image="fixture:jiuwen", model_only_network=True, trusted_model_gateway=True)
     normalized = AgentClient.normalize_config(config, base_dir=tmp_path)
     assert normalized["worker_execution"] == "broker"
     assert normalized["source_dir"] is None and normalized["python_executable"] is None
@@ -65,8 +64,9 @@ def test_broker_edits_verify_scope_before_writeback(tmp_path, monkeypatch, outsi
         return "edited", [], UsageStats(), None
 
     monkeypatch.setattr(container, "run_task", run_task)
-    worker = JiuwenSwarmBrokerWorker(llm(), container_image="fixture:jiuwen",
-                                   model_only_network=True, trusted_model_gateway=True)
+    worker = JiuwenSwarmBrokerWorker(
+        llm(), container_image="fixture:jiuwen", model_only_network=True, trusted_model_gateway=True
+    )
     scope = ScopeSpec(["prompt.txt", "new.txt"], ["readonly.txt"], [])
     if outside:
         with pytest.raises(ValueError, match="outside editable scope"):
@@ -97,13 +97,21 @@ def test_task_uses_trusted_template_not_candidate_agent(tmp_path, monkeypatch):
         return "done", [], UsageStats(), None
 
     monkeypatch.setattr(native.JiuwenSwarmAdapter, "arun_task", run_task)
-    payload = dict(config=llm(), worker_operation="edit", question="change", max_turns=3,
-                   files={"agent.yaml": base64.b64encode(b"untrusted candidate config").decode()})
+    payload = dict(
+        config=llm(),
+        worker_operation="edit",
+        question="change",
+        max_turns=3,
+        files={"agent.yaml": base64.b64encode(b"untrusted candidate config").decode()},
+    )
     with prepare_task(payload, export_root=tmp_path, temporary_root=tmp_path) as task:
         options, question, resources, working, private, _ = task
         assert resources == working == tmp_path / "workspace"
         result = container_entry.execute_worker(
-            options, question, working, dict(source_dir="fixed", python_executable="fixed-python"),
+            options,
+            question,
+            working,
+            dict(source_dir="fixed", python_executable="fixed-python"),
             30,
         )
     assert private is None
@@ -126,8 +134,9 @@ def test_broker_failure_or_cancellation_never_writes_back(tmp_path, monkeypatch,
         return "failed", [], UsageStats(), "gateway rejected execution"
 
     monkeypatch.setattr(container, "run_task", run_task)
-    worker = JiuwenSwarmBrokerWorker(llm(), container_image="fixture:jiuwen",
-                                    model_only_network=True, trusted_model_gateway=True)
+    worker = JiuwenSwarmBrokerWorker(
+        llm(), container_image="fixture:jiuwen", model_only_network=True, trusted_model_gateway=True
+    )
     expected = asyncio.CancelledError if failure == "cancel" else RuntimeError
     with pytest.raises(expected):
         asyncio.run(worker.aedit(tmp_path, "edit", ScopeSpec(["editable.txt"], [], [])))
@@ -142,6 +151,4 @@ def test_broker_failure_or_cancellation_never_writes_back(tmp_path, monkeypatch,
 )
 def test_target_profile_never_becomes_a_worker_option(tmp_path, field, value):
     with pytest.raises(ValueError, match="Worker option|trusted native profile"):
-        AgentClient.normalize_config(
-            dict(backend="jiuwenswarm", **{field: value}), base_dir=tmp_path
-        )
+        AgentClient.normalize_config(dict(backend="jiuwenswarm", **{field: value}), base_dir=tmp_path)

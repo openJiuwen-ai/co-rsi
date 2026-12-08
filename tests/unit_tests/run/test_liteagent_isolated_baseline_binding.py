@@ -25,10 +25,7 @@ def test_config_reaches_native_model_and_preserves_default_profile(monkeypatch):
         assert llm["max_tokens"] == 16384 and llm["model_name"] == "deepseek-v4-flash"
         assert target["max_turns"] == 10 and target["timeout"] == 300
         assert target["enable_file_tools"] and target["model_only_network"]
-        assert (
-            config["loop"]["max_attempts"] == 0
-            and config["evaluation"]["recovery"]["max_retries"] == 0
-        )
+        assert config["loop"]["max_attempts"] == 0 and config["evaluation"]["recovery"]["max_retries"] == 0
 
 
 def test_native_profile_requires_isolation_and_cannot_evolve(tmp_path):

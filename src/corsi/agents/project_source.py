@@ -11,8 +11,7 @@ from corsi.contracts.models import FileState, validate_relative_path
 
 SOURCE_BACKENDS = frozenset(("codex-source", "jiuwenswarm-source", "dsh-source", "pi-source"))
 LEGACY_SOURCE_ROOT = "project"
-PRIVATE_PARTS = (".git", ".venv", "node_modules", "__pycache__", ".dsh-build", "dist", "target",
-    ".env")
+PRIVATE_PARTS = (".git", ".venv", "node_modules", "__pycache__", ".dsh-build", "dist", "target", ".env")
 PRIVATE_ROOTS = (".corsi", ".codex", ".dsh")
 
 
@@ -20,16 +19,16 @@ def current_source_path(path, backend):
     """Map a frozen source path at the boundary to a new candidate tree."""
     prefix = LEGACY_SOURCE_ROOT + "/"
     if backend in SOURCE_BACKENDS and path.startswith(prefix):
-        return f'{backend.removesuffix("-source")}/{path.removeprefix(prefix)}'
+        return f"{backend.removesuffix('-source')}/{path.removeprefix(prefix)}"
     return path
 
 
 def source_no_access(source_root):
-    patterns = tuple(
-        glob for part in PRIVATE_PARTS for glob in (f"**/{part}", f"**/{part}/**")
-    ) + tuple(
-        glob for part in PRIVATE_ROOTS for glob in (part, f"{part}/**")
-    ) + ("**/*.pyc", "**/*.pyo")
+    patterns = (
+        tuple(glob for part in PRIVATE_PARTS for glob in (f"**/{part}", f"**/{part}/**"))
+        + tuple(glob for part in PRIVATE_ROOTS for glob in (part, f"{part}/**"))
+        + ("**/*.pyc", "**/*.pyo")
+    )
     scoped_patterns = []
     for root in (source_root, LEGACY_SOURCE_ROOT):
         scoped_patterns.extend(f"{root}/{glob}" for glob in patterns)
@@ -39,8 +38,7 @@ def source_no_access(source_root):
 def snapshot_source_root(paths, source_root):
     paths = tuple(paths)
     current = any(name == source_root or name.startswith(source_root + "/") for name in paths)
-    legacy = any(name == LEGACY_SOURCE_ROOT or name.startswith(LEGACY_SOURCE_ROOT + "/")
-                 for name in paths)
+    legacy = any(name == LEGACY_SOURCE_ROOT or name.startswith(LEGACY_SOURCE_ROOT + "/") for name in paths)
     if current and legacy:
         raise ValueError("Candidate contains both current and archived source roots")
     return LEGACY_SOURCE_ROOT if legacy else source_root
@@ -49,8 +47,7 @@ def snapshot_source_root(paths, source_root):
 def validate_project_path(path):
     validate_relative_path(path)
     parts = path.split("/")
-    if (set(parts).intersection(PRIVATE_PARTS) or parts[0] in PRIVATE_ROOTS
-            or path.endswith((".pyc", ".pyo"))):
+    if set(parts).intersection(PRIVATE_PARTS) or parts[0] in PRIVATE_ROOTS or path.endswith((".pyc", ".pyo")):
         raise ValueError(f"Private path in upstream project: {path}")
 
 
@@ -59,7 +56,8 @@ def tracked_files(upstream):
     if git is None:
         raise FileNotFoundError("Git is required to list the upstream project's tracked files")
     listing = subprocess.check_output(
-        [str(Path(git).absolute()), "-C", str(upstream), "ls-files", "-z"], timeout=120,
+        [str(Path(git).absolute()), "-C", str(upstream), "ls-files", "-z"],
+        timeout=120,
     ).decode("utf-8")
     for name in listing.split("\0"):
         if not name:
@@ -108,7 +106,8 @@ def read_project(root, source_root):
         if path.is_file():
             validate_project_path(path.relative_to(source).as_posix())
             files[path.relative_to(source).as_posix()] = FileState(
-                path.read_bytes(), bool(path.stat().st_mode & 0o111),
+                path.read_bytes(),
+                bool(path.stat().st_mode & 0o111),
             )
     return files
 
@@ -117,8 +116,7 @@ def file_identity(files):
     result = {}
     for name, state in files.items():
         validate_project_path(name)
-        result[name] = dict(sha256=hashlib.sha256(state.content).hexdigest(),
-                            executable=state.executable)
+        result[name] = dict(sha256=hashlib.sha256(state.content).hexdigest(), executable=state.executable)
     return result
 
 
@@ -130,8 +128,11 @@ def project_delta(upstream, files):
         path = upstream / name
         if path.resolve() != path:
             raise ValueError(f"Candidate project path aliases upstream source: {name}")
-        if (name not in baseline or path.read_bytes() != state.content
-                or bool(path.stat().st_mode & 0o111) != state.executable):
+        if (
+            name not in baseline
+            or path.read_bytes() != state.content
+            or bool(path.stat().st_mode & 0o111) != state.executable
+        ):
             changed[name] = state
     return removed, changed
 

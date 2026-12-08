@@ -11,11 +11,11 @@ import yaml
 from corsi.run.experiment import _bind_evolution
 from corsi.run.experiment_run import execute
 from corsi.substrate.storage.snapshot_store import FileRules, SnapshotStore
-from tests.system_tests.agents.jiuwenswarm.jiuwenswarm_broker import jiuwenswarm_broker
-from tests.unit_tests.run.experiment_configurations import configuration, write_single_config
 from tests.support.benchmarks.reference_answer import ReferenceAnswerBenchmark
 from tests.support.liteagent_http import provider
 from tests.support.synthetic_dataset import SyntheticDataset, install_synthetic_dataset
+from tests.system_tests.agents.jiuwenswarm.jiuwenswarm_broker import jiuwenswarm_broker
+from tests.unit_tests.run.experiment_configurations import configuration, write_single_config
 
 pytestmark = pytest.mark.skipif(
     not os.environ.get("CORSI_JIUWEN_TASK_IMAGE"),
@@ -57,8 +57,11 @@ class SkillSelectionDataset(SyntheticDataset):
 def use_synthetic_skill_tasks(monkeypatch):
     """Keep public and private evidence distinct in the Skill handoff."""
     install_synthetic_dataset(
-        monkeypatch, "searchqa", SkillSelectionDataset,
-        module=__name__, scorer="SkillSelectionBenchmark",
+        monkeypatch,
+        "searchqa",
+        SkillSelectionDataset,
+        module=__name__,
+        scorer="SkillSelectionBenchmark",
     )
 
 
@@ -87,9 +90,7 @@ def test_native_task_reads_selected_prompt_skill_and_config(tmp_path, monkeypatc
     replacements = {
         "prompts/system.md": "Use reusable supplied-context reasoning. " + prompt_marker,
         SKILL_PATH: "---\nname: strict_output\ndescription:"
-        " Read the answer format Skill.\n---\nUse "
-        + skill_marker
-        + " reusable formatting.\n",
+        " Read the answer format Skill.\n---\nUse " + skill_marker + " reusable formatting.\n",
         "agent.yaml": yaml.safe_dump(
             dict(
                 mode="agent.work.normal",
@@ -99,16 +100,12 @@ def test_native_task_reads_selected_prompt_skill_and_config(tmp_path, monkeypatc
             )
         ),
     }
-    task_options = dict(
-        container_image=image, max_tokens=256, max_turns=3, max_calls=10, timeout=120
-    )
+    task_options = dict(container_image=image, max_tokens=256, max_turns=3, max_calls=10, timeout=120)
     common = dict(
         agent=dict(
             environment=environment,
             target=task_options,
-            worker=dict(
-                max_tokens=4096, max_turns=1, max_calls=30, timeout=120, upstream_stream=True
-            ),
+            worker=dict(max_tokens=4096, max_turns=1, max_calls=30, timeout=120, upstream_stream=True),
         ),
         benchmark=dict(config=dict(counts=dict(train=1, val=1, test=1))),
         loop=dict(stage_timeout=600, total_timeout=1800),
@@ -158,10 +155,7 @@ def test_native_task_reads_selected_prompt_skill_and_config(tmp_path, monkeypatc
                             failure_evidence=["train-0"],
                             root_cause="Train format unclear",
                             targeted_fix="Reusable instruction and Skill",
-                            changes=[
-                                dict(path=p, fix_tasks=["train-0"], risk_tasks=[])
-                                for p in replacements
-                            ],
+                            changes=[dict(path=p, fix_tasks=["train-0"], risk_tasks=[]) for p in replacements],
                         )
                     )
                     + "</MANIFEST>"
@@ -175,24 +169,18 @@ def test_native_task_reads_selected_prompt_skill_and_config(tmp_path, monkeypatc
         assert request["model"] == TARGET_MODEL
         results = [m for m in request["messages"] if m["role"] == "tool"]
         if not results:
-            paths = re.findall(
-                r'(/[^\s`"<>]+/skills/strict_output/SKILL\.md)', text.replace("\\n", "\n")
-            )
+            paths = re.findall(r'(/[^\s`"<>]+/skills/strict_output/SKILL\.md)', text.replace("\\n", "\n"))
             assert paths, "Native Skill section must advertise the actual file path"
             tool(choice, "read_file", dict(file_path=paths[0]), 1)
             return
         success = prompt_marker in text and skill_marker in text
         choice["message"]["content"] = (
-            (PRIVATE[2] if PRIVATE[0] in text else PRIVATE[3] if PRIVATE[1] in text else "42")
-            if success
-            else "wrong"
+            (PRIVATE[2] if PRIVATE[0] in text else PRIVATE[3] if PRIVATE[1] in text else "42") if success else "wrong"
         )
 
     with (
         provider(host="0.0.0.0", transform=reply) as (llm, recorded),
-        jiuwenswarm_broker(
-            tmp_path, monkeypatch, llm, image=image, model_name=TARGET_MODEL, timeout=120
-        ) as scene,
+        jiuwenswarm_broker(tmp_path, monkeypatch, llm, image=image, model_name=TARGET_MODEL, timeout=120) as scene,
     ):
         calls = recorded
         for name, value in dict(
@@ -218,14 +206,10 @@ def test_native_task_reads_selected_prompt_skill_and_config(tmp_path, monkeypatc
                                     dict(
                                         stage=record["stage"],
                                         error=record["error"],
-                                        output_error=record.get("failure_facts", {})
-                                        .get("output", {})
-                                        .get("error"),
+                                        output_error=record.get("failure_facts", {}).get("output", {}).get("error"),
                                     )
                                 )
-            assert code == 0 and result["final_complete"] and result["metrics"]["correct"] == 1, (
-                errors
-            )
+            assert code == 0 and result["final_complete"] and result["metrics"]["correct"] == 1, errors
             report = json.loads((root / "reports/report.json").read_bytes())
             assert report["selected_version"] != report["root_id"]
             (final,) = [row for row in report["evaluations"] if row["split"] == "test"]
@@ -233,8 +217,9 @@ def test_native_task_reads_selected_prompt_skill_and_config(tmp_path, monkeypatc
             store = SnapshotStore(root / "run", FileRules(lambda _: True, "test"), create=False)
             selected = store.load(report["selected_version"]).files
             initial = store.load(report["root_id"]).files
-            assert {name for name in set(initial) | set(selected)
-                    if initial.get(name) != selected.get(name)} == set(replacements)
+            assert {name for name in set(initial) | set(selected) if initial.get(name) != selected.get(name)} == set(
+                replacements
+            )
             assert all(selected[p].content == text.encode() for p, text in replacements.items())
             before = len(calls)
             restored, code = execute(root, resume=True, offline=True, audit_final=True)

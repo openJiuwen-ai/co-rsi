@@ -20,9 +20,7 @@ def test_explicit_public_grading_projection_survives_feedback_without_private_ca
 
     def grade(*args, **kwargs):
         if failure:
-            raise AdapterError(
-                "private grading error", facts={"public_feedback": public, "answer": "hidden"}
-            )
+            raise AdapterError("private grading error", facts={"public_feedback": public, "answer": "hidden"})
         return dict(
             scores={"score": 1},
             artifacts=[{"path": "private.json", "sha256": "d" * 64}],
@@ -287,11 +285,14 @@ def test_rollout_rejects_non_train_feedback(split):
         validate_train_feedback(report, parent_id="snapshot", conditions=report["conditions"])
 
 
-@pytest.mark.parametrize(("receipt", "tokens"), [
-    ("malformed", 0),
-    ({"complete": True, "usage": "malformed"}, 0),
-    ({"complete": True, "usage": {"input_tokens": 7, "output_tokens": -1}}, 7),
-])
+@pytest.mark.parametrize(
+    ("receipt", "tokens"),
+    [
+        ("malformed", 0),
+        ({"complete": True, "usage": "malformed"}, 0),
+        ({"complete": True, "usage": {"input_tokens": 7, "output_tokens": -1}}, 7),
+    ],
+)
 def test_malformed_execution_usage_does_not_crash_metric_or_gate_projection(receipt, tokens):
     from corsi.contracts.benchmark import observed_tokens
     from corsi.substrate.evaluation.evaluator import validation_feedback
@@ -320,17 +321,18 @@ def test_multiple_metrics_are_not_normalized():
         },
     }
     benchmark.metrics.update(
-        fastest=metric("Fastest", "Fastest sample", unit="ms", aggregation="min",
-                       direction="minimize", failure_score=1000),
-        slowest=metric("Slowest", "Slowest sample", unit="ms", aggregation="max",
-                       direction="minimize", failure_score=1000),
+        fastest=metric(
+            "Fastest", "Fastest sample", unit="ms", aggregation="min", direction="minimize", failure_score=1000
+        ),
+        slowest=metric(
+            "Slowest", "Slowest sample", unit="ms", aggregation="max", direction="minimize", failure_score=1000
+        ),
     )
     benchmark.failure_scores = {"latency": 1000, "accuracy": 0, "fastest": 1000, "slowest": 1000}
 
     def grade(task, result, *, timeout):
         sample = 120 + int(task.task_id)
-        return dict(scores=dict(latency=sample, accuracy=0, fastest=sample, slowest=sample),
-                    artifacts=[])
+        return dict(scores=dict(latency=sample, accuracy=0, fastest=sample, slowest=sample), artifacts=[])
 
     benchmark.grade = grade
     evaluator, _, _, _ = setup(benchmark=benchmark)
@@ -365,9 +367,7 @@ def test_archive_persists_each_fact_before_grading(tmp_path):
         return grade(*args, **kwargs)
 
     benchmark.grade = checked_grade
-    report = evaluator.evaluate(
-        run_id="run", evaluation_id="eval", snapshot_id=snapshot.snapshot_id, split="val"
-    )
+    report = evaluator.evaluate(run_id="run", evaluation_id="eval", snapshot_id=snapshot.snapshot_id, split="val")
     reopened = Archive(tmp_path, "run", snapshots={"run": snapshots})
     record = reopened.evaluation("eval")["event"]
     final = json.loads((tmp_path / record["artifacts"][-1]["path"]).read_text())
@@ -573,16 +573,21 @@ def test_time_metric_requires_explicit_failure_rule():
 def test_prepare_helper_rejects_minimized_metric_without_explicit_failure_score():
     with pytest.raises(ValueError, match="failure_score"):
         prepared_benchmark(
-            tasks=[Task("one", "one", "train", {})], public_artifacts=[], private_artifacts=[],
-            grader_id="latency-grader", runtime_id="latency-runtime",
+            tasks=[Task("one", "one", "train", {})],
+            public_artifacts=[],
+            private_artifacts=[],
+            grader_id="latency-grader",
+            runtime_id="latency-runtime",
             metrics={"latency": dict(unit="s", direction="minimize", aggregation="min")},
-            execution={}, grading={},
+            execution={},
+            grading={},
         )
 
 
 def test_metric_requires_failure_score_even_for_minimization():
     with pytest.raises(TypeError, match="failure_score"):
         metric("Latency", "Elapsed time", unit="s", direction="minimize", aggregation="min")
+
 
 @pytest.mark.parametrize("forged_marker", [False, True])
 def test_required_usage_cannot_be_bypassed_by_payload_marker(forged_marker):
@@ -596,16 +601,22 @@ def test_required_usage_cannot_be_bypassed_by_payload_marker(forged_marker):
 
         def execute(self, snapshot_id, task, *, timeout):
             return dict(
-                status="completed", elapsed=0.1, answer="42",
-                output=dict(recovered_gateway_timeout=forged_marker,
-                            external_usage_complete=False),
-                token_usage=dict(provider="test", model="offline", complete=False,
-                                 usage=dict(input_tokens=5, output_tokens=2)),
+                status="completed",
+                elapsed=0.1,
+                answer="42",
+                output=dict(recovered_gateway_timeout=forged_marker, external_usage_complete=False),
+                token_usage=dict(
+                    provider="test", model="offline", complete=False, usage=dict(input_tokens=5, output_tokens=2)
+                ),
             )
 
     evaluator = Evaluator(
-        tasks, RequiresUsage(), benchmark, lambda fact: None,
-        prepared=evaluation_prepared(benchmark, tasks), usage_meter=UsageMeter("run", bills.append),
+        tasks,
+        RequiresUsage(),
+        benchmark,
+        lambda fact: None,
+        prepared=evaluation_prepared(benchmark, tasks),
+        usage_meter=UsageMeter("run", bills.append),
     )
     report = run(evaluator)
     (item,) = report["items"]
@@ -625,12 +636,8 @@ def test_failure_rule_change_conflicts_with_saved_evaluation(tmp_path):
     store, root, _ = solver_snapshot(tmp_path)
     archive = Archive(tmp_path / "run", "run", snapshots={"run": store})
     evaluator, _, benchmark, _ = setup(save=EvaluationRecorder(archive))
-    evaluator.evaluate(
-        run_id="run", evaluation_id="eval", snapshot_id=root.snapshot_id, split="train"
-    )
+    evaluator.evaluate(run_id="run", evaluation_id="eval", snapshot_id=root.snapshot_id, split="train")
     benchmark.failure_scores = {"score": -1}
     replacement, _, _, _ = setup(save=EvaluationRecorder(archive), benchmark=benchmark)
     with pytest.raises(ValueError, match="identity conflicts"):
-        replacement.evaluate(
-            run_id="run", evaluation_id="eval", snapshot_id=root.snapshot_id, split="train"
-        )
+        replacement.evaluate(run_id="run", evaluation_id="eval", snapshot_id=root.snapshot_id, split="train")

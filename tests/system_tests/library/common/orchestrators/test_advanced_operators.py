@@ -21,17 +21,13 @@ def test_probe_rejection_skips_candidate_val(recipe_config, tmp_path):
         assert not run._kernel.archive.evaluation("attempt-0:candidate-val")
     assert result["attempts"][0]["terminal"]["event"]["status"] == "rejected_filter"
     assert "Train minibatch gain=" in result["attempts"][0]["terminal"]["event"]["reason"]
-    calls = [
-        json.loads(line) for line in (tmp_path / "run/target-calls.jsonl").read_text().splitlines()
-    ]
+    calls = [json.loads(line) for line in (tmp_path / "run/target-calls.jsonl").read_text().splitlines()]
     assert len(calls) == 4
     assert sum(call["task"] == "val" for call in calls) == 1
 
 
 @pytest.mark.usefixtures("direct_evaluation")
-def test_repeated_rejected_candidate_is_deduplicated_without_new_evaluations(
-    recipe_config, tmp_path
-):
+def test_repeated_rejected_candidate_is_deduplicated_without_new_evaluations(recipe_config, tmp_path):
     config = advanced_config(recipe_config)
     config["loop"]["max_attempts"] = 2
     config["orchestrator"]["operators"]["gate"]["config"]["max_cost"] = 0
@@ -50,8 +46,12 @@ def test_repeated_rejected_candidate_is_deduplicated_without_new_evaluations(
         assert len(requests) == 4
         (history,) = json.loads(json.loads(requests[-1])[1]["content"])["history"]
         assert history == dict(
-            attempt_id="attempt-0", parent_id=run.root_id, candidate_id=candidate,
-            status="rejected_gate", reason="rejected_gate", failed_stage=None,
+            attempt_id="attempt-0",
+            parent_id=run.root_id,
+            candidate_id=candidate,
+            status="rejected_gate",
+            reason="rejected_gate",
+            failed_stage=None,
         )
         kernel = run._kernel
         assert kernel.journal.get("call:attempt-1:gate:identity") is None
@@ -91,9 +91,7 @@ def test_failed_probe_is_attempt_failure_not_a_low_score_rejection(recipe_config
     event = result["attempts"][0]["terminal"]["event"]
     assert event["status"] == "failed"
     assert "Train probe failed" in event["reason"]
-    calls = [
-        json.loads(line) for line in (tmp_path / "run/target-calls.jsonl").read_text().splitlines()
-    ]
+    calls = [json.loads(line) for line in (tmp_path / "run/target-calls.jsonl").read_text().splitlines()]
     assert len(calls) == 4
     assert sum(call["task"] == "val" for call in calls) == 1
 
@@ -112,6 +110,7 @@ class AlternateScoreEdit:
     @classmethod
     def normalize_config(cls, config, *, base_dir):
         from corsi.substrate.configuration import fields
+
         return fields(config, {})
 
     def optimize(self, candidate, diagnosis, ctx):
@@ -125,7 +124,8 @@ def test_rejection_keeps_promoted_parent_for_next_selection(recipe_config, tmp_p
     recipe_config["loop"]["max_attempts"] = 3
     recipe_config["target"]["adapter"] = dict(module=Target.__module__, name="Target")
     recipe_config["orchestrator"]["operators"]["optimize"] = dict(
-        module=__name__, name="AlternateScoreEdit",
+        module=__name__,
+        name="AlternateScoreEdit",
     )
     with create_run(normalize_recipe(recipe_config, base_dir=tmp_path), run_dir=tmp_path / "run") as run:
         first, second, third = [row["terminal"]["event"] for row in run.run()["attempts"]]

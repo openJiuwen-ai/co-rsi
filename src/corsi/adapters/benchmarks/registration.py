@@ -26,9 +26,7 @@ class Registration:
         for key, value in self.fixed_options:
             if key in config and config[key] != value:
                 raise ValueError(f"Benchmark config {key} conflicts with selected {value}")
-        return dict(
-            module=self.module, name=self.name, config={**config, **dict(self.fixed_options)}
-        )
+        return dict(module=self.module, name=self.name, config={**config, **dict(self.fixed_options)})
 
 
 def registration(name, variant=None):

@@ -14,17 +14,13 @@ from tests.support.codex_provider import events, provider, serve
 
 
 def test_codex_has_no_invented_turn_limit():
-    options = load_experiment("builtin:hello_world/codex.yaml")[
-        "config"
-    ]["agent"]["target"]
+    options = load_experiment("builtin:hello_world/codex.yaml")["config"]["agent"]["target"]
     assert "max_turns" not in normalize_options(options)
     with pytest.raises(ValueError, match="native loop"):
         normalize_options(dict(options, max_turns=10))
 
 
-@pytest.mark.parametrize(
-    "raw", [b"", b"data: [DONE]\n\n"]
-)
+@pytest.mark.parametrize("raw", [b"", b"data: [DONE]\n\n"])
 def test_truncated_response_is_not_success(tmp_path, raw):
     with provider([raw]) as (url, requests):
         gateway = ResponsesGateway(
@@ -84,9 +80,7 @@ def test_codex_manifest_inventory_and_worker_roles(tmp_path):
     assert set(resolve(selected.resource_inventory)("text")) == {
         p.relative_to(source).as_posix() for p in source.rglob("*") if p.is_file()
     }
-    plan = plan_experiment(
-        "tests/fixtures/evolution/codex-searchqa.yaml", tmp_path / "planned"
-    )
+    plan = plan_experiment("tests/fixtures/evolution/codex-searchqa.yaml", tmp_path / "planned")
     assert plan["recipe"]["target"]["adapter"]["name"] == "AgentTarget"
     worker = plan["recipe"]["worker"]["client"]
     assert worker["name"] == "AgentClient"
@@ -135,9 +129,7 @@ def test_native_client_does_not_retry_failed_terminal(tmp_path, code):
 
 
 def test_codex_rejects_nonboolean_search_policy():
-    options = load_experiment("builtin:hello_world/codex.yaml")[
-        "config"
-    ]["agent"]["target"]
+    options = load_experiment("builtin:hello_world/codex.yaml")["config"]["agent"]["target"]
     with pytest.raises(ValueError, match="allow_web_search must be boolean"):
         normalize_options(dict(options, allow_web_search="false"))
     with pytest.raises(ValueError, match="allow_web_search must be boolean"):

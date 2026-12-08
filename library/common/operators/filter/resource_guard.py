@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Check managed candidate permissions, resources and final contents."""
 
@@ -30,9 +29,7 @@ def normalize_syntax_options(config):
         for part in value:
             integer(part, "python_version", 0)
         if tuple(value) != sys.version_info[:2]:
-            raise ConfigurationError(
-                "python_version", "Filter Python version differs from target runtime"
-            )
+            raise ConfigurationError("python_version", "Filter Python version differs from target runtime")
     return result
 
 
@@ -62,8 +59,7 @@ def check_syntax(parent, candidate, diff, *, required_entries=None):
         except (SyntaxError, ValueError) as exc:
             return Decision(
                 False,
-                f"{change.path}:{getattr(exc, 'lineno', None)}:{getattr(exc, 'offset', None)}: "
-                f"{exc}",
+                f"{change.path}:{getattr(exc, 'lineno', None)}:{getattr(exc, 'offset', None)}: {exc}",
             )
         checked += 1
     return Decision(True, f"Python syntax valid; checked_files={checked}")
@@ -112,17 +108,18 @@ class ResourceGuard(FilterOperator):
             raise InvalidOperatorOutput("ResourceGuard requires the managed Recipe Scope")
         scope = ScopeGuard(ctx.scope)
         for violation in scope.violations(diff):
-            return Decision(
-                False, f"Scope forbids {violation.kind} of {violation.path}: {violation.access}"
-            )
+            return Decision(False, f"Scope forbids {violation.kind} of {violation.path}: {violation.access}")
         verdict = check_syntax(parent, candidate, diff, required_entries=self.required_entries)
         if not verdict.accepted:
             return verdict
         if self.backend is not None:
             try:
                 validate_scoped_resources(
-                    self.backend, candidate.files, {row.path for row in diff},
-                    parent=parent.files, editable=scope.resolve,
+                    self.backend,
+                    candidate.files,
+                    {row.path for row in diff},
+                    parent=parent.files,
+                    editable=scope.resolve,
                 )
             except (KeyError, ValueError, TypeError, yaml.YAMLError) as error:
                 return Decision(False, str(error))

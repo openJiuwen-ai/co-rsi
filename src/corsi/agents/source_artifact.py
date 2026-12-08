@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Verify and transport an artifact built from a pinned Node source snapshot."""
 
@@ -46,9 +45,10 @@ def source_options(config, base_dir, *, backend, load_environment):
 
 
 def _artifact_key(descriptor):
-    if not isinstance(descriptor, dict) or set(descriptor) != {"key", "sha256"} or not all(
-        isinstance(value, str) and re.fullmatch(r"[a-f0-9]{64}", value)
-        for value in descriptor.values()
+    if (
+        not isinstance(descriptor, dict)
+        or set(descriptor) != {"key", "sha256"}
+        or not all(isinstance(value, str) and re.fullmatch(r"[a-f0-9]{64}", value) for value in descriptor.values())
     ):
         raise ValueError("Invalid source artifact identity")
     return descriptor["key"]

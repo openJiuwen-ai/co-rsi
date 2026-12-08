@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 import json
 
@@ -61,6 +60,4 @@ def test_invalid_model_references_and_schema_fail(key, value):
 
 def test_duplicate_json_keys_fail():
     with pytest.raises(InvalidOperatorOutput):
-        parse_diagnosis(
-            '{"summary":"a","summary":"b","findings":[]}', ScopeView("parent", {}), report(), {}
-        )
+        parse_diagnosis('{"summary":"a","summary":"b","findings":[]}', ScopeView("parent", {}), report(), {})

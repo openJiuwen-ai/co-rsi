@@ -1,12 +1,11 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Read-only resource and cost projections; the Archive remains authoritative."""
 
 from corsi.agents.components import component_for
-from corsi.views.reading_view import reading_directory, scoped_reading
 from corsi.substrate.metering.llm_meter import UsageMeter
 from corsi.substrate.storage.archive import Archive
 from corsi.substrate.storage.snapshot_store import FileRules, SnapshotStore
+from corsi.views.reading_view import reading_directory, scoped_reading
 
 
 @scoped_reading
@@ -38,8 +37,7 @@ def details(directory, report):
         ctx = fact["context"]
         group = (
             "worker_" + ctx["stage"]
-            if ctx["purpose"] == "worker_usage"
-            and ctx.get("stage") in ("diagnose", "optimize", "filter")
+            if ctx["purpose"] == "worker_usage" and ctx.get("stage") in ("diagnose", "optimize", "filter")
             else roles.get(ctx.get("evaluation_id"), "unclassified")
         )
         groups[group if group in groups else "unclassified"].append(fact)
@@ -83,10 +81,7 @@ def details(directory, report):
     return dict(
         cost_groups=costs,
         selected_changes=changes,
-        model_identities=[
-            dict(purpose=purpose, provider=provider, model=model)
-            for purpose, provider, model in models
-        ],
+        model_identities=[dict(purpose=purpose, provider=provider, model=model) for purpose, provider, model in models],
         budget_semantics="observed soft limit; no hard monetary cap",
         full_skillopt=False,
     )

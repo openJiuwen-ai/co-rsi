@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Render run facts as human diagnostics on stderr."""
 
@@ -6,14 +5,18 @@ import threading
 from datetime import UTC, datetime
 from pathlib import Path
 
+from corsi.substrate.telemetry.log_redaction import redact_text, secrets_from
 from corsi.views.live import LiveRun
 from corsi.views.progress import http_failure
-from corsi.substrate.telemetry.log_redaction import redact_text, secrets_from
 
 STAGES = {"prepare": "数据准备", "init": "初始化", "run": "运行", "preflight": "依赖检查"}
 ROLES = {
-    "train": "训练试跑", "probe": "训练探针", "val": "验证", "test": "最终评测",
-    "initial_validation": "初始验证", "parent_validation": "父本验证",
+    "train": "训练试跑",
+    "probe": "训练探针",
+    "val": "验证",
+    "test": "最终评测",
+    "initial_validation": "初始验证",
+    "parent_validation": "父本验证",
     "candidate_validation": "候选验证",
 }
 OPERATORS = {
@@ -132,8 +135,12 @@ class Progress:
         attempt = self._text(event.get("attempt_id"))
         if attempt:
             fields.append(f"轮次 {attempt}")
-        for key, label in (("parent_snapshot_id", "父本"), ("candidate_snapshot_id", "候选"),
-                           ("snapshot_id", "版本"), ("selected_version", "选中版本")):
+        for key, label in (
+            ("parent_snapshot_id", "父本"),
+            ("candidate_snapshot_id", "候选"),
+            ("snapshot_id", "版本"),
+            ("selected_version", "选中版本"),
+        ):
             version = self._text(event.get(key))
             if version:
                 fields.append(f"{label} {version[:12]}")
@@ -161,8 +168,12 @@ class Progress:
             return
         self.notices.add(key)
         outcome = {
-            "started": "开始", "accepted": "通过", "rejected": "未通过",
-            "completed": "完成", "failed": "失败", "cancelled": "已取消",
+            "started": "开始",
+            "accepted": "通过",
+            "rejected": "未通过",
+            "completed": "完成",
+            "failed": "失败",
+            "cancelled": "已取消",
             "timeout": "超时",
         }
         details = [self._context(event)]
@@ -188,7 +199,8 @@ class Progress:
             self._stage(stage, call, event.get("status"), event)
         elif kind in ("attempt_started", "attempt_finished") or key == "run:finished":
             title = {
-                "attempt_started": "[演进] 开始尝试", "attempt_finished": "[演进] 尝试结束",
+                "attempt_started": "[演进] 开始尝试",
+                "attempt_finished": "[演进] 尝试结束",
             }.get(kind, "[运行] 编排结束")
             result = self._text(event.get("status"))
             reason = event.get("reason")
@@ -215,8 +227,7 @@ class Progress:
     def _evaluation_changes(self, row):
         identity = row["evaluation_id"]
         previous = self.previous.get(identity)
-        counts = dict(evaluated_questions=0, valid_samples=0, failed_samples=0,
-                      cancelled=0, not_started=0)
+        counts = dict(evaluated_questions=0, valid_samples=0, failed_samples=0, cancelled=0, not_started=0)
         updates = row["updates"]
         offset = len(previous["updates"]) if previous else 0
         started = self.started.timestamp()

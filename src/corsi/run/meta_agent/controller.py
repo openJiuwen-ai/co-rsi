@@ -1,4 +1,5 @@
 """Single-experiment monitor with an append-only repair experience journal."""
+
 import copy
 import hashlib
 import json
@@ -11,6 +12,7 @@ from filelock import FileLock
 from corsi.run import hotfix
 from corsi.substrate.storage._archive_storage import durable_publish, encode_json, read_regular
 from corsi.substrate.telemetry.log_redaction import redact_text, secrets_from
+
 from .observation import observe
 from .policy import PROMPT_PARAMETER, at, canonical_patch, check_patch, validate_policy
 
@@ -23,8 +25,18 @@ def configuration(value):
     if not isinstance(value, dict):
         raise ValueError("Meta agent configuration must be a mapping")
     value = copy.deepcopy(value)
-    allowed = {"allow", "metric", "direction", "min_improvement", "interval", "stall_seconds",
-               "plateau_rounds", "observe_rounds", "queued_seconds", "diagnosis"}
+    allowed = {
+        "allow",
+        "metric",
+        "direction",
+        "min_improvement",
+        "interval",
+        "stall_seconds",
+        "plateau_rounds",
+        "observe_rounds",
+        "queued_seconds",
+        "diagnosis",
+    }
     if set(value) - allowed:
         raise ValueError("Unknown meta agent setting")
     validate_policy(value.get("allow"))
@@ -32,8 +44,9 @@ def configuration(value):
         raise ValueError("Explicit observation metric is required")
     if value.get("direction") not in {"maximize", "minimize"}:
         raise ValueError("Explicit metric direction is required")
-    defaults = dict(interval=300, stall_seconds=1800, plateau_rounds=5,
-                    observe_rounds=3, queued_seconds=1800, min_improvement=0)
+    defaults = dict(
+        interval=300, stall_seconds=1800, plateau_rounds=5, observe_rounds=3, queued_seconds=1800, min_improvement=0
+    )
     for key, default in defaults.items():
         item = value.setdefault(key, default)
         if type(item) not in (int, float) or not math.isfinite(item) or item < 0:
@@ -51,6 +64,7 @@ class Monitor:
     read/diagnose injection supports deterministic acceptance tests. Production uses
     committed observation and a separately supervised, metered Worker diagnosis.
     """
+
     def __init__(self, run, directory, config, *, read=observe, diagnose=None, submit=hotfix.submit):
         self.run = Path(run).resolve()
         workspace_path = Path(directory).absolute()
@@ -63,8 +77,7 @@ class Monitor:
         if any(p.is_symlink() for p in (self.directory, *self.directory.parents)):
             raise ValueError("Meta agent directory cannot use symlinks")
         self.config = configuration(config)
-        if (PROMPT_PARAMETER in self.config["allow"]
-            and identity["config"]["orchestrator"]["use"] != "default"):
+        if PROMPT_PARAMETER in self.config["allow"] and identity["config"]["orchestrator"]["use"] != "default":
             raise ValueError("Prompt repair currently requires the default serial orchestrator")
         self.read, self.diagnose, self.submit = read, diagnose, submit
         self.directory.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -101,16 +114,25 @@ class Monitor:
                 observation = self.read(self.run, self.config["metric"], now)
             except (OSError, ValueError, RuntimeError) as exc:
                 read_error = type(exc).__name__ + ": " + str(exc)[:1000]
-                observation = dict(run_id=identity["run_id"], cursor=state.get("cursor", 0),
-                                   failures=state.get("seen", []), uncertain=True)
+                observation = dict(
+                    run_id=identity["run_id"],
+                    cursor=state.get("cursor", 0),
+                    failures=state.get("seen", []),
+                    uncertain=True,
+                )
             if state and state["run_id"] != observation["run_id"]:
                 raise ValueError("Meta agent workspace belongs to another run")
             if state and state["config_digest"] != digest(self.config):
                 raise ValueError("Monitoring policy changed; use a new experience directory")
             if not state:
-                state = dict(run_id=observation["run_id"], config_digest=digest(self.config),
-                             cursor=observation["cursor"], progressed_at=now,
-                             seen=list(observation["failures"]), pending=None)
+                state = dict(
+                    run_id=observation["run_id"],
+                    config_digest=digest(self.config),
+                    cursor=observation["cursor"],
+                    progressed_at=now,
+                    seen=list(observation["failures"]),
+                    pending=None,
+                )
 
             def record(kind, **data):
                 nonlocal sequence
@@ -183,7 +205,7 @@ class Monitor:
                 points = [p for p in observation["scores"] if p["round"] > pending["applied_after"]]
                 if len(points) < self.config["observe_rounds"]:
                     return record("observing")
-                values = [p["score"] for p in points[:self.config["observe_rounds"]]]
+                values = [p["score"] for p in points[: self.config["observe_rounds"]]]
                 old = pending["baseline"]
                 outcome = "inconclusive"
                 if old is not None:
@@ -216,8 +238,10 @@ class Monitor:
                     try:
                         if self.diagnose is None:
                             from .diagnosis import diagnose
-                            proposal = diagnose(self.directory / "diagnoses" / "terminal",
-                                                self.config, observation, "terminal")
+
+                            proposal = diagnose(
+                                self.directory / "diagnoses" / "terminal", self.config, observation, "terminal"
+                            )
                         else:
                             proposal = self.diagnose(observation, "terminal")
                         record("terminal_diagnosis", proposal=proposal, action="not_submitted")
@@ -240,8 +264,15 @@ class Monitor:
                     trigger = "plateau"
             if not trigger:
                 return record("healthy")
-            key = digest(dict(trigger=trigger, cursor=observation["cursor"], revision=observation["revision"],
-                              failures=sorted(new_failures), round=max(observation["rounds"], default=0)))
+            key = digest(
+                dict(
+                    trigger=trigger,
+                    cursor=observation["cursor"],
+                    revision=observation["revision"],
+                    failures=sorted(new_failures),
+                    round=max(observation["rounds"], default=0),
+                )
+            )
             if key == state.get("last_trigger"):
                 return record("deduplicated")
             state.update(last_trigger=key, seen=list(observation["failures"]))
@@ -251,6 +282,7 @@ class Monitor:
             try:
                 if self.diagnose is None:
                     from .diagnosis import diagnose
+
                     proposal = diagnose(self.directory / "diagnoses" / key, self.config, observation, trigger)
                 else:
                     proposal = self.diagnose(observation, trigger)
@@ -270,9 +302,9 @@ class Monitor:
                 if trigger == "exception":
                     evidence_changed = current["successful_rounds"] != observation["successful_rounds"]
                 if trigger == "plateau" and PROMPT_PARAMETER in self.config["allow"]:
-                    evidence_changed = (current.get("prompt") != observation.get("prompt")
-                        or [p["score"] for p in current["scores"][-1:]]
-                        != [p["score"] for p in observation["scores"][-1:]])
+                    evidence_changed = current.get("prompt") != observation.get("prompt") or [
+                        p["score"] for p in current["scores"][-1:]
+                    ] != [p["score"] for p in observation["scores"][-1:]]
                 if current["uncertain"] or current["terminal"]:
                     return record("conflict")
                 if current["revision"] != observation["revision"] or evidence_changed:
@@ -283,16 +315,23 @@ class Monitor:
                 if PROMPT_PARAMETER in delta:
                     if at(patch, PROMPT_PARAMETER)["sha256"] != current.get("prompt", {}).get("sha256"):
                         raise ValueError("Prompt digest differs from current retained snapshot")
-                state["pending"] = dict(reason="meta-agent:" + key, base_revision=current["revision"],
-                    created_at=now, patch=patch, delta=delta, changes_digest=digest(changes),
-                    baseline=observation["scores"][-1]["score"] if observation["scores"] else None)
+                state["pending"] = dict(
+                    reason="meta-agent:" + key,
+                    base_revision=current["revision"],
+                    created_at=now,
+                    patch=patch,
+                    delta=delta,
+                    changes_digest=digest(changes),
+                    baseline=observation["scores"][-1]["score"] if observation["scores"] else None,
+                )
                 record("intent", delta=delta)
                 return self._submit(state["pending"], record)
             except (ValueError, OSError, RuntimeError, KeyError, TypeError) as exc:
                 return record("diagnosis_failed", error=type(exc).__name__, reason=str(exc)[:2000])
 
     def _submit(self, pending, record):
-        result = self.submit(self.run, pending["patch"], reason=pending["reason"],
-                             expected_revision=pending["base_revision"])
+        result = self.submit(
+            self.run, pending["patch"], reason=pending["reason"], expected_revision=pending["base_revision"]
+        )
         pending["revision"] = result["revision"]
         return record("queued", revision=result["revision"])

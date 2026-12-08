@@ -10,9 +10,7 @@ from tests.support.recipe import make_config
 
 def recipe(tmp_path, name, config):
     value = make_config(tmp_path)
-    value["target"]["adapter"] = dict(
-        module="tests.unit_tests.doctor.test_declared_inputs", name=name, config=config
-    )
+    value["target"]["adapter"] = dict(module="tests.unit_tests.doctor.test_declared_inputs", name=name, config=config)
     path = tmp_path / "recipe.yaml"
     path.write_text(yaml.safe_dump(value))
     return path

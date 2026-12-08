@@ -116,10 +116,7 @@ def prompt_hash() -> str:
 
 
 def repair_hint(err) -> str:
-    return (
-        f"\n\nThe previous response was invalid: {err}. "
-        f"Return JSON that matches the schema exactly."
-    )
+    return f"\n\nThe previous response was invalid: {err}. Return JSON that matches the schema exactly."
 
 
 # ---------------------------------------------------------------- parsing
@@ -170,9 +167,7 @@ def parse_review(text: str, family: str) -> dict:
         if not isinstance(just, str) or not just.strip():
             raise JudgeOutputError(f"{d}.justification must be non-empty")
         lists = {
-            k: [x for x in item.get(k, []) if isinstance(x, str)]
-            if isinstance(item.get(k, []), list)
-            else []
+            k: [x for x in item.get(k, []) if isinstance(x, str)] if isinstance(item.get(k, []), list) else []
             for k in ("strengths", "weaknesses", "cited_sections")
         }
         out[d] = {"score": s, "justification": just.strip(), **lists}
@@ -303,8 +298,7 @@ def score(
     cid = conditions_id(conditions)
     report = {
         "schema_version": SCHEMA_VERSION,
-        "report_id": "rr_"
-        + sha(f"{run_id}|{task_id}|{snapshot_id}|{cid}|{','.join(families)}")[:16],
+        "report_id": "rr_" + sha(f"{run_id}|{task_id}|{snapshot_id}|{cid}|{','.join(families)}")[:16],
         "run_id": run_id,
         "split": split,
         "task_id": task_id,
@@ -340,9 +334,7 @@ def derive(calls: list, s: dict, families=("general", "experiment")) -> dict:
     for f in FAMILIES:
         if f in families:
             rv = [c["review"] for c in calls if c["role"] == f"judge.absolute.{f}"]
-            agg[f] = aggregate_family(
-                rv, f, s[f"{f}_weights"], s["dispersion_range"], s["dispersion_mad"]
-            )
+            agg[f] = aggregate_family(rv, f, s[f"{f}_weights"], s["dispersion_range"], s["dispersion_mad"])
         else:
             agg[f] = None
     flags = []
@@ -356,9 +348,7 @@ def derive(calls: list, s: dict, families=("general", "experiment")) -> dict:
     general, experiment = agg.get("general"), agg.get("experiment")
     w = s["composite_weights"]
     composite = (
-        w["general"] * general["score"] + w["experiment"] * experiment["score"]
-        if general and experiment
-        else None
+        w["general"] * general["score"] + w["experiment"] * experiment["score"] if general and experiment else None
     )
     return {
         "status": "scored",
@@ -376,11 +366,7 @@ def _check_weights(s):
         ("composite_weights", ("general", "experiment")),
     ):
         w = s[name]
-        if (
-            set(w) != set(keys)
-            or any(v < 0 for v in w.values())
-            or abs(sum(w.values()) - 1.0) > 1e-6
-        ):
+        if set(w) != set(keys) or any(v < 0 for v in w.values()) or abs(sum(w.values()) - 1.0) > 1e-6:
             raise ValueError(f"{name} must cover {keys}, be non-negative and sum to 1.0")
 
 
@@ -390,11 +376,7 @@ def validate_rubric_report(r: dict) -> None:
     s = r["settings"]
     _check_weights(s)
     families = tuple(r["families"])
-    if (
-        not families
-        or any(f not in FAMILIES for f in families)
-        or len(set(families)) != len(families)
-    ):
+    if not families or any(f not in FAMILIES for f in families) or len(set(families)) != len(families):
         raise ValueError("Invalid families")
     for fam in families:
         idx = [c["sample"] for c in r["calls"] if c["role"] == f"judge.absolute.{fam}"]
@@ -465,11 +447,7 @@ class FakeRubricJudge:
             raise ValueError(self.policy)
         out = {}
         for d in FAMILIES[family]:
-            sc = (
-                base
-                if base is not None
-                else max(1, min(10, 6 + self.rng.choice((-2, -1, 0, 1, 2))))
-            )
+            sc = base if base is not None else max(1, min(10, 6 + self.rng.choice((-2, -1, 0, 1, 2))))
             out[d] = {
                 "score": sc,
                 "justification": f"fake {self.policy}",

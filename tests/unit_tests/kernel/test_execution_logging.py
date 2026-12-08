@@ -1,14 +1,13 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """SDK output and pipe draining exercised with actual supervised processes."""
 
 import hashlib
+import os
+import sys
 
 import pytest
 
 from corsi.kernel.execution.supervisor import ProcessExecutor
-import os
-import sys
 
 SPEC = dict(module=__name__, name="LogProducer")
 
@@ -66,9 +65,7 @@ def test_os_exit_keeps_output_and_original_end_facts(tmp_path):
 
 
 def test_oversized_line_is_bounded_and_subsequent_line_survives(tmp_path):
-    result = ProcessExecutor(tmp_path / "executions").execute(
-        "call", SPEC, "oversized", [], timeout=10
-    )
+    result = ProcessExecutor(tmp_path / "executions").execute("call", SPEC, "oversized", [], timeout=10)
     assert result["status"] == "completed"
     text = (execution_dir(tmp_path) / "worker.log").read_text()
     assert "[oversized diagnostic line omitted]" in text and "kept tail" in text
@@ -77,9 +74,7 @@ def test_oversized_line_is_bounded_and_subsequent_line_survives(tmp_path):
 
 def test_multiline_private_value_is_redacted_before_line_splitting(tmp_path, monkeypatch):
     monkeypatch.setenv("TEST_PRIVATE_KEY", "private-first-line\nprivate-second-line")
-    result = ProcessExecutor(tmp_path / "executions").execute(
-        "call", SPEC, "multiline", [], timeout=10
-    )
+    result = ProcessExecutor(tmp_path / "executions").execute("call", SPEC, "multiline", [], timeout=10)
     assert result["status"] == "completed"
     text = (execution_dir(tmp_path) / "worker.log").read_text()
     assert text == "[REDACTED]\nend marker\n"
@@ -102,7 +97,7 @@ class LogProducer:
         os.write(1, (secret[5:] + "\n").encode())
         sys.stderr.write("stderr marker " + secret + "\n")
         for _ in range(count):
-            sys.stdout.write("x" * 4096 + "\n")
+            sys.stdout.write("x" * 4096 + "\n")  # noqa: TID251 -- exercise stdout capture
         if fail:
             raise ValueError("business failure")
         return "finished"
@@ -117,7 +112,7 @@ class LogProducer:
 
     @staticmethod
     def terminate():
-        sys.stdout.write("flushed before exit\n")
+        sys.stdout.write("flushed before exit\n")  # noqa: TID251 -- exercise stdout capture
         sys.stdout.flush()
         os._exit(3)
 

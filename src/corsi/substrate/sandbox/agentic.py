@@ -67,9 +67,7 @@ def execute_edit(config, command, root, context, *, client=None, task=None, reco
     if client is None:
         client = client_from_environment()
     observed = client.execute(request)
-    if any(
-        observed.get(key) != request[key] for key in ("run_id", "execution_id", "task_id")
-    ):
+    if any(observed.get(key) != request[key] for key in ("run_id", "execution_id", "task_id")):
         raise ValueError("Agent result belongs to a different sandbox execution")
     result = observed["result"]
     record = observed

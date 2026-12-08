@@ -42,9 +42,12 @@ def test_duplicate_instruction_uses_bound_snapshot_values(tmp_path, instruction)
     )
     _, args, _ = OperatorBindings(kernel).filter.prepare(
         dict(
-            attempt="a", parent=parent.snapshot_id,
+            attempt="a",
+            parent=parent.snapshot_id,
             mutation=dict(snapshot_id=candidate.snapshot_id, diff=encode(())),
-            report=report(parent.snapshot_id), history=(), ctx=OperatorContext(call_id="a"),
+            report=report(parent.snapshot_id),
+            history=(),
+            ctx=OperatorContext(call_id="a"),
             comparison_versions=(parent.snapshot_id,),
         )
     )
@@ -53,9 +56,7 @@ def test_duplicate_instruction_uses_bound_snapshot_values(tmp_path, instruction)
     assert candidate_view.files[path] == instruction
     assert context.inputs == dict(candidate_values={path: "root"}, reference_values=[{path: "root"}])
     probe = Mock()
-    decision = GEPAMinibatchGuard().check(
-        parent_view, candidate_view, diff, rollout, replace(context, probe=probe)
-    )
+    decision = GEPAMinibatchGuard().check(parent_view, candidate_view, diff, rollout, replace(context, probe=probe))
     assert not decision.accepted
     assert decision.reason == "duplicate_instruction"
     probe.run.assert_not_called()
@@ -70,9 +71,7 @@ def test_duplicate_instruction_uses_bound_snapshot_values(tmp_path, instruction)
         ("improvement_or_equal", (1, 0), (0, 0), False),
     ],
 )
-def test_bound_probe_reuses_parent_and_preserves_acceptance(
-    criterion, parent_scores, child_scores, accepted
-):
+def test_bound_probe_reuses_parent_and_preserves_acceptance(criterion, parent_scores, child_scores, accepted):
     probe = Mock()
     probe.run.return_value = report("child", scores=child_scores)
     ctx = FilterContext(
@@ -97,9 +96,7 @@ def test_bound_probe_reuses_parent_and_preserves_acceptance(
     probe.run.assert_called_once_with("child", ("t0", "t1"))
 
 
-@pytest.mark.parametrize(
-    "failure", ["snapshot", "conditions", "split", "incomplete", "failed", "budget", "facility"]
-)
+@pytest.mark.parametrize("failure", ["snapshot", "conditions", "split", "incomplete", "failed", "budget", "facility"])
 def test_probe_failure_cannot_become_low_gain_rejection(failure):
     probe = Mock()
     child = report("child")
@@ -114,9 +111,7 @@ def test_probe_failure_cannot_become_low_gain_rejection(failure):
     elif failure == "split":
         child["split"] = "val"
     elif failure in ("incomplete", "failed"):
-        child["items"][0].update(
-            status="error", scores=dict(score=0, target_cost=0), score_source="failure"
-        )
+        child["items"][0].update(status="error", scores=dict(score=0, target_cost=0), score_source="failure")
         child.update(valid=1, errors=1, failure_scored=1, coverage=0.5)
         child["metrics"] = dict(score=0, target_cost=1)
         if failure == "incomplete":
@@ -144,6 +139,4 @@ def test_probe_failure_cannot_become_low_gain_rejection(failure):
         ),
     )
     with pytest.raises(expected, match=reason):
-        GEPAMinibatchGuard().check(
-            ScopeView("parent", {}), ScopeView("child", {}), (), report(), ctx
-        )
+        GEPAMinibatchGuard().check(ScopeView("parent", {}), ScopeView("child", {}), (), report(), ctx)

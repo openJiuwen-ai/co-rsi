@@ -119,7 +119,7 @@ def _target_distribution(sample: dict, num_candidates: int) -> list[float]:
 def _kl_divergence(target_q: list[float], pred_p: list[float]) -> float:
     eps = 1e-8
     total = 0.0
-    for q, p in zip(target_q, pred_p):
+    for q, p in zip(target_q, pred_p, strict=False):
         if q > 0:
             total += q * math.log(max(q, eps) / max(p, eps))
     return total
@@ -135,13 +135,9 @@ class JevDecisionTrainerAdapter(TrainerAdapter):
     """
 
     backend_name = "jev_trainer"
-    supported_methods = frozenset(
-        {"jev_ce_sft", "jev_candidate_rl", "linear_merge", "ties_merge"}
-    )
+    supported_methods = frozenset({"jev_ce_sft", "jev_candidate_rl", "linear_merge", "ties_merge"})
     supported_finetune_types = frozenset({"full", "lora", "merge_only"})
-    supported_extra_knobs = frozenset(
-        {"feature_dim", "weight_decay", "simulate_crash_at_step"}
-    )
+    supported_extra_knobs = frozenset({"feature_dim", "weight_decay", "simulate_crash_at_step"})
     unsupported_nondefault_fields = ()
 
     @classmethod
@@ -161,13 +157,9 @@ class JevDecisionTrainerAdapter(TrainerAdapter):
             ("blob_store_dir",),
         )
         base = Path(base_dir)
-        cfg["blob_store_dir"] = str(
-            (base / text(cfg["blob_store_dir"], "blob_store_dir")).resolve()
-        )
+        cfg["blob_store_dir"] = str((base / text(cfg["blob_store_dir"], "blob_store_dir")).resolve())
         if cfg["data_pool_dir"] is not None:
-            cfg["data_pool_dir"] = str(
-                (base / text(cfg["data_pool_dir"], "data_pool_dir")).resolve()
-            )
+            cfg["data_pool_dir"] = str((base / text(cfg["data_pool_dir"], "data_pool_dir")).resolve())
         if cfg["decontamination_index"] is not None:
             cfg["decontamination_index"] = str(
                 (base / text(cfg["decontamination_index"], "decontamination_index")).resolve()
@@ -239,9 +231,7 @@ class JevDecisionTrainerAdapter(TrainerAdapter):
     def _publish_portable_weights(self, weights: dict[str, object]) -> tuple[str, int]:
         temp_dir = Path(tempfile.mkdtemp(prefix="jev-out-", dir=str(self.blob_store.staging_dir)))
         try:
-            (temp_dir / "weights.json").write_text(
-                json.dumps(weights, sort_keys=True), encoding="utf-8"
-            )
+            (temp_dir / "weights.json").write_text(json.dumps(weights, sort_keys=True), encoding="utf-8")
             return self.blob_store.put_directory(temp_dir)
         finally:
             shutil.rmtree(temp_dir, ignore_errors=True)
@@ -283,7 +273,6 @@ class JevDecisionTrainerAdapter(TrainerAdapter):
         decontamination_receipt: DecontaminationReceipt | None,
         slice_scores_hint: dict[str, float] | None,
     ) -> TrainResult:
-        t0 = time.monotonic()
         fdim = int(recipe_config.extra_knobs.get("feature_dim", self.feature_dim))
         weight_decay = float(recipe_config.extra_knobs.get("weight_decay", 1e-4))
         crash_step = recipe_config.extra_knobs.get("simulate_crash_at_step")
@@ -307,9 +296,7 @@ class JevDecisionTrainerAdapter(TrainerAdapter):
         )
         # Scale portable linear step size cleanly from transformer-scale LR (e.g. 2e-5 -> ~0.35)
         eff_lr = (
-            recipe_config.learning_rate * 15000.0
-            if recipe_config.learning_rate < 1e-2
-            else recipe_config.learning_rate
+            recipe_config.learning_rate * 15000.0 if recipe_config.learning_rate < 1e-2 else recipe_config.learning_rate
         )
         eff_lr = min(2.0, max(1e-4, eff_lr))
 
@@ -320,10 +307,7 @@ class JevDecisionTrainerAdapter(TrainerAdapter):
 
         for step in range(resumed_from_step + 1, total_steps + 1):
             start_idx = ((step - 1) * batch_size) % len(train_records)
-            batch = [
-                train_records[(start_idx + offset) % len(train_records)]
-                for offset in range(batch_size)
-            ]
+            batch = [train_records[(start_idx + offset) % len(train_records)] for offset in range(batch_size)]
             grad_w = [0.0] * fdim
             grad_b = [0.0] * len(bias_vec)
             step_loss = 0.0
@@ -336,10 +320,7 @@ class JevDecisionTrainerAdapter(TrainerAdapter):
                     prompt = f"{prompt}\n[Re-read Context]\n{prompt}"
                 category = str(sample.get("category") or sample.get("slice_key") or "general")
 
-                cand_feats = [
-                    hash_decision_features(prompt, str(c), category, feature_dim=fdim)
-                    for c in cands
-                ]
+                cand_feats = [hash_decision_features(prompt, str(c), category, feature_dim=fdim) for c in cands]
                 logits = [
                     sum(w_vec[idx] * val for idx, val in cand_feats[c_i])
                     + (bias_vec[c_i] if c_i < len(bias_vec) else 0.0)
@@ -361,25 +342,21 @@ class JevDecisionTrainerAdapter(TrainerAdapter):
                     gold_idx = max(range(n_cands), key=target_q.__getitem__)
                     raw_cand_rewards = sample.get("candidate_rewards")
                     has_custom_rewards = (
-                        isinstance(raw_cand_rewards, (list, tuple))
-                        and len(raw_cand_rewards) == n_cands
+                        isinstance(raw_cand_rewards, (list, tuple)) and len(raw_cand_rewards) == n_cands
                     )
                     if has_custom_rewards:
                         rewards = [float(r) for r in raw_cand_rewards]
-                        mean_r = sum(p * r for p, r in zip(probs, rewards))
+                        mean_r = sum(p * r for p, r in zip(probs, rewards, strict=False))
                         # Preserve true continuous reward margins without per-sample std cancellation.
                         advantages = [max(-2.0, min(2.0, r - mean_r)) for r in rewards]
                     else:
                         rewards = [1.0 if i == gold_idx else 0.0 for i in range(n_cands)]
-                        mean_r = sum(p * r for p, r in zip(probs, rewards))
-                        var_r = sum(p * ((r - mean_r) ** 2) for p, r in zip(probs, rewards))
+                        mean_r = sum(p * r for p, r in zip(probs, rewards, strict=False))
+                        var_r = sum(p * ((r - mean_r) ** 2) for p, r in zip(probs, rewards, strict=False))
                         std_r = math.sqrt(var_r + 1e-6)
                         advantages = [(r - mean_r) / std_r for r in rewards]
 
-                    ref_logits = [
-                        sum(ref_w[idx] * val for idx, val in cand_feats[c_i])
-                        for c_i in range(n_cands)
-                    ]
+                    ref_logits = [sum(ref_w[idx] * val for idx, val in cand_feats[c_i]) for c_i in range(n_cands)]
                     ref_probs = softmax_probs(ref_logits)
                     kl_ref = _kl_divergence(probs, ref_probs)
                     sft_loss = _kl_divergence(target_q, probs)
@@ -391,9 +368,7 @@ class JevDecisionTrainerAdapter(TrainerAdapter):
                     expected_adv = sum(probs[i] * advantages[i] for i in range(n_cands))
                     for c_i in range(n_cands):
                         pg_grad = -probs[c_i] * (advantages[c_i] - expected_adv)
-                        replay_grad = recipe_config.rl_sft_replay_coef * (
-                            probs[c_i] - target_q[c_i]
-                        )
+                        replay_grad = recipe_config.rl_sft_replay_coef * (probs[c_i] - target_q[c_i])
                         kl_grad = recipe_config.rl_kl_ref_coef * (probs[c_i] - ref_probs[c_i])
                         total_c_grad = pg_grad + replay_grad + kl_grad
                         for idx, val in cand_feats[c_i]:
@@ -415,9 +390,7 @@ class JevDecisionTrainerAdapter(TrainerAdapter):
             executed_steps += 1
 
             if early_stop_records:
-                _, mon_acc = self._evaluate_monitor_loss(
-                    cur_weights, early_stop_records, recipe_config.layout_mode
-                )
+                _, mon_acc = self._evaluate_monitor_loss(cur_weights, early_stop_records, recipe_config.layout_mode)
                 if mon_acc >= best_monitor_acc:
                     best_monitor_acc = mon_acc
                     best_weights_snapshot = json.loads(json.dumps(cur_weights))
@@ -440,7 +413,6 @@ class JevDecisionTrainerAdapter(TrainerAdapter):
         final_weights = best_weights_snapshot if best_weights_snapshot is not None else cur_weights
         blob_sha, blob_bytes = self._publish_portable_weights(final_weights)
         journal.mark_completed(total_steps, blob_sha)
-        elapsed_s = max(0.001, time.monotonic() - t0)
 
         out_ref = ModelRef(
             model_id=output_model_id,
@@ -497,6 +469,7 @@ class JevDecisionTrainerAdapter(TrainerAdapter):
             import torch
             import torch.nn.functional as F
             from transformers import AutoTokenizer
+
             from corsi.adapters.targets.jev_model.piccolo_protocol import (
                 FlexLayout,
                 attach_bidirectional_full_attention_hooks,
@@ -510,9 +483,7 @@ class JevDecisionTrainerAdapter(TrainerAdapter):
             ) from exc
 
         t0 = time.monotonic()
-        device = torch.device(
-            f"cuda:{self.devices[0]}" if torch.cuda.is_available() and self.devices else "cpu"
-        )
+        device = torch.device(f"cuda:{self.devices[0]}" if torch.cuda.is_available() and self.devices else "cpu")
         dtype = (
             torch.bfloat16
             if self.precision == "bf16" and device.type == "cuda"
@@ -527,11 +498,7 @@ class JevDecisionTrainerAdapter(TrainerAdapter):
         else:
             model_source = parent_ref.base_model
 
-        tok_source = (
-            peft_dir
-            if peft_dir and (Path(peft_dir) / "tokenizer_config.json").is_file()
-            else model_source
-        )
+        tok_source = peft_dir if peft_dir and (Path(peft_dir) / "tokenizer_config.json").is_file() else model_source
         tokenizer = AutoTokenizer.from_pretrained(tok_source, trust_remote_code=True)
         try:
             flex_layout: FlexLayout | None = FlexLayout(tokenizer)
@@ -553,9 +520,7 @@ class JevDecisionTrainerAdapter(TrainerAdapter):
 
         if not use_lora:
             base_obj = model.get_base_model() if hasattr(model, "get_base_model") else model
-            visual = getattr(base_obj, "visual", None) or getattr(
-                getattr(base_obj, "model", None), "visual", None
-            )
+            visual = getattr(base_obj, "visual", None) or getattr(getattr(base_obj, "model", None), "visual", None)
             if visual is not None:
                 for param in visual.parameters():
                     param.requires_grad_(False)
@@ -608,8 +573,7 @@ class JevDecisionTrainerAdapter(TrainerAdapter):
 
         batch_size = max(1, min(len(train_records), recipe_config.global_batch_size))
         total_steps = int(
-            recipe_config.max_steps
-            or max(1, math.ceil(len(train_records) / batch_size * recipe_config.num_epochs))
+            recipe_config.max_steps or max(1, math.ceil(len(train_records) / batch_size * recipe_config.num_epochs))
         )
         warmup_steps = max(0, int(round(total_steps * recipe_config.warmup_ratio)))
         executed_steps = 0
@@ -632,9 +596,7 @@ class JevDecisionTrainerAdapter(TrainerAdapter):
                 model.train()
                 optimizer.zero_grad()
                 start_idx = ((step - 1) * batch_size) % len(train_records)
-                batch_indices = [
-                    (start_idx + offset) % len(train_records) for offset in range(batch_size)
-                ]
+                batch_indices = [(start_idx + offset) % len(train_records) for offset in range(batch_size)]
                 step_loss_val = 0.0
                 inv_batch = 1.0 / len(batch_indices)
 
@@ -662,10 +624,7 @@ class JevDecisionTrainerAdapter(TrainerAdapter):
                         probs = F.softmax(cand_logits, dim=-1)
                         n_cands = len(comp.candidate_token_ids)
                         raw_cand_rewards = sample.get("candidate_rewards")
-                        if (
-                            isinstance(raw_cand_rewards, (list, tuple))
-                            and len(raw_cand_rewards) == n_cands
-                        ):
+                        if isinstance(raw_cand_rewards, (list, tuple)) and len(raw_cand_rewards) == n_cands:
                             rewards = torch.tensor(
                                 [float(r) for r in raw_cand_rewards],
                                 dtype=torch.float32,
@@ -719,13 +678,11 @@ class JevDecisionTrainerAdapter(TrainerAdapter):
                 last_loss = step_loss_val
                 executed_steps += 1
 
-                if compiled_monitor and (
-                    step % recipe_config.save_every_steps == 0 or step == total_steps
-                ):
+                if compiled_monitor and (step % recipe_config.save_every_steps == 0 or step == total_steps):
                     model.eval()
                     correct = 0
                     with torch.inference_mode():
-                        for m_sample, m_comp in zip(early_stop_records, compiled_monitor):
+                        for m_sample, m_comp in zip(early_stop_records, compiled_monitor, strict=False):
                             m_ids = torch.tensor([m_comp.input_ids], dtype=torch.long, device=device)
                             m_logits = forward_candidate_logits(
                                 model=model,
@@ -744,9 +701,7 @@ class JevDecisionTrainerAdapter(TrainerAdapter):
                         best_monitor_acc = mon_acc
                         if use_lora:
                             best_state_cpu = {
-                                k: v.detach().cpu().clone()
-                                for k, v in model.state_dict().items()
-                                if "lora_" in k
+                                k: v.detach().cpu().clone() for k, v in model.state_dict().items() if "lora_" in k
                             }
 
                 if step % recipe_config.save_every_steps == 0 or step == total_steps:
@@ -775,11 +730,7 @@ class JevDecisionTrainerAdapter(TrainerAdapter):
 
         journal.mark_completed(total_steps, blob_sha)
         elapsed_s = max(0.001, time.monotonic() - t0)
-        peak_vram = (
-            float(torch.cuda.max_memory_allocated(device)) / (1024.0 * 1024.0)
-            if device.type == "cuda"
-            else 0.0
-        )
+        peak_vram = float(torch.cuda.max_memory_allocated(device)) / (1024.0 * 1024.0) if device.type == "cuda" else 0.0
         out_ref = ModelRef(
             model_id=output_model_id,
             base_model=parent_ref.base_model,
@@ -882,14 +833,11 @@ class JevDecisionTrainerAdapter(TrainerAdapter):
         from safetensors import safe_open
         from safetensors.torch import save_file
 
-        t0 = time.monotonic()
         by_id = {ref.model_id: ref for ref in parent_refs}
         by_sha = {ref.blob_sha256: ref for ref in parent_refs if ref.blob_sha256}
 
         base_ref = parent_refs[0]
-        source_refs = [
-            by_id.get(src_id) or by_sha.get(src_id) for src_id, _ in recipe_config.merge_sources
-        ]
+        source_refs = [by_id.get(src_id) or by_sha.get(src_id) for src_id, _ in recipe_config.merge_sources]
         peft_sources = [r for r in source_refs if r is not None and r.format == "peft_lora"]
         zero_base_lora = bool(peft_sources) and base_ref.format != "peft_lora"
         template_ref = peft_sources[0] if zero_base_lora else base_ref
@@ -911,16 +859,10 @@ class JevDecisionTrainerAdapter(TrainerAdapter):
                         shard_map[key] = shard
             source_entries.append((src_dir, float(alpha), shard_map))
 
-        temp_dir = Path(
-            tempfile.mkdtemp(prefix="qwen35-merge-", dir=str(self.blob_store.staging_dir))
-        )
+        temp_dir = Path(tempfile.mkdtemp(prefix="qwen35-merge-", dir=str(self.blob_store.staging_dir)))
         try:
             for item in base_dir.iterdir():
-                if (
-                    item.is_file()
-                    and item.suffix != ".safetensors"
-                    and item.name != ".blob-manifest.json"
-                ):
+                if item.is_file() and item.suffix != ".safetensors" and item.name != ".blob-manifest.json":
                     shutil.copy2(item, temp_dir / item.name)
 
             density = float(recipe_config.ties_density)
@@ -939,15 +881,11 @@ class JevDecisionTrainerAdapter(TrainerAdapter):
                             for _, alpha, shard_map in source_entries:
                                 src_shard = shard_map.get(key)
                                 if src_shard is None:
-                                    raise ValueError(
-                                        f"Missing tensor {key!r} in linear_merge source"
-                                    )
+                                    raise ValueError(f"Missing tensor {key!r} in linear_merge source")
                                 with safe_open(str(src_shard), framework="pt", device="cpu") as f_s:
                                     src_f = f_s.get_tensor(key).float()
                                 if src_f.shape != base_f.shape:
-                                    raise ValueError(
-                                        f"Shape mismatch merging {key!r}: {src_f.shape} vs {base_f.shape}"
-                                    )
+                                    raise ValueError(f"Shape mismatch merging {key!r}: {src_f.shape} vs {base_f.shape}")
                                 acc.add_(src_f - base_f, alpha=alpha)
                             out_tensors[key] = acc.to(dtype=orig_dtype)
                         else:
@@ -955,9 +893,7 @@ class JevDecisionTrainerAdapter(TrainerAdapter):
                             for _, alpha, shard_map in source_entries:
                                 src_shard = shard_map.get(key)
                                 if src_shard is None:
-                                    raise ValueError(
-                                        f"Missing tensor {key!r} in ties_merge source"
-                                    )
+                                    raise ValueError(f"Missing tensor {key!r} in ties_merge source")
                                 with safe_open(str(src_shard), framework="pt", device="cpu") as f_s:
                                     src_f = f_s.get_tensor(key).float()
                                 if src_f.shape != base_f.shape:
@@ -969,9 +905,7 @@ class JevDecisionTrainerAdapter(TrainerAdapter):
                                 keep_k = max(1, int(math.ceil(numel * density)))
                                 if 0 < keep_k < numel:
                                     flat_abs = delta.reshape(-1).abs()
-                                    thresh = torch.topk(
-                                        flat_abs, keep_k, largest=True, sorted=False
-                                    ).values.min()
+                                    thresh = torch.topk(flat_abs, keep_k, largest=True, sorted=False).values.min()
                                     delta = torch.where(
                                         (delta.abs() >= thresh) & (delta != 0),
                                         delta,
@@ -990,9 +924,7 @@ class JevDecisionTrainerAdapter(TrainerAdapter):
                                 directed = delta * alpha
                                 mask = (directed * elected_sign) > 0
                                 agree_sum = torch.where(mask, agree_sum + directed, agree_sum)
-                                agree_weight = torch.where(
-                                    mask, agree_weight + abs(alpha), agree_weight
-                                )
+                                agree_weight = torch.where(mask, agree_weight + abs(alpha), agree_weight)
                             merged_delta = torch.where(
                                 agree_weight > 0,
                                 agree_sum / agree_weight.clamp_min(1e-12),
@@ -1007,7 +939,6 @@ class JevDecisionTrainerAdapter(TrainerAdapter):
         finally:
             shutil.rmtree(temp_dir, ignore_errors=True)
 
-        elapsed_s = max(0.001, time.monotonic() - t0)
         out_ref = ModelRef(
             model_id=output_model_id,
             base_model=base_ref.base_model,
@@ -1080,9 +1011,7 @@ class JevDecisionTrainerAdapter(TrainerAdapter):
         if recipe_config.method == "linear_merge":
             merged_numeric = linear_merge_tensors(base_numeric, sources)
         else:
-            merged_numeric = ties_merge_tensors(
-                base_numeric, sources, density=recipe_config.ties_density
-            )
+            merged_numeric = ties_merge_tensors(base_numeric, sources, density=recipe_config.ties_density)
 
         out_payload = dict(
             schema_version=1,

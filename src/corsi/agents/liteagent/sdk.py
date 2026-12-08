@@ -22,8 +22,7 @@ class LiteAgent(BaseAgent):
 
     name = "liteagent"
 
-    def __init__(self, config=None, *, card: AgentCard | None = None, on_result=None,
-                 conversation_history=None):
+    def __init__(self, config=None, *, card: AgentCard | None = None, on_result=None, conversation_history=None):
         super().__init__(card or AgentCard(id=self.name, name=self.name))
         self.configure(config or {})
         self.on_result = on_result
@@ -31,18 +30,16 @@ class LiteAgent(BaseAgent):
 
     def configure(self, config):
         settings = deepcopy(dict(config))
-        validate_execution_options(settings.get("llm", {}), settings.get("max_turns", 10),
-                                   settings.get("timeout", 300))
+        validate_execution_options(settings.get("llm", {}), settings.get("max_turns", 10), settings.get("timeout", 300))
         require_chat_completions(settings.get("llm", {}))
         self._config = settings
         self.source_dir = Path(settings.get("source_dir", RESOURCES))
         return self
 
-    async def run(self, prompt, working_dir=None, *, system_prompt_append="",
-        enable_file_tools=False,
-                  session_id=None):
-        validate_execution_options(self.config.get("llm", {}), self.config.get("max_turns", 10),
-                                   self.config.get("timeout", 300))
+    async def run(self, prompt, working_dir=None, *, system_prompt_append="", enable_file_tools=False, session_id=None):
+        validate_execution_options(
+            self.config.get("llm", {}), self.config.get("max_turns", 10), self.config.get("timeout", 300)
+        )
         require_chat_completions(self.config.get("llm", {}))
         if not isinstance(prompt, str) or not prompt.strip():
             raise ValueError("Task prompt must be non-empty")
@@ -66,9 +63,13 @@ class LiteAgent(BaseAgent):
             try:
                 return await run_chat_task(
                     execute_candidate,
-                    source, prompt, working_dir, self.config,
+                    source,
+                    prompt,
+                    working_dir,
+                    self.config,
                     system_prompt_append=system_prompt_append,
-                    enable_file_tools=enable_file_tools, session_id=session_id,
+                    enable_file_tools=enable_file_tools,
+                    session_id=session_id,
                     history=self.conversation_history,
                 )
             except asyncio.CancelledError as exc:
@@ -126,7 +127,13 @@ class LiteAgent(BaseAgent):
         """Yield the terminal answer from the same execution as invoke."""
         result = await self.invoke(inputs, session)
         if stream_modes is None or BaseStreamMode.OUTPUT in stream_modes:
-            yield OutputSchema(type="answer", index=0, payload={
-                "content": result.output, "result_type": "answer",
-                "status": result.status, "error": result.error_message,
-            })
+            yield OutputSchema(
+                type="answer",
+                index=0,
+                payload={
+                    "content": result.output,
+                    "result_type": "answer",
+                    "status": result.status,
+                    "error": result.error_message,
+                },
+            )

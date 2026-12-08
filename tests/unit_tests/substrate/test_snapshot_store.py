@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """S_02 acceptance using real files and injected storage failure points."""
 
@@ -117,9 +116,7 @@ def test_snapshot_owns_immutable_file_mapping():
 def test_bytes_and_executable_flags_survive_load_and_materialization(store, parent):
     loaded = store.load(parent.snapshot_id)
     with store.materialize(loaded) as root:
-        assert set(
-            path.relative_to(root).as_posix() for path in root.rglob("*") if path.is_file()
-        ) == set(parent.files)
+        assert set(path.relative_to(root).as_posix() for path in root.rglob("*") if path.is_file()) == set(parent.files)
         for name, state in parent.files.items():
             path = root / name
             assert path.read_bytes() == state.content
@@ -329,9 +326,7 @@ def test_empty_capture_reports_source_and_managed_rules(tmp_path):
 
 
 def test_custom_exclusion_applies_to_directories_and_initial_capture(tmp_path):
-    store = SnapshotStore(
-        tmp_path / "store", FileRules(all_files, "all", exclude=lambda path: path == "generated")
-    )
+    store = SnapshotStore(tmp_path / "store", FileRules(all_files, "all", exclude=lambda path: path == "generated"))
     (tmp_path / "source").write_bytes(b"source")
     snapshot = store.capture(tmp_path, ["source", "generated/missing.file"])
     assert set(snapshot.files) == {"source"}
@@ -433,9 +428,7 @@ def test_direct_addition_to_no_access_or_hidden_paths_is_rejected(store, parent,
 
 
 def test_new_file_must_be_both_managed_and_editable(tmp_path, parent):
-    store = SnapshotStore(
-        tmp_path / "restricted", FileRules(lambda path: path in parent.files, "existing files only")
-    )
+    store = SnapshotStore(tmp_path / "restricted", FileRules(lambda path: path in parent.files, "existing files only"))
     with store.edit(parent, scope) as workspace:
         workspace.write_bytes("src/unmanaged.py", b"not managed")
         with pytest.raises(ScopeViolation, match="unmanaged"):
@@ -457,9 +450,7 @@ def test_candidate_caches_are_filtered_without_deletion(store, parent):
 
 @pytest.mark.parametrize("name", ["old.pyc", "__pycache__/old", "generated/old"])
 def test_existing_files_cannot_be_hidden_by_exclusion_rules(tmp_path, name):
-    store = SnapshotStore(
-        tmp_path / "store", FileRules(all_files, "all", exclude=lambda path: path == "generated")
-    )
+    store = SnapshotStore(tmp_path / "store", FileRules(all_files, "all", exclude=lambda path: path == "generated"))
     parent = store.save(build_snapshot({name: FileState(b"tracked state")}))
     with pytest.raises(SnapshotError, match="conflict"):
         with store.edit(parent, scope):
@@ -506,9 +497,7 @@ def test_candidate_capability_checks_permissions_before_writing(store, parent):
         assert store.create_candidate(parent, workspace).no_change
 
 
-def test_materialization_readback_mismatch_is_not_delivered_or_left_behind(
-    store, parent, tmp_path, monkeypatch
-):
+def test_materialization_readback_mismatch_is_not_delivered_or_left_behind(store, parent, tmp_path, monkeypatch):
     workspaces = tmp_path / "workspaces"
     workspaces.mkdir()
     monkeypatch.setattr(snapshot_store, "_scan", lambda *args, **kwargs: {})

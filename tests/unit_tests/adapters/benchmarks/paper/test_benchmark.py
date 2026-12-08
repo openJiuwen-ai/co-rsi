@@ -16,9 +16,7 @@ from corsi.substrate.evaluation.evaluator import _execution_result
 from corsi.substrate.preparation import ScoringContext
 from tests.unit_tests.adapters.benchmarks.paper.prepared_run import CASE, RUN_ID, make_paper_run
 
-SECTIONS = [
-    f"sections/{n}.tex" for n in ("introduction", "related", "method", "experiments", "conclusion")
-]
+SECTIONS = [f"sections/{n}.tex" for n in ("introduction", "related", "method", "experiments", "conclusion")]
 EXECUTION_ID = "paper-judge-tests"
 
 
@@ -49,7 +47,10 @@ def run(tmp_path, monkeypatch):
 def scoring_context(run, **changes):
     config = dict(run["config"], **changes)
     return ScoringContext(
-        run["prepared"], config, directory=run["dir"], run_id=RUN_ID,
+        run["prepared"],
+        config,
+        directory=run["dir"],
+        run_id=RUN_ID,
         root_id=run["root"].snapshot_id,
     )
 
@@ -99,7 +100,11 @@ def test_prepare_tasks_and_contract(run):
     assert set(c["metrics"]) == set(PaperJudgeBenchmark.metrics)
     validate_metrics(c["metrics"])
     assert {key: metric["failure_score"] for key, metric in c["metrics"].items()} == dict(
-        l1_composite=0, l1_general=0, l1_experiment=0, l1_dispersion_flag=1, l1_valid=0,
+        l1_composite=0,
+        l1_general=0,
+        l1_experiment=0,
+        l1_dispersion_flag=1,
+        l1_valid=0,
     )
     assert c["primary_metric"] == "l1_composite"
     assert c["grading"]["conditions"]["train"]["rubric"]["settings"]["rubric_samples"] == 1
@@ -121,9 +126,7 @@ def test_config_validation(tmp_path, monkeypatch):
     with pytest.raises(ConfigurationError):
         PaperJudgeBenchmark.resolve_config(dict(paper="p", typo=1), base_dir=tmp_path)
     with pytest.raises(ConfigurationError):
-        PaperJudgeBenchmark.resolve_config(
-            dict(paper="p", pairwise_anchor=True), base_dir=tmp_path
-        )
+        PaperJudgeBenchmark.resolve_config(dict(paper="p", pairwise_anchor=True), base_dir=tmp_path)
     cfg = PaperJudgeBenchmark.resolve_config(dict(paper="case"), base_dir=tmp_path)
     assert cfg["paper"] == str((tmp_path / "case").resolve()) and cfg["l1_samples"] == 5
     monkeypatch.delenv("CORSI_JUDGE_MODEL", raising=False)
@@ -131,9 +134,7 @@ def test_config_validation(tmp_path, monkeypatch):
         PaperJudgeBenchmark.prepare(dict(cfg, paper=str(CASE)), None)
     monkeypatch.setenv("CORSI_JUDGE_MODEL", "some-model")
     monkeypatch.setenv("CORSI_JUDGE_BASE_URL", "http://judge.invalid/v1")
-    judges = PaperJudgeBenchmark.prepare(dict(cfg, paper=str(CASE)), None)["conditions"]["grading"][
-        "judges"
-    ]
+    judges = PaperJudgeBenchmark.prepare(dict(cfg, paper=str(CASE)), None)["conditions"]["grading"]["judges"]
     assert judges["gate"]["model"] == "some-model" and judges["sealed"] == judges["gate"]
     assert "judge.invalid" not in json.dumps(judges)  # only env-variable names are recorded
 
@@ -145,19 +146,13 @@ def test_gate_l1_scores_and_artifact_without_pairwise_calls(run):
     assert set(s) == set(PaperJudgeBenchmark.metrics)
     assert s["l1_valid"] == 1 and s["l1_dispersion_flag"] == 0
     assert s["l1_composite"] > 0 and s["l1_general"] > 0 and s["l1_experiment"] > 0
-    assert (
-        len(rc.prompts) == 4 and pc.prompts == []
-    )  # 2 samples x 2 families; L2 is the pairwise port's job
+    assert len(rc.prompts) == 4 and pc.prompts == []  # 2 samples x 2 families; L2 is the pairwise port's job
     assert len(r["artifacts"]) == 1
     ref = r["artifacts"][0]
     assert set(ref) == {"path", "sha256"} and ref["path"].startswith(report_prefix("rubric"))
     assert hashlib.sha256((run["dir"] / ref["path"]).read_bytes()).hexdigest() == ref["sha256"]
     usage = r["token_usage"]
-    assert (
-        {"usage", "provider", "model"} <= set(usage)
-        and usage["call_count"] == 4
-        and usage["complete"]
-    )
+    assert {"usage", "provider", "model"} <= set(usage) and usage["call_count"] == 4 and usage["complete"]
     assert "public_feedback" not in r  # gate/sealed reports stay private
 
 
@@ -165,9 +160,7 @@ def test_pairwise_evaluator_compares_candidate_with_parent(run):
     b, rc, pc = bench(run)
     r = compare(b, run)
     assert r["outcome"] == "candidate_win"  # fake "longer" prefers the longer child
-    assert (
-        r["l2_reference"] == "parent" and len(pc.prompts) == 2 and rc.prompts == []
-    )  # bidirectional, no L1
+    assert r["l2_reference"] == "parent" and len(pc.prompts) == 2 and rc.prompts == []  # bidirectional, no L1
     assert set(r["dimension_outcomes"]) == set(pairwise.RUBRIC_V1)
     assert r["lengths"]["candidate"] > r["lengths"]["parent"]
     ref = r["report"]
@@ -184,11 +177,7 @@ def test_pairwise_evaluator_compares_candidate_with_parent(run):
         run["prepared"]["conditions"]["grading"]["conditions"]["gate"]["pairwise"]
     )
     usage = r["token_usage"]
-    assert (
-        {"usage", "provider", "model"} <= set(usage)
-        and usage["call_count"] == 2
-        and usage["model"] == pc.model
-    )
+    assert {"usage", "provider", "model"} <= set(usage) and usage["call_count"] == 2 and usage["model"] == pc.model
     reverse = compare(b, run, parent=run["child"], candidate=run["root"])
     assert reverse["outcome"] == "parent_win"
 
@@ -204,16 +193,12 @@ def test_pairwise_evaluator_from_runtime_and_cache(run):
     ev = PaperPairwiseEvaluator.from_runtime({}, runtime)
     assert ev.benchmark.grading == run["prepared"]["conditions"]["grading"]
     with pytest.raises(ValueError, match="l1_samples"):
-        PaperPairwiseEvaluator.from_runtime(
-            {}, dict(runtime, benchmark_config=dict(run["config"], l1_samples=3))
-        )
+        PaperPairwiseEvaluator.from_runtime({}, dict(runtime, benchmark_config=dict(run["config"], l1_samples=3)))
     b, _, pc = bench(run)
     first = compare(b, run)
     b2, _, pc2 = bench(run)
     second = compare(b2, run)
-    assert (
-        second["outcome"] == first["outcome"] and pc2.prompts == [] and "token_usage" not in second
-    )
+    assert second["outcome"] == first["outcome"] and pc2.prompts == [] and "token_usage" not in second
 
 
 def test_regrade_hits_cache_without_billing(run):  # PAPER-V09
@@ -223,18 +208,14 @@ def test_regrade_hits_cache_without_billing(run):  # PAPER-V09
     b2, rc2, pc2 = bench(run)  # fresh instance, same run directory -> persistent judge cache
     second = grade(b2, run, "gate:paper", run["child"])
     assert second["scores"] == first["scores"]
-    assert (
-        (len(rc.prompts), len(pc.prompts)) == (n_r, n_p) and rc2.prompts == [] and pc2.prompts == []
-    )
+    assert (len(rc.prompts), len(pc.prompts)) == (n_r, n_p) and rc2.prompts == [] and pc2.prompts == []
     assert "token_usage" not in second
 
 
 def test_invalid_rubric_gives_failure_codes(run):
     b, rc, pc = bench(run, rubric_client=Recording(rubric.FakeRubricJudge("invalid")))
     r = grade(b, run, "gate:paper", run["child"])
-    assert r["scores"] == dict(
-        l1_composite=0.0, l1_general=0.0, l1_experiment=0.0, l1_dispersion_flag=1, l1_valid=0
-    )
+    assert r["scores"] == dict(l1_composite=0.0, l1_general=0.0, l1_experiment=0.0, l1_dispersion_flag=1, l1_valid=0)
     assert pc.prompts == []
     assert r["token_usage"]["call_count"] > 0  # failed attempts are still billed
 
@@ -250,18 +231,12 @@ def test_train_section_feedback(run):
     b, rc, pc = bench(run)
     r = grade(b, run, "train:sections/introduction.tex", run["root"])
     s = r["scores"]
-    assert (
-        s["l1_valid"] == 1
-        and s["l1_experiment"] == 0.0
-        and set(s) == set(PaperJudgeBenchmark.metrics)
-    )
+    assert s["l1_valid"] == 1 and s["l1_experiment"] == 0.0 and set(s) == set(PaperJudgeBenchmark.metrics)
     assert s["l1_composite"] == s["l1_general"] > 0
     assert len(rc.prompts) == 1 and pc.prompts == []  # general family, one sample
     fb = r["public_feedback"]
     assert fb["section"] == "sections/introduction.tex" and fb["judge_status"] == "scored"
-    assert any(
-        "zhang2024prune" in w for w in fb["l0_warnings"]
-    )  # L0 soft warning (planted undefined cite)
+    assert any("zhang2024prune" in w for w in fb["l0_warnings"])  # L0 soft warning (planted undefined cite)
     assert set(fb["general"]) == set(rubric.GENERAL_DIMENSIONS)
     other = grade(b, run, "train:sections/method.tex", run["root"])
     assert not any("zhang2024prune" in w for w in other["public_feedback"]["l0_warnings"])
@@ -292,9 +267,7 @@ def test_grade_rejects_failed_or_mismatched_output(run):
     task = run["tasks"]["gate:paper"]
     snapshot_id = run["root"].snapshot_id
     target = PaperSnapshotTarget(run["dir"])
-    failed = _execution_result(
-        dict(status="failed", output=None, elapsed=0), task, snapshot_id, target
-    )
+    failed = _execution_result(dict(status="failed", output=None, elapsed=0), task, snapshot_id, target)
     with pytest.raises(AdapterError, match="did not complete"):
         b.grade(task, failed, timeout=60)
     out = target.execute(snapshot_id, run["tasks"]["sealed:paper"], timeout=30)
@@ -306,9 +279,7 @@ def test_aggregate(run):
     a = dict(l1_composite=4, l1_general=4, l1_experiment=4, l1_dispersion_flag=0, l1_valid=1)
     z = dict(l1_composite=6, l1_general=6, l1_experiment=6, l1_dispersion_flag=1, l1_valid=0)
     out = aggregate_scores(run["prepared"]["conditions"]["metrics"], [a, z])
-    assert out == dict(
-        l1_composite=5, l1_general=5, l1_experiment=5, l1_dispersion_flag=1, l1_valid=0
-    )
+    assert out == dict(l1_composite=5, l1_general=5, l1_experiment=5, l1_dispersion_flag=1, l1_valid=0)
 
 
 def gate_projection(composite, valid=1, flag=0):
@@ -335,9 +306,7 @@ def test_pairwise_skipped_when_l1_already_rejects(run, cand, parent, reason):
         candidate_gate=cand,
         parent_gate=parent,
     )
-    r = PaperPairwiseEvaluator(b).compare(
-        run["root"].snapshot_id, run["child"].snapshot_id, context=ctx
-    )
+    r = PaperPairwiseEvaluator(b).compare(run["root"].snapshot_id, run["child"].snapshot_id, context=ctx)
     assert r == dict(outcome="skipped", l2_reference="parent", skipped_because=reason)
     candidate_val = dict(cand, split="val", complete=True)
     parent_val = dict(parent, split="val", complete=True)
@@ -359,17 +328,14 @@ def test_pairwise_runs_when_l1_passes_or_skip_disabled(run):
         parent_gate=gate_projection(4.0),
     )
     assert (
-        PaperPairwiseEvaluator(b).compare(
-            run["root"].snapshot_id, run["child"].snapshot_id, context=ctx
-        )["outcome"]
+        PaperPairwiseEvaluator(b).compare(run["root"].snapshot_id, run["child"].snapshot_id, context=ctx)["outcome"]
         == "candidate_win"
     )
     b2, _, pc2 = bench(run)
     rejected = dict(ctx, candidate_gate=gate_projection(3.0))
     off = PaperPairwiseEvaluator(b2, skip_when_l1_rejects=False)
     assert (
-        off.compare(run["root"].snapshot_id, run["child"].snapshot_id, context=rejected)["outcome"]
-        == "candidate_win"
+        off.compare(run["root"].snapshot_id, run["child"].snapshot_id, context=rejected)["outcome"] == "candidate_win"
     )
     # a looser evaluator delta lets a no-gain candidate through to L2
     loose = PaperPairwiseEvaluator(b2, l1_min_delta=0.5)

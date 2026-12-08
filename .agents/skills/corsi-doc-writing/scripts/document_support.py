@@ -1,10 +1,10 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Resolve document and reference paths using read-only Git queries."""
 
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 from collections.abc import Iterator
 from html.parser import HTMLParser
@@ -27,8 +27,14 @@ class ReferenceHTML(HTMLParser):
 
 def git(repo: Path, *args: str, input_bytes: bytes | None = None, allowed: tuple[int, ...] = (0,)) -> bytes:
     """Run a read-only Git query and retain NUL-delimited paths."""
+    executable = shutil.which("git")
+    if executable is None:
+        raise FileNotFoundError("git executable not found")
     result = subprocess.run(
-        ["git", "--no-optional-locks", "-C", str(repo), *args], input=input_bytes, capture_output=True, check=False
+        [str(Path(executable).absolute()), "--no-optional-locks", "-C", str(repo), *args],
+        input=input_bytes,
+        capture_output=True,
+        check=False,
     )
     if result.returncode not in allowed:
         raise ValueError(result.stderr.decode(errors="replace").strip() or "Git query failed")
@@ -96,14 +102,14 @@ def local_path(target: str, parent: Path, *, markdown: bool) -> Path | None:
         path = unquote(url.path)
     else:
         path = target
-    if not path or path.startswith(("/", "~")) or "\\" in path or ":" in path:
+    if not path or path.startswith(("/", "~")):
+        raise ValueError("use a relative repository file path")
+    if "\\" in path or ":" in path:
         raise ValueError("use a relative repository file path")
     return parent / path
 
 
-def validate_references(
-    document: Path, body: str, files: list[str], repo: Path, tracked: set[Path]
-) -> None:
+def validate_references(document: Path, body: str, files: list[str], repo: Path, tracked: set[Path]) -> None:
     """Validate local targets and reject ignored paths, even when they contain force-added files."""
     targets = [(target, True) for target in markdown_targets(body)]
     targets.extend((target, False) for target in files)

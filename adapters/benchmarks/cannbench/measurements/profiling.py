@@ -95,9 +95,7 @@ def validate_request(request, cases):
         valid_label = isinstance(label, str) and 1 <= len(label) <= 64
         if not valid_label or not isinstance(names, list) or not 1 <= len(names) <= 16:
             raise ValueError("Invalid step mapping")
-        if any(not isinstance(n, str) or not 1 <= len(n) <= 200 for n in names) or len(
-            set(names)
-        ) != len(names):
+        if any(not isinstance(n, str) or not 1 <= len(n) <= 200 for n in names) or len(set(names)) != len(names):
             raise ValueError("Expected distinct exact kernel names")
     return dict(case_id=case, metric_group=group, steps=steps)
 
@@ -106,9 +104,7 @@ def build_feedback(execution, log=""):
     output = execution.get("stdout", "") + "\n" + execution.get("stderr", "")
     status = build_status(output)
     if status == "failed":
-        return dict(
-            build_status=status, compiler_diagnostics=compiler_diagnostics(log + "\n" + output)
-        )
+        return dict(build_status=status, compiler_diagnostics=compiler_diagnostics(log + "\n" + output))
     return dict(build_status=status)
 
 
@@ -130,6 +126,7 @@ def measure(benchmark, data, request, *, timeout):
         raise ValueError("Quick probes require the CANNBench run_evaluation.sh scoring entry")
     operator = benchmark.config["operators"][0]
     from adapters.benchmarks.cannbench.benchmark import _selected
+
     record = _selected(benchmark.config)[0]
     workspace = benchmark.directory / "probe-workspaces" / uuid.uuid4().hex
     reports, tools = workspace / "reports", workspace / "tools"
@@ -137,30 +134,41 @@ def measure(benchmark, data, request, *, timeout):
     reports.mkdir()
     unpack(data, workspace / "project")
     from corsi.adapters.shared.project_bundle import tree_digest
+
     source_id = tree_digest(workspace / "project")
     source = Path(__file__).parent
-    (tools / "run_profiled_evaluation.py").write_bytes(
-        (source / "scripts" / "run_profiled_evaluation.py").read_bytes()
-    )
+    (tools / "run_profiled_evaluation.py").write_bytes((source / "scripts" / "run_profiled_evaluation.py").read_bytes())
     (tools / "summary.py").write_bytes((source / "profile_summary.py").read_bytes())
-    (tools / "request.json").write_text(json.dumps(dict(request,
-        operator=operator, case_id=public_case_ids(benchmark.config)[request["case_id"]])))
-    values = dict(cann_bench=config["cwd"], project=str(workspace / "project"),
-        reports=str(reports), task=operator, task_dir=f"tasks/{operator}",
-        operator=record["official_name"], device=config["device"],
-        run_id=benchmark.run_id, nonce=uuid.uuid4().hex)
+    (tools / "request.json").write_text(
+        json.dumps(dict(request, operator=operator, case_id=public_case_ids(benchmark.config)[request["case_id"]]))
+    )
+    values = dict(
+        cann_bench=config["cwd"],
+        project=str(workspace / "project"),
+        reports=str(reports),
+        task=operator,
+        task_dir=f"tasks/{operator}",
+        operator=record["official_name"],
+        device=config["device"],
+        run_id=benchmark.run_id,
+        nonce=uuid.uuid4().hex,
+    )
 
     def remaining():
         budget = timeout - (time.monotonic() - started)
         if budget <= 0:
             raise TimeoutError("Probe time budget exhausted")
         return budget
+
     if config["kind"] == "ssh":
         benchmark.upload_grading_workspace(config, workspace, values, remaining())
         remote_tools = str(PurePosixPath(values["remote_project"]).parent / "probe-tools")
-        uploaded = _ssh_binary(config, "mkdir -p " + shlex.quote(remote_tools)
-            + " && tar -xzf - -C " + shlex.quote(remote_tools),
-            timeout=remaining(), data=pack(tools))
+        uploaded = _ssh_binary(
+            config,
+            "mkdir -p " + shlex.quote(remote_tools) + " && tar -xzf - -C " + shlex.quote(remote_tools),
+            timeout=remaining(),
+            data=pack(tools),
+        )
         if uploaded["timed_out"] or uploaded["code"] != 0:
             raise RuntimeError("Probe tools staging failed")
         tool_path = remote_tools
@@ -177,26 +185,18 @@ def measure(benchmark, data, request, *, timeout):
         if command.count(entry) != 1:
             raise ValueError("Metric probes require one bash scripts/run_evaluation.sh entry")
         wrapper = PurePosixPath(tool_path) / "run_profiled_evaluation.py"
-        command = command.replace(entry, shlex.join(
-            ["python3", "-I", str(wrapper), request["metric_group"]]
-        ), 1)
-    command += (" --case-id " + request["case_id"]
-                + " --warmup 1 --repeat 3 --no-perf-batch-cases --profiler-level Level1")
+        command = command.replace(entry, shlex.join(["python3", "-I", str(wrapper), request["metric_group"]]), 1)
+    command += (
+        " --case-id " + request["case_id"] + " --warmup 1 --repeat 3 --no-perf-batch-cases --profiler-level Level1"
+    )
     log_dir = shlex.quote(str(PurePosixPath(values["reports"]) / "device-logs"))
-    prefix = ("mkdir -p " + log_dir + " && export ASCEND_PROCESS_LOG_PATH=" + log_dir
-              + " && ")
-    script = (
-        prefix + ("cd " + shlex.quote(config["cwd"]) + " && " if config["cwd"] else "") + command
-    )
-    script = (
-        "timeout --kill-after=5s "
-        + str(max(1, int(remaining())))
-        + "s bash -lc "
-        + shlex.quote(script)
-    )
+    prefix = "mkdir -p " + log_dir + " && export ASCEND_PROCESS_LOG_PATH=" + log_dir + " && "
+    script = prefix + ("cd " + shlex.quote(config["cwd"]) + " && " if config["cwd"] else "") + command
+    script = "timeout --kill-after=5s " + str(max(1, int(remaining()))) + "s bash -lc " + shlex.quote(script)
     result = (
         dispatch_remote(benchmark, workspace, config, values, script, timeout=remaining())
-        if config["kind"] == "ssh" else run(bash_command(script), timeout=remaining())
+        if config["kind"] == "ssh"
+        else run(bash_command(script), timeout=remaining())
     )
     # Store private receipts only; never return arbitrary stdout/stderr to Agents.
     (workspace / "execution.json").write_text(json.dumps(result, ensure_ascii=False))
@@ -210,15 +210,11 @@ def measure(benchmark, data, request, *, timeout):
         diagnostic_only=True,
     )
     if result["code"] != 0 or result["timed_out"]:
-        output = redact_text(
-            result.get("stdout", "") + "\n" + result.get("stderr", ""), secrets_from(config)
-        )
+        output = redact_text(result.get("stdout", "") + "\n" + result.get("stderr", ""), secrets_from(config))
         build["failure_log"] = failure_log(output, "timeout" if result["timed_out"] else "runtime")
         build["failure_log"].update(exit_code=result["code"], timed_out=bool(result["timed_out"]))
     if build["build_status"] == "failed":
-        log = compile_log_tail(
-            config, values["project"], timeout=timeout - (time.monotonic() - started)
-        )
+        log = compile_log_tail(config, values["project"], timeout=timeout - (time.monotonic() - started))
         build.update(build_feedback(result, log))
         if log:
             build["compile_log"] = log
@@ -228,23 +224,32 @@ def measure(benchmark, data, request, *, timeout):
     from adapters.benchmarks.cannbench.measurements.profile_summary import (
         device_initialization_failure,
     )
+
     failure = device_initialization_failure(result) if result["code"] != 0 else None
 
     def unavailable(reason):
         value = dict(available=False, reason=reason, **build)
         if failure:
-            value.update(reason="probe_device_initialization_failed", correctness_status="unknown",
-                         runtime_diagnostics=failure)
+            value.update(
+                reason="probe_device_initialization_failed", correctness_status="unknown", runtime_diagnostics=failure
+            )
         return value
 
     tool_dir = PurePosixPath(tool_path)
     summary_path = str(tool_dir / "result.json")
-    summary_command = "python3 -I " + shlex.quote(str(tool_dir / "summary.py")) + " " + " ".join(
-        shlex.quote(v) for v in (values["reports"], str(tool_dir / "request.json"), summary_path))
+    summary_command = (
+        "python3 -I "
+        + shlex.quote(str(tool_dir / "summary.py"))
+        + " "
+        + " ".join(shlex.quote(v) for v in (values["reports"], str(tool_dir / "request.json"), summary_path))
+    )
     # The summary is stdlib-only, independent of SDK/venv and candidate PYTHONPATH.
     try:
-        parsed = (_ssh(config, summary_command, timeout=remaining()) if config["kind"] == "ssh"
-                  else run(bash_command(summary_command), timeout=remaining()))
+        parsed = (
+            _ssh(config, summary_command, timeout=remaining())
+            if config["kind"] == "ssh"
+            else run(bash_command(summary_command), timeout=remaining())
+        )
     except (AdapterError, TimeoutError):
         return unavailable("probe_summary_unavailable")
     if parsed["timed_out"] or parsed["code"] != 0:
@@ -259,9 +264,7 @@ def measure(benchmark, data, request, *, timeout):
         value = json.loads(fetched["stdout"])
     else:
         value = json.loads(Path(summary_path).read_text())
-    value = public_measurement(
-        value, request, public_case_ids(benchmark.config)[request["case_id"]]
-    )
+    value = public_measurement(value, request, public_case_ids(benchmark.config)[request["case_id"]])
     if failure and not value["available"]:
         value.setdefault("runtime_diagnostics", failure)
         value["correctness_status"] = "unknown"
@@ -276,20 +279,19 @@ def measure(benchmark, data, request, *, timeout):
     if receipt_log:
         previous = build.get("failure_log", {})
         value["failure_log"] = failure_log(
-            redact_text(
-                previous.get("text", "") + "\n" + receipt_log["text"], secrets_from(config)
-            ),
+            redact_text(previous.get("text", "") + "\n" + receipt_log["text"], secrets_from(config)),
             receipt_log["stage"],
             accuracy=value.get("case_accuracy"),
         )
-        value["failure_log"]["truncated"] |= previous.get("truncated", False) or receipt_log.get(
-            "truncated", False
-        )
+        value["failure_log"]["truncated"] |= previous.get("truncated", False) or receipt_log.get("truncated", False)
         if "exit_code" in previous:
-            value["failure_log"].update(
-                exit_code=previous["exit_code"], timed_out=previous["timed_out"]
-            )
-    value.update(project_sha256=digest(data), elapsed_seconds=round(time.monotonic() - started, 3),
-                 source_sha256=source_id, diagnostic_only=True, warmup=1, repeat=3)
+            value["failure_log"].update(exit_code=previous["exit_code"], timed_out=previous["timed_out"])
+    value.update(
+        project_sha256=digest(data),
+        elapsed_seconds=round(time.monotonic() - started, 3),
+        source_sha256=source_id,
+        diagnostic_only=True,
+        warmup=1,
+        repeat=3,
+    )
     return value
-

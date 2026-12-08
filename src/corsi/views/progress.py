@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Allowlisted failure diagnostics for experiment summaries."""
 
@@ -13,9 +12,7 @@ def http_failure(value):
     if not match:
         return None
     code = match.group(1)
-    label = (
-        "模型服务拒绝请求，请核对模型名及调用权限" if code in ("401", "403") else "模型服务请求失败"
-    )
+    label = "模型服务拒绝请求，请核对模型名及调用权限" if code in ("401", "403") else "模型服务请求失败"
     return f"{label}（HTTP {code}）"
 
 
@@ -69,4 +66,3 @@ def failure_reason(root, *, evaluation_ids=None, task_ids=None):
     except (OSError, ValueError):
         pass
     return None
-

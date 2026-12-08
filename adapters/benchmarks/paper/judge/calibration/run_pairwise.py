@@ -98,16 +98,9 @@ def main(argv=None):
         os.path.join(args.out, "reports.jsonl"),
         os.path.join(args.out, "meter.jsonl"),
     )
-    done = {
-        r["task_id"]
-        for r in read_jsonl(rep_path)
-        if r["conditions_id"] == cid and r["outcome"] != "invalid"
-    }
+    done = {r["task_id"] for r in read_jsonl(rep_path) if r["conditions_id"] == cid and r["outcome"] != "invalid"}
     todo = [p for p in pairs if p["pair_id"] not in done]
-    progress.info(
-        f"run_id={run_id} judge={client.model} pairs={len(pairs)} "
-        f"already_done={len(pairs) - len(todo)}"
-    )
+    progress.info(f"run_id={run_id} judge={client.model} pairs={len(pairs)} already_done={len(pairs) - len(todo)}")
 
     cache = JudgeCache(os.path.join(args.out, "cache"))
     lock = threading.Lock()
@@ -138,9 +131,7 @@ def main(argv=None):
         )
         with lock:
             append_jsonl(rep_path, [report])
-            append_jsonl(
-                meter_path, [meter_row(report, c, ts=time.time()) for c in report["calls"]]
-            )
+            append_jsonl(meter_path, [meter_row(report, c, ts=time.time()) for c in report["calls"]])
         return report
 
     t0 = time.monotonic()
@@ -148,9 +139,7 @@ def main(argv=None):
         for n, fut in enumerate(as_completed([ex.submit(one, p) for p in todo]), 1):
             r = fut.result()
             if n % 10 == 0 or n == len(todo):
-                progress.info(
-                    "  %d/%d last=%s outcome=%s", n, len(todo), r["task_id"], r["outcome"]
-                )
+                progress.info("  %d/%d last=%s outcome=%s", n, len(todo), r["task_id"], r["outcome"])
 
     summary = build_summary(rep_path, meter_path, pairs, cid, client)
     summary["this_invocation_wall_s"] = round(time.monotonic() - t0, 2)
@@ -165,11 +154,7 @@ def main(argv=None):
 
 def build_summary(rep_path, meter_path, pairs, cid, client):
     by_id = {p["pair_id"]: p for p in pairs}
-    latest = {
-        r["task_id"]: r
-        for r in read_jsonl(rep_path)
-        if r["conditions_id"] == cid and r["task_id"] in by_id
-    }
+    latest = {r["task_id"]: r for r in read_jsonl(rep_path) if r["conditions_id"] == cid and r["task_id"] in by_id}
     reports = list(latest.values())
     s = summarize(reports, expected=[by_id[r["task_id"]].get("expected_outcome") for r in reports])
 
@@ -210,15 +195,12 @@ def build_summary(rep_path, meter_path, pairs, cid, client):
         "by_category": cats,
         "slot_preference": {
             "ok_calls": ok_calls,
-            "raw_winner_rate": {
-                k: round(v / ok_calls, 4) if ok_calls else 0.0 for k, v in raw.items()
-            },
+            "raw_winner_rate": {k: round(v / ok_calls, 4) if ok_calls else 0.0 for k, v in raw.items()},
             "same_slot_both_calls_rate": round(same_slot / len(reports), 4) if reports else 0.0,
         },
         "dimension_position_conflict_rate": {
             d: round(
-                sum(r["dimension_outcomes"][d] == "position_conflict" for r in reports)
-                / len(reports),
+                sum(r["dimension_outcomes"][d] == "position_conflict" for r in reports) / len(reports),
                 4,
             )
             if reports

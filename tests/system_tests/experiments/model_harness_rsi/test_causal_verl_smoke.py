@@ -34,4 +34,3 @@ def test_run_smoke_mock_end_to_end(tmp_path: Path, monkeypatch):
         assert row["answer"] == "<answer>mock:qwen3.5-4b-verl-smoke-step1</answer>"
     report_path = tmp_path / "smoke" / "verl_e2e_smoke_summary.json"
     assert json.loads(report_path.read_text(encoding="utf-8")) == summary
-

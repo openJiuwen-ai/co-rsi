@@ -63,16 +63,17 @@ def test_harness_jev_benchmark_parses_official_harness_and_data_records(tmp_path
     tasks_by_id = {t["task_id"]: t for t in prepared["tasks"]}
     assert set(tasks_by_id) == {"d-1", "d-2", "hjb-1", "djb-1"}
     assert tasks_by_id["hjb-1"]["split"] == "test"
-    assert tasks_by_id["hjb-1"]["public_input"]["state"] == {
-        "messages": [{"role": "user", "content": "check"}]
-    }
+    assert tasks_by_id["hjb-1"]["public_input"]["state"] == {"messages": [{"role": "user", "content": "check"}]}
     assert tasks_by_id["djb-1"]["public_input"]["category"] == "D1"
     assert {task_id: task["split"] for task_id, task in tasks_by_id.items()} == {
-        "d-1": "train", "d-2": "val", "hjb-1": "test", "djb-1": "test",
+        "d-1": "train",
+        "d-2": "val",
+        "hjb-1": "test",
+        "djb-1": "test",
     }
     assert prepared["public_artifacts"] == []
     context = ScoringContext(prepared, {}, directory=run, run_id="run-id", root_id="root")
-    private_ref, = prepared["private_artifacts"]
+    (private_ref,) = prepared["private_artifacts"]
     assert private_ref["path"] == "preparation/private/jevbench/private_answers.json"
     answers = json.loads(context.read_artifact(private_ref))
     scorer = HarnessAndDataJevBenchmark.create(prepared, context)
@@ -96,4 +97,3 @@ def test_harness_jev_benchmark_parses_official_harness_and_data_records(tmp_path
     assert renormed[0]["split"] == "val"
     assert renormed[0]["candidates"] == ["no", "yes"]
     assert renormed[0]["target_probs"] == [0.0, 1.0]
-

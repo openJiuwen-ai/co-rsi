@@ -45,8 +45,7 @@ def build(raw, *, counts, seed, prompt_protocol=None):
         raise ValueError("Unknown AIME prompt protocol")
     use_all = full_pool(counts)
     if not use_all and (
-        set(counts) != {"train", "val", "test"}
-        or any(type(n) is not int or n < 1 for n in counts.values())
+        set(counts) != {"train", "val", "test"} or any(type(n) is not int or n < 1 for n in counts.values())
     ):
         raise ValueError("AIME needs positive Train/Validation/Test counts")
     if type(seed) is not int:
@@ -93,9 +92,7 @@ def build(raw, *, counts, seed, prompt_protocol=None):
                     grading="aime",
                 )
             )
-        pools[year] = sorted(
-            pool, key=lambda row: (digest(f"{seed}:{row['task_id']}".encode()), row["task_id"])
-        )
+        pools[year] = sorted(pool, key=lambda row: (digest(f"{seed}:{row['task_id']}".encode()), row["task_id"]))
     if use_all:
         if not pools[2025] or len(pools[2026]) < 2:
             raise ValueError("AIME full pool needs Train and separate Validation and Test examples")
@@ -104,13 +101,8 @@ def build(raw, *, counts, seed, prompt_protocol=None):
     n, m = counts["train"], counts["val"]
     if n > len(pools[2025]) or m + counts["test"] > len(pools[2026]):
         raise ValueError("Not enough AIME examples for requested counts")
-    selected = dict(
-        train=pools[2025][:n], val=pools[2026][:m], test=pools[2026][m:m + counts["test"]]
-    )
-    files = {
-        split + ".jsonl": b"\n".join(encode(row) for row in rows) + b"\n"
-        for split, rows in selected.items()
-    }
+    selected = dict(train=pools[2025][:n], val=pools[2026][:m], test=pools[2026][m:m + counts["test"]])
+    files = {split + ".jsonl": b"\n".join(encode(row) for row in rows) + b"\n" for split, rows in selected.items()}
     manifest = dict(
         schema_version=1,
         dataset="aime",

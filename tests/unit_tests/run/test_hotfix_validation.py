@@ -10,14 +10,17 @@ from corsi.run.hotfix import _validate
 
 
 @pytest.mark.usefixtures("configuration_checks")
-@pytest.mark.parametrize("patch,reason", [
-    ({"loop": {"candidate_train": True}}, "resource limits"),
-    ({"loop": {"budget": {"currency": "USD"}}}, "pricing"),
-    ({"orchestrator": {"use": "opro"}}, "Unknown field"),
-    ({"orchestrator": {"operators": {"new_role": {}}}}, "add or remove"),
-    ({"workers": {"select": {"client": {"config": {"model": "new"}}}}}, "no Worker"),
-    ({"loop": {"max_attempts": 1}}, "does not change"),
-])
+@pytest.mark.parametrize(
+    "patch,reason",
+    [
+        ({"loop": {"candidate_train": True}}, "resource limits"),
+        ({"loop": {"budget": {"currency": "USD"}}}, "pricing"),
+        ({"orchestrator": {"use": "opro"}}, "Unknown field"),
+        ({"orchestrator": {"operators": {"new_role": {}}}}, "add or remove"),
+        ({"workers": {"select": {"client": {"config": {"model": "new"}}}}}, "no Worker"),
+        ({"loop": {"max_attempts": 1}}, "does not change"),
+    ],
+)
 def test_invalid_patch_is_rejected(recipe_config, tmp_path, patch, reason):
     config = normalize_recipe(recipe_config, base_dir=tmp_path).config
     with pytest.raises(ValueError, match=reason):
@@ -30,6 +33,4 @@ def test_fixed_stage_cannot_be_silently_replaced(recipe_config, tmp_path):
     # AHE owns Gate; reject it before re-normalization can restore the fixed binding.
     config["orchestrator"]["use"] = "ahe"
     with pytest.raises(ValueError, match="fixed"):
-        _validate(config, {}, {"orchestrator": {"operators": {
-            "gate": {"use": "simple_hillclimb_gate"}}}}, tmp_path)
-
+        _validate(config, {}, {"orchestrator": {"operators": {"gate": {"use": "simple_hillclimb_gate"}}}}, tmp_path)

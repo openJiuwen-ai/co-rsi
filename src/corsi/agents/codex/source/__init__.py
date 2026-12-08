@@ -18,8 +18,7 @@ def normalize_options(config, *, base_dir=None):
     directory = config.pop("source_environment", None)
     expected = config.pop("source_build_identity", None)
     if not isinstance(directory, str) or not directory:
-        raise ValueError("codex-source requires an explicit source"
-        "_environment from corsi agent setup")
+        raise ValueError("codex-source requires an explicit source_environment from corsi agent setup")
     directory = Path(directory)
     if not directory.is_absolute():
         directory = Path(base_dir or Path.cwd()) / directory
@@ -76,8 +75,7 @@ def validate_candidate(files, config):
     project = project_files(files, "codex")
     source_prefix = snapshot_source_root(files, "codex") + "/"
     if project:
-        peripherals = {name: state for name, state in files.items()
-            if not name.startswith(source_prefix)}
+        peripherals = {name: state for name, state in files.items() if not name.startswith(source_prefix)}
     else:
         sources = {name: state for name, state in files.items() if is_session_source(name)}
         if CORE_FILE not in sources:

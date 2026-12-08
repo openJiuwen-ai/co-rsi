@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Immutable operator inputs and abstract interface contracts."""
 
@@ -49,9 +48,7 @@ def test_visible_files_are_read_only_and_do_not_alias_producer_mapping():
         view.snapshot_id = "another"
 
 
-@pytest.mark.parametrize(
-    "path", ["", "/root", "../root", "a/../b", "a//b", "a/", "a\\b", "C:x", "a\0"]
-)
+@pytest.mark.parametrize("path", ["", "/root", "../root", "a/../b", "a//b", "a/", "a\\b", "C:x", "a\0"])
 def test_scope_view_rejects_noncanonical_paths(path):
     with pytest.raises(ValueError):
         ScopeView("parent", {path: b"content"})
@@ -62,9 +59,7 @@ def test_scope_view_requires_immutable_byte_contents():
         ScopeView("parent", {"operator.py": bytearray(b"content")})
 
 
-@pytest.mark.parametrize(
-    "context", [OperatorContext, DiagnoseContext, OptimizeContext, FilterContext]
-)
+@pytest.mark.parametrize("context", [OperatorContext, DiagnoseContext, OptimizeContext, FilterContext])
 def test_context_configuration_does_not_alias_caller_state(context):
     config = {"budget": 2}
     ctx = context(call_id="call", config=config)

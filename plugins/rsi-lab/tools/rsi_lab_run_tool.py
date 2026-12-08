@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Tool: create an experiment preset and launch the prepare → init → run pipeline."""
 
@@ -14,8 +13,7 @@ from openjiuwen.core.foundation.tool import Tool, ToolCard
 
 _CORE_PATH = Path(__file__).with_name("rsi_lab_core.py")
 CORE_MODULE_NAME = (
-    "rsi_lab_core_"
-    + hashlib.sha256(str(_CORE_PATH.resolve()).encode() + _CORE_PATH.read_bytes()).hexdigest()[:16]
+    "rsi_lab_core_" + hashlib.sha256(str(_CORE_PATH.resolve()).encode() + _CORE_PATH.read_bytes()).hexdigest()[:16]
 )
 
 
@@ -43,7 +41,8 @@ class RsiLabRunTool(Tool):
                 description=(
                     "在 CO-RSI 平台上新建实验并运行：action=create_experiment 按模板 + 组件覆盖 + "
                     "Train/Validation/Test 数量在工作目录生成 YAML；action=start 用 docker "
-                    "使用 corsi prepare 准备输入，再用 corsi run --resume 启动（run 会调用真实模型并产生费用，默认 dry_run 展示命令，"
+                    "使用 corsi prepare 准备输入，再用 corsi run --resume 启动（run 会调用真实模型并产生费用，"
+                    "默认 dry_run 展示命令，"
                     "确认后必须传 confirm=true）；action=adopt 接管已经运行的容器，需 name、container、run_dir；"
                     "action=stop 终止已登记的运行。需配合 rsi-lab skill 使用。"
                 ),
@@ -57,7 +56,9 @@ class RsiLabRunTool(Tool):
                         "action": {
                             "type": "string",
                             "enum": ["create_experiment", "start", "adopt", "stop"],
-                            "description": "create_experiment 生成配置；start 启动流水线；adopt 接管容器；stop 终止运行",
+                            "description": (
+                                "create_experiment 生成配置；start 启动流水线；adopt 接管容器；stop 终止运行"
+                            ),
                         },
                         "container": {"type": "string", "description": "adopt：已有容器名或 ID"},
                         "run_dir": {
@@ -145,9 +146,7 @@ class RsiLabRunTool(Tool):
                     payload["experiment"] = payload.get("name")
                 return core.start_run(root, payload)
             if action == "stop":
-                return core.stop_run(
-                    root, str(payload.get("run_name") or payload.get("name") or "")
-                )
+                return core.stop_run(root, str(payload.get("run_name") or payload.get("name") or ""))
             if action == "adopt":
                 return core.adopt_run(root, payload)
             return core.failure("ACTION_INVALID", f"不支持的 action：{action or '(空)'}")

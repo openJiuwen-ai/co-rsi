@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """The official and legacy Paper references resolve to the same built-in operators."""
 
@@ -17,9 +16,7 @@ def test_official_paper_recipe_resolves_generic_operators():
     resolved = normalize_recipe(recipe, base_dir=SCENARIO, components=False)
     operators = resolved.config["orchestrator"]["operators"]
     assert builtin_registry().list(scope="specialized") == ()
-    assert {
-        stage: operators[stage]["name"] for stage in ("diagnose", "optimize", "filter", "gate")
-    } == {
+    assert {stage: operators[stage]["name"] for stage in ("diagnose", "optimize", "filter", "gate")} == {
         "diagnose": "ArtifactDiagnoser",
         "optimize": "ArtifactPatch",
         "filter": "TaskFunctionFilter",

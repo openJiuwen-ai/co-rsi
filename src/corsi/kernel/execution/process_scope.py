@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Owned POSIX process ranges, native observation and durable closure evidence."""
 
@@ -20,8 +19,18 @@ from corsi.substrate.evaluation.evaluator import ExecutionUncertain
 class _BSDInfo(ctypes.Structure):
     # Darwin sys/proc_info.h: PROC_PIDTBSDINFO, including start-time identity.
     _uint32_fields = (
-        "flags", "status", "xstatus", "pid", "ppid", "uid", "gid",
-        "ruid", "rgid", "svuid", "svgid", "reserved",
+        "flags",
+        "status",
+        "xstatus",
+        "pid",
+        "ppid",
+        "uid",
+        "gid",
+        "ruid",
+        "rgid",
+        "svuid",
+        "svgid",
+        "reserved",
     )
     _fields_ = [(name, ctypes.c_uint32) for name in _uint32_fields]
     _fields_ += [("comm", ctypes.c_char * 16), ("name", ctypes.c_char * 32)]
@@ -242,11 +251,7 @@ def records(root):
     for path in Path(root).iterdir():
         if path.name.isdigit():
             row = json.loads(path.read_bytes())
-            if (
-                row.get("pid") != int(path.name)
-                or row.get("pgid") != int(path.name)
-                or not row.get("start")
-            ):
+            if row.get("pid") != int(path.name) or row.get("pgid") != int(path.name) or not row.get("start"):
                 raise ExecutionUncertain("Process registration identity is incomplete")
             result.append(row)
     return result

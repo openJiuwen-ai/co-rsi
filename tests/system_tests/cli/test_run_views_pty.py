@@ -17,11 +17,10 @@ import yaml
 from filelock import FileLock
 
 from corsi.contracts.benchmark import AdapterError
-from tests.support.rsi_lab import PLUGIN, load
 from tests.support.paths import PROJECT
 from tests.support.recipe import make_config
 from tests.support.recipe_components import Benchmark
-
+from tests.support.rsi_lab import PLUGIN, load
 
 GRADING_PAUSE = "CORSI_TEST_PTY_GRADING_PAUSE"
 
@@ -86,9 +85,7 @@ def test_live_run_views_resume_counts(tmp_path, monkeypatch, repetitions):
     monkeypatch.setattr(core, "_docker_bin", lambda: None)
 
     def archive():
-        return {
-            path.relative_to(run): path.read_bytes() for path in run.rglob("*") if path.is_file()
-        }
+        return {path.relative_to(run): path.read_bytes() for path in run.rglob("*") if path.is_file()}
 
     def detail(*, evidence=None):
         result = api.dispatch("GET", "/api/run", dict(root=str(root), name="slow"))
@@ -153,15 +150,29 @@ def test_live_run_views_resume_counts(tmp_path, monkeypatch, repetitions):
     assert archive() == before
 
 
-
 def test_cli_links_parent_and_candidate_evaluations_to_gate(tmp_path):
     recipe = tmp_path / "recipe.yaml"
     recipe.write_text(yaml.safe_dump(make_config(tmp_path)))
     run = tmp_path / "run"
     result = subprocess.run(
-        [sys.executable, "-m", "corsi", "run", "--recipe", str(recipe), "--output", str(run),
-         "--audit-final", "--format", "json"],
-        cwd=PROJECT, capture_output=True, text=True, check=True, timeout=60,
+        [
+            sys.executable,
+            "-m",
+            "corsi",
+            "run",
+            "--recipe",
+            str(recipe),
+            "--output",
+            str(run),
+            "--audit-final",
+            "--format",
+            "json",
+        ],
+        cwd=PROJECT,
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
     )
     (tmp_path / "pipeline.stderr").write_text(result.stderr)
     assert "\x1b" not in result.stderr
@@ -172,8 +183,10 @@ def test_cli_links_parent_and_candidate_evaluations_to_gate(tmp_path):
     lines = result.stderr.splitlines()
     assert any("[版本选择] 完成" in line and f"父本 {parent}" in line for line in lines)
     for title, version in (("父本验证", parent), ("候选验证", candidate)):
-        assert any(f"[{title}]" in line and f"轮次 attempt-0 · 版本 {version} · 划分 val"
-                   in line and "成绩 score=1" in line for line in lines)
+        assert any(
+            f"[{title}]" in line and f"轮次 attempt-0 · 版本 {version} · 划分 val" in line and "成绩 score=1" in line
+            for line in lines
+        )
     gate = next(line for line in lines if "[准入] 通过" in line)
     assert f"父本 {parent} · 候选 {candidate}" in gate
     assert "父本成绩 score=1 · 候选成绩 score=1" in gate
@@ -188,8 +201,7 @@ class ProgressBenchmark(Benchmark):
         template = next(task for task in result["tasks"] if task["split"] == "val")
         result["tasks"] = [task for task in result["tasks"] if task["split"] != "val"]
         result["tasks"].extend(
-            dict(template, task_id=f"val-{index}", content_id=f"content-val-{index}")
-            for index in range(3)
+            dict(template, task_id=f"val-{index}", content_id=f"content-val-{index}") for index in range(3)
         )
         return result
 
@@ -204,8 +216,7 @@ class ProgressBenchmark(Benchmark):
 
 class MixedProgressBenchmark(ProgressBenchmark):
     def grade(self, task, output, *, timeout):
-        scores = super().grade(task, output, timeout=timeout)
+        super().grade(task, output, timeout=timeout)
         if task.task_id == "val-1" and task.repetition == 2:
             raise AdapterError("fixture grading failure")
-        return dict(scores={"score": 0 if task.task_id == "val-0" else output["payload"]},
-                    artifacts=[])
+        return dict(scores={"score": 0 if task.task_id == "val-0" else output["payload"]}, artifacts=[])

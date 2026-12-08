@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Reusable, tool-free experience summaries from platform-projected evidence."""
 
@@ -43,11 +42,7 @@ class ModelExperience(FactsOnlyExperience):
                 ]
             )
         )
-        content = (
-            response.get("content")
-            if isinstance(response, dict)
-            else getattr(response, "content", None)
-        )
+        content = response.get("content") if isinstance(response, dict) else getattr(response, "content", None)
         if ctx.record:
             ctx.record("experience-response", dict(content=content))
         if not isinstance(content, str) or not content.strip() or len(content) > 1000:

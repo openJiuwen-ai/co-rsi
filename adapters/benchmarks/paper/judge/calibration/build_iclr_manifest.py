@@ -63,9 +63,7 @@ def write_jsonl(path, rows):
 
 def main(argv=None):
     ap = argparse.ArgumentParser()
-    ap.add_argument(
-        "--bench", required=True, help="review_iclr_bench dir (ratings_subset.tsv + iclr_parsed/)"
-    )
+    ap.add_argument("--bench", required=True, help="review_iclr_bench dir (ratings_subset.tsv + iclr_parsed/)")
     ap.add_argument("--out", required=True)
     ap.add_argument("--dev-per-class", type=int, default=50)
     args = ap.parse_args(argv)
@@ -128,20 +126,15 @@ def main(argv=None):
         return {"n": len(sel), "accept": sum(p["accept"] for p in sel)}
 
     readme = {
-        "source": "SakanaAI/AI-Scientist review_iclr_bench "
-        "(ratings_subset.tsv + iclr_parsed/*.txt)",
+        "source": "SakanaAI/AI-Scientist review_iclr_bench (ratings_subset.tsv + iclr_parsed/*.txt)",
         "venue": "ICLR 2022 (OpenReview)",
         "seed": SEED,
         "total": len(papers),
-        "decisions": {
-            d: sum(p["decision"] == d for p in papers)
-            for d in sorted({p["decision"] for p in papers})
-        },
+        "decisions": {d: sum(p["decision"] == d for p in papers) for d in sorted({p["decision"] for p in papers})},
         "splits": {"dev": count("dev"), "test": count("test")},
         "probes": {"identity": len(dev), "cross": min(len(dev_acc), len(dev_rej))},
         "limitations": [
-            "Labels are absolute accept/reject on different "
-            "papers, not parent/candidate versions of one paper.",
+            "Labels are absolute accept/reject on different papers, not parent/candidate versions of one paper.",
             "Usable for L1 single-version rubric calibration (AUC / balanced accuracy vs decision, "
             "correlation with mean rating).",
             "For L2 pairwise only as probes: identity pairs "
@@ -151,8 +144,7 @@ def main(argv=None):
             "degradation / equivalent rewrite / factual corruption) "
             "still need to be built.",
             "Text is AI Scientist's PDF-to-text parse; figures and tables are lost.",
-            "Papers and reviews are public and may be in "
-            "judge-model pretraining data (contamination risk).",
+            "Papers and reviews are public and may be in judge-model pretraining data (contamination risk).",
         ],
     }
     write_json(os.path.join(args.out, "README.json"), readme)

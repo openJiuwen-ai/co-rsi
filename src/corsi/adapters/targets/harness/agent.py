@@ -67,9 +67,7 @@ class AgentTarget:
 
     @classmethod
     def from_runtime(cls, config, runtime):
-        return cls(
-            runtime["directory"], runtime["run_id"], cls.normalize_config(config, base_dir=None)
-        )
+        return cls(runtime["directory"], runtime["run_id"], cls.normalize_config(config, base_dir=None))
 
     def __init__(self, directory, run_id, config):
         self.directory, self.run_id = Path(directory), run_id
@@ -96,9 +94,7 @@ class AgentTarget:
                         requested * (2 if prior.get("failure_kind") == "output_limit" else 1),
                     ),
                 )
-        store = SnapshotStore(
-            self.directory, FileRules(lambda _: True, "agent-snapshot"), create=False
-        )
+        store = SnapshotStore(self.directory, FileRules(lambda _: True, "agent-snapshot"), create=False)
         snapshot = store.load(snapshot_id)
         archive = _TaskArtifacts(self.directory, self.run_id)
         adapter = self._adapter(llm, timeout)
@@ -112,11 +108,7 @@ class AgentTarget:
         from corsi.agents.registry import harness
 
         options.update(
-            {
-                key: self.config[key]
-                for key in harness(self.config["backend"]).task_options
-                if key in self.config
-            }
+            {key: self.config[key] for key in harness(self.config["backend"]).task_options if key in self.config}
         )
         if self.config["backend"] == "liteagent" and not self.config.get("container_image"):
             from adapters.targets.harness.liteagent import web_options
@@ -139,9 +131,7 @@ class AgentTarget:
     def _recovered_gateway_timeout(self, answer, trace, usage):
         if self.config["backend"] != "liteagent" or not answer.strip():
             return False
-        audit = next(
-            (row for row in trace if row.get("type") == "trusted_model_gateway"), None
-        )
+        audit = next((row for row in trace if row.get("type") == "trusted_model_gateway"), None)
         if audit is None or audit["violations"]:
             return False
         records = audit["records"]
@@ -162,7 +152,8 @@ class AgentTarget:
 
     def _task_context(self, task, snapshot_id):
         return dict(
-            run_id=self.run_id, task_id=task.task_id,
+            run_id=self.run_id,
+            task_id=task.task_id,
             execution_id=os.environ.get("CORSI_EXECUTION_ID"),
             deadline=float(os.environ.get("CORSI_EXECUTION_DEADLINE", "inf")),
         )
@@ -210,12 +201,8 @@ class AgentTarget:
             if cancelled is None and not error and not complete:
                 if self._recovered_gateway_timeout(answer, trace, usage):
                     evidence["recovered_gateway_timeout"] = True
-            artifact = archive.write_json_artifact(
-                f"agent-outputs/{uuid.uuid4().hex}.json", evidence
-            )
-        missing_required_usage = (
-            self.requires_usage and not complete and not self.allows_incomplete_usage(evidence)
-        )
+            artifact = archive.write_json_artifact(f"agent-outputs/{uuid.uuid4().hex}.json", evidence)
+        missing_required_usage = self.requires_usage and not complete and not self.allows_incomplete_usage(evidence)
         facts = dict(
             status="completed" if not error and not missing_required_usage else "failed",
             output=evidence,
@@ -244,8 +231,7 @@ class AgentTarget:
                 kind == "transient"
                 or (
                     kind == "output_limit"
-                    and llm["max_tokens"]
-                    < (self.config["max_retry_tokens"] or self.config["max_tokens"])
+                    and llm["max_tokens"] < (self.config["max_retry_tokens"] or self.config["max_tokens"])
                 )
             )
             raise AdapterError(

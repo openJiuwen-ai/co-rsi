@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Bind verified candidate Swarm source to the fixed Task dependency environment."""
 
@@ -26,8 +25,9 @@ class SourceTaskAdapter(JiuwenSwarmAdapter):
 
     async def verify_runtime_sources(self, source, deadline):
         self.verify_artifact_tree()
-        await verify_source(self.fixed_core, CORE_PIN, ["pyproject.toml", "openjiuwen"],
-                            timeout=max(0.001, deadline - perf_counter()))
+        await verify_source(
+            self.fixed_core, CORE_PIN, ["pyproject.toml", "openjiuwen"], timeout=max(0.001, deadline - perf_counter())
+        )
 
 
 def source_runtime(descriptor, private, metadata):
@@ -36,6 +36,6 @@ def source_runtime(descriptor, private, metadata):
     files = tree_identity(source)
     if "jiuwenswarm/channels/process_cli/machine_entry.py" not in files:
         raise ValueError("JiuwenSwarm source artifact has no Process CLI entry")
-    return SourceTaskAdapter, dict(source_dir=source,
-                                  core_source_dir=Path(metadata["source_dir"]).parent / "agent-core",
-                                  artifact_tree=files)
+    return SourceTaskAdapter, dict(
+        source_dir=source, core_source_dir=Path(metadata["source_dir"]).parent / "agent-core", artifact_tree=files
+    )

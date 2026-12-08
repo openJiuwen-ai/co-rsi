@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Readonly log isolation, append behavior and non-fatal diagnostics."""
 
@@ -55,7 +54,8 @@ def test_nested_and_interleaved_runs_preserve_host_handlers(tmp_path):
         assert all(line["run_id"] == "a" for line in lines(a))
         assert [line["event"] for line in lines(b)] == ["run_entered", "other", "run_left"]
         runtime_loggers = [
-            logger for name, logger in logging.Logger.manager.loggerDict.items()
+            logger
+            for name, logger in logging.Logger.manager.loggerDict.items()
             if name.startswith("corsi.runtime.") and isinstance(logger, logging.Logger)
         ]
         for logger in runtime_loggers:
@@ -150,9 +150,7 @@ def test_known_credentials_and_url_redaction(monkeypatch):
     secrets = secrets_from({"nested": {"api_key": "test-key-value"}})
     text = json.dumps({"message": 'quoted-"-value test-key-value https://user:pass@host/x'})
     cleaned = redact_text(text, secrets)
-    assert (
-        "test-key-value" not in cleaned and "quoted-" not in cleaned and "user:pass" not in cleaned
-    )
+    assert "test-key-value" not in cleaned and "quoted-" not in cleaned and "user:pass" not in cleaned
     assert json.loads(cleaned)["message"].endswith("https://[REDACTED]@host/x")
 
 
@@ -175,7 +173,7 @@ def test_multiline_secret_across_arbitrary_chunks(chunk_size):
     secret = "first-private-line\nsecond-private-line"
     text = "prefix " + secret + " suffix\n"
     stream = SecretStream((secret,))
-    output = "".join(stream.feed(text[i: i + chunk_size]) for i in range(0, len(text), chunk_size))
+    output = "".join(stream.feed(text[i : i + chunk_size]) for i in range(0, len(text), chunk_size))
     output += stream.feed("", final=True)
     assert output == "prefix [REDACTED] suffix\n"
 

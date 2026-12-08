@@ -8,7 +8,8 @@ from tests.support.codex_provider import provider, wire_events
 
 
 @pytest.mark.parametrize(
-    "usage,endpoint", [({}, "/tenant/claude/"), ({"output_tokens": 7}, "/tenant/claude/v1/")],
+    "usage,endpoint",
+    [({}, "/tenant/claude/"), ({"output_tokens": 7}, "/tenant/claude/v1/")],
 )
 def test_messages_requires_final_output_usage(tmp_path, usage, endpoint):
     def answer(http):
@@ -36,7 +37,7 @@ def test_messages_requires_final_output_usage(tmp_path, usage, endpoint):
         status, _ = gateway.invoke(dict(model="fixture", stream=True, messages=[]))
 
     assert status == 200 and [path for path, _ in requests] == ["/tenant/claude/v1/messages"]
-    record, = gateway.audit["records"]
+    (record,) = gateway.audit["records"]
     assert record["finish_reason"] == "end_turn"
     if usage:
         assert record["usage"]["completion_tokens"] == usage["output_tokens"]
@@ -50,13 +51,22 @@ def test_claude_wire_uses_broker_model_policy_and_drops_cli_metadata():
 
     llm = dict(model_name="fixture", max_tokens=64, reasoning_effort="high")
     request = dict(
-        model="fixture", stream=True, messages=[], max_tokens=1024,
-        thinking={"type": "disabled"}, output_config={"effort": "low"},
-        metadata={"user_id": "local-cli-session"}, context_management={"edits": []},
+        model="fixture",
+        stream=True,
+        messages=[],
+        max_tokens=1024,
+        thinking={"type": "disabled"},
+        output_config={"effort": "low"},
+        metadata={"user_id": "local-cli-session"},
+        context_management={"edits": []},
     )
     assert _request_body(request, llm, claude=True) == dict(
-        model="fixture", stream=True, messages=[], max_tokens=64,
-        thinking={"type": "adaptive"}, output_config={"effort": "high"},
+        model="fixture",
+        stream=True,
+        messages=[],
+        max_tokens=64,
+        thinking={"type": "adaptive"},
+        output_config={"effort": "high"},
     )
     with pytest.raises(ValueError, match="Invalid Messages request"):
         _request_body(request, llm)

@@ -46,8 +46,12 @@ class AgentClient:
             if backend != "liteagent":
                 config = dict(config, model_only_network=True, trusted_model_gateway=True)
         task_isolation = (
-            "container_image", "enable_file_tools", "model_only_network",
-            "trusted_model_gateway", "prompt_profile", "prompt_profile_identity",
+            "container_image",
+            "enable_file_tools",
+            "model_only_network",
+            "trusted_model_gateway",
+            "prompt_profile",
+            "prompt_profile_identity",
         )
         if not broker_worker and any(key in config for key in task_isolation):
             raise ValueError("Task container isolation is not a Worker option")
@@ -84,10 +88,7 @@ class AgentClient:
         # CLI API. Keep it outside this Worker's active asyncio event loop.
         llm = await asyncio.to_thread(native_llm, config)
         scope_options = dict(scope=scope) if scope is not None else {}
-        if (
-            config.get("upstream_stream") and not config.get("container_image")
-            and config["backend"] != "liteagent"
-        ):
+        if config.get("upstream_stream") and not config.get("container_image") and config["backend"] != "liteagent":
             from corsi.adapters.workers.streaming import worker_gateway
 
             external = not harness(config["backend"]).model_api
@@ -102,14 +103,9 @@ class AgentClient:
                 downstream_sse=external,
             ) as (routed, audit):
                 if external:
-                    routed = {
-                        key: routed[key]
-                        for key in ("api_key", "base_url", "model_name", "max_tokens")
-                    }
+                    routed = {key: routed[key] for key in ("api_key", "base_url", "model_name", "max_tokens")}
                 try:
-                    result = await self._invoke_worker(
-                        routed, operation, instruction, files, editable, **scope_options
-                    )
+                    result = await self._invoke_worker(routed, operation, instruction, files, editable, **scope_options)
                 except asyncio.CancelledError as exc:
                     cancelled = exc
                     result = getattr(exc, "agent_result", None) or dict(
@@ -126,14 +122,10 @@ class AgentClient:
 
             usage = collect_usage(audit["records"])
             executed = bool(result["records"]) and all(
-                r.get("execution_completed")
-                and not r.get("error")
-                and (operation != "edit" or r.get("committed"))
+                r.get("execution_completed") and not r.get("error") and (operation != "edit" or r.get("committed"))
                 for r in result["records"]
             )
-            clean_gateway = not audit.get("violations") and all(
-                not r.get("error") for r in audit["records"]
-            )
+            clean_gateway = not audit.get("violations") and all(not r.get("error") for r in audit["records"])
             result["agent_usage"].update(
                 usage=dict(input_tokens=usage.prompt_tokens, output_tokens=usage.completion_tokens),
                 model=llm["model_name"],
@@ -150,9 +142,7 @@ class AgentClient:
                 cancelled.agent_result = result
                 raise cancelled
             return result
-        return await self._invoke_worker(
-            llm, operation, instruction, files, editable, **scope_options
-        )
+        return await self._invoke_worker(llm, operation, instruction, files, editable, **scope_options)
 
     async def _invoke_worker(self, llm, operation, instruction, files, editable, scope=None):
         config = operation_config(self.config, operation)
@@ -195,9 +185,7 @@ class AgentClient:
                     if tree(root) != files:
                         raise ValueError("Agent file aliases are not supported")
                     if scope is None:
-                        permissions.readonly_globs = sorted(
-                            p for p in files if guard.resolve(p) != "editable"
-                        )
+                        permissions.readonly_globs = sorted(p for p in files if guard.resolve(p) != "editable")
                     elif any(guard.resolve(p) not in ("editable", "readonly") for p in files):
                         raise ValueError("Worker received an invisible resource")
                     await worker.aedit(root, instruction, permissions)
@@ -211,9 +199,7 @@ class AgentClient:
             error = "Native Agent operation failed; inspect redacted worker records"
         records = worker.records
         usages = [record["usage"] for record in records]
-        complete = (
-            bool(usages) and error is None and all(usage_is_complete(usage) for usage in usages)
-        )
+        complete = bool(usages) and error is None and all(usage_is_complete(usage) for usage in usages)
         complete = complete and all(
             record.get("execution_completed")
             and not record.get("error")

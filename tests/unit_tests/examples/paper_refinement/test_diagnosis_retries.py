@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """The Paper binding resamples malformed structured output with distinct archived keys."""
 
@@ -10,11 +9,15 @@ import pytest
 from corsi.contracts.interfaces import DiagnoseContext
 from corsi.contracts.models import SurfaceView
 from corsi.contracts.validation import InvalidOperatorOutput
-from tests.unit_tests.examples.paper_refinement.revision_cases import CONCL, case_files, diagnose_operator, finding, rollout
-
-GOOD = json.dumps(
-    dict(summary="Fix it.\n\nAcceptance checks:\n- speedup matches\n", findings=[finding()])
+from tests.unit_tests.examples.paper_refinement.revision_cases import (
+    CONCL,
+    case_files,
+    diagnose_operator,
+    finding,
+    rollout,
 )
+
+GOOD = json.dumps(dict(summary="Fix it.\n\nAcceptance checks:\n- speedup matches\n", findings=[finding()]))
 BROKEN = '{"summary": "s"}, "findings": []}'  # premature close: json "Extra data"
 
 
@@ -33,9 +36,7 @@ class Sequence:
 def run(model, **kw):
     artifacts = {}
     ctx = DiagnoseContext(call_id="a", model=model, record=artifacts.__setitem__, config={})
-    return diagnose_operator(**kw).diagnose(
-        SurfaceView("parent", case_files()), rollout(), ctx
-    ), artifacts
+    return diagnose_operator(**kw).diagnose(SurfaceView("parent", case_files()), rollout(), ctx), artifacts
 
 
 def test_malformed_output_is_resampled_once():

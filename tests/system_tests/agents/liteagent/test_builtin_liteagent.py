@@ -20,9 +20,7 @@ class BuiltinTests(unittest.TestCase):
             result = asyncio.run(LiteAgent({"llm": llm, "timeout": 30}).run("Use the shell."))
         self.assertEqual(result.status, "finished", result.error_message)
         self.assertEqual(len(requests), 2)
-        tool_result = next(
-            message["content"] for message in requests[1]["messages"] if message["role"] == "tool"
-        )
+        tool_result = next(message["content"] for message in requests[1]["messages"] if message["role"] == "tool")
         self.assertIn("NATIVE_SHELL_OK", tool_result)
         self.assertEqual(json.loads(tool_result)["exit_code"], 0)
 
@@ -62,9 +60,7 @@ async def run(**request):
                 encoding="utf-8",
             )
             with patch("corsi.agents.liteagent.runtime.process.ProcessRun", ObservedProcess):
-                result = asyncio.run(
-                    LiteAgent({"source_dir": str(source), "timeout": 0.3}).run("q")
-                )
+                result = asyncio.run(LiteAgent({"source_dir": str(source), "timeout": 0.3}).run("q"))
                 self.assertEqual(result.status, "error")
                 self.assertIn("TimeoutError", result.error_message)
 

@@ -16,9 +16,7 @@ class BuiltinTests(unittest.TestCase):
     def test_ask_has_no_file_editor_and_uses_public_observer(self):
         with provider() as (llm, requests):
             results = []
-            agent = LiteAgent(
-                {"llm": llm, "timeout": 30}, on_result=lambda prompt, result: results.append(result)
-            )
+            agent = LiteAgent({"llm": llm, "timeout": 30}, on_result=lambda prompt, result: results.append(result))
             self.assertEqual(asyncio.run(agent.ask("Analyze only.")), "42")
             names = [tool["function"]["name"] for tool in requests[0].get("tools", [])]
             self.assertNotIn("write_file", names)
@@ -64,7 +62,8 @@ def test_broker_worker_returns_actual_scoped_edit(tmp_path, monkeypatch):
                 with task_entry.prepare_task(payload, export_root=tmp_path) as task:
                     options, question, source, workspace, _, _ = task
                     assert {path.name for path in workspace.iterdir()} == {
-                        "editable.txt", "readonly.txt",
+                        "editable.txt",
+                        "readonly.txt",
                     }
                     receipts.append(execute(options, question, source, workspace, lambda _: None))
                     assert (workspace / "readonly.txt").read_bytes() == b"fixed"
@@ -88,55 +87,66 @@ def test_broker_worker_returns_actual_scoped_edit(tmp_path, monkeypatch):
             message = json.dumps(receipt).encode()
             return dict(
                 **{key: request[key] for key in ("run_id", "task_id", "execution_id")},
-                image_id="fixture", resources={"task": "fixture"}, cleanup_confirmed=True,
+                image_id="fixture",
+                resources={"task": "fixture"},
+                cleanup_confirmed=True,
                 result=dict(
-                    exit_code=0, timed_out=False, files=exported,
-                    logs=base64.b64encode(struct.pack(">BxxxI", 1, len(message))
-                        + message).decode(),
-                    audit={"corsi-gateway-audit.json": base64.b64encode(
-                        b'{"records":[],"violations":[]}'
-                    ).decode()},
+                    exit_code=0,
+                    timed_out=False,
+                    files=exported,
+                    logs=base64.b64encode(struct.pack(">BxxxI", 1, len(message)) + message).decode(),
+                    audit={"corsi-gateway-audit.json": base64.b64encode(b'{"records":[],"violations":[]}').decode()},
                 ),
             )
 
     def attempt_readonly_edit(response):
         message = response["choices"][0]["message"]
         if "tool_calls" in message:
-            message["tool_calls"].insert(0, {
-                "id": "denied-edit",
-                "type": "function",
-                "function": {
-                    "name": "write_file",
-                    "arguments": json.dumps({"path": "readonly.txt", "content": "deny-me"}),
+            message["tool_calls"].insert(
+                0,
+                {
+                    "id": "denied-edit",
+                    "type": "function",
+                    "function": {
+                        "name": "write_file",
+                        "arguments": json.dumps({"path": "readonly.txt", "content": "deny-me"}),
+                    },
                 },
-            })
+            )
 
     with provider(editing=True, transform=attempt_readonly_edit) as (llm, requests):
-        async def via_local_model(execute, source, prompt, workspace, config, *, broker_owned,
-            **options):
+
+        async def via_local_model(execute, source, prompt, workspace, config, *, broker_owned, **options):
             assert broker_owned
             return await run_chat_task(
-                execute, source, prompt, workspace, dict(config, llm=llm), **options,
+                execute,
+                source,
+                prompt,
+                workspace,
+                dict(config, llm=llm),
+                **options,
             )
 
         monkeypatch.setattr(liteagent, "run_chat_task", via_local_model)
         monkeypatch.setattr(broker_task, "client_from_environment", Broker)
         monkeypatch.setenv("MODEL_NAME", llm["model_name"])
-        result = asyncio.run(AgentClient(container_image="fixture", max_turns=3).invoke(
-            operation="edit", instruction="Update editable.txt.",
-            files={"editable.txt": b"before", "readonly.txt": b"fixed"},
-            editable=["editable.txt"],
-            scope=dict(editable_globs=["editable.txt"], readonly_globs=["readonly.txt"],
-                       no_access_globs=["hidden.txt"]),
-        ))
+        result = asyncio.run(
+            AgentClient(container_image="fixture", max_turns=3).invoke(
+                operation="edit",
+                instruction="Update editable.txt.",
+                files={"editable.txt": b"before", "readonly.txt": b"fixed"},
+                editable=["editable.txt"],
+                scope=dict(
+                    editable_globs=["editable.txt"], readonly_globs=["readonly.txt"], no_access_globs=["hidden.txt"]
+                ),
+            )
+        )
     assert result["error"] is None
     assert result["files"] == {"editable.txt": b"updated", "readonly.txt": b"fixed"}
     assert result["records"][0]["written_paths"] == ["editable.txt"]
     assert len(requests) == 2
     [denied] = [
-        message["content"]
-        for message in requests[-1]["messages"]
-        if message.get("tool_call_id") == "denied-edit"
+        message["content"] for message in requests[-1]["messages"] if message.get("tool_call_id") == "denied-edit"
     ]
     assert "Task file access denied by scope" in denied
 

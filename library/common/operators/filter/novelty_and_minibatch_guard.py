@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Reject repeated visible edits, then compare a shared Train minibatch."""
 
@@ -20,9 +19,7 @@ class NoveltyAndMinibatchGuard(FilterOperator):
 
     @classmethod
     def normalize_config(cls, config, *, base_dir):
-        result = fields(
-            config, {}, ("similarity_threshold", "sample_size", "min_gain", "syntax_check")
-        )
+        result = fields(config, {}, ("similarity_threshold", "sample_size", "min_gain", "syntax_check"))
         cls(**result)
         return result
 
@@ -45,10 +42,7 @@ class NoveltyAndMinibatchGuard(FilterOperator):
                 continue
             old = set(previous.tokens)
             similarity = len(current & old) / len(current | old) if current | old else 1.0
-            if (
-                previous.fingerprint == summary.fingerprint
-                or similarity >= self.similarity_threshold
-            ):
+            if previous.fingerprint == summary.fingerprint or similarity >= self.similarity_threshold:
                 return Decision(False, f"Repeated change; similarity={similarity}")
         if self.syntax_check:
             decision = check_syntax(parent, candidate, diff)
@@ -57,40 +51,25 @@ class NoveltyAndMinibatchGuard(FilterOperator):
         if ctx.probe is None:
             raise ValueError("Managed TrainProbe is required")
         tasks = [task[0] for task in rollout["conditions"]["tasks"]]
-        batch = tuple(
-            sorted(
-                random.Random(ctx.config.get("seed", 0)).sample(
-                    tasks, min(self.sample_size, len(tasks))
-                )
-            )
-        )
+        batch = tuple(sorted(random.Random(ctx.config.get("seed", 0)).sample(tasks, min(self.sample_size, len(tasks)))))
         if not batch:
             raise InvalidEvaluationResult("Train probe requires a nonempty batch")
-        reports = [
-            ctx.probe.run(snapshot, batch)
-            for snapshot in (parent.snapshot_id, candidate.snapshot_id)
-        ]
+        reports = [ctx.probe.run(snapshot, batch) for snapshot in (parent.snapshot_id, candidate.snapshot_id)]
         return self._compare_reports(parent, candidate, reports, batch, ctx)
 
     def _accept_improvement(self, improvement, ctx):
         return improvement >= self.min_gain
 
     def _compare_reports(self, parent, candidate, reports, batch, ctx):
-        for report, snapshot in zip(
-            reports, (parent.snapshot_id, candidate.snapshot_id), strict=True
-        ):
+        for report, snapshot in zip(reports, (parent.snapshot_id, candidate.snapshot_id), strict=True):
             validate_report(report)
             matches_source = report["snapshot_id"] == snapshot and report["split"] == "train"
             covered_tasks = {t[0] for t in report["conditions"]["tasks"]}
             if not matches_source or not report["complete"] or covered_tasks != set(batch):
                 raise InvalidEvaluationResult("Invalid Train probe association or coverage")
             if any(item["status"] != "graded" for item in report["items"]):
-                raise InvalidEvaluationResult(
-                    "Train probe failed; no improvement decision is available"
-                )
+                raise InvalidEvaluationResult("Train probe failed; no improvement decision is available")
         if reports[0]["conditions"] != reports[1]["conditions"]:
             raise InvalidEvaluationResult("Incomparable Train probe conditions")
         improvement = gain(reports[1], reports[0], ctx)
-        return Decision(
-            self._accept_improvement(improvement, ctx), f"Train minibatch gain={improvement}"
-        )
+        return Decision(self._accept_improvement(improvement, ctx), f"Train minibatch gain={improvement}")

@@ -24,9 +24,7 @@ def test_collects_incremental_text_tools_and_terminal_usage():
                     delta=dict(
                         content="中",
                         reasoning_content="think",
-                        tool_calls=[
-                            dict(index=1, id="b", function=dict(name="read_file", arguments="{"))
-                        ],
+                        tool_calls=[dict(index=1, id="b", function=dict(name="read_file", arguments="{"))],
                     ),
                     finish_reason=None,
                 )
@@ -89,9 +87,7 @@ def test_http_failure_is_not_retried_or_parsed_as_success(tmp_path):
 
 
 @pytest.mark.parametrize("known_usage", [False, True])
-def test_truncated_stream_keeps_only_observed_usage_and_never_success(
-    tmp_path, monkeypatch, known_usage
-):
+def test_truncated_stream_keeps_only_observed_usage_and_never_success(tmp_path, monkeypatch, known_usage):
     import http.client
 
     from corsi.substrate.sandbox.gateways.chat import Gateway
@@ -160,9 +156,7 @@ def test_intermediate_stream_counters_are_not_final_usage():
 
 
 @pytest.mark.parametrize("missing_usage", [False, True])
-def test_worker_stream_uses_gateway_and_terminal_usage(
-    monkeypatch, missing_usage
-):
+def test_worker_stream_uses_gateway_and_terminal_usage(monkeypatch, missing_usage):
     def transform(response):
         if missing_usage:
             response.pop("usage")
@@ -184,7 +178,5 @@ def test_worker_stream_uses_gateway_and_terminal_usage(
 
 
 def stream(events, done=True):
-    raw = b": heartbeat\n\n" + b"".join(
-        b"data: " + json.dumps(e).encode() + b"\n\n" for e in events
-    )
+    raw = b": heartbeat\n\n" + b"".join(b"data: " + json.dumps(e).encode() + b"\n\n" for e in events)
     return BytesIO(raw + (b"data: [DONE]\n\n" if done else b""))

@@ -28,7 +28,11 @@ def test_extending_validation_keeps_local_corpus_test_rows_identical(tmp_path: P
             ]
             path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
         prepared = prepare_local_corpus_hotpotqa(
-            root, cache_root=tmp_path / "cache", counts=counts, seed=42, offline=True,
+            root,
+            cache_root=tmp_path / "cache",
+            counts=counts,
+            seed=42,
+            offline=True,
             splits_dir=inputs,
         )
         assert (root / "_raw_hotpotqa" / "manifest.json").is_file()

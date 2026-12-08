@@ -1,5 +1,6 @@
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """New contracts and fixed predecessor wire samples for the naming transition."""
+
 import json
 
 import pytest
@@ -18,8 +19,7 @@ def test_benchmark_rejects_legacy_selection_and_archive(tmp_path):
         resolve_reference({"name": "hotpotqa", "scoring": "hotpot_answer_em_f1"})
     selected = resolve_reference({"use": "hotpotqa", "config": {"manifest": "manifest.json"}})
     assert selected["module"] == "adapters.benchmarks.hotpotqa.benchmark"
-    marker = {"schema_version": 1, "record_format": "recipe-v1-orchestrator",
-              "framework_version": "previous"}
+    marker = {"schema_version": 1, "record_format": "recipe-v1-orchestrator", "framework_version": "previous"}
     (tmp_path / FORMAT_FILE).write_text(json.dumps(marker))
     with pytest.raises(RunConflict, match="run-format.json.record_format"):
         with resume_run(tmp_path):
@@ -34,12 +34,14 @@ def test_legacy_jiuwen_operator_binding_still_accepts_original_keywords():
         },
         "gate": {"use": "ahe_attribution_gate"},
     }
-    normalize_legacy_jiuwen_bindings(experiment={
-        "agent": {"backend": "jiuwenswarm"},
-        "benchmark": {"name": "searchqa"},
-        "evolution": {"strategy": "ahe"},
-        "orchestrator": {"use": "ahe", "operators": operators},
-    })
+    normalize_legacy_jiuwen_bindings(
+        experiment={
+            "agent": {"backend": "jiuwenswarm"},
+            "benchmark": {"name": "searchqa"},
+            "evolution": {"strategy": "ahe"},
+            "orchestrator": {"use": "ahe", "operators": operators},
+        }
+    )
     assert operators == {"rollout": {"use": "full_or_random_sampler"}}
 
 

@@ -25,10 +25,13 @@ def _image_ready():
     docker = shutil.which("docker")
     if docker is None:
         return False
-    return subprocess.run(
-        [str(Path(docker).absolute()), "image", "inspect", "paper-tex:min"],
-        capture_output=True,
-    ).returncode == 0
+    return (
+        subprocess.run(
+            [str(Path(docker).absolute()), "image", "inspect", "paper-tex:min"],
+            capture_output=True,
+        ).returncode
+        == 0
+    )
 
 
 def config(tmp_path, attempts=1):
@@ -42,18 +45,14 @@ def config(tmp_path, attempts=1):
     value["orchestrator"]["operators"]["filter"]["config"]["parameters"].update(
         cache_dir=str(tmp_path / "tex"), compile_latex=_image_ready()
     )
-    value["evaluation"]["benchmark"]["config"].update(
-        fake_judge={}, l1_samples=2, judge_backoff_s=0
-    )
+    value["evaluation"]["benchmark"]["config"].update(fake_judge={}, l1_samples=2, judge_backoff_s=0)
     return value
 
 
 def test_recipe_one_round_end_to_end(tmp_path):
     value = config(tmp_path)
     value["evaluation"]["pairwise"]["config"] = {"l1_min_delta": 0.2}
-    value["orchestrator"]["operators"]["gate"]["config"]["parameters"].update(
-        l1_min_delta=0.2, accept_tie=True
-    )
+    value["orchestrator"]["operators"]["gate"]["config"]["parameters"].update(l1_min_delta=0.2, accept_tie=True)
     recipe = normalize_recipe(value, base_dir=SCENARIO)
     with create_run(recipe, run_dir=tmp_path / "run") as run:
         result = run.run()
@@ -67,10 +66,7 @@ def test_recipe_one_round_end_to_end(tmp_path):
     [report_path] = reports
     run_directory = tmp_path / "run"
     relative = report_path.relative_to(run_directory)
-    executions = [
-        json.loads(path.read_bytes())
-        for path in (run_directory / "executions").rglob("request.json")
-    ]
+    executions = [json.loads(path.read_bytes()) for path in (run_directory / "executions").rglob("request.json")]
     (comparison,) = [request for request in executions if request["method"] == "compare"]
     execution_digest = hashlib.sha256(comparison["execution_id"].encode()).hexdigest()
     assert relative.parts[:-1] == ("grading-evidence", execution_digest, "paper-judge")
@@ -80,7 +76,8 @@ def test_recipe_one_round_end_to_end(tmp_path):
     assert report["candidate_snapshot_id"] == node["snapshot_id"]
     assert report["outcome"] == "tie"
     assert [call["order"] for call in report["calls"]] == [
-        {"A": "X", "B": "Y"}, {"A": "Y", "B": "X"},
+        {"A": "X", "B": "Y"},
+        {"A": "Y", "B": "X"},
     ]
     evaluations = {e["evaluation_id"]: e for e in node["evaluations"]}
     assert evaluations["attempt-0:train"]["conditions"]["task_ids"][0].startswith("train:sections/")

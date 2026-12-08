@@ -100,9 +100,7 @@ class ContainerSession:
             orphan = root / str(previous["sequence"] + 1)
             if orphan.exists():
                 shutil.rmtree(orphan)
-            token = hashlib.sha256(
-                (self.session["scope_id"] + "\0" + claim["attempt_id"]).encode()
-            ).hexdigest()
+            token = hashlib.sha256((self.session["scope_id"] + "\0" + claim["attempt_id"]).encode()).hexdigest()
             (root.parent / "receipts" / (token + ".json")).unlink(missing_ok=True)
             write_json(state_path, previous)
         pending.unlink()
@@ -118,17 +116,23 @@ class ContainerSession:
         broker = client_from_environment()
         outer_execution_id = os.environ["CORSI_EXECUTION_ID"]
         managed = hasattr(ctx.record, "previous_execution_result")
-        write_json(root / "pending.json", dict(
-            binding=turn["binding"], attempt_id=turn["attempt_id"],
-            run_id=ctx.config["run_id"], execution_id=outer_execution_id + ":edit",
-            outer_execution_id=outer_execution_id, managed=managed,
-            previous_state=lease.state,
-            url=broker.url.geturl(),
-            deadline=min(
-                time.time() + self.config["timeout"],
-                float(os.environ.get("CORSI_EXECUTION_DEADLINE", "inf")),
+        write_json(
+            root / "pending.json",
+            dict(
+                binding=turn["binding"],
+                attempt_id=turn["attempt_id"],
+                run_id=ctx.config["run_id"],
+                execution_id=outer_execution_id + ":edit",
+                outer_execution_id=outer_execution_id,
+                managed=managed,
+                previous_state=lease.state,
+                url=broker.url.geturl(),
+                deadline=min(
+                    time.time() + self.config["timeout"],
+                    float(os.environ.get("CORSI_EXECUTION_DEADLINE", "inf")),
+                ),
             ),
-        ))
+        )
         payload = {key: value for key, value in turn.items() if key != "receipt_path"}
         for key in ("model", "driver", "adapter", "history_policy"):
             payload[key] = self.session[key]
@@ -137,9 +141,7 @@ class ContainerSession:
             "name": "JiuwenSwarmSessionDriver",
         }:
             # Published images before the relocation only import the old path.
-            payload["adapter"] = dict(
-                payload["adapter"], module="corsi." + payload["adapter"]["module"]
-            )
+            payload["adapter"] = dict(payload["adapter"], module="corsi." + payload["adapter"]["module"])
         payload["max_product_bytes"] = self.config["max_product_bytes"]
         write_json(state / "broker-session.json", payload)
 
@@ -151,17 +153,20 @@ class ContainerSession:
         if self.session["backend"] == "jiuwenswarm":
             driver = self.session["driver"]
             task = dict(
-                backend="jiuwenswarm", worker=True, native_session=True,
+                backend="jiuwenswarm",
+                worker=True,
+                native_session=True,
                 config=dict(model_name=self.session["model"], max_tokens=driver["max_tokens"]),
-                max_turns=driver["max_turns"], upstream_stream=True,
+                max_turns=driver["max_turns"],
+                upstream_stream=True,
             )
         command = dict(
-            command, workspace="/tmp/task", stdin=None,
+            command,
+            workspace="/tmp/task",
+            stdin=None,
             argv=["/opt/corsi-env/bin/python", "-B", "-m", "corsi.substrate.sandbox.session"],
         )
-        result = execute_edit(
-            self.config, command, root, ctx, client=broker, task=task, record_result=False
-        )
+        result = execute_edit(self.config, command, root, ctx, client=broker, task=task, record_result=False)
         if result["status"] == "completed":
             # Keep private conversation bytes outside ordinary execution artifacts.
             (root / "state/conversation").rename(root / "conversation")
@@ -170,23 +175,18 @@ class ContainerSession:
     def prepare_delivery(self, lease, state):
         turn = lease.turn
         receipt = read_json(state / "broker-session-receipt.json")
-        for key in ("schema", "scope_id", "binding", "backend", "attempt_id", "sequence",
-            "parent_snapshot"):
+        for key in ("schema", "scope_id", "binding", "backend", "attempt_id", "sequence", "parent_snapshot"):
             if receipt.get(key) != turn[key]:
                 raise ValueError("Container session receipt does not match the leased turn")
         session = receipt.get("native_session_id")
         finished_at = receipt.get("finished_at")
         claim = read_json(self.checkpoint_root / "pending.json")
-        if (
-            type(finished_at) not in (int, float) or not math.isfinite(finished_at)
-            or finished_at > claim["deadline"]
-        ):
+        if type(finished_at) not in (int, float) or not math.isfinite(finished_at) or finished_at > claim["deadline"]:
             raise ValueError("Container session delivery exceeded its deadline")
         invalid = "Container turn did not return a verified native checkpoint"
         if receipt.get("status") != "completed" or receipt.get("safe_to_resume") is not True:
             raise ValueError(invalid)
-        if not isinstance(session, str) or not session or turn["previous_session_id"] not in (None,
-            session):
+        if not isinstance(session, str) or not session or turn["previous_session_id"] not in (None, session):
             raise ValueError(invalid)
         root = self.checkpoint_root
         with TemporaryDirectory(dir=root, prefix=".staging-") as staging:

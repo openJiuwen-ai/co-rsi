@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Reuse A's component operators through native protocol and resource scopes."""
 
@@ -36,9 +35,7 @@ def finding(component="code", path="runtime/agent.py"):
             id="readonly",
         ),
         pytest.param("budget", ValueError, "exceeds edit budget", id="budget"),
-        pytest.param(
-            "config", ValueError, r"agent\.yaml permits resource selections only", id="config"
-        ),
+        pytest.param("config", ValueError, r"agent\.yaml permits resource selections only", id="config"),
     ],
 )
 def test_a_targeted_patch_is_bounded_and_atomic(tmp_path, kind, error_type, reason):
@@ -91,9 +88,7 @@ def test_module_paths_can_declare_new_files_and_budget_preserves_batch(tmp_path)
     options = config(modules={"new_tool": ["tools/new.py"]})
     operator = ComponentOptimize(**options)
     assert operator.mapping([]) == {"new_tool": ["tools/new.py"]}
-    reply = json.dumps(
-        dict(operations=[dict(op="write", path="tools/new.py", content="value = 42\n")])
-    )
+    reply = json.dumps(dict(operations=[dict(op="write", path="tools/new.py", content="value = 42\n")]))
     with store.edit(root, scope) as candidate:
         operator.optimize(
             candidate,

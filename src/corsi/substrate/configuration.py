@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Small shared checks for component-owned configuration."""
 
@@ -86,9 +85,7 @@ def active_reference(config, path):
     """Zero-attempt runs never dispatch Worker or experience model work."""
     return not (
         config.get("loop", {}).get("max_attempts") == 0
-        and any(
-            path == prefix or path.startswith(prefix + ".") for prefix in ("worker", "experience")
-        )
+        and any(path == prefix or path.startswith(prefix + ".") for prefix in ("worker", "experience"))
     )
 
 

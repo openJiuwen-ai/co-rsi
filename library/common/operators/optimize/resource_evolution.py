@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Apply SkillOpt merges and bounded patches to editable resources."""
 
@@ -52,10 +51,7 @@ class SkillFastOptimize(_SkillConfig, OptimizeOperator):
             group = value["proposals"][source]
             while len(group) > 1:
                 width = self.config["merge_batch_size"]
-                group = [
-                    merge(group[start:start + width], source)
-                    for start in range(0, len(group), width)
-                ]
+                group = [merge(group[start:start + width], source) for start in range(0, len(group), width)]
             if group:
                 merged.append(group[0])
         edits = merge(merged, "failure_first")
@@ -74,9 +70,7 @@ class SkillFastOptimize(_SkillConfig, OptimizeOperator):
                     ),
                 ),
             )
-            edits = [
-                edits[i] for i in skill_patch.ranked(reply, len(edits), self.config["edit_budget"])
-            ]
+            edits = [edits[i] for i in skill_patch.ranked(reply, len(edits), self.config["edit_budget"])]
         # Reparse persisted proposals too; do not trust an internal JSON boundary to grant paths.
         edits = skill_patch.parse(json.dumps(dict(edits=edits)))
         after = skill_patch.apply(files, edits, self.config["edit_budget"])
@@ -100,13 +94,10 @@ class BoundedPatchOptimize(OptimizeOperator):
                 edit_budget=4,
                 max_evidence_chars=30000,
                 modules={},
-                objective="Improve general task solving using Train evidence; never hardcode "
-                "answers.",
+                objective="Improve general task solving using Train evidence; never hardcode answers.",
             ),
         )
-        validate_evolution_resources(
-            dict(policy, editable_components=["prompt", "skill"], readonly_components=[])
-        )
+        validate_evolution_resources(dict(policy, editable_components=["prompt", "skill"], readonly_components=[]))
         integer(policy["edit_budget"], "edit_budget", 1)
         integer(policy["max_evidence_chars"], "max_evidence_chars", 1)
         text(policy["objective"], "objective")
@@ -144,9 +135,7 @@ class BoundedPatchOptimize(OptimizeOperator):
                 raise ValueError("File patch targets a non-editable resource")
             if operation["path"] == "agent.yaml":
                 if operation["op"] != "write":
-                    raise ValueError(
-                        "agent.yaml must be replaced with a complete resource configuration"
-                    )
+                    raise ValueError("agent.yaml must be replaced with a complete resource configuration")
                 resource_validator(self.config.get("resource_validator"))(operation["content"])
         apply_operations(candidate, operations)
 

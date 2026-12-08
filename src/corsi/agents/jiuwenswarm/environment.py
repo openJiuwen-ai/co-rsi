@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Provision and validate the independently locked JiuwenSwarm environment."""
 
@@ -77,13 +76,8 @@ def _probe(python):
 
 
 def _locked_packages():
-    pins = re.findall(
-        r"^([A-Za-z0-9_.-]+)==([^\s;\\]+)", asset("jiuwen-lock").read_text(), re.M
-    )
-    return {
-        re.sub("[-_.]+", "-", name.lower()): version
-        for name, version in pins
-    }
+    pins = re.findall(r"^([A-Za-z0-9_.-]+)==([^\s;\\]+)", asset("jiuwen-lock").read_text(), re.M)
+    return {re.sub("[-_.]+", "-", name.lower()): version for name, version in pins}
 
 
 def load_environment(directory):
@@ -93,11 +87,7 @@ def load_environment(directory):
 
 
 def _validate_metadata(root, data):
-    if (
-        not isinstance(data, dict)
-        or data.get("inputs") != _inputs()
-        or data.get("backend") != "jiuwenswarm"
-    ):
+    if not isinstance(data, dict) or data.get("inputs") != _inputs() or data.get("backend") != "jiuwenswarm":
         raise ValueError("Backend definition changed; prepare a new environment directory")
     if not isinstance(data.get("packages"), dict) or any(
         not isinstance(data["packages"].get(name), str) for name in SOURCES.values()
@@ -107,10 +97,7 @@ def _validate_metadata(root, data):
         raise ValueError("Managed environment directories cannot be symlinks")
     expected_python = str(root / "venv/bin/python")
     expected_source = str(root / "sources/jiuwenswarm")
-    if (
-        data.get("python_executable") != expected_python
-        or data.get("source_dir") != expected_source
-    ):
+    if data.get("python_executable") != expected_python or data.get("source_dir") != expected_source:
         raise ValueError("Managed backend paths changed or environment was moved")
     if not Path(expected_python).is_file():
         raise ValueError("Managed backend interpreter is missing")
@@ -144,9 +131,7 @@ def check_environment(directory, *, cancelled=lambda: False, _metadata=None):
         origin = observed["origins"].get(module)
         if not origin or not Path(origin).resolve().is_relative_to(root / "sources" / source):
             raise ValueError(f"Backend package origin changed: {module}")
-    run_supervised(
-        ["uv", "pip", "check", "--python", data["python_executable"]], cancelled=cancelled
-    )
+    run_supervised(["uv", "pip", "check", "--python", data["python_executable"]], cancelled=cancelled)
     return dict(
         ready=True,
         backend=data["backend"],
@@ -193,9 +178,7 @@ def setup_environment(directory, *, source_cache=None, offline=False, cancelled=
         if not python.exists():
             if (root / "venv").exists():
                 raise ValueError("Incomplete virtual environment; choose a new directory")
-            run_supervised(
-                ["uv", "venv", "--python", sys.executable, root / "venv"], cancelled=cancelled
-            )
+            run_supervised(["uv", "venv", "--python", sys.executable, root / "venv"], cancelled=cancelled)
         network = ["--offline"] if offline else []
         progress.info("Preparing locked JiuwenSwarm dependencies")
         run_supervised(

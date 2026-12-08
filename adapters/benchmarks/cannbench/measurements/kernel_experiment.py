@@ -23,9 +23,7 @@ def sandbox_argv(image, project, tools, output, device, name, *, devices=None, g
     required = {posixpath.join("/dev", f"davinci{device}"), "/dev/davinci_manager"}
     allowed = required | {"/dev/devmm_svm", "/dev/hisi_hdc"}
     devices = sorted(required if devices is None else devices)
-    if not required <= set(devices) <= allowed or any(
-        type(g) is not int or not 0 <= g < 2**32 for g in groups
-    ):
+    if not required <= set(devices) <= allowed or any(type(g) is not int or not 0 <= g < 2**32 for g in groups):
         raise ValueError("Unsupported platform device capabilities")
     return [
         "docker",
@@ -81,9 +79,7 @@ def device_capabilities(config, device, timeout):
     )
     script = "python3 -c " + shlex.quote(code)
     result = (
-        _ssh(config, script, timeout=timeout)
-        if config["kind"] == "ssh"
-        else run(bash_command(script), timeout=timeout)
+        _ssh(config, script, timeout=timeout) if config["kind"] == "ssh" else run(bash_command(script), timeout=timeout)
     )
     if result["timed_out"] or result["code"] != 0:
         raise RuntimeError("NPU device capability discovery failed")
@@ -112,11 +108,7 @@ def public_result(value, manifest):
     result = []
     seen = set()
     for row in rows:
-        if (
-            not isinstance(row, dict)
-            or row.get("name") not in manifest["metrics"]
-            or row["name"] in seen
-        ):
+        if not isinstance(row, dict) or row.get("name") not in manifest["metrics"] or row["name"] in seen:
             raise ValueError("Unexpected experiment metric")
         seen.add(row["name"])
         if row.get("unit") != manifest["metrics"][row["name"]]:
@@ -148,6 +140,7 @@ def measure_experiment(benchmark, bundle, manifest, *, timeout):
     manifest = validate_manifest(manifest)
     started = time.monotonic()
     from adapters.benchmarks.cannbench.device_selection import selected_config
+
     config, assignment = selected_config(benchmark, timeout=timeout)
     workspace = benchmark.directory / "experiment-workspaces" / uuid.uuid4().hex
     tools, output = workspace / "tools", workspace / "reports"
@@ -166,16 +159,33 @@ def measure_experiment(benchmark, bundle, manifest, *, timeout):
         if left <= 0:
             raise TimeoutError("Experiment budget exhausted")
         return left
-    values = dict(run_id=benchmark.run_id, nonce=uuid.uuid4().hex,
-        project=str(workspace / "project"), reports=str(output), cann_bench=config["cwd"],
-        device=config["device"], task="", task_dir="", operator="")
+
+    values = dict(
+        run_id=benchmark.run_id,
+        nonce=uuid.uuid4().hex,
+        project=str(workspace / "project"),
+        reports=str(output),
+        cann_bench=config["cwd"],
+        device=config["device"],
+        task="",
+        task_dir="",
+        operator="",
+    )
     tool_path = str(tools)
     if config["kind"] == "ssh":
         benchmark.upload_grading_workspace(config, workspace, values, remaining())
         tool_path = posixpath.join(posixpath.dirname(values["remote_project"]), "probe-tools")
-        staged = _ssh_binary(config, "mkdir -p " + shlex.quote(tool_path) + " && chmod 755 "
-            + shlex.quote(tool_path) + " && tar -xzf - -C "
-            + shlex.quote(tool_path), timeout=remaining(), data=pack(tools))
+        staged = _ssh_binary(
+            config,
+            "mkdir -p "
+            + shlex.quote(tool_path)
+            + " && chmod 755 "
+            + shlex.quote(tool_path)
+            + " && tar -xzf - -C "
+            + shlex.quote(tool_path),
+            timeout=remaining(),
+            data=pack(tools),
+        )
         if staged["timed_out"] or staged["code"] != 0:
             raise RuntimeError("Experiment staging unavailable")
     capability = device_capabilities(config, config["device"], remaining())
@@ -195,27 +205,18 @@ def measure_experiment(benchmark, bundle, manifest, *, timeout):
     match = re.search(r"\bbash\s+(?:[^\s]+/)?scripts/run_evaluation\.sh\b", template)
     if match is None:
         raise ValueError("Experiment runtime requires the official scoring entry")
-    prefix = template[:match.start()]
+    prefix = template[: match.start()]
     # The isolated user needs write permission only in this nonce's source/output.
-    prepare = (
-        "chown -R 10001:10001 "
-        + shlex.quote(values["project"])
-        + " "
-        + shlex.quote(values["reports"])
-    )
+    prepare = "chown -R 10001:10001 " + shlex.quote(values["project"]) + " " + shlex.quote(values["reports"])
     # A shell trap removes the named container on success, timeout, or interruption.
     name = argv[argv.index("--name") + 1]
     cleanup = "docker rm -f " + shlex.quote(name) + " >/dev/null 2>&1 || true"
     script = "trap " + shlex.quote(cleanup) + " EXIT; " + prepare + " && " + prefix + command
-    script = (
-        "timeout --kill-after=5s "
-        + str(max(1, int(remaining())))
-        + "s bash -lc "
-        + shlex.quote(script)
-    )
+    script = "timeout --kill-after=5s " + str(max(1, int(remaining()))) + "s bash -lc " + shlex.quote(script)
     result = (
         dispatch_remote(benchmark, workspace, config, values, script, timeout=remaining())
-        if config["kind"] == "ssh" else run(bash_command(script), timeout=remaining())
+        if config["kind"] == "ssh"
+        else run(bash_command(script), timeout=remaining())
     )
     (workspace / "execution.json").write_text(json.dumps(result))
     if result["timed_out"] or result["code"] != 0:
@@ -228,8 +229,9 @@ def measure_experiment(benchmark, bundle, manifest, *, timeout):
         )
     if config["kind"] == "ssh":
         target = shlex.quote(posixpath.join(values["reports"], "result.json"))
-        fetched = _ssh_binary(config, "test ! -L " + target + " && test -f " + target
-            + " && head -c 16385 " + target, timeout=remaining())
+        fetched = _ssh_binary(
+            config, "test ! -L " + target + " && test -f " + target + " && head -c 16385 " + target, timeout=remaining()
+        )
         if fetched["timed_out"] or fetched["code"] != 0 or len(fetched["stdout"]) > 16384:
             raise ValueError("Experiment result missing or oversized")
         value = json.loads(fetched["stdout"])
@@ -240,12 +242,13 @@ def measure_experiment(benchmark, bundle, manifest, *, timeout):
         value = json.loads(path.read_text())
     value = public_result(value, manifest)
     value.update(
-        source_sha256=source_id, project_sha256=digest(bundle),
+        source_sha256=source_id,
+        project_sha256=digest(bundle),
         elapsed_seconds=round(time.monotonic() - started, 3),
-        measurement_device=config["device"], device_assignment=assignment,
+        measurement_device=config["device"],
+        device_assignment=assignment,
     )
     return value
-
 
 
 def submit_source(benchmark, request, *, cache, call, context, remaining):
@@ -266,10 +269,7 @@ def submit_source(benchmark, request, *, cache, call, context, remaining):
         files[name] = content.encode("utf-8")
     if sum(map(len, files.values())) > limit:
         raise ValueError("Experiment source exceeds size limit")
-    if any(
-        Path(p).suffix.lower() in {".so", ".o", ".a", ".whl", ".run", ".pyc", ".bin"}
-        for p in files
-    ):
+    if any(Path(p).suffix.lower() in {".so", ".o", ".a", ".whl", ".run", ".pyc", ".bin"} for p in files):
         raise ValueError("Source-only probe projects required")
     if any(not files.get(p) for p in ("build.sh", "run.py", "experiment.json")):
         raise ValueError("Incomplete probe project")

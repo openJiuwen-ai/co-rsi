@@ -33,9 +33,7 @@ def test_formal_broker_uses_agent_selection_without_fixed_skill_name(tmp_path, m
         name="jiuwenswarm",
         prompt_profile="qa_skill_v1",
         timeout=5,
-        llm_config=dict(
-            api_key="placeholder", base_url="http://localhost", model_name="local", max_tokens=32
-        ),
+        llm_config=dict(api_key="placeholder", base_url="http://localhost", model_name="local", max_tokens=32),
         gateway_reasoning_effort=None,
         max_turns=3,
         max_calls=4,

@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Bounded C observation projection for the pinned Process CLI writer.
 
@@ -45,9 +44,7 @@ def projecting_writer(base, *, measure_event, make_observation, block_bytes=TEXT
                 input_event_wire_bytes=0,
                 output_event_wire_bytes=0,
                 text={
-                    kind: dict(
-                        input_events=0, output_events=0, input_utf8_bytes=0, output_utf8_bytes=0
-                    )
+                    kind: dict(input_events=0, output_events=0, input_utf8_bytes=0, output_utf8_bytes=0)
                     for kind in sorted(TEXT_TYPES)
                 },
             )
@@ -81,9 +78,7 @@ def projecting_writer(base, *, measure_event, make_observation, block_bytes=TEXT
 
         def write_event(self, event):
             self._check_writable()
-            self._projection["input_event_wire_bytes"] += measure_event(
-                self, event, self._input_sequence
-            )
+            self._projection["input_event_wire_bytes"] += measure_event(self, event, self._input_sequence)
             self._input_sequence += 1
             self._projection["input_events"] += 1
             payload = event.payload
@@ -131,11 +126,7 @@ def projecting_writer(base, *, measure_event, make_observation, block_bytes=TEXT
                 if self._template is None:
                     self._template = replace(
                         event,
-                        payload={
-                            key: deepcopy(value)
-                            for key, value in payload.items()
-                            if key != "content"
-                        },
+                        payload={key: deepcopy(value) for key, value in payload.items() if key != "content"},
                     )
                     self._boundary = deepcopy(boundary)
                 available = block_bytes - len(self._text)

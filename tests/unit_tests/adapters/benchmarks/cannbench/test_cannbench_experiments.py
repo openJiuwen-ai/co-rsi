@@ -37,9 +37,7 @@ def run(device):
     return {"passed": calls!=2, "metrics":{"baseline.total":calls*10,"candidate.total":calls*5}}
 """)
     output = tmp_path / "result.json"
-    subprocess.run(
-        [sys.executable, experiment_runner.__file__, str(project), str(output), "0"], check=True
-    )
+    subprocess.run([sys.executable, experiment_runner.__file__, str(project), str(output), "0"], check=True)
     value = json.loads(output.read_text())
     value["stdout"] = "PRIVATE SERVER LOG"
     result = public_result(value, manifest)
@@ -73,9 +71,7 @@ def run(device):
         "--user=10001:10001",
         "--pull=never",
     } <= set(argv)
-    assert "--device=/dev/davinci6" in argv and not any(
-        "docker.sock" in a or "/root" in a for a in argv
-    )
+    assert "--device=/dev/davinci6" in argv and not any("docker.sock" in a or "/root" in a for a in argv)
     actual = sandbox_argv(
         "approved-image:local",
         "/nonce/project",
@@ -139,7 +135,8 @@ def test_microprobe_preserves_parent_and_budget(tmp_path, monkeypatch):
         records.append((name, value))
 
     config = CannBench.resolve_config(
-        dict(variant="fixed-operator",
+        dict(
+            variant="fixed-operator",
             dataset_root=str(dataset),
             operators=["level1/exp"],
             train=1,
@@ -151,14 +148,11 @@ def test_microprobe_preserves_parent_and_budget(tmp_path, monkeypatch):
         base_dir=None,
     )
     (dataset / "tasks/level1/exp/cases.yaml").write_text("cases: [{case_id: 1}]")
-    context = ToolContext("test", workspace, time.monotonic() + 30, record,
-                          candidate, config, root, 4096)
+    context = ToolContext("test", workspace, time.monotonic() + 30, record, candidate, config, root, 4096)
     (workspace / "delivery.json").write_text('{"status":"implemented"}')
     probe = tmp_path / "copy_probe"
     probe.mkdir()
-    manifest = dict(
-        schema_version=1, hypothesis="internal copy cycle timing", metrics={"copy_in": "cycles"}
-    )
+    manifest = dict(schema_version=1, hypothesis="internal copy cycle timing", metrics={"copy_in": "cycles"})
     (probe / "experiment.json").write_text(json.dumps(manifest))
     (probe / "build.sh").write_text("build minimal extension")
     (probe / "run.py").write_text("own minimal kernel runner")
@@ -175,9 +169,7 @@ def test_microprobe_preserves_parent_and_budget(tmp_path, monkeypatch):
             spec,
         )
 
-    monkeypatch.setattr(
-        CannBench, "measure_experiment", lambda self, *args, **kwargs: execute(*args, **kwargs)
-    )
+    monkeypatch.setattr(CannBench, "measure_experiment", lambda self, *args, **kwargs: execute(*args, **kwargs))
     files = {p.name: p.read_text() for p in probe.iterdir()}
     first = measure_kernel_experiment("copy_probe", files, context=context)
     second = measure_kernel_experiment("inline_probe", files, context=context)
@@ -203,8 +195,7 @@ def test_kernel_experiment_stages_and_executes_verifier_runner(tmp_path, monkeyp
     dataset, project, _ = inputs(tmp_path)
     manifest = dict(schema_version=1, hypothesis="Verifier runner", metrics={"latency": "us"})
     (project / "experiment.json").write_text(json.dumps(manifest))
-    (project / "run.py").write_text(
-        "def run(device): return {'passed': True, 'metrics': {'latency': 7}}")
+    (project / "run.py").write_text("def run(device): return {'passed': True, 'metrics': {'latency': 7}}")
     config = CannBench.resolve_config(
         dict(
             variant="fixed-operator",
@@ -223,8 +214,18 @@ def test_kernel_experiment_stages_and_executes_verifier_runner(tmp_path, monkeyp
         runner = workspace / "tools/run_kernel_experiment.py"
         assert runner.read_bytes() == Path(run_kernel_experiment.__file__).read_bytes()
         assert "/tools/run_kernel_experiment.py" in " ".join(argv)
-        subprocess.run([sys.executable, "-I", str(runner), str(workspace / "project"),
-                        str(workspace / "reports/result.json"), "0"], check=True, timeout=10)
+        subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                str(runner),
+                str(workspace / "project"),
+                str(workspace / "reports/result.json"),
+                "0",
+            ],
+            check=True,
+            timeout=10,
+        )
         return dict(code=0, timed_out=False, stdout="", stderr="")
 
     monkeypatch.setattr(kernel_experiment, "device_capabilities", lambda *a: {})

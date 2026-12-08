@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Credential discovery and final text redaction shared by runtime logs and CLI."""
 
@@ -7,9 +6,7 @@ import os
 import re
 from collections.abc import Mapping
 
-_CREDENTIAL = re.compile(
-    r"(?:API_KEY|SECRET|PASSWORD|TOKEN|AUTHORIZATION|COOKIE|PRIVATE_KEY)$", re.I
-)
+_CREDENTIAL = re.compile(r"(?:API_KEY|SECRET|PASSWORD|TOKEN|AUTHORIZATION|COOKIE|PRIVATE_KEY)$", re.I)
 _ASSIGNMENT = re.compile(
     r"(?i)(\b(?:api[_-]?key|password|secret|access[_-]?token|auth[_-]?token|authorization)\s*[:=]\s*)"
     r"(?:Bearer\s+)?(?:\"[^\"]*\"|'[^']*'|[^\s,;}\"']+)"

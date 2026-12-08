@@ -9,8 +9,10 @@ SCHEMA = {
     "name": "read_skill",
     "description": "Open the instructions for a Skill listed in the system message.",
     "parameters": {
-        "type": "object", "properties": {"skill": {"type": "string"}},
-        "required": ["skill"], "additionalProperties": False,
+        "type": "object",
+        "properties": {"skill": {"type": "string"}},
+        "required": ["skill"],
+        "additionalProperties": False,
     },
 }
 
@@ -56,9 +58,7 @@ class Rail(AgentRail):
             return
         catalog = "\n".join(f"- {name}: {summary}" for name, summary in self.skills.items())
         bundle = agent.config["context"].workspace
-        bundle.system_prompt += (
-            "\n\n## Available skills\nUse read_skill to open a relevant procedure.\n" + catalog
-        )
+        bundle.system_prompt += "\n\n## Available skills\nUse read_skill to open a relevant procedure.\n" + catalog
         bundle.register_tool(SCHEMA, self.read)
 
     async def read(self, args, _invocation):

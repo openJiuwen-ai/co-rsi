@@ -38,10 +38,7 @@ CORE_PIN = "c8c621b22f1ad5da6acee0ceee33778007c06efb"
 
 def validate_model_options(config):
     if set(config) - {"api_key", "base_url", "model_name", "max_tokens"}:
-        raise ValueError(
-            "Unsupported JiuwenSwarm model options; use"
-            " api_key, base_url, model_name and max_tokens"
-        )
+        raise ValueError("Unsupported JiuwenSwarm model options; use api_key, base_url, model_name and max_tokens")
 
 
 async def verify_source(upstream, pin, resources, *, timeout=60):
@@ -170,9 +167,7 @@ def _resource_selection(paths, read, allowed_tools):
             raise ValueError(f"Missing selected Skill: {name}")
         text = read(skill).decode("utf-8")
         pieces = text.split("---", 2)
-        metadata = (
-            yaml.safe_load(pieces[1]) if text.startswith("---") and len(pieces) == 3 else None
-        )
+        metadata = yaml.safe_load(pieces[1]) if text.startswith("---") and len(pieces) == 3 else None
         invalid_skill = f"Invalid Skill front matter: {name}"
         if not isinstance(metadata, dict) or metadata.get("name") != name:
             raise ValueError(invalid_skill)
@@ -193,9 +188,7 @@ def load_agent_resources(candidate, allowed_tools):
             raise ValueError(f"Missing candidate resource: {path}")
         return resource.read_bytes()
 
-    paths = {
-        path.relative_to(candidate).as_posix() for path in candidate.rglob("*") if path.is_file()
-    }
+    paths = {path.relative_to(candidate).as_posix() for path in candidate.rglob("*") if path.is_file()}
     return _resource_selection(paths, read, allowed_tools)
 
 
@@ -256,9 +249,7 @@ def parse_response(stdout, returncode, request_id):
     if terminal["status"] != "completed":
         known = False  # Failed framework counters are not a verified provider bill.
     usage = UsageStats(usage_unknown=not known, missing_usage_calls=0 if known else max(starts, 1))
-    for source, target in zip(
-        fields, ("prompt_tokens", "completion_tokens", "total_tokens", "llm_calls"), strict=True
-    ):
+    for source, target in zip(fields, ("prompt_tokens", "completion_tokens", "total_tokens", "llm_calls"), strict=True):
         if type(billed.get(source)) is int and billed[source] >= 0:
             setattr(usage, target, billed[source])
     if not known:
@@ -284,12 +275,10 @@ def partial_response(stdout, request_id):
             row = load_json_strict(line)
         except ValueError:
             break
-        if not isinstance(row,
-            dict) or row.get("schema_version") != "0.1" or row.get("request_id") != request_id:
+        if not isinstance(row, dict) or row.get("schema_version") != "0.1" or row.get("request_id") != request_id:
             break
         sequence = row.get("sequence")
-        if type(sequence) is not int or sequence != len(records) or row.get("type") not in {"event",
-            "result"}:
+        if type(sequence) is not int or sequence != len(records) or row.get("type") not in {"event", "result"}:
             break
         sid = row.get("session_id")
         if sid is not None:
@@ -326,11 +315,7 @@ def partial_response(stdout, request_id):
         )
         if valid(cumulative):
             summary = cumulative
-    values = (
-        summary
-        if summary is not None
-        else {key: sum(call[key] for call in calls) for key in fields}
-    )
+    values = summary if summary is not None else {key: sum(call[key] for call in calls) for key in fields}
     reported_calls = values.get("model_calls", 0)
     count = max(starts, len(calls), reported_calls if type(reported_calls) is int else 0)
     usage = UsageStats(
@@ -402,13 +387,18 @@ class JiuwenSwarmAdapter(HarnessTaskRunner):
                 pre_codecheck_runtime_identity,
                 pre_relocation_runtime_identity,
                 pre_rename_runtime_identity,
+                pre_ruff_runtime_identity,
                 release_identity,
             )
             from corsi.agents.jiuwenswarm.source import project_runtime_identity
 
             if runtime_identity not in (
-                release_identity(), pre_relocation_runtime_identity(), pre_codecheck_runtime_identity(),
-                pre_rename_runtime_identity(), baseline_runtime_identity(),
+                release_identity(),
+                pre_ruff_runtime_identity(),
+                pre_relocation_runtime_identity(),
+                pre_codecheck_runtime_identity(),
+                pre_rename_runtime_identity(),
+                baseline_runtime_identity(),
                 project_runtime_identity(),
             ):
                 raise ValueError("Frozen JiuwenSwarm runtime identity changed")
@@ -431,14 +421,9 @@ class JiuwenSwarmAdapter(HarnessTaskRunner):
         self.upstream_stream = upstream_stream
         self.max_calls = max_calls
         self.gateway_reasoning_effort = gateway_reasoning_effort
-        if container_image is not None and (
-            not isinstance(container_image, str) or not container_image
-        ):
+        if container_image is not None and (not isinstance(container_image, str) or not container_image):
             raise ValueError("Task container image must be non-empty")
-        if any(
-            not isinstance(value, bool)
-            for value in (model_only_network, trusted_model_gateway, upstream_stream)
-        ):
+        if any(not isinstance(value, bool) for value in (model_only_network, trusted_model_gateway, upstream_stream)):
             raise ValueError("Task transport options must be boolean")
         if container_image and not (model_only_network and trusted_model_gateway):
             raise ValueError("Jiuwen Task container requires the trusted model-only gateway")
@@ -491,8 +476,7 @@ class JiuwenSwarmAdapter(HarnessTaskRunner):
             return await self._run_host(execution, resources, question, working, context)
 
         adapter = SimpleNamespace(name=self.name, **execution)
-        return await dispatch_task(adapter, materialized_dir, task_prompt, working_dir, ctx,
-            host=run_host)
+        return await dispatch_task(adapter, materialized_dir, task_prompt, working_dir, ctx, host=run_host)
 
     async def _run_host(self, execution, materialized_dir, task_prompt, working_dir, ctx):
         usage, run = UsageStats(), None
@@ -511,15 +495,10 @@ class JiuwenSwarmAdapter(HarnessTaskRunner):
                 raise TimeoutError("Jiuwen Task deadline exceeded")
             return value
 
-        secrets = [
-            execution["llm_config"].get(key) for key in ("api_key", "base_url", "model_name")
-        ]
+        secrets = [execution["llm_config"].get(key) for key in ("api_key", "base_url", "model_name")]
 
         def steps():
-            result = [
-                {"type": "upstream_record", "agent_id": execution["agent_id"], "record": row}
-                for row in records
-            ]
+            result = [{"type": "upstream_record", "agent_id": execution["agent_id"], "record": row} for row in records]
             if run is not None:
                 result.insert(
                     0,
@@ -543,14 +522,10 @@ class JiuwenSwarmAdapter(HarnessTaskRunner):
             return redact(result, secrets)
 
         try:
-            validate_execution_options(
-                execution["llm_config"], execution["max_turns"], execution["timeout"]
-            )
+            validate_execution_options(execution["llm_config"], execution["max_turns"], execution["timeout"])
             validate_model_options(execution["llm_config"])
             if execution["run_timeout"] is not None:
-                validate_execution_options(
-                    execution["llm_config"], execution["max_turns"], execution["run_timeout"]
-                )
+                validate_execution_options(execution["llm_config"], execution["max_turns"], execution["run_timeout"])
             if not execution["allowed_tools"] <= {"read_file", "write_file", "list_files"}:
                 raise ValueError("Only native file tools are supported by this prototype")
             candidate = checked_directory(materialized_dir)
@@ -572,9 +547,7 @@ class JiuwenSwarmAdapter(HarnessTaskRunner):
             for key in ("api_key", "base_url", "model_name"):
                 if not execution["llm_config"].get(key):
                     raise ValueError(f"Missing model configuration: {key}")
-            validate_execution_options(
-                execution["llm_config"], execution["max_turns"], execution["preflight_timeout"]
-            )
+            validate_execution_options(execution["llm_config"], execution["max_turns"], execution["preflight_timeout"])
             preflight_deadline = min(deadline, perf_counter() + execution["preflight_timeout"])
             if execution["source_dir"] is None:
                 raise ValueError("Process Jiuwen Task requires source_dir")
@@ -583,9 +556,7 @@ class JiuwenSwarmAdapter(HarnessTaskRunner):
             tools, skills = load_agent_resources(candidate, execution["allowed_tools"])
             if execution["prompt_profile"] == "qa_text_v1" and (tools or skills):
                 raise ValueError("The text prompt profile requires no selected tools or Skills")
-            template = yaml.safe_load(
-                (source / "jiuwenswarm/resources/config.yaml").read_text(encoding="utf-8")
-            )
+            template = yaml.safe_load((source / "jiuwenswarm/resources/config.yaml").read_text(encoding="utf-8"))
             patch = yaml.safe_load((candidate / "config/config.yaml").read_text(encoding="utf-8"))
             config = merge_config(template, patch)
             if execution["prompt_profile"]:
@@ -597,9 +568,7 @@ class JiuwenSwarmAdapter(HarnessTaskRunner):
             # 90s request / 80s first-token limit on slow reasoning models.
             model_timeout = min(
                 remaining(),
-                execution["run_timeout"]
-                if execution["run_timeout"] is not None
-                else max(1, execution["timeout"] - 20),
+                execution["run_timeout"] if execution["run_timeout"] is not None else max(1, execution["timeout"] - 20),
             )
             config["models"] = {
                 "defaults": [
@@ -616,9 +585,7 @@ class JiuwenSwarmAdapter(HarnessTaskRunner):
                             "stream_idle_timeout": model_timeout * 0.8,
                             "verify_ssl": True,
                         },
-                        "model_config_obj": {
-                            "max_tokens": execution["llm_config"].get("max_tokens", 1024)
-                        },
+                        "model_config_obj": {"max_tokens": execution["llm_config"].get("max_tokens", 1024)},
                     }
                 ]
             }
@@ -633,9 +600,7 @@ class JiuwenSwarmAdapter(HarnessTaskRunner):
             config["task_memory"]["enabled"] = False
             config["modes"]["agent"]["memory"]["enabled"] = False
             config["auto_recap"]["enabled"] = False
-            runtime_parent = (
-                execution["runs_root"].resolve() if execution["runs_root"] is not None else working
-            )
+            runtime_parent = execution["runs_root"].resolve() if execution["runs_root"] is not None else working
             if runtime_parent == candidate or candidate in runtime_parent.parents:
                 raise ValueError("Runtime logs cannot be written inside the candidate")
             runtime_parent.mkdir(parents=True, exist_ok=True)
@@ -643,21 +608,17 @@ class JiuwenSwarmAdapter(HarnessTaskRunner):
             data = run_root / "d"
             (data / "config").mkdir(parents=True)
             (run_root / "logs").mkdir()
-            (data / "config/config.yaml").write_text(
-                yaml.safe_dump(config, allow_unicode=True), encoding="utf-8"
-            )
+            (data / "config/config.yaml").write_text(yaml.safe_dump(config, allow_unicode=True), encoding="utf-8")
             for name in skills:
                 shutil.copytree(candidate / "skills" / name, data / "agent/workspace/skills" / name)
             request_id = uuid.uuid4().hex
             from corsi.agents.jiuwenswarm import validate_agent
 
             selection_path = candidate / "agent.yaml"
-            selection = (
-                validate_agent(selection_path.read_bytes()) if selection_path.is_file() else {}
+            selection = validate_agent(selection_path.read_bytes()) if selection_path.is_file() else {}
+            instructions = (candidate / selection.get("prompts", {}).get("system", "prompts/system.md")).read_text(
+                encoding="utf-8"
             )
-            instructions = (
-                candidate / selection.get("prompts", {}).get("system", "prompts/system.md")
-            ).read_text(encoding="utf-8")
             profile_env = deploy_profile(
                 data,
                 profile=execution["prompt_profile"],
@@ -733,8 +694,7 @@ class JiuwenSwarmAdapter(HarnessTaskRunner):
                 result, records, usage = parse_response(text, run.process.returncode, request_id)
             except (ValueError, TypeError) as error:
                 raise RuntimeError(
-                    f"Invalid upstream response: {error}; "
-                    + stderr.decode(errors="replace")[-4000:]
+                    f"Invalid upstream response: {error}; " + stderr.decode(errors="replace")[-4000:]
                 ) from error
             error = (
                 None
@@ -744,9 +704,7 @@ class JiuwenSwarmAdapter(HarnessTaskRunner):
             answer = final_answer(records)
         except asyncio.CancelledError as cancelled:
             if run is not None and run.process is not None:
-                records, usage = partial_response(
-                    run.stdout.decode("utf-8", errors="replace"), request_id
-                )
+                records, usage = partial_response(run.stdout.decode("utf-8", errors="replace"), request_id)
             answer = final_answer(records)
             usage.usage_unknown = True
             error = "CancelledError: caller cancelled the run"
@@ -754,9 +712,7 @@ class JiuwenSwarmAdapter(HarnessTaskRunner):
             raise
         except Exception as exception:
             if run is not None and run.process is not None:
-                records, usage = partial_response(
-                    run.stdout.decode("utf-8", errors="replace"), request_id
-                )
+                records, usage = partial_response(run.stdout.decode("utf-8", errors="replace"), request_id)
                 answer = final_answer(records)
             error = f"{type(exception).__name__}: {str(exception) or 'process deadline exceeded'}"
         finally:
@@ -768,10 +724,7 @@ class JiuwenSwarmAdapter(HarnessTaskRunner):
                         try:
                             profile_audit = load_json_strict(audit_path.read_text(encoding="utf-8"))
                             if profile_audit.get("failures") or not profile_audit.get("records"):
-                                error = (
-                                    "PromptAuditError: required profile"
-                                    " was rejected or never applied"
-                                )
+                                error = "PromptAuditError: required profile was rejected or never applied"
                         except (OSError, ValueError) as exception:
                             error = f"PromptAuditError: {type(exception).__name__}"
                     elif run is not None and run.process is not None and error is None:
@@ -815,8 +768,7 @@ class JiuwenSwarmSourceAdapter(SourceArtifactTarget, JiuwenSwarmAdapter):
         )
 
         runtime = options.get("runtime_identity")
-        legacy = runtime is not None and runtime in (legacy_runtime_identity(),
-            project_runtime_identity())
+        legacy = runtime is not None and runtime in (legacy_runtime_identity(), project_runtime_identity())
         if legacy:
             options.pop("runtime_identity")
         super().__init__(llm_config, source_build_identity=source_build_identity, **options)

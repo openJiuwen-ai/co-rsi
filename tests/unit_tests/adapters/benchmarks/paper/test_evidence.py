@@ -56,10 +56,7 @@ def test_numbers_outside_whitelist_report_line_and_path():
 
 
 def test_citations_undefined_vs_not_whitelisted():
-    bib = (
-        "@article{smith2020, title={A}}\n% @article{commented, "
-        "title={C}}\n@inproceedings{ other2019 ,title={B}}"
-    )
+    bib = "@article{smith2020, title={A}}\n% @article{commented, title={C}}\n@inproceedings{ other2019 ,title={B}}"
     assert bib_keys(bib) == {"smith2020", "other2019"}
     tex = "x \\cite{smith2020}\n\\citep[p.~2]{other2019, ghost}\n% \\cite{hidden}\n"
     out = check_citations(tex, bib, index())

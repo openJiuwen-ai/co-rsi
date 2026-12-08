@@ -1,4 +1,5 @@
 """Explicit numeric permissions; a diagnosis never grants itself new authority."""
+
 import copy
 import math
 
@@ -28,11 +29,15 @@ def allowed_path(path):
     parts = path.split(".")
     if parts[:1] == ["loop"]:
         return path in {"loop.stage_timeout", "loop.max_retries"} or (
-            len(parts) == 3 and parts[1] == "concurrency"
-            and parts[2] in {"max_active_workers", "max_operator_calls"})
-    return (len(parts) == 5 and parts[:2] == ["orchestrator", "operators"]
-            and parts[2] == "rollout" and parts[3] == "config"
-            and parts[4] in {"batch_size", "num_samples"})
+            len(parts) == 3 and parts[1] == "concurrency" and parts[2] in {"max_active_workers", "max_operator_calls"}
+        )
+    return (
+        len(parts) == 5
+        and parts[:2] == ["orchestrator", "operators"]
+        and parts[2] == "rollout"
+        and parts[3] == "config"
+        and parts[4] in {"batch_size", "num_samples"}
+    )
 
 
 def number(value):
@@ -51,6 +56,7 @@ def canonical_patch(patch, policy):
     for key, value in patch.items():
         if key == PROMPT_PARAMETER and policy[key].get("type") == "prompt":
             from library.common.operators.optimize.meta_prompt_repair import validate_repair
+
             validate_repair(value, policy[key]["max_chars"])
         elif not number(value):
             raise ValueError("Flat patch values must be finite numbers")
@@ -85,7 +91,7 @@ def validate_policy(policy):
             raise ValueError("Finite absolute bounds are required")
         if rule["min"] < 0 or rule["min"] > rule["max"]:
             raise ValueError("Invalid parameter bounds")
-        if not number(rule.get("max_relative", .2)) or not 0 < rule.get("max_relative", .2) <= .2:
+        if not number(rule.get("max_relative", 0.2)) or not 0 < rule.get("max_relative", 0.2) <= 0.2:
             raise ValueError("Relative change must be between 0 and 20 percent")
         if "step" in rule and (type(rule["step"]) is not int or rule["step"] <= 0):
             raise ValueError("Integer step must be positive")
@@ -96,11 +102,14 @@ def check_patch(before, after, patch, policy):
     validate_policy(policy)
     if PROMPT_PARAMETER in policy and at(before, PROMPT_PARAMETER) != at(after, PROMPT_PARAMETER):
         from library.common.operators.optimize.meta_prompt_repair import validate_repair
+
         if before["orchestrator"].get("use") != "default":
             raise ValueError("Prompt repair currently requires the default serial orchestrator")
         binding = before["orchestrator"]["operators"]["optimize"]
         if (binding.get("module"), binding.get("name")) != (
-            "library.common.operators.optimize.meta_prompt_repair", "MetaPromptRepair"):
+            "library.common.operators.optimize.meta_prompt_repair",
+            "MetaPromptRepair",
+        ):
             raise ValueError("Prompt repair requires the managed MetaPromptRepair operator")
         repair = validate_repair(at(patch, PROMPT_PARAMETER), policy[PROMPT_PARAMETER]["max_chars"])
         expected = copy.deepcopy(before)
@@ -129,9 +138,9 @@ def check_patch(before, after, patch, policy):
             if step is None or delta % step:
                 raise ValueError("Integer changes require an explicit discrete step")
             # A single explicitly authorized step permits transitions such as 0 -> 1.
-            limit = max(step, abs(a) * rule.get("max_relative", .2))
+            limit = max(step, abs(a) * rule.get("max_relative", 0.2))
         else:
-            limit = abs(a) * rule.get("max_relative", .2)
+            limit = abs(a) * rule.get("max_relative", 0.2)
         if delta > limit + 1e-12:
             raise ValueError("Parameter change is too large")
         groups.add(rule["group"])

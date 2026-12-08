@@ -44,10 +44,7 @@ class ACEReflectionBenchmark:
         declare = getattr(implementation(binding), "input_resources", None)
         if declare is None:
             return []
-        return [
-            dict(item, field=f"benchmark.config.{item['field']}")
-            for item in declare(binding["config"])
-        ]
+        return [dict(item, field=f"benchmark.config.{item['field']}") for item in declare(binding["config"])]
 
     @classmethod
     def implementation_dependencies(cls, config):
@@ -60,13 +57,12 @@ class ACEReflectionBenchmark:
     def prepare(cls, config, context):
         binding = config["benchmark"]
         prepared = implementation(binding).prepare(binding["config"], context)
-        origins = context.write_json(
-            "private/ace-original-tasks.json", {t["task_id"]: t for t in prepared["tasks"]}
-        )
+        origins = context.write_json("private/ace-original-tasks.json", {t["task_id"]: t for t in prepared["tasks"]})
         prepared["private_artifacts"].append(origins)
         prepared["conditions"]["grading"]["ace_original_tasks"] = origins
         identity = dict(
-            original=prepared["conditions"]["runtime_id"], ace_origins_sha256=origins["sha256"],
+            original=prepared["conditions"]["runtime_id"],
+            ace_origins_sha256=origins["sha256"],
         )
         prepared["conditions"]["runtime_id"] = digest(encode(identity))
         return prepared
@@ -78,7 +74,9 @@ class ACEReflectionBenchmark:
             raise ValueError("ACE original tasks must be a private grading artifact")
         binding = context.config["benchmark"]
         inner = create_instance(
-            implementation(binding), prepared, _InnerContext(context, binding["config"]),
+            implementation(binding),
+            prepared,
+            _InnerContext(context, binding["config"]),
         )
         return cls(inner, context, origins)
 
@@ -89,14 +87,14 @@ class ACEReflectionBenchmark:
         try:
             origins = load_json_strict(self.context.read_artifact(self.origins))
         except (OSError, ValueError) as exc:
-            raise AdapterError(
-                f"Private grading artifact changed or is invalid: {exc}", fatal=True
-            ) from exc
+            raise AdapterError(f"Private grading artifact changed or is invalid: {exc}", fatal=True) from exc
         original = origins.get(task.task_id)
         if original is None or original["split"] != task.split:
             raise AdapterError("ACE original task identity mismatch", fatal=True)
         if (result["task_id"], result["content_id"], result["repetition"]) != (
-            task.task_id, task.content_id, task.repetition,
+            task.task_id,
+            task.content_id,
+            task.repetition,
         ):
             raise AdapterError("ACE reflected output identity mismatch", fatal=True)
         public = original["public_input"]
@@ -110,11 +108,7 @@ class ACEReflectionBenchmark:
         other = {k: v for k, v in task.public_input.items() if k != key}
         expected_other = {k: v for k, v in public.items() if k != key}
         invalid = "Invalid ACE Train reflection derivation"
-        if (
-            task.split != "train"
-            or not isinstance(text, str)
-            or not isinstance(public.get(key), str)
-        ):
+        if task.split != "train" or not isinstance(text, str) or not isinstance(public.get(key), str):
             raise AdapterError(invalid, fatal=True)
         if not text.startswith(PREFIX) or not text.endswith(suffix):
             raise AdapterError(invalid, fatal=True)
@@ -122,17 +116,13 @@ class ACEReflectionBenchmark:
             raise AdapterError(invalid, fatal=True)
         # Current ACE retains the frozen dataset content identity for its Train
         # override. Also recognize the pinned predecessor's derived-input hash.
-        derived_id = hashlib.sha256(
-            json.dumps(task.public_input, sort_keys=True).encode()
-        ).hexdigest()
+        derived_id = hashlib.sha256(json.dumps(task.public_input, sort_keys=True).encode()).hexdigest()
         if task.content_id not in (original["content_id"], derived_id):
             raise AdapterError("ACE reflected task hash mismatch", fatal=True)
         # Only the local grading view is canonicalized. Archive/execution retain
         # the actual derived input and identity; private answers are unchanged.
         canonical = replace(task, content_id=original["content_id"], public_input=deepcopy(public))
-        return self.inner.grade(
-            canonical, dict(result, content_id=canonical.content_id), timeout=timeout
-        )
+        return self.inner.grade(canonical, dict(result, content_id=canonical.content_id), timeout=timeout)
 
 
 class _InnerContext:

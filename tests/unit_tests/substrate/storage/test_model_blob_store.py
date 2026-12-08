@@ -44,9 +44,7 @@ def test_model_catalog_selects_specialists_and_prunes_older_rejected_blobs(tmp_p
         )
 
     view = catalog.read_view()
-    specialists = view.select_complementary(
-        ("category:permission_boundary", "category:tool_selection"), top_k=2
-    )
+    specialists = view.select_complementary(("category:permission_boundary", "category:tool_selection"), top_k=2)
     assert {e.model_ref.model_id for e in specialists} == {"model-0", "model-1"}
 
     # Keep only 1 latest rejected blob -> model-2 (older rejected) is pruned, model-0/1/3 kept!
@@ -56,8 +54,6 @@ def test_model_catalog_selects_specialists_and_prunes_older_rejected_blobs(tmp_p
     assert blob_store.exists(created_refs[0].blob_sha256)
     assert blob_store.exists(created_refs[1].blob_sha256)
     assert blob_store.exists(created_refs[3].blob_sha256)
-
-
 
 
 def test_blob_store_materializes_independent_copy_and_detects_corruption(tmp_path: Path):

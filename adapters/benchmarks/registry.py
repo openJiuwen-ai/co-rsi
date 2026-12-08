@@ -44,9 +44,7 @@ BENCHMARKS = {
     "paper": Registration("adapters.benchmarks.paper.benchmark", "PaperJudgeBenchmark"),
     "kitchen": {
         "team": Registration("adapters.benchmarks.games.kitchen.benchmark", "Benchmark"),
-        "self-play": Registration(
-            "adapters.benchmarks.games.kitchen.benchmark", "SelfPlayBenchmark"
-        ),
+        "self-play": Registration("adapters.benchmarks.games.kitchen.benchmark", "SelfPlayBenchmark"),
     },
     "tank": Registration("adapters.benchmarks.games.tank.benchmark", "Benchmark"),
     "tetris": Registration("adapters.benchmarks.games.tetris.benchmark", "Benchmark"),
@@ -60,6 +58,8 @@ for _name, _class in (
     ("musique", "MuSiQue"),
 ):
     BENCHMARKS[_name] = Registration(
-        f"adapters.benchmarks.{_name}.benchmark", _class, "text",
+        f"adapters.benchmarks.{_name}.benchmark",
+        _class,
+        "text",
         dataset=f"adapters.benchmarks.{_name}.data:DATASET",
     )

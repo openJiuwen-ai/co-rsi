@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Opt-in native conversation Optimize, using the existing delivery supervisor."""
 
@@ -33,15 +32,11 @@ def normalize_instruction_object(value):
     try:
         result = fields(value, {}, ("kind", "paths"))
     except ConfigurationError as error:
-        raise ConfigurationError(
-            ".".join(filter(None, ("optimization_object", error.path))), error.reason
-        ) from error
+        raise ConfigurationError(".".join(filter(None, ("optimization_object", error.path))), error.reason) from error
     if result["kind"] != "instruction":
         raise ConfigurationError("optimization_object.kind", "Expected instruction")
     if not isinstance(result["paths"], list) or len(result["paths"]) != 1:
-        raise ConfigurationError(
-            "optimization_object.paths", "Expected exactly one instruction file"
-        )
+        raise ConfigurationError("optimization_object.paths", "Expected exactly one instruction file")
     try:
         validate_relative_path(result["paths"][0])
     except ValueError as error:
@@ -59,9 +54,7 @@ def implementation_digest(driver):
     digest = hashlib.sha256()
     entries = []
     for path in set(files):
-        label = (
-            path.relative_to(DRIVER_PACKAGE) if path.is_relative_to(DRIVER_PACKAGE) else path.name
-        )
+        label = path.relative_to(DRIVER_PACKAGE) if path.is_relative_to(DRIVER_PACKAGE) else path.name
         entries.append((str(label), hashlib.sha256(path.read_bytes()).digest()))
     for label, content_sha256 in sorted(entries):
         digest.update(label.encode() + b"\0" + content_sha256)
@@ -84,9 +77,7 @@ def normalize_session(value, *, base_dir):
     if root.is_symlink():
         raise ValueError("Session directory must not be a symlink")
     result["directory"] = str(root.resolve())
-    if not isinstance(result["scope_id"], str) or not re.fullmatch(
-        r"[A-Za-z0-9_-]{16,128}", result["scope_id"]
-    ):
+    if not isinstance(result["scope_id"], str) or not re.fullmatch(r"[A-Za-z0-9_-]{16,128}", result["scope_id"]):
         raise ValueError("A unique session scope is required")
     if not isinstance(result["model"], str) or not result["model"].strip():
         raise ValueError("A model identity is required")
@@ -140,9 +131,7 @@ class ContinuousSessionMutator(AgenticMutator):
             stdin=False,
         )
         if "agent" in config:
-            incoming = AgenticMutator.normalize_config(
-                {"agent": config["agent"]}, base_dir=base_dir
-            )["agent"]
+            incoming = AgenticMutator.normalize_config({"agent": config["agent"]}, base_dir=base_dir)["agent"]
             expected = AgenticMutator.normalize_config({"agent": agent}, base_dir=base_dir)["agent"]
             if incoming != expected:
                 raise ValueError("The continuous session driver cannot be bypassed")
@@ -153,9 +142,7 @@ class ContinuousSessionMutator(AgenticMutator):
             if "gateway_ref" in sandbox and sandbox["gateway_ref"] != model:
                 raise ValueError("sandbox.gateway_ref must match session.model")
             config["sandbox"] = dict(sandbox, gateway_ref=model)
-        normalized = dict(
-            AgenticMutator.normalize_config(config, base_dir=base_dir), session=session
-        )
+        normalized = dict(AgenticMutator.normalize_config(config, base_dir=base_dir), session=session)
         if config.get("implementation_digest"):
             # normalize_config already verified the pinned Agentic transition.
             # Preserve the frozen value used by an existing native-session binding.
@@ -174,9 +161,7 @@ class ContinuousSessionMutator(AgenticMutator):
         self.config["implementation_digest"] = normalized["implementation_digest"]
         self._lease = None
         self._container = (
-            ContainerSession(self.session, self.config)
-            if self.configured_retry_safe(normalized)
-            else None
+            ContainerSession(self.session, self.config) if self.configured_retry_safe(normalized) else None
         )
 
     def delivery_instructions(self, ctx):
@@ -189,14 +174,10 @@ class ContinuousSessionMutator(AgenticMutator):
             "including API waits."
         )
         if self.optimization_object is not None:
-            instructions += "\nOPTIMIZATION OBJECT: " + json.dumps(
-                self.optimization_object, ensure_ascii=False
-            )
+            instructions += "\nOPTIMIZATION OBJECT: " + json.dumps(self.optimization_object, ensure_ascii=False)
         if "operation" in ctx.inputs and "reflection" in ctx.inputs:
             instructions += "\nACE PHASE: " + ctx.inputs["operation"]
-            instructions += "\nACE REFLECTION: " + json.dumps(
-                ctx.inputs["reflection"], ensure_ascii=False
-            )
+            instructions += "\nACE REFLECTION: " + json.dumps(ctx.inputs["reflection"], ensure_ascii=False)
         return instructions
 
     def prepare_session(self, workspace, state, prompt_file, ctx):
@@ -226,8 +207,15 @@ class ContinuousSessionMutator(AgenticMutator):
         if receipt.get("usage"):
             ctx.record("native-usage", receipt["usage"])
         continuity_keys = (
-            "backend", "attempt_id", "sequence", "native_session_id", "resumed",
-            "status", "safe_to_resume", "history_evidence", "lifecycle",
+            "backend",
+            "attempt_id",
+            "sequence",
+            "native_session_id",
+            "resumed",
+            "status",
+            "safe_to_resume",
+            "history_evidence",
+            "lifecycle",
         )
         ctx.record("session-continuity", {key: receipt.get(key) for key in continuity_keys})
         return super().prepare_delivery(candidate, before, after, state, log, ctx)
@@ -240,9 +228,7 @@ class ContinuousSessionMutator(AgenticMutator):
         if self.optimization_object is not None:
             binding_fields["optimization_object"] = self.optimization_object
         binding = hashlib.sha256(
-            json.dumps(
-                binding_fields, sort_keys=True, ensure_ascii=False, separators=(",", ":")
-            ).encode()
+            json.dumps(binding_fields, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()
         ).hexdigest()
         manager = SessionManager(
             self.session["directory"],

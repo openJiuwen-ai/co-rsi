@@ -36,17 +36,11 @@ def test_standalone_gateway_summary_matches_native_guard_without_text(messages):
     observed = model_gateway.request_message_audit(messages)
     assert observed == expected
     encoded = json.dumps(observed)
-    assert (
-        "private://fixture" not in encoded
-        and "Unicode" not in encoded
-        and "Question" not in encoded
-    )
+    assert "private://fixture" not in encoded and "Unicode" not in encoded and "Question" not in encoded
     assert "PRIVATE_INVALID_ROLE_FIXTURE" not in encoded and "private content" not in encoded
 
 
-def test_summary_is_of_the_final_forwarded_body_and_does_not_change_it_or_usage(
-    tmp_path, monkeypatch
-):
+def test_summary_is_of_the_final_forwarded_body_and_does_not_change_it_or_usage(tmp_path, monkeypatch):
     received = []
     answer = dict(
         choices=[dict(message=dict(role="assistant", content="4"), finish_reason="stop")],
@@ -117,10 +111,7 @@ def test_summary_is_of_the_final_forwarded_body_and_does_not_change_it_or_usage(
     (record,) = gateway.audit["records"]
     expected = message_audit(body["messages"])
     assert all(record["request_audit"][key] == value for key, value in expected.items())
-    assert (
-        record["request_audit"]["max_tokens"] == 16384
-        and record["request_audit"]["reasoning_effort"] == "high"
-    )
+    assert record["request_audit"]["max_tokens"] == 16384 and record["request_audit"]["reasoning_effort"] == "high"
     assert record["usage"] == answer["usage"] and record["error"] is None
     audit = (tmp_path / "gateway.json").read_text(encoding="utf-8")
     for private in (

@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 import sqlite3
 import uuid
@@ -12,10 +11,14 @@ def test_agentic_session_counts_usage_from_request_ledger(tmp_path):
     directory.mkdir(parents=True)
     path = directory / "session_token_usage.sqlite3"
     with sqlite3.connect(path) as db:
-        db.execute(("CREATE TABLE usage_events(request_id TEXT PRIMARY KEY, category TEXT, "
-            "input_tokens INTEGER, output_tokens INTEGER)"))
-        db.executemany("INSERT INTO usage_events VALUES(?,?,?,?)",
-            [("r1", "main", 100, 20), ("r2", "main", 200, 30), ("r3", "summary", None, 10)])
+        db.execute(
+            "CREATE TABLE usage_events(request_id TEXT PRIMARY KEY, category TEXT, "
+            "input_tokens INTEGER, output_tokens INTEGER)"
+        )
+        db.executemany(
+            "INSERT INTO usage_events VALUES(?,?,?,?)",
+            [("r1", "main", 100, 20), ("r2", "main", 200, 30), ("r3", "summary", None, 10)],
+        )
     value = session_usage(sid, tmp_path, "call-A")
     assert value["input_tokens"] == 300 and value["output_tokens"] == 50
     assert value["calls"] == 2 and value["total_tokens"] == 350

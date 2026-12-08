@@ -48,16 +48,13 @@ def _merge(base, override, path=()):
         if "backend" in override and override["backend"] != base.get("backend"):
             return deepcopy(override)
     operator_binding = len(path) == 3 and path[:2] == ("orchestrator", "operators")
-    if operator_binding and isinstance(override, dict) and set(override) & {"use", "module",
-        "name"}:
+    if operator_binding and isinstance(override, dict) and set(override) & {"use", "module", "name"}:
         return deepcopy(override)
     if not isinstance(base, dict) or not isinstance(override, dict):
         return deepcopy(override)
     result = deepcopy(base)
     for key, value in override.items():
-        result[key] = (
-            _merge(result[key], value, path + (key,)) if key in result else deepcopy(value)
-        )
+        result[key] = _merge(result[key], value, path + (key,)) if key in result else deepcopy(value)
     return result
 
 
@@ -157,9 +154,7 @@ def _read(path, active, sources, *, content=None):
             raise ExperimentError(str(exc)) from exc
         result["agent"].pop("components_file", None)
         result["agent"]["components"] = declarations
-        sources.append(
-            dict(path=str(declaration), sha256=hashlib.sha256(raw_components).hexdigest())
-        )
+        sources.append(dict(path=str(declaration), sha256=hashlib.sha256(raw_components).hexdigest()))
     if value.get("schema_version") != 3:
         _bind_evolution(result, value.get("orchestrator", {}).get("operators", {}))
     # Each file's own paths are resolved where declared, before inheritance.
@@ -176,12 +171,8 @@ def _read(path, active, sources, *, content=None):
     if isinstance(worker, dict) and worker.get("environment") is not None:
         if not isinstance(worker["environment"], str) or not worker["environment"].strip():
             raise ExperimentError("agent.worker.environment must be a path")
-        result["agent"]["worker"]["environment"] = str(
-            (path.parent / worker["environment"]).resolve()
-        )
-    budget = (
-        value.get("loop", {}).get("budget", {}) if isinstance(value.get("loop", {}), dict) else {}
-    )
+        result["agent"]["worker"]["environment"] = str((path.parent / worker["environment"]).resolve())
+    budget = value.get("loop", {}).get("budget", {}) if isinstance(value.get("loop", {}), dict) else {}
     if isinstance(budget, dict) and budget.get("price_file") is not None:
         if not isinstance(budget["price_file"], str):
             raise ExperimentError("budget.price_file must be a path")
@@ -243,11 +234,7 @@ def load_legacy_experiment(path, *, content=None):
         return compose_experiment(owner, document=document)
     sources = []
     value = _read(path, (), sources, content=content)
-    if (
-        "extends" in authored
-        and "schema_version" not in authored
-        and value.get("schema_version") == 3
-    ):
+    if "extends" in authored and "schema_version" not in authored and value.get("schema_version") == 3:
         value["schema_version"] = 1
     return _validate_config(value, owner, sources)
 
@@ -261,14 +248,26 @@ def load_experiment(path, *, content=None):
         raise ExperimentError(f"schema_version: expected 3, got {value.get('schema_version')!r}")
     _keys(
         value,
-        ("schema_version", "name", "mode", "agent", "benchmark", "loop", "evaluation",
-         "orchestrator", "system_prompt", "transfer_from", "transfer_resources",
-         "transfer_method", "evolution", "training"),
+        (
+            "schema_version",
+            "name",
+            "mode",
+            "agent",
+            "benchmark",
+            "loop",
+            "evaluation",
+            "orchestrator",
+            "system_prompt",
+            "transfer_from",
+            "transfer_resources",
+            "transfer_method",
+            "evolution",
+            "training",
+        ),
         "experiment",
     )
     if isinstance(value.get("agent"), dict):
-        _keys(value["agent"], ("backend", "environment", "resources", "target", "worker",
-            "components"), "agent")
+        _keys(value["agent"], ("backend", "environment", "resources", "target", "worker", "components"), "agent")
     policy = value.get("evolution")
     if policy is not None:
         if not isinstance(policy, dict):
@@ -278,9 +277,7 @@ def load_experiment(path, *, content=None):
         try:
             allowed = allowed_fields(policy.get("strategy"))
         except ValueError as exc:
-            raise ExperimentError(
-                f"evolution.strategy: {exc}, got {policy.get('strategy')!r}"
-            ) from exc
+            raise ExperimentError(f"evolution.strategy: {exc}, got {policy.get('strategy')!r}") from exc
         _keys(policy, allowed, "evolution")
     from corsi.run.experiment_composition import _reference
 
@@ -295,9 +292,7 @@ def load_experiment(path, *, content=None):
     except ValueError as exc:
         raise ExperimentError(str(exc)) from exc
     except (KeyError, TypeError, AttributeError, RecursionError) as exc:
-        raise ExperimentError(
-            f"Invalid or missing Experiment fields ({type(exc).__name__})"
-        ) from exc
+        raise ExperimentError(f"Invalid or missing Experiment fields ({type(exc).__name__})") from exc
 
 
 def _normalize_run_options(value):
@@ -395,10 +390,8 @@ def _validate_config(value, path, sources):
 
         components = agent.get("components")
         if isinstance(components, dict) and any(
-            isinstance(paths, list) and any(
-                isinstance(resource, str) and resource.startswith("python_core/")
-                for resource in paths
-            )
+            isinstance(paths, list)
+            and any(isinstance(resource, str) and resource.startswith("python_core/") for resource in paths)
             for paths in components.values()
         ):
             raise ExperimentError(LEGACY_ERROR)
@@ -408,24 +401,16 @@ def _validate_config(value, path, sources):
     if resource_profile not in selected.resource_profiles:
         raise ExperimentError("Unknown harness resource profile")
     try:
-        declarations = resource_declaration(
-            selected, agent.get("components"), profile=resource_profile
-        )
+        declarations = resource_declaration(selected, agent.get("components"), profile=resource_profile)
     except ValueError as error:
         raise ExperimentError(str(error)) from error
     if agent["backend"] == "jiuwenswarm":
         agent["components"] = declarations
-        if (resource_profile == "resources") != (
-            agent.get("target", {}).get("prompt_profile") == "qa_skill_v1"
-        ):
-            raise ExperimentError(
-                "Jiuwen native Skill resources and qa_skill_v1 must be selected together"
-            )
+        if (resource_profile == "resources") != (agent.get("target", {}).get("prompt_profile") == "qa_skill_v1"):
+            raise ExperimentError("Jiuwen native Skill resources and qa_skill_v1 must be selected together")
     elif "components" in agent:
         if resource_profile not in selected.evolution_profiles:
-            raise ExperimentError(
-                "Custom components require the isolated liteagent evolution profile"
-            )
+            raise ExperimentError("Custom components require the isolated liteagent evolution profile")
         agent["components"] = declarations
     entry, benchmark = _benchmark_config(benchmark_ref, Path(path).resolve().parent)
     provider = entry.dataset_provider() if entry is not None else None
@@ -439,15 +424,19 @@ def _validate_config(value, path, sources):
     policy = value.get("evolution")
     strategy = policy.get("strategy") if isinstance(policy, dict) else None
     validate_splits = getattr(provider, "validate_run_splits", None)
-    train_only_search = validate_splits(
-        benchmark, evaluation_only=evaluation_only, strategy=strategy,
-    ) if validate_splits is not None else False
+    train_only_search = (
+        validate_splits(
+            benchmark,
+            evaluation_only=evaluation_only,
+            strategy=strategy,
+        )
+        if validate_splits is not None
+        else False
+    )
     if not full_pool(counts):
         valid_counts = isinstance(counts, dict) and set(counts) == {"train", "val", "test"}
         if not valid_counts or any(type(count) is not int or count < 0 for count in counts.values()):
-            raise ExperimentError(
-                "Benchmark counts must be three nonnegative integers or all for every split"
-            )
+            raise ExperimentError("Benchmark counts must be three nonnegative integers or all for every split")
     method_operators = None
     if single_file:
         from corsi.orchestration.assembly import configurable_bindings, load
@@ -483,9 +472,7 @@ def _validate_config(value, path, sources):
             method_operators = configure(value, sources=sources)
     if not counts["train"] or (not train_only_search and not counts["val"]):
         if value.get("loop", {}).get("max_attempts") != 0 or value.get("training") is not None:
-            raise ExperimentError(
-                "Evaluation-only datasets require zero evolution and training: null"
-            )
+            raise ExperimentError("Evaluation-only datasets require zero evolution and training: null")
     if value.get("training") is not None:
         if full_pool(counts):
             raise ExperimentError("Epoch scheduling requires explicit sample counts")
@@ -493,9 +480,7 @@ def _validate_config(value, path, sources):
         _keys(training, ("num_epochs", "batch_size"), "training")
         for key in ("num_epochs", "batch_size"):
             integer(training.get(key), "training." + key, 1)
-        attempts = training["num_epochs"] * (
-            (counts["train"] + training["batch_size"] - 1) // training["batch_size"]
-        )
+        attempts = training["num_epochs"] * ((counts["train"] + training["batch_size"] - 1) // training["batch_size"])
         loop = value.get("loop")
         if not isinstance(loop, dict):
             raise ExperimentError("Training requires loop configuration")
@@ -503,8 +488,7 @@ def _validate_config(value, path, sources):
             type(loop["max_attempts"]) is not int or loop["max_attempts"] not in (0, attempts)
         ):
             raise ExperimentError(
-                "loop.max_attempts must match complete training"
-                " epochs, or be 0 for baseline/transfer"
+                "loop.max_attempts must match complete training epochs, or be 0 for baseline/transfer"
             )
         if loop.get("max_attempts") is None:
             loop["max_attempts"] = attempts
@@ -519,9 +503,7 @@ def _validate_config(value, path, sources):
             "library.common.operators.rollout.epoch_batch",
             "EpochBatchSampler",
         ):
-            raise ExperimentError(
-                "orchestrator.operators.rollout: training requires EpochBatchSampler"
-            )
+            raise ExperimentError("orchestrator.operators.rollout: training requires EpochBatchSampler")
         if "config" in rollout:
             _keys(
                 rollout["config"],
@@ -540,18 +522,12 @@ def _validate_config(value, path, sources):
     if agent.get("resources") in ("benchmark-initial", "benchmark-evolution"):
         loop, target = value.get("loop"), agent.get("target")
         image_error = "Native initial baseline requires zero evolution and an isolated task image"
-        if not isinstance(loop, dict) or not isinstance(target,
-            dict) or not target.get("container_image"):
+        if not isinstance(loop, dict) or not isinstance(target, dict) or not target.get("container_image"):
             raise ExperimentError(image_error)
         if agent["resources"] == "benchmark-initial" and loop.get("max_attempts") != 0:
             raise ExperimentError(image_error)
-        if (
-            target.get("enable_file_tools") is not True
-            or target.get("model_only_network") is not True
-        ):
-            raise ExperimentError(
-                "Native supplied-context baseline requires file tools and model-only network"
-            )
+        if target.get("enable_file_tools") is not True or target.get("model_only_network") is not True:
+            raise ExperimentError("Native supplied-context baseline requires file tools and model-only network")
     if value.get("evolution") is not None and not evaluation_only:
         from corsi.run.evolution import compile_policy
         from corsi.substrate.configuration import ConfigurationError
@@ -588,16 +564,12 @@ def _validate_config(value, path, sources):
         and value["loop"].get("max_attempts") != 0
         and not value.get("evolution")
     ):
-        raise ExperimentError(
-            "Evolution profile requires an explicit evolution policy or frozen transfer"
-        )
+        raise ExperimentError("Evolution profile requires an explicit evolution policy or frozen transfer")
     if "transfer_resources" in value:
         from corsi.agents.components import component_names
 
         try:
-            component_names(
-                value["transfer_resources"], "transfer_resources", declarations=declarations
-            )
+            component_names(value["transfer_resources"], "transfer_resources", declarations=declarations)
         except ValueError as exc:
             raise ExperimentError(str(exc)) from exc
         if not value.get("transfer_from"):
@@ -606,14 +578,8 @@ def _validate_config(value, path, sources):
         from corsi.run.experiment_composition import METHOD_STRATEGIES
 
         method = value["transfer_method"]
-        if (
-            "transfer_resources" not in value
-            or not isinstance(method, str)
-            or method not in METHOD_STRATEGIES
-        ):
-            raise ExperimentError(
-                "transfer_method requires transfer_resources and a registered evolution method"
-            )
+        if "transfer_resources" not in value or not isinstance(method, str) or method not in METHOD_STRATEGIES:
+            raise ExperimentError("transfer_method requires transfer_resources and a registered evolution method")
     if task_kind not in selected.task_kinds:
         raise ExperimentError("Harness does not support this benchmark task kind")
     # Native normalizers reject typos, unsupported options and credential values.
@@ -627,8 +593,7 @@ def _validate_config(value, path, sources):
             raise ExperimentError("target/worker must be option mappings")
         config = dict(agent[role])
         if "worker_execution" in config:
-            raise ExperimentError("Use agent.worker.execution; worker"
-            "_execution is a frozen Recipe field")
+            raise ExperimentError("Use agent.worker.execution; worker_execution is a frozen Recipe field")
         base_dir = Path(path).resolve().parent
         if role == "target":
             if "backend" in config or "environment" in config:
@@ -636,9 +601,7 @@ def _validate_config(value, path, sources):
             backend = agent["backend"]
             environment = agent.get("environment")
         else:
-            worker_options = worker_selection(
-                agent, value["orchestrator"]["operators"]
-            )
+            worker_options = worker_selection(agent, value["orchestrator"]["operators"])
             config = dict(worker_options)
             backend = config.pop("backend")
             environment = config.pop("environment", None)
@@ -688,12 +651,9 @@ def _validate_config(value, path, sources):
             role_info["operations"] = {}
             for operation in normalized["operations"]:
                 budget = operation_config(normalized, operation)
-                role_info["operations"][operation] = {
-                    key: budget[key] for key in budget_fields if key in budget
-                }
+                role_info["operations"][operation] = {key: budget[key] for key in budget_fields if key in budget}
                 if role_info["execution"] == "container":
-                    role_info["operations"][operation].setdefault("max_calls",
-                        budget.get("max_turns"))
+                    role_info["operations"][operation].setdefault("max_calls", budget.get("max_turns"))
         else:
             budget = {key: normalized[key] for key in budget_fields if key in normalized}
             role_info["budget"] = budget
@@ -744,8 +704,7 @@ def _validate_config(value, path, sources):
     ):
         raise ExperimentError("A neutral system_prompt is required")
     if agent["backend"] == "jiuwenswarm-source" and value["system_prompt"]:
-        raise ExperimentError("JiuwenSwarm source Target keeps its fixed"
-        " system prompt; use system_prompt: ''")
+        raise ExperimentError("JiuwenSwarm source Target keeps its fixed system prompt; use system_prompt: ''")
     if "mode" in value:
         from corsi.run.experiment_composition import MODES
 
@@ -843,9 +802,7 @@ def plan_experiment(path, destination, *, frozen=None, operation=None, cancelled
         from corsi.run.resource_transfer import rebase_source_export, selected_resources
 
         expected = (
-            resolved["composition"]["method_id"]
-            if resolved["schema_version"] == 2
-            else config.get("transfer_method")
+            resolved["composition"]["method_id"] if resolved["schema_version"] == 2 else config.get("transfer_method")
         )
         method_check = {"expected_method": expected} if expected is not None else {}
         transfer, transferred, root_files = selected_resources(
@@ -858,24 +815,21 @@ def plan_experiment(path, destination, *, frozen=None, operation=None, cancelled
         )
         if source_target["config"] != target_config:
             raise ExperimentError(
-                "Frozen resource transfer requires identical"
-                " Task model references and execution budgets"
+                "Frozen resource transfer requires identical Task model references and execution budgets"
             )
         from corsi.agents.components import component_for
 
-        allowed = resource_declaration(
-            selected, agent.get("components"), profile=agent.get("resources", "text")
-        )
+        allowed = resource_declaration(selected, agent.get("components"), profile=agent.get("resources", "text"))
         transferred, root_files, removed = rebase_source_export(
-            transferred, root_files, transfer.get("removed", ()), agent["backend"],
+            transferred,
+            root_files,
+            transfer.get("removed", ()),
+            agent["backend"],
         )
         if any(
-            component_for(path, allowed) not in config["transfer_resources"]
-            for path in set(transferred) | set(removed)
+            component_for(path, allowed) not in config["transfer_resources"] for path in set(transferred) | set(removed)
         ):
-            raise ExperimentError(
-                "Transferred file is outside the destination resource declaration"
-            )
+            raise ExperimentError("Transferred file is outside the destination resource declaration")
         prompt = config["system_prompt"]
     elif config.get("transfer_from"):
         transfer, prompt = _transfer_prompt(config["transfer_from"])
@@ -887,22 +841,25 @@ def plan_experiment(path, destination, *, frozen=None, operation=None, cancelled
     sources = resolved["sources"]
     dataset_source = resolved.get("composition", {}).get("references", {}).get("dataset")
     source = dataset_source or (sources[0] if sources else {"path": path})
-    dataset_plan = planner(
-        deepcopy(benchmark["config"]),
-        dict(benchmark=name, base_dir=Path(source["path"]).resolve().parent, cancelled=cancelled),
-    ) if callable(planner) else None
+    dataset_plan = (
+        planner(
+            deepcopy(benchmark["config"]),
+            dict(benchmark=name, base_dir=Path(source["path"]).resolve().parent, cancelled=cancelled),
+        )
+        if callable(planner)
+        else None
+    )
     if dataset_plan is not None:
         if not isinstance(dataset_plan, dict) or not isinstance(dataset_plan.get("data"), dict):
             raise ExperimentError("Benchmark dataset plan must declare a data mapping")
-        if dataset_plan.get("generated_resources") and not callable(
-            getattr(provider, "materialize_dataset", None)
-        ):
+        if dataset_plan.get("generated_resources") and not callable(getattr(provider, "materialize_dataset", None)):
             raise ExperimentError("Generated Benchmark resources require materialize_dataset")
         json.dumps(dataset_plan, allow_nan=False)
         verify_dataset_inputs(dataset_plan)
     definition = (
         {"benchmark": name, **dataset_plan["data"]}
-        if dataset_plan is not None else dict(kind="embedded", benchmark=name, files={})
+        if dataset_plan is not None
+        else dict(kind="embedded", benchmark=name, files={})
     )
     grading = dict(benchmark=experiment_binding(benchmark))
     if dataset_plan is not None and "recipe_config" in dataset_plan:
@@ -947,26 +904,17 @@ def plan_experiment(path, destination, *, frozen=None, operation=None, cancelled
         benchmark_field += "benchmark.config."
     for item in (dataset_plan or {}).get("generated_resources", ()):
         resource_path = Path(item["path"])
-        if (
-            resource_path.is_absolute()
-            or not resource_path.parts
-            or ".." in resource_path.parts
-        ):
-            raise ExperimentError(
-                "Generated Benchmark resources require a distinct relative input path"
+        if resource_path.is_absolute() or not resource_path.parts or ".." in resource_path.parts:
+            raise ExperimentError("Generated Benchmark resources require a distinct relative input path")
+        if resource_path.parts[0] in ("source", "recipe.yaml", "resolved-experiment.yaml", "resolved-experiment.json"):
+            raise ExperimentError("Generated Benchmark resources require a distinct relative input path")
+        generated.append(
+            dict(
+                item,
+                field=benchmark_field + item["field"],
+                path=str(Path(destination).resolve() / resource_path),
             )
-        if (
-            resource_path.parts[0] in ("source", "recipe.yaml", "resolved-experiment.yaml",
-                                         "resolved-experiment.json")
-        ):
-            raise ExperimentError(
-                "Generated Benchmark resources require a distinct relative input path"
-            )
-        generated.append(dict(
-            item,
-            field=benchmark_field + item["field"],
-            path=str(Path(destination).resolve() / resource_path),
-        ))
+        )
     return dict(
         resolved=resolved,
         profile=profile,
@@ -996,8 +944,7 @@ def validate_experiment(
     from corsi.doctor import PreflightError, environment_checks, failed
     from corsi.kernel.recipe import normalize_recipe
 
-    plan = plan_experiment(path, destination, frozen=frozen, operation=operation,
-        cancelled=cancelled)
+    plan = plan_experiment(path, destination, frozen=frozen, operation=operation, cancelled=cancelled)
     resolved = normalize_recipe(plan["recipe"], base_dir=plan["base_dir"], cancelled=cancelled)
     checks = environment_checks(
         resolved.config,
@@ -1017,9 +964,7 @@ def validate_experiment(
     return plan
 
 
-def prepare_experiment(
-    path, destination, *, dataset_cache=None, offline=False, cancelled=lambda: False
-):
+def prepare_experiment(path, destination, *, dataset_cache=None, offline=False, cancelled=lambda: False):
     plan = validate_experiment(
         path,
         destination,
@@ -1033,9 +978,7 @@ def prepare_experiment(
     )
 
 
-def prepare_validated_experiment(
-    plan, destination, *, dataset_cache=None, offline=False, cancelled=lambda: False
-):
+def prepare_validated_experiment(plan, destination, *, dataset_cache=None, offline=False, cancelled=lambda: False):
     """Materialize a plan returned by validate_experiment into a staging directory.
 
     Use the same input settings as validation. The staging directory can differ
@@ -1076,11 +1019,7 @@ def prepare_validated_experiment(
 
     def prepared_path(value):
         path = Path(value)
-        return (
-            str(actual_root / path.relative_to(planned_root))
-            if path.is_relative_to(planned_root)
-            else str(path)
-        )
+        return str(actual_root / path.relative_to(planned_root)) if path.is_relative_to(planned_root) else str(path)
 
     actual_config["target"]["source"] = prepared_path(actual_config["target"]["source"])
     for items in (resources or {}).values():
@@ -1098,23 +1037,19 @@ def prepare_validated_experiment(
         if resource_transfer:
             from corsi.run.resource_transfer import install_resources
 
-            install_resources(
-                recipe_path.parent / "source", transferred, root_files, config["transfer_resources"]
-            )
+            install_resources(recipe_path.parent / "source", transferred, root_files, config["transfer_resources"])
         else:
             (recipe_path.parent / "source/prompts/system.md").write_bytes(prompt.encode("utf-8"))
-        (recipe_path.parent / "transfer-provenance.json").write_text(
-            json.dumps(transfer, indent=2), encoding="utf-8"
-        )
+        (recipe_path.parent / "transfer-provenance.json").write_text(json.dumps(transfer, indent=2), encoding="utf-8")
     (recipe_path.parent / "resolved-experiment.yaml").write_text(
         yaml.safe_dump(resolved["config"], sort_keys=False, allow_unicode=True), encoding="utf-8"
     )
     (recipe_path.parent / "resolved-experiment.json").write_text(
         json.dumps(resolved, ensure_ascii=False, indent=2), encoding="utf-8"
     )
-    if resource_transfer and _target_reference(
-        prepared.config["target"]["adapter"]
-    ) != _target_reference(transfer["target_adapter"]):
+    if resource_transfer and _target_reference(prepared.config["target"]["adapter"]) != _target_reference(
+        transfer["target_adapter"]
+    ):
         raise ExperimentError("Frozen transfer requires the original Target adapter")
     return recipe_path
 
@@ -1138,8 +1073,7 @@ def _transfer_prompt(directory):
         for path in set(selected) | {path for path in root if path.startswith("prompts/")}
     ):
         raise ExperimentError(
-            "Legacy transfer copies system Prompt only; use"
-            " transfer_resources for other evolved Prompt files"
+            "Legacy transfer copies system Prompt only; use transfer_resources for other evolved Prompt files"
         )
     prompt = selected["prompts/system.md"].content
     text = prompt.decode("utf-8")

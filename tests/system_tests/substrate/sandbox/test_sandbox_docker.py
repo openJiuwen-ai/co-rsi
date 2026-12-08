@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Opt-in real Docker boundary checks using an explicitly prepared local image.
 
@@ -39,7 +38,10 @@ class Handler(BaseHTTPRequestHandler):
  def do_POST(self):
   assert self.headers['Authorization'] == 'Bearer synthetic-gateway-secret'
   self.rfile.read(int(self.headers['Content-Length']))
-  body=json.dumps({'model':'fixture','choices':[{'finish_reason':'stop','message':{'content':'ok'}}], 'usage':{'prompt_tokens':4,'completion_tokens':2,'total_tokens':6}}).encode()
+  body=json.dumps({
+      'model':'fixture', 'choices':[{'finish_reason':'stop','message':{'content':'ok'}}],
+      'usage':{'prompt_tokens':4,'completion_tokens':2,'total_tokens':6},
+  }).encode()
   self.send_response(200); self.send_header('Content-Length',str(len(body))); self.end_headers(); self.wfile.write(body)
 HTTPServer(('0.0.0.0',8080),Handler).serve_forever()
 """
@@ -57,9 +59,9 @@ HTTPServer(('0.0.0.0',8080),Handler).serve_forever()
     broker = None
     try:
         engine.json("POST", f"/containers/{provider}/start")
-        address = engine.json("GET", f"/containers/{provider}/json")["NetworkSettings"]["Networks"][
-            "bridge"
-        ]["IPAddress"]
+        address = engine.json("GET", f"/containers/{provider}/json")["NetworkSettings"]["Networks"]["bridge"][
+            "IPAddress"
+        ]
         gateway = dict(
             llm=dict(
                 api_key=marker,
@@ -139,17 +141,13 @@ print('completed')
         else:
             pytest.fail("Sandbox task did not finish")
         assert result["result"]["exit_code"] == 0
-        assert json.loads(decode_files(result["result"]["files"])["output.json"]) == dict(
-            gateway="ok", direct=False
-        )
+        assert json.loads(decode_files(result["result"]["files"])["output.json"]) == dict(gateway="ok", direct=False)
         audit = json.loads(decode_files(result["result"]["audit"])["corsi-gateway-audit.json"])
         assert audit["records"][0]["usage"]["total_tokens"] == 6
         assert broker.delete(payload["run_id"], payload["execution_id"])["cleanup_confirmed"]
         for role, name in resources.items():
             with pytest.raises(DockerError) as error:
-                engine.json(
-                    "GET", f"/networks/{name}" if role == "network" else f"/containers/{name}/json"
-                )
+                engine.json("GET", f"/networks/{name}" if role == "network" else f"/containers/{name}/json")
             assert error.value.status == 404
     finally:
         if broker is not None:

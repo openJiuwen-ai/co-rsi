@@ -1,5 +1,6 @@
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Generic wave/phase dispatch and frozen assignment reuse, without real backends."""
+
 from types import SimpleNamespace
 
 from corsi.kernel.evaluation.managed import plan_dispatch
@@ -23,6 +24,7 @@ def test_waves_separate_cards_and_pair_phases_preserve_result_order(monkeypatch)
         assert all("dispatch_group" not in r for r in requests)
         calls.append([r["evaluation_id"] for r in requests])
         return [r["evaluation_id"] for r in requests]
+
     kernel = SimpleNamespace(_drive_evaluation_wave=wave)
     rows = [dict(evaluation_id=str(i), dispatch_group=str(i // 2)) for i in range(5)]
     assert Kernel._drive_evaluations(kernel, rows, 4) == list("01234")
@@ -40,6 +42,7 @@ def test_recovery_reuses_frozen_plan_without_new_load_query():
     def execute(*args, **kw):
         calls.append(args)
         return dict(status="completed", value=encode(value))
+
     kernel = SimpleNamespace(
         benchmark=dict(
             module="adapters.benchmarks.cannbench.benchmark",

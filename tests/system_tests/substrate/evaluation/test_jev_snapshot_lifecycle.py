@@ -13,7 +13,8 @@ from tests.support.benchmark import evaluation_prepared
 
 
 def test_evaluator_loads_selected_weights_once_and_releases_portable_session(
-    tmp_path: Path, monkeypatch,
+    tmp_path: Path,
+    monkeypatch,
 ):
     run_dir = tmp_path / "run"
     run_dir.mkdir()
@@ -57,9 +58,7 @@ def test_evaluator_loads_selected_weights_once_and_releases_portable_session(
         grader_id = "g1"
         runtime_id = "r1"
         metrics = {
-            "hard_accuracy": dict(
-                unit="fraction", direction="maximize", aggregation="mean", zero_is_failure=True
-            )
+            "hard_accuracy": dict(unit="fraction", direction="maximize", aggregation="mean", zero_is_failure=True)
         }
         failure_scores = None
 
@@ -78,13 +77,15 @@ def test_evaluator_loads_selected_weights_once_and_releases_portable_session(
             return {"hard_accuracy": sum(s["hard_accuracy"] for s in scores) / len(scores)}
 
     tasks = tuple(
-        Task(f"t-{i}", f"c-{i}", "train", {"prompt": f"Question {i}", "candidates": ["Yes", "No"]})
-        for i in range(5)
+        Task(f"t-{i}", f"c-{i}", "train", {"prompt": f"Question {i}", "candidates": ["Yes", "No"]}) for i in range(5)
     )
     saved_facts = []
     grader = SimpleJevGrader()
     evaluator = Evaluator(
-        tasks, target, grader, saved_facts.append,
+        tasks,
+        target,
+        grader,
+        saved_facts.append,
         prepared=evaluation_prepared(grader, tasks, no_model=True),
     )
     report = evaluator.evaluate(
@@ -101,4 +102,3 @@ def test_evaluator_loads_selected_weights_once_and_releases_portable_session(
     ]
     vram_state = json.loads((run_dir / "vram_session_state.json").read_text(encoding="utf-8"))
     assert vram_state["active"] is False
-

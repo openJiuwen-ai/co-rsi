@@ -20,9 +20,12 @@ from corsi.substrate.storage.snapshot_store import FileRules, SnapshotStore, bui
 
 def identity(run_id, **evaluation):
     return dict(
-        run_id=run_id, implementations={},
+        run_id=run_id,
+        implementations={},
         config=dict(
-            schema_version=1, orchestrator={}, evaluation=evaluation,
+            schema_version=1,
+            orchestrator={},
+            evaluation=evaluation,
             loop=dict(budget=dict(currency="USD", cost_basis="estimate")),
         ),
     )
@@ -30,13 +33,20 @@ def identity(run_id, **evaluation):
 
 def score_conditions(*, elapsed=False):
     definitions = (
-        dict(elapsed=metric("Elapsed", "Execution time", failure_score=60,
-                            unit="s", direction="minimize", format="number"))
-        if elapsed else dict(correct=metric("Hard", "Exact answer match", failure_score=0), f1=f1())
+        dict(
+            elapsed=metric(
+                "Elapsed", "Execution time", failure_score=60, unit="s", direction="minimize", format="number"
+            )
+        )
+        if elapsed
+        else dict(correct=metric("Hard", "Exact answer match", failure_score=0), f1=f1())
     )
     return dict(
-        grader="fixture/v1", runtime="data/v1", primary_metric=next(iter(definitions)),
-        metrics=definitions, grading_metering=dict(mode="none", no_model=True),
+        grader="fixture/v1",
+        runtime="data/v1",
+        primary_metric=next(iter(definitions)),
+        metrics=definitions,
+        grading_metering=dict(mode="none", no_model=True),
     )
 
 
@@ -44,9 +54,9 @@ def commit_preparation(root, counts, *, change=None, elapsed=False):
     run = root / "run"
     store = SnapshotStore(run, FileRules(lambda _: True, "pair fixture"))
     source = comparison.tree(root / "input/source")
-    snapshot = store.save(build_snapshot({
-        path: FileState(data, executable=executable) for path, (data, executable) in source.items()
-    }))
+    snapshot = store.save(
+        build_snapshot({path: FileState(data, executable=executable) for path, (data, executable) in source.items()})
+    )
     archive = Archive(run, "unit", snapshots={"unit": store})
     journal = Journal(archive)
     journal.put(
@@ -67,13 +77,9 @@ def commit_preparation(root, counts, *, change=None, elapsed=False):
     tasks = [
         dict(
             task_id=f"{split}-{ordinal}",
-            content_id=f"{split}-{ordinal}"
-            if change != "members"
-            else f"{split}-{ordinal}-changed",
+            content_id=f"{split}-{ordinal}" if change != "members" else f"{split}-{ordinal}-changed",
             split=split,
-            public_input={
-                "prompt": "different public question" if change == "public_input" else "question"
-            },
+            public_input={"prompt": "different public question" if change == "public_input" else "question"},
             repetition=0,
             seed=None,
         )
@@ -84,10 +90,13 @@ def commit_preparation(root, counts, *, change=None, elapsed=False):
         ace = archive.write_json_artifact("preparation/private/ace-original-tasks.json", tasks)
         private.append(ace)
         conditions["grading"]["ace_original_tasks"] = ace
-        conditions["runtime_id"] = hashlib.sha256(json.dumps(
-            dict(original=conditions["runtime_id"], ace_origins_sha256=ace["sha256"]),
-            sort_keys=True, ensure_ascii=False,
-        ).encode()).hexdigest()
+        conditions["runtime_id"] = hashlib.sha256(
+            json.dumps(
+                dict(original=conditions["runtime_id"], ace_origins_sha256=ace["sha256"]),
+                sort_keys=True,
+                ensure_ascii=False,
+            ).encode()
+        ).hexdigest()
     elif change == "scoring":
         conditions["grader_id"] = "different"
     elif change == "runtime":
@@ -153,9 +162,7 @@ def prepared(root, value, *, resources=None, change=None, elapsed=False, commit=
     metadata = dict(schema_version=1, layout=LAYOUT, experiment=dict(config=value))
     (root / "reports/experiment.json").write_text(json.dumps(metadata), encoding="utf-8")
     if commit:
-        commit_preparation(
-            root, value["benchmark"]["config"]["counts"], change=change, elapsed=elapsed
-        )
+        commit_preparation(root, value["benchmark"]["config"]["counts"], change=change, elapsed=elapsed)
     return root
 
 
@@ -240,16 +247,15 @@ def transfer_fixture(tmp_path, monkeypatch):
     (candidate / "input/transfer-provenance.json").write_text(json.dumps(proof))
     from corsi.run import resource_transfer
 
-    monkeypatch.setattr(
-        resource_transfer, "selected_resources", lambda *_: (proof, selected, initial)
-    )
+    monkeypatch.setattr(resource_transfer, "selected_resources", lambda *_: (proof, selected, initial))
     monkeypatch.setattr(comparison, "snapshot", lambda *_: SimpleNamespace(files=selected))
     source_report = finished(0.5)
     from corsi.substrate import reporting
 
     read_report = reporting.read_report
     monkeypatch.setattr(
-        reporting, "read_report",
+        reporting,
+        "read_report",
         lambda path: source_report if str(path) == str(source) else read_report(path),
     )
     return baseline, candidate, left, right, source_report, proof

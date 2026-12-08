@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Scene-specific Gate preserving the standalone Agent acceptance policy."""
 
@@ -28,27 +27,16 @@ class AgentGate(GateOperator):
         self.config = self.normalize_config(config, base_dir=None)
 
     def decide(self, candidate_val, parent_val, ctx):
-        if any(
-            report["split"] != "val" or not report["complete"]
-            for report in (candidate_val, parent_val)
-        ):
+        if any(report["split"] != "val" or not report["complete"] for report in (candidate_val, parent_val)):
             raise ValueError("Agent Gate requires complete formal Validation evaluations")
         if any(
             report.get("usage_complete") is False
             or any(item.get("status", "graded") != "graded" for item in report["items"])
             for report in (candidate_val, parent_val)
         ):
-            return Decision(
-                False, "Validation contains failed tasks or incomplete usage; promotion refused"
-            )
-        parent = {
-            (item["task_id"], item["repetition"]): item["scores"]["correct"]
-            for item in parent_val["items"]
-        }
-        child = {
-            (item["task_id"], item["repetition"]): item["scores"]["correct"]
-            for item in candidate_val["items"]
-        }
+            return Decision(False, "Validation contains failed tasks or incomplete usage; promotion refused")
+        parent = {(item["task_id"], item["repetition"]): item["scores"]["correct"] for item in parent_val["items"]}
+        child = {(item["task_id"], item["repetition"]): item["scores"]["correct"] for item in candidate_val["items"]}
         if parent.keys() != child.keys() or not parent:
             raise ValueError("Agent Gate requires matching per-task coverage")
         solved = {key for key, score in parent.items() if score == 1}
@@ -61,6 +49,4 @@ class AgentGate(GateOperator):
         )
         cost_ok = after["tokens"] <= before["tokens"] * self.config["maximum_token_ratio"]
         accepted = quality and retention >= self.config["minimum_retention"] and cost_ok
-        return Decision(
-            accepted, f"quality_ok={quality}; retention={retention}; token_ratio_ok={cost_ok}"
-        )
+        return Decision(accepted, f"quality_ok={quality}; retention={retention}; token_ratio_ok={cost_ok}")

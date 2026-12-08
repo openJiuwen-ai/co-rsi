@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Epoch tail evaluation and sampler overrides across a checkpoint branch."""
 
@@ -16,9 +15,7 @@ from tests.support.recipe_components import Benchmark
 
 @pytest.mark.usefixtures("direct_evaluation")
 def test_public_runner_epoch_tail_and_branch_sampler_override(recipe_config, tmp_path):
-    recipe_config["evaluation"]["benchmark"].update(
-        module=__name__, name="EpochBenchmark"
-    )
+    recipe_config["evaluation"]["benchmark"].update(module=__name__, name="EpochBenchmark")
     recipe_config["orchestrator"]["operators"]["rollout"] = dict(
         module="library.common.operators.rollout.epoch_batch",
         name="EpochBatchSampler",
@@ -41,7 +38,8 @@ def test_public_runner_epoch_tail_and_branch_sampler_override(recipe_config, tmp
         assert not any(e["split"] == "test" for e in evaluations)
     branched = tmp_path / "different-sampler"
     create(
-        directory, branched,
+        directory,
+        branched,
         selection=dict(source_run_id=result["run_id"], checkpoint_id="round:1"),
         overrides={
             "loop": {"max_attempts": 2},

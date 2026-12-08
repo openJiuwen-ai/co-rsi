@@ -30,9 +30,7 @@ def crash_driver(directory):
     from tests.unit_tests.kernel.runtime_scenarios import make_kernel
 
     directory = Path(directory)
-    kernel, root = make_kernel(
-        directory, concurrency=dict(max_operator_calls=3, max_active_workers=3)
-    )
+    kernel, root = make_kernel(directory, concurrency=dict(max_operator_calls=3, max_active_workers=3))
     kernel.operators["select"] = dict(
         module="tests.unit_tests.kernel.concurrency_controls",
         name="CrashSelect",
@@ -47,9 +45,7 @@ def crash_driver(directory):
             dict(
                 attempt=attempt,
                 versions=(VersionSummary(root.snapshot_id),),
-                ctx=OperatorContext(
-                    call_id=attempt, config=dict(directory=str(directory), slot=slot)
-                ),
+                ctx=OperatorContext(call_id=attempt, config=dict(directory=str(directory), slot=slot)),
             )
         )
 
@@ -67,9 +63,7 @@ def crash_driver(directory):
         lambda i: (i["attempt"], [i["versions"], (), i["ctx"]], None),
         lambda v, i: validate_selection(v, i["versions"]),
     )
-    runtime.map(
-        operator, inputs=inputs, keys=[f"select-{i}" for i in range(3)], batch_key="crash-round"
-    )
+    runtime.map(operator, inputs=inputs, keys=[f"select-{i}" for i in range(3)], batch_key="crash-round")
 
 
 def rollout_kernel(directory, crash=False):

@@ -15,9 +15,7 @@ def check(backend="liteagent", *, environment=None, cancelled=lambda: False):
 
     selected = harness(backend)
     project = tomllib.loads(asset("framework-project").read_text(encoding="utf-8"))["project"]
-    requirement = next(
-        value for value in project["dependencies"] if value.startswith("openjiuwen==")
-    )
+    requirement = next(value for value in project["dependencies"] if value.startswith("openjiuwen=="))
     expected = requirement.split("==", 1)[1]
     try:
         actual = importlib.metadata.version("openjiuwen")
@@ -40,8 +38,7 @@ def check(backend="liteagent", *, environment=None, cancelled=lambda: False):
         requires_python=project["requires-python"],
         framework_openjiuwen=dict(expected=expected, installed=actual),
         model_configured={
-            name: bool(os.environ.get(name))
-            for name in ("OPENAI_API_KEY", "OPENAI_BASE_URL", "MODEL_NAME")
+            name: bool(os.environ.get(name)) for name in ("OPENAI_API_KEY", "OPENAI_BASE_URL", "MODEL_NAME")
         },
         model_calls=0,
     )
@@ -50,9 +47,7 @@ def check(backend="liteagent", *, environment=None, cancelled=lambda: False):
             issues.append(f"{backend} requires a managed --environment")
         else:
             try:
-                result["environment"] = resolve(selected.environment_check)(
-                    environment, cancelled=cancelled
-                )
+                result["environment"] = resolve(selected.environment_check)(environment, cancelled=cancelled)
             except (ValueError, RuntimeError, OSError) as exc:
                 issues.append(str(exc))
     elif selected.source_environment_check:
@@ -60,16 +55,12 @@ def check(backend="liteagent", *, environment=None, cancelled=lambda: False):
             issues.append(f"{backend} requires a prepared source --environment")
         else:
             try:
-                result[
-                    "source_environment"
-                ] = resolve(selected.source_environment_check)(environment)
+                result["source_environment"] = resolve(selected.source_environment_check)(environment)
             except (ValueError, RuntimeError, OSError) as exc:
                 issues.append(str(exc))
     else:
         if selected.resource_check:
             issues.extend(resolve(selected.resource_check)())
         if environment is not None:
-            issues.append(
-                "Bundled harness uses the main environment, not an external backend environment"
-            )
+            issues.append("Bundled harness uses the main environment, not an external backend environment")
     return dict(result, ready=not issues, issues=issues)

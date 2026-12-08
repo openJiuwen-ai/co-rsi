@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Backend contract for the continuous-session Optimize operator.
 
@@ -29,9 +28,7 @@ class DriverCapabilities:
             raise ValueError("The selected driver cannot resume a native session")
         if not self.isolated_workspace:
             raise ValueError("The selected driver cannot isolate the Agent workspace")
-        if policy == "full_required" and not (
-            self.observable_model_messages and self.compaction_control
-        ):
+        if policy == "full_required" and not (self.observable_model_messages and self.compaction_control):
             raise ValueError("The selected driver cannot verify full uncompressed history")
 
 

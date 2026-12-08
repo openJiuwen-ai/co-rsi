@@ -45,9 +45,7 @@ class ResourceTests(unittest.TestCase):
         fake = SimpleNamespace(
             cleanup_error=None,
             process=SimpleNamespace(returncode=0),
-            execute=AsyncMock(
-                side_effect=[(b"pinned\n", b""), (b"", b""), (b"jiuwenswarm/shadow.py\n", b"")]
-            ),
+            execute=AsyncMock(side_effect=[(b"pinned\n", b""), (b"", b""), (b"jiuwenswarm/shadow.py\n", b"")]),
         )
         with patch.object(module, "ProcessRun", return_value=fake):
             with self.assertRaisesRegex(ValueError, "Untracked"):
@@ -71,18 +69,14 @@ class ResourceTests(unittest.TestCase):
                 ):
                     modules = {
                         "jiuwenswarm": SimpleNamespace(__file__=str(actual)),
-                        "openjiuwen.core": SimpleNamespace(
-                            __file__=str(root / "core/openjiuwen/core/__init__.py")
-                        ),
+                        "openjiuwen.core": SimpleNamespace(__file__=str(root / "core/openjiuwen/core/__init__.py")),
                     }
                     with patch(
                         "corsi.agents.jiuwenswarm.runtime.run_agent.sys",
                         SimpleNamespace(modules=modules),
                     ):
                         if rejected:
-                            with self.assertRaisesRegex(
-                                RuntimeError, "Unexpected upstream module origin"
-                            ):
+                            with self.assertRaisesRegex(RuntimeError, "Unexpected upstream module origin"):
                                 verify_origins()
                         else:
                             verify_origins()
@@ -109,9 +103,7 @@ class ResourceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Missing selected"):
             self.validate(["read_file"], ["calibration"])
         with self.assertRaisesRegex(ValueError, "front matter"):
-            self.validate(
-                ["read_file"], ["calibration"], "---\nname: other\ndescription: Example\n---\nBody"
-            )
+            self.validate(["read_file"], ["calibration"], "---\nname: other\ndescription: Example\n---\nBody")
 
     def test_target_cannot_enable_write_or_shell(self):
         for tool in ("write_file", "bash"):
@@ -120,9 +112,7 @@ class ResourceTests(unittest.TestCase):
 
     def test_selected_skill_needs_reader(self):
         with self.assertRaisesRegex(ValueError, "require read_file"):
-            self.validate(
-                [], ["calibration"], "---\nname: calibration\ndescription: Example\n---\nBody"
-            )
+            self.validate([], ["calibration"], "---\nname: calibration\ndescription: Example\n---\nBody")
 
 
 class ProtocolTests(unittest.TestCase):
@@ -131,11 +121,7 @@ class ProtocolTests(unittest.TestCase):
             type="event",
             sequence=0,
             event_type="chat.usage_metadata",
-            payload={
-                "metadata": {
-                    "usage_metadata": {"input_tokens": 5, "output_tokens": 2, "total_tokens": 7}
-                }
-            },
+            payload={"metadata": {"usage_metadata": {"input_tokens": 5, "output_tokens": 2, "total_tokens": 7}}},
         )
         bad_terminal = self.record(sequence=1, elapsed=float("nan"))
         text = "\n".join(map(json.dumps, (usage_event, bad_terminal)))
@@ -152,36 +138,22 @@ class ProtocolTests(unittest.TestCase):
                 type="event",
                 sequence=0,
                 event_type="chat.usage_metadata",
-                payload={
-                    "metadata": {
-                        "usage_metadata": {"input_tokens": 5, "output_tokens": 2, "total_tokens": 7}
-                    }
-                },
+                payload={"metadata": {"usage_metadata": {"input_tokens": 5, "output_tokens": 2, "total_tokens": 7}}},
             )
-            answer = self.record(
-                type="event", sequence=1, event_type="chat.final", payload={"content": "42"}
-            )
+            answer = self.record(type="event", sequence=1, event_type="chat.final", payload={"content": "42"})
             terminal = self.record(sequence=2, usage=billed)
             with self.subTest(usage=billed):
-                _, records, usage = parse_response(
-                    "\n".join(map(json.dumps, (event, answer, terminal))), 0, "request"
-                )
+                _, records, usage = parse_response("\n".join(map(json.dumps, (event, answer, terminal))), 0, "request")
                 self.assertEqual(final_answer(records), "42")
                 self.assertTrue(usage.usage_unknown)
-                self.assertEqual(
-                    (usage.prompt_tokens, usage.completion_tokens, usage.total_tokens), (5, 2, 7)
-                )
+                self.assertEqual((usage.prompt_tokens, usage.completion_tokens, usage.total_tokens), (5, 2, 7))
 
     def test_interrupted_usage_is_preserved_but_unknown(self):
         rows = [
             {"event_type": "chat.llm_call_start", "payload": {}},
             {
                 "event_type": "chat.usage_metadata",
-                "payload": {
-                    "metadata": {
-                        "usage_metadata": {"input_tokens": 5, "output_tokens": 2, "total_tokens": 7}
-                    }
-                },
+                "payload": {"metadata": {"usage_metadata": {"input_tokens": 5, "output_tokens": 2, "total_tokens": 7}}},
             },
             {"event_type": "chat.llm_call_start", "payload": {}},
         ]
@@ -193,9 +165,7 @@ class ProtocolTests(unittest.TestCase):
                 schema_version="0.1",
                 session_id="session",
             )
-        records, usage = partial_response(
-            "\n".join(json.dumps(row) for row in rows) + '\n{"truncated":', "request"
-        )
+        records, usage = partial_response("\n".join(json.dumps(row) for row in rows) + '\n{"truncated":', "request")
         self.assertEqual(len(records), 3)
         self.assertEqual(usage.total_tokens, 7)
         self.assertEqual(usage.llm_calls, 2)
@@ -206,11 +176,7 @@ class ProtocolTests(unittest.TestCase):
         rows = [
             {
                 "event_type": "chat.usage_metadata",
-                "payload": {
-                    "metadata": {
-                        "usage_metadata": {"input_tokens": 5, "output_tokens": 2, "total_tokens": 7}
-                    }
-                },
+                "payload": {"metadata": {"usage_metadata": {"input_tokens": 5, "output_tokens": 2, "total_tokens": 7}}},
             },
             {
                 "event_type": "chat.usage_summary",
@@ -333,9 +299,7 @@ class AdapterRecoveryTests(unittest.TestCase):
             async def execute(self, command, payload, **options):
                 request = json.loads(payload)
                 config = yaml.safe_load(
-                    (Path(options["env"]["JIUWENSWARM_CONFIG_DIR"]) / "config.yaml").read_text(
-                        encoding="utf-8"
-                    )
+                    (Path(options["env"]["JIUWENSWARM_CONFIG_DIR"]) / "config.yaml").read_text(encoding="utf-8")
                 )
                 captured.append((command, request, options, config))
                 identity = {
@@ -381,15 +345,11 @@ class AdapterRecoveryTests(unittest.TestCase):
                 "modes": {"agent": {"memory": {}}},
                 "auto_recap": {},
             }
-            (source / "jiuwenswarm/resources/config.yaml").write_text(
-                yaml.safe_dump(template), encoding="utf-8"
-            )
+            (source / "jiuwenswarm/resources/config.yaml").write_text(yaml.safe_dump(template), encoding="utf-8")
             candidate = root / "candidate"
             (candidate / "config").mkdir(parents=True)
             (candidate / "prompts").mkdir()
-            (candidate / "agent.yaml").write_text(
-                "mode: agent.work.normal\ntools: []\nskills: []\n", encoding="utf-8"
-            )
+            (candidate / "agent.yaml").write_text("mode: agent.work.normal\ntools: []\nskills: []\n", encoding="utf-8")
             (candidate / "config/config.yaml").write_text("{}", encoding="utf-8")
             (candidate / "prompts/system.md").write_text("Answer", encoding="utf-8")
             working = root / "work"
@@ -448,15 +408,11 @@ class AdapterRecoveryTests(unittest.TestCase):
                 self.assertEqual(client_config["stream_first_chunk_timeout"], 135)
                 self.assertEqual(client_config["stream_idle_timeout"], 120)
                 self.assertEqual(options["env"]["CORSI_JIUWEN_KEY"], "fake-old-key")
-                self.assertEqual(
-                    config["models"]["defaults"][0]["model_config_obj"]["max_tokens"], 37
-                )
+                self.assertEqual(config["models"]["defaults"][0]["model_config_obj"]["max_tokens"], 37)
                 self.assertIs(config["react"]["enable_read_image_multimodal"], False)
                 self.assertEqual(output, "[REDACTED]")
                 self.assertTrue(all(step["agent_id"] == "original-agent" for step in steps))
-                audit = next((root / "audit").glob("*/adapter_result.json")).read_text(
-                    encoding="utf-8"
-                )
+                audit = next((root / "audit").glob("*/adapter_result.json")).read_text(encoding="utf-8")
                 self.assertNotIn("fake-old-key", audit)
                 self.assertFalse((root / "wrong-audit").exists())
                 # Later calls validate the changed defaults and must fail before launch.

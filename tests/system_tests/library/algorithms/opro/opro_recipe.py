@@ -10,7 +10,8 @@ import yaml
 from corsi.substrate.storage.snapshot_store import FileRules, SnapshotStore
 from tests.support.paths import PROJECT
 from tests.support.recipe_components import Benchmark as BaseBenchmark
-from tests.support.recipe_components import OfflineModel, Target as BaseTarget, Usage
+from tests.support.recipe_components import OfflineModel, Usage
+from tests.support.recipe_components import Target as BaseTarget
 
 PROMPT = "prompts/system.md"
 GUIDE = "notes/guide.txt"
@@ -41,7 +42,6 @@ def opro_recipe(config, tmp_path):
     return config
 
 
-
 class Model(OfflineModel):
     @classmethod
     def normalize_config(cls, config, *, base_dir):
@@ -65,7 +65,6 @@ class Model(OfflineModel):
         )
 
 
-
 class Target(BaseTarget):
     def execute(self, snapshot_id, task, *, timeout):
         directory = Path(self.runtime["directory"])
@@ -80,7 +79,6 @@ class Target(BaseTarget):
         with (directory / "target-calls.jsonl").open("a") as stream:
             stream.write(json.dumps(dict(snapshot=snapshot_id, split=task.split)) + "\n")
         return dict(status="completed", output=score, elapsed=0.01)
-
 
 
 class Benchmark(BaseBenchmark):

@@ -70,18 +70,12 @@ def benchmark_name(config):
 
 def benchmark_counts(report):
     counts = (report or {}).get("task_counts")
-    return {
-        role: counts.get(role, 0) if counts is not None else "—"
-        for role in ("train", "val", "test")
-    }
+    return {role: counts.get(role, 0) if counts is not None else "—" for role in ("train", "val", "test")}
 
 
 def score(evaluation, *, details=False):
     values = formatted_scores(evaluation, details=details)
-    return (
-        " / ".join(f"{md(item['label'])}={md(item['value'])}" for item in values.values())
-        or "暂无完整成绩"
-    )
+    return " / ".join(f"{md(item['label'])}={md(item['value'])}" for item in values.values()) or "暂无完整成绩"
 
 
 def stage_label(evaluation):
@@ -125,17 +119,11 @@ def overview(
     elif final:
         state = "优化达到总时限，Sealed 已完成" if facts.get("reason") == "deadline" else "已完成"
     elif recent and recent.get("outcome") == "started" and not facts.get("reason"):
-        state = {"prepare": "数据准备中", "init": "初始化中", "run": "运行中"}.get(
-            recent.get("stage"), "运行中"
-        )
+        state = {"prepare": "数据准备中", "init": "初始化中", "run": "运行中"}.get(recent.get("stage"), "运行中")
     elif completed_search(facts, config):
         state = "已结束，暂无完整最终成绩"
     elif not facts and "无法" not in state:
-        state = (
-            "已准备，尚未开始答题"
-            if recent and recent.get("stage") == "prepare"
-            else "尚未开始答题"
-        )
+        state = "已准备，尚未开始答题" if recent and recent.get("stage") == "prepare" else "尚未开始答题"
     elif facts.get("reason"):
         reason = (
             "用量记录不完整，保护停止"
@@ -172,15 +160,10 @@ def overview(
             from corsi.run.harness import effective_worker
 
             operators = config.get("orchestrator", {}).get("operators")
-            selected_worker = effective_worker(
-                backend, config["agent"].get("worker"), operators=operators
-            )
+            selected_worker = effective_worker(backend, config["agent"].get("worker"), operators=operators)
             worker = "LLM" if selected_worker.get("kind") == "llm" else selected_worker["backend"]
             optimize = (operators or {}).get("optimize", {})
-            if (
-                optimize.get("name") == "AHEAgenticMutator"
-                or optimize.get("use") == "ahe_agentic_mutator"
-            ):
+            if optimize.get("name") == "AHEAgenticMutator" or optimize.get("use") == "ahe_agentic_mutator":
                 editor = optimize.get("config", {}).get("agent", {}).get("backend", "workswarm")
                 target += f"；诊断 Worker：{md(worker)}；命令编辑器：{md(editor)}"
             else:
@@ -200,9 +183,7 @@ def overview(
         lines += ["**失败原因：" + md(failure) + "**", ""]
     if config.get("transfer_from"):
         lines += [
-            "冻结来源：`"
-            + md(config["transfer_from"])
-            + "`。迁入资源即本次根版本，目标没有继续演进。",
+            "冻结来源：`" + md(config["transfer_from"]) + "`。迁入资源即本次根版本，目标没有继续演进。",
             "",
         ]
     elif evolving:
@@ -224,8 +205,7 @@ def overview(
                 prefix += 1
             label = "已完成配置的全部 Train epoch" if prefix == expected else "Train 遍历尚未完成"
             lines += [
-                f"训练计划 {training['num_epochs']} 个 epoch，"
-                f"每批最多 {training['batch_size']} 题；尾批保留。",
+                f"训练计划 {training['num_epochs']} 个 epoch，每批最多 {training['batch_size']} 题；尾批保留。",
                 f"已完成训练批次 {prefix}/{expected}，完整 epoch "
                 f"{prefix // batches}/{training['num_epochs']}；{label}。",
                 "",
@@ -245,8 +225,7 @@ def overview(
             ]
         else:
             lines += [
-                f"最多 {config['loop']['max_attempts']} 个候选，"
-                f"实际记录 {len(attempts)} 次，晋升 {promoted} 次。",
+                f"最多 {config['loop']['max_attempts']} 个候选，实际记录 {len(attempts)} 次，晋升 {promoted} 次。",
                 "",
             ]
         if attempts:
@@ -266,8 +245,7 @@ def overview(
     lines += [
         "## 用量",
         "",
-        f"累计已知请求 {_number(usage.get('known_calls'))}，"
-        f"Token {_number(usage.get('known_tokens'))}。",
+        f"累计已知请求 {_number(usage.get('known_calls'))}，Token {_number(usage.get('known_tokens'))}。",
     ]
     if evolution and evolution.get("model_identities"):
         lines += [
@@ -280,8 +258,7 @@ def overview(
         ]
     if billing.get("deterministic_grading_records"):
         lines += [
-            f"确定性评分 {billing['deterministic_grading_records']} 条，不调用模型；"
-            "原始账本保留为未计量评分记录。"
+            f"确定性评分 {billing['deterministic_grading_records']} 条，不调用模型；原始账本保留为未计量评分记录。"
         ]
     if billing.get("incomplete_usage") or billing.get("unknown_call_counts"):
         lines += ["**用量记录不完整，不能视为完整成本。**"]
@@ -289,10 +266,7 @@ def overview(
         lines += ["费用记录不完整，金额可能未知。"]
     definitions = (final or {}).get("conditions") or facts.get("benchmark") or {}
     primary = definitions.get("metrics", {}).get(definitions.get("primary_metric"))
-    protocol = (
-        f"主指标为 {md(primary['label'])}。{md(primary['description'])}"
-        if primary else "暂无已提交的指标声明。"
-    )
+    protocol = f"主指标为 {md(primary['label'])}。{md(primary['description'])}" if primary else "暂无已提交的指标声明。"
     benchmark = facts.get("benchmark") or {}
     condition_labels = (
         ("variant", "评测模式"),
@@ -336,14 +310,8 @@ def overview(
     if evolution:
         lines += ["| 阶段 | 已知请求 | 已知 Token |", "| --- | --- | --- |"]
         for name, value in evolution["cost_groups"].items():
-            if any(
-                value.get(k)
-                for k in ("known_calls", "known_tokens", "incomplete_usage", "unknown_call_counts")
-            ):
-                lines += [
-                    f"| {GROUPS.get(name, md(name))} | {value['known_calls']} | "
-                    f"{value['known_tokens']} |"
-                ]
+            if any(value.get(k) for k in ("known_calls", "known_tokens", "incomplete_usage", "unknown_call_counts")):
+                lines += [f"| {GROUPS.get(name, md(name))} | {value['known_calls']} | {value['known_tokens']} |"]
         lines += [
             "",
             "源演进的诊断、修改、候选审查、Train/Validation 与最终 Test 分开计量；"
@@ -362,8 +330,7 @@ def overview(
         "",
         "## 排查与复现",
         "",
-        "- logs/prepare.log、init.log、run.log：各阶段进度与异常；更底层诊断见 "
-        "run/logs/runtime.log。",
+        "- logs/prepare.log、init.log、run.log：各阶段进度与异常；更底层诊断见 run/logs/runtime.log。",
         "- input/、run/：固定输入、快照、用量和恢复档案，勿移动或修改。",
         "- 本页可用 `corsi report --refresh --output 本目录` 离线刷新，不运行模型。",
         "",
@@ -382,10 +349,7 @@ def console(result):
         if result.get("report_error"):
             lines += ["原始运行记录无法完整读取，暂无可信成绩。"]
         elif result.get("final_complete"):
-            lines += [
-                "最终成绩："
-                + score({"metrics": result["metrics"], "conditions": result["metric_conditions"]})
-            ]
+            lines += ["最终成绩：" + score({"metrics": result["metrics"], "conditions": result["metric_conditions"]})]
             try:
                 for line in Path(result["readme"]).read_text(encoding="utf-8").splitlines():
                     if re.fullmatch(r"正常完成 \d+/\d+；失败计分 \d+；评分分母 \d+。", line):
@@ -394,19 +358,13 @@ def console(result):
             except OSError:
                 pass
         elif result.get("reason"):
-            lines += [
-                "暂无完整最终成绩；终态："
-                + STOP_REASONS.get(result["reason"], str(result["reason"]))
-            ]
+            lines += ["暂无完整最终成绩；终态：" + STOP_REASONS.get(result["reason"], str(result["reason"]))]
         else:
             lines += ["暂无完整最终成绩；尚未完成最终评测。"]
         usage = result.get("usage") or {}
         billing = result.get("usage_context") or usage
         if usage:
-            lines += [
-                f"累计已知用量：{usage.get('known_calls', '—')} 请求 / "
-                f"{usage.get('known_tokens', '—')} Token"
-            ]
+            lines += [f"累计已知用量：{usage.get('known_calls', '—')} 请求 / {usage.get('known_tokens', '—')} Token"]
             if billing.get("incomplete_usage") or billing.get("unknown_call_counts"):
                 lines += ["用量记录不完整。"]
             if billing.get("incomplete_cost"):
@@ -447,9 +405,7 @@ def changes(root, report, attempts):
     lines = ["# 实际资源修改", "", "> 仅比较已归档资源快照，不根据模型自述推断修改。", ""]
     lines += ["## 候选经过", "", "| 候选 | 结果 | 原因 |", "| --- | --- | --- |"]
     lines += [
-        f"| {md(a['attempt_id'])} | {STATUS.get(a['status'], md(a['status']))} | "
-        f"{md(a['reason'])} |"
-        for a in attempts
+        f"| {md(a['attempt_id'])} | {STATUS.get(a['status'], md(a['status']))} | {md(a['reason'])} |" for a in attempts
     ]
     if not attempts:
         lines += ["", "没有候选尝试；基线和冻结迁移通常如此。"]
@@ -458,9 +414,7 @@ def changes(root, report, attempts):
     try:
         from corsi.substrate.storage.snapshot_store import FileRules, SnapshotStore
 
-        store = SnapshotStore(
-            root / "run", FileRules(lambda _: True, "resource reading view"), create=False
-        )
+        store = SnapshotStore(root / "run", FileRules(lambda _: True, "resource reading view"), create=False)
 
         def diff(before_id, after_id):
             before, after = store.load(before_id).files, store.load(after_id).files
@@ -479,13 +433,8 @@ def changes(root, report, attempts):
                 if any(len(blob) > 200000 for blob in blobs):
                     result += ["文件超过200KB，不内联生成差异；完整内容保留在原始版本快照。"]
                     continue
-                texts = [
-                    clean(blob.decode("utf-8", errors="replace")).splitlines(keepends=True)
-                    for blob in blobs
-                ]
-                patch = "".join(
-                    difflib.unified_diff(*texts, fromfile="before/" + path, tofile="after/" + path)
-                )
+                texts = [clean(blob.decode("utf-8", errors="replace")).splitlines(keepends=True) for blob in blobs]
+                patch = "".join(difflib.unified_diff(*texts, fromfile="before/" + path, tofile="after/" + path))
                 truncated = len(patch) > 20000
                 patch = patch[:20000]
                 fence = "`" * max(3, 1 + max((len(m) for m in re.findall(r"`+", patch)), default=0))

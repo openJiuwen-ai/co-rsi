@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Fixed logical deadlines and retry authorization through Kernel dispatch."""
 
@@ -8,8 +7,8 @@ import pytest
 
 from corsi.kernel.execution.supervisor import ExecutionFailed, ExecutionUncertain
 from corsi.kernel.recipe import RecipeError
-from tests.unit_tests.kernel.runtime_scenarios import make_kernel
 from tests.support.recipe import resolve
+from tests.unit_tests.kernel.runtime_scenarios import make_kernel
 
 
 def intercept_dispatch(kernel, execute):
@@ -42,14 +41,10 @@ def test_recipe_rejects_invalid_overrides(recipe_config, tmp_path, value, path):
 @pytest.mark.usefixtures("configuration_checks")
 def test_equivalent_override_identity(recipe_config, tmp_path):
     original = resolve(recipe_config, tmp_path).config
-    recipe_config["loop"]["stage_overrides"] = {
-        "optimize": {"timeout": original["loop"]["stage_timeout"]}
-    }
+    recipe_config["loop"]["stage_overrides"] = {"optimize": {"timeout": original["loop"]["stage_timeout"]}}
     assert resolve(recipe_config, tmp_path).config == original
     recipe_config["loop"]["stage_overrides"]["optimize"]["timeout"] = 123
-    assert resolve(recipe_config, tmp_path).config["loop"]["stage_overrides"] == {
-        "optimize": {"timeout": 123}
-    }
+    assert resolve(recipe_config, tmp_path).config["loop"]["stage_overrides"] == {"optimize": {"timeout": 123}}
 
 
 @pytest.mark.parametrize("safe,count", [(True, 3), (False, 1)])
@@ -89,9 +84,7 @@ def test_expired_stage_does_not_dispatch_or_refresh(tmp_path):
 
 def test_old_start_without_timestamp_fails_closed(tmp_path):
     kernel, _ = make_kernel(tmp_path)
-    kernel.journal.put(
-        "attempt:select:start:0", dict(execution_id="run:attempt:select:0", workspace=None)
-    )
+    kernel.journal.put("attempt:select:start:0", dict(execution_id="run:attempt:select:0", workspace=None))
 
     def missing_execution(identity):
         return None
@@ -131,9 +124,7 @@ def test_all_stages_persist_timing_before_dispatch(tmp_path, stage):
 
     intercept_dispatch(kernel, execute)
     args = (
-        [SimpleNamespace(snapshot_id="parent"), SimpleNamespace(snapshot_id="candidate")]
-        if stage == "filter"
-        else []
+        [SimpleNamespace(snapshot_id="parent"), SimpleNamespace(snapshot_id="candidate")] if stage == "filter" else []
     )
     # Filter wire arguments use the real serializable view contract.
     if stage == "filter":
@@ -162,9 +153,7 @@ def test_timing_write_failure_prevents_execution(tmp_path):
 
 def test_completed_legacy_result_can_commit_without_start_timestamp(tmp_path):
     kernel, _ = make_kernel(tmp_path)
-    kernel.journal.put(
-        "attempt:select:start:0", dict(execution_id="run:attempt:select:0", workspace=None)
-    )
+    kernel.journal.put("attempt:select:start:0", dict(execution_id="run:attempt:select:0", workspace=None))
 
     def recover_saved(identity):
         return dict(status="completed", value="saved")

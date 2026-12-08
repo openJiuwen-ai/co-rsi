@@ -14,9 +14,9 @@ from corsi.contracts.models import FileState
 from corsi.reports import catalog as catalog
 from corsi.reports.reading import changes, overview, score
 from corsi.substrate.storage.snapshot_store import FileRules, SnapshotStore, build_snapshot
+from tests.support.paths import PROJECT
 from tests.unit_tests.reports.pair_archive import pair as pair_fixture
 from tests.unit_tests.reports.pair_conditions import commit_preparation, score_conditions
-from tests.support.paths import PROJECT
 
 __all__ = ["pair_fixture"]
 
@@ -29,16 +29,12 @@ def tree(root):
     }
 
 
-def test_changes_use_archived_snapshots_include_rejected_candidates_and_redact(
-    tmp_path, monkeypatch
-):
+def test_changes_use_archived_snapshots_include_rejected_candidates_and_redact(tmp_path, monkeypatch):
     secret = "readable-artifact-test-secret"
     monkeypatch.setenv("READING_API_KEY", secret)
     store = SnapshotStore(tmp_path / "run", FileRules(lambda _: True, "test"))
     initial = store.save(build_snapshot({"skills/main.md": FileState(b"initial\n")}))
-    accepted = store.save(
-        build_snapshot({"skills/main.md": FileState(b"accepted\n")}, parent=initial)
-    )
+    accepted = store.save(build_snapshot({"skills/main.md": FileState(b"accepted\n")}, parent=initial))
     rejected = store.save(
         build_snapshot(
             {"skills/main.md": FileState(("rejected " + secret + "\n```\n").encode())},
@@ -137,20 +133,24 @@ def test_report_uses_metric_label_and_visibility_from_archive(label):
 def test_finished_count_is_not_answer_accuracy():
     config = dict(
         name="example",
-        benchmark=dict(
-            name="musique", scoring="musique_answer_em_f1", counts=dict(train=2, val=2, test=4)
-        ),
+        benchmark=dict(name="musique", scoring="musique_answer_em_f1", counts=dict(train=2, val=2, test=4)),
         loop=dict(max_attempts=0),
     )
     final = dict(
-        metrics=dict(correct=0.5, f1=0.75), valid=4, planned=4, failure_scored=0, denominator=4,
-        conditions=dict(primary_metric="correct", metrics=dict(
-            correct=metric("EM", "context 答案评分，不含支持事实", failure_score=0), f1=f1(),
-        )),
+        metrics=dict(correct=0.5, f1=0.75),
+        valid=4,
+        planned=4,
+        failure_scored=0,
+        denominator=4,
+        conditions=dict(
+            primary_metric="correct",
+            metrics=dict(
+                correct=metric("EM", "context 答案评分，不含支持事实", failure_score=0),
+                f1=f1(),
+            ),
+        ),
     )
-    text = overview(
-        config, dict(root_id="v", selected_version="v"), final, "completed", [], None, None
-    )
+    text = overview(config, dict(root_id="v", selected_version="v"), final, "completed", [], None, None)
     assert "正常完成 4/4" in text and "不代表答对" in text and "EM=50.00%" in text
     assert "主指标为 EM" in text and "不含支持事实" in text
 
@@ -183,9 +183,7 @@ def test_pair_uses_real_inputs_and_rejects_unconfirmed_conditions(pair, monkeypa
         monkeypatch.setattr(catalog, "target_models", lambda *_: set())
     elif mutation == "members":
         (candidate / "run").rename(candidate / "prior-run")
-        counts = catalog.metadata(candidate)["experiment"]["config"]["benchmark"]["config"][
-            "counts"
-        ]
+        counts = catalog.metadata(candidate)["experiment"]["config"]["benchmark"]["config"]["counts"]
         commit_preparation(candidate, counts, change="members")
     elif mutation == "resources":
         (candidate / "input/source/skills/main/SKILL.md").write_text("different")
@@ -302,10 +300,7 @@ def test_pytest_default_report_is_outside_experiments():
     assert result.returncode == 0, result.stdout + result.stderr
     suite = ET.parse(project / ".cache/validation/pytest.xml").getroot().find("testsuite")
     assert suite.attrib["tests"] == "1" and suite.attrib["failures"] == "0"
-    assert (
-        suite.find("testcase").attrib["name"]
-        == "test_catalog_does_not_follow_symlinks_or_walk_run_data"
-    )
+    assert suite.find("testcase").attrib["name"] == "test_catalog_does_not_follow_symlinks_or_walk_run_data"
 
 
 def test_manual_experiment_homepage_is_preserved(pair):

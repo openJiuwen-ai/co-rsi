@@ -34,13 +34,19 @@ def materialize_files(files, destination):
 
 
 def write_result(answer, steps, usage, error):
-    write_json_record(sys.stdout, dict(output=answer, steps=steps, usage=asdict(usage),
-        error=error))
+    write_json_record(sys.stdout, dict(output=answer, steps=steps, usage=asdict(usage), error=error))
 
 
 @contextmanager
-def prepare_task(payload, *, preflight=None, task_root=Path("/task"), export_root=Path("/tmp/task"),
-                 temporary_root=Path("/tmp"), private_workspace=False):
+def prepare_task(
+    payload,
+    *,
+    preflight=None,
+    task_root=Path("/task"),
+    export_root=Path("/tmp/task"),
+    temporary_root=Path("/tmp"),
+    private_workspace=False,
+):
     """Separate the transport fields and keep candidate files private to the task."""
     if not isinstance(payload, dict) or not {"question", "files"} <= payload.keys():
         raise ValueError("Invalid Harness Task payload")
@@ -74,10 +80,10 @@ def run_prepared_task(execute, *, error_label, preflight=None, **layout):
         with prepare_task(read_request(load_json_strict), preflight=preflight, **layout) as task:
             result = execute(*task)
     except Exception as error:
-        result = dict(output="", steps=[], usage=asdict(UsageStats()),
-                      error=f"{error_label}: {type(error).__name__}: {error}")
+        result = dict(
+            output="", steps=[], usage=asdict(UsageStats()), error=f"{error_label}: {type(error).__name__}: {error}"
+        )
     write_json_record(sys.stdout, result, allow_nan=False)
-
 
 
 def run_event_task(execute):

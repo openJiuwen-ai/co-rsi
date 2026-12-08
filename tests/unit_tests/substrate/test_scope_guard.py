@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """S_03 matching, diagnostics and snapshot/edit/commit integration."""
 
@@ -165,9 +164,7 @@ def test_all_violations_include_change_access_and_every_matching_rule():
 
 def test_rename_checks_both_paths_and_preserves_change_types():
     scope = ScopeGuard(ScopeSpec(("src/**",), ("reference.txt",)))
-    violations = scope.violations(
-        (FileChange("reference.txt", "deleted"), FileChange("outside.txt", "added"))
-    )
+    violations = scope.violations((FileChange("reference.txt", "deleted"), FileChange("outside.txt", "added")))
     assert [(item.path, item.kind) for item in violations] == [
         ("reference.txt", "deleted"),
         ("outside.txt", "added"),
@@ -270,9 +267,7 @@ def test_real_views_editing_and_submission_use_the_same_immutable_scope(store, p
     assert store.load(parent.snapshot_id) == parent
 
 
-def test_one_violation_rejects_entire_candidate_and_returns_safe_complete_report(
-    store, parent, scope
-):
+def test_one_violation_rejects_entire_candidate_and_returns_safe_complete_report(store, parent, scope):
     with store.edit(parent, scope) as workspace:
         workspace.write_bytes("src/legal.py", b"legitimate")
         reference = workspace.path / "docs/reference.md"
@@ -299,9 +294,7 @@ def test_one_violation_rejects_entire_candidate_and_returns_safe_complete_report
     assert len(list(store.directory.glob("*.json"))) == 1
 
 
-def test_scope_switch_applies_to_new_workspace_without_changing_existing_attempt(
-    store, parent, scope
-):
+def test_scope_switch_applies_to_new_workspace_without_changing_existing_attempt(store, parent, scope):
     with store.edit(parent, scope) as current:
         next_scope = ScopeGuard(ScopeSpec(("docs/**",), ("src/**",), ("src/config/key",)))
         with pytest.raises(ScopeViolation):
@@ -322,9 +315,7 @@ def test_workspace_parent_cannot_be_substituted_at_submission(store, parent, sco
             store.create_candidate(other, workspace)
 
 
-def test_empty_configuration_warning_does_not_block_edit_or_create_duplicate_warnings(
-    store, parent
-):
+def test_empty_configuration_warning_does_not_block_edit_or_create_duplicate_warnings(store, parent):
     with warnings.catch_warnings(record=True) as captured:
         warnings.simplefilter("always", ScopeWarning)
         scope = ScopeGuard(ScopeSpec(()))

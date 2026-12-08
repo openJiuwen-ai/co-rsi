@@ -28,9 +28,7 @@ class MockTrainerAdapter(TrainerAdapter):
     """Fast CPU test double exercising checkpoint resume, fail-fast checks, and merges."""
 
     backend_name = "mock_trainer"
-    supported_methods = frozenset(
-        {"jev_ce_sft", "jev_candidate_rl", "linear_merge", "ties_merge", "causal_sft"}
-    )
+    supported_methods = frozenset({"jev_ce_sft", "jev_candidate_rl", "linear_merge", "ties_merge", "causal_sft"})
     supported_finetune_types = frozenset({"full", "lora", "merge_only"})
     supported_extra_knobs = frozenset({"simulate_crash_at_step", "simulated_gpu_seconds"})
     unsupported_nondefault_fields = ()
@@ -88,9 +86,7 @@ class MockTrainerAdapter(TrainerAdapter):
     def _publish_weights(self, weights: dict[str, object]) -> tuple[str, int]:
         temp_dir = Path(tempfile.mkdtemp(prefix="mock-out-", dir=str(self.blob_store.staging_dir)))
         try:
-            (temp_dir / "weights.json").write_text(
-                json.dumps(weights, sort_keys=True), encoding="utf-8"
-            )
+            (temp_dir / "weights.json").write_text(json.dumps(weights, sort_keys=True), encoding="utf-8")
             return self.blob_store.put_directory(temp_dir)
         finally:
             import shutil
@@ -140,9 +136,7 @@ class MockTrainerAdapter(TrainerAdapter):
         journal.mark_completed(total_steps, blob_sha)
         explicit_gpu_s = recipe_config.extra_knobs.get("simulated_gpu_seconds")
         gpu_seconds = (
-            float(explicit_gpu_s)
-            if explicit_gpu_s is not None
-            else executed_now * self.simulated_gpu_seconds_per_step
+            float(explicit_gpu_s) if explicit_gpu_s is not None else executed_now * self.simulated_gpu_seconds_per_step
         )
         early_metric = float(len(early_stop_records)) if early_stop_records else None
         out_ref = ModelRef(
@@ -188,9 +182,7 @@ class MockTrainerAdapter(TrainerAdapter):
         job_fingerprint: str,
         slice_scores_hint: dict[str, float] | None,
     ) -> TrainResult:
-        by_key = {
-            ref.model_id: ref for ref in parent_refs
-        } | {
+        by_key = {ref.model_id: ref for ref in parent_refs} | {
             ref.blob_sha256: ref for ref in parent_refs if ref.blob_sha256
         }
         base_weights = self._load_weights(parent_refs[0])
@@ -205,9 +197,7 @@ class MockTrainerAdapter(TrainerAdapter):
         if recipe_config.method == "linear_merge":
             merged = linear_merge_tensors(base_weights, sources)
         else:
-            merged = ties_merge_tensors(
-                base_weights, sources, density=recipe_config.ties_density
-            )
+            merged = ties_merge_tensors(base_weights, sources, density=recipe_config.ties_density)
         blob_sha, blob_bytes = self._publish_weights(merged)
         out_ref = ModelRef(
             model_id=output_model_id,

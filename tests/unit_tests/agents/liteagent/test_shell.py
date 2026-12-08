@@ -26,9 +26,7 @@ spec.loader.exec_module(shell)
 class ShellTests(unittest.IsolatedAsyncioTestCase):
     async def test_unicode_output(self):
         marker = "\u6d4b\u8bd5\u5b8c\u6210"
-        result = await self.call(
-            "Write-Output '" + marker + "'" if os.name == "nt" else "printf '" + marker + "'"
-        )
+        result = await self.call("Write-Output '" + marker + "'" if os.name == "nt" else "printf '" + marker + "'")
         self.assertEqual(result["exit_code"], 0)
         self.assertIn(marker, result["output"])
 
@@ -54,9 +52,7 @@ class ShellTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(result["timed_out"])
 
     async def test_bounded_output(self):
-        result = await self.call(
-            "[Console]::Write(('x' * 100000))" if os.name == "nt" else "printf '%100000s' x"
-        )
+        result = await self.call("[Console]::Write(('x' * 100000))" if os.name == "nt" else "printf '%100000s' x")
         self.assertTrue(result["truncated"])
         self.assertEqual(len(result["output"].encode()), 32768)
 
@@ -69,9 +65,7 @@ class ShellTests(unittest.IsolatedAsyncioTestCase):
                 observed.append(self)
 
         with patch.object(shell, "ProcessRun", Observed):
-            result = await self.call(
-                "Start-Sleep -Seconds 60" if os.name == "nt" else "sleep 60", timeout=0.8
-            )
+            result = await self.call("Start-Sleep -Seconds 60" if os.name == "nt" else "sleep 60", timeout=0.8)
         self.assertTrue(result["timed_out"])
         self.assertTrue(observed[0].state["scope_closed"])
         self.assertTrue(observed[0].state["process_exited"])
@@ -85,9 +79,7 @@ class ShellTests(unittest.IsolatedAsyncioTestCase):
                 observed.append(self)
 
         with patch.object(shell, "ProcessRun", Observed):
-            task = asyncio.create_task(
-                self.call("Start-Sleep -Seconds 60" if os.name == "nt" else "sleep 60")
-            )
+            task = asyncio.create_task(self.call("Start-Sleep -Seconds 60" if os.name == "nt" else "sleep 60"))
             while not observed or observed[0].communication is None:
                 await asyncio.sleep(0.01)
             for _ in range(3):
@@ -99,8 +91,10 @@ class ShellTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(observed[0].state["process_exited"])
 
     async def test_background_descendant_is_reaped_after_normal_exit(self):
-        code = ("import subprocess,sys,json; p=subprocess.Popen([sys.executable,'-c','import "
-            "time; time.sleep(60)']); print(json.dumps({'child':p.pid}),flush=True)")
+        code = (
+            "import subprocess,sys,json; p=subprocess.Popen([sys.executable,'-c','import "
+            "time; time.sleep(60)']); print(json.dumps({'child':p.pid}),flush=True)"
+        )
         if os.name == "nt":
             executable = sys.executable.replace("'", "''")
             command = "& '" + executable + "' -c '" + code.replace("'", "''") + "'"

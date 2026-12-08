@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Round-pinned component revisions; committed calls keep their original identity."""
 
@@ -105,9 +104,11 @@ class RoundConfiguration:
                     attempt = event["attempt_id"]
                     if method == "rrsi":
                         count = self.base_config.get("search", {}).get("candidates_per_round", divisor)
-                        return (event.get("metadata", {}).get("round") == index + 1
-                                or (attempt.startswith("attempt-") and attempt[8:].isdigit()
-                                    and int(attempt[8:]) // count == index))
+                        return event.get("metadata", {}).get("round") == index + 1 or (
+                            attempt.startswith("attempt-")
+                            and attempt[8:].isdigit()
+                            and int(attempt[8:]) // count == index
+                        )
                     return attempt == prefix or attempt.startswith(prefix + "-")
 
                 if any(belongs(event) for event in kernel.archive.query(kind="attempt_started")):
@@ -159,8 +160,10 @@ class RoundConfiguration:
             from corsi.kernel.runtime import operator_class
 
             kernel.config["pairwise"]["gate_method"] = (
-                "decide_paired" if callable(getattr(operator_class(kernel.operators["gate"]),
-                                                   "decide_paired", None)) else "decide")
+                "decide_paired"
+                if callable(getattr(operator_class(kernel.operators["gate"]), "decide_paired", None))
+                else "decide"
+            )
         from corsi.substrate.configuration import concurrency_options
 
         concurrency = concurrency_options(kernel.config.get("concurrency", {}))
@@ -196,18 +199,26 @@ class RoundConfiguration:
 
         revision = self.components.get(role, 0)
         original_limit = self.base_config.get("max_attempts")
-        extended = (type(original_limit) is int and self.attempt_limit_override is not None
-                    and self.attempt_limit_override > original_limit)
+        extended = (
+            type(original_limit) is int
+            and self.attempt_limit_override is not None
+            and self.attempt_limit_override > original_limit
+        )
         if role == "rollout" and extended:
-            context = replace(context, config=dict(context.config,
-                              run_max_attempts=self.attempt_limit_override))
+            context = replace(context, config=dict(context.config, run_max_attempts=self.attempt_limit_override))
         if not revision:
             return context
         directory = self.kernel.archive.directory / "component-state" / role / str(revision)
         directory.mkdir(parents=True, exist_ok=True)
-        return replace(context, config=dict(context.config,
-            component_revision=revision, component_state_dir=str(directory),
-            component_step=self.steps[role]))
+        return replace(
+            context,
+            config=dict(
+                context.config,
+                component_revision=revision,
+                component_state_dir=str(directory),
+                component_step=self.steps[role],
+            ),
+        )
 
     def call_identity(self, role):
         revision = self.components.get(role, 0)

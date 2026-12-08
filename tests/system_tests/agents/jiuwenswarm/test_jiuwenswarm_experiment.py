@@ -20,9 +20,9 @@ import yaml
 from corsi.adapters.benchmarks.binding import resolve_reference
 from corsi.run.experiment_run import execute
 from corsi.substrate.sandbox.docker_api import DockerAPI
+from tests.support.liteagent_http import provider
 from tests.system_tests.agents.jiuwenswarm.jiuwenswarm_broker import assert_removed, jiuwenswarm_broker
 from tests.unit_tests.run.experiment_configurations import configuration, write_single_config
-from tests.support.liteagent_http import provider
 
 pytestmark = pytest.mark.skipif(
     not os.environ.get("CORSI_JIUWEN_TASK_IMAGE"),
@@ -74,8 +74,11 @@ def local_provider_network(monkeypatch):
     # Broker ownership, task network, gateway messages and grading stay real.
     monkeypatch.setattr(DockerAPI, "request", staticmethod(internal_gateway))
     return dict(
-        name=name, network_id=network_id, gateway_creations=routed,
-        task_creations=task_creations, task_starts=task_starts,
+        name=name,
+        network_id=network_id,
+        gateway_creations=routed,
+        task_creations=task_creations,
+        task_starts=task_starts,
     )
 
 
@@ -119,7 +122,7 @@ def _user_inputs(calls):
                 continue
             for text in _string_leaves(message["content"]):
                 if text.startswith(prefix):
-                    envelope = json.loads(text[len(prefix):])
+                    envelope = json.loads(text[len(prefix) :])
                     assert envelope["source"] == "process_cli"
                     assert envelope["type"] == "user input"
                     assert envelope["origin_kind"] == "external_user_authored"
@@ -203,15 +206,20 @@ def test_public_baseline_keeps_context_private_grading_report_and_resume(
         assert all(len(members) == 1 for members in rows.values())
         recipe = yaml.safe_load((root / "input/recipe.yaml").read_text(encoding="utf-8"))
         binding = recipe["evaluation"]["benchmark"]
-        assert binding["use"] == name and binding.get("variant") == document["benchmark"].get(
-            "variant"
-        )
+        assert binding["use"] == name and binding.get("variant") == document["benchmark"].get("variant")
         resolved = resolve_reference(binding)
         assert resolved["module"] == f"adapters.benchmarks.{name}.benchmark"
-        assert resolved["name"] == {
-            "aime": "AIME", "searchqa": "SearchQA", "hotpotqa": "HotpotQA",
-            "nq": "NaturalQuestions", "triviaqa": "TriviaQA", "musique": "MuSiQue",
-        }[name]
+        assert (
+            resolved["name"]
+            == {
+                "aime": "AIME",
+                "searchqa": "SearchQA",
+                "hotpotqa": "HotpotQA",
+                "nq": "NaturalQuestions",
+                "triviaqa": "TriviaQA",
+                "musique": "MuSiQue",
+            }[name]
+        )
         assert recipe["target"]["adapter"]["module"] == "corsi.adapters.targets.harness.legacy"
         assert recipe["target"]["adapter"]["config"]["backend"] == "jiuwenswarm"
         assert recipe["target"]["adapter"]["config"]["prompt_profile"] == "qa_skill_v1"
@@ -236,9 +244,7 @@ def test_public_baseline_keeps_context_private_grading_report_and_resume(
         (item,) = detailed["items"]
         assert item["status"] == "graded" and item["task_id"] == rows["test"][0]["task_id"]
         outputs = [
-            call["result"]["output"]
-            for call in item["calls"]
-            if call["stage"] == "execute" and not call.get("error")
+            call["result"]["output"] for call in item["calls"] if call["stage"] == "execute" and not call.get("error")
         ]
         (evidence,) = outputs
         assert evidence["answer"].strip() == "42" and evidence["external_usage_complete"] is True
@@ -256,9 +262,7 @@ def test_public_baseline_keeps_context_private_grading_report_and_resume(
         assert len(calls) == 1 and all(call["model"] == "jiuwen-target-test" for call in calls)
         texts = list(_user_inputs(calls))
         assert texts == [rows["test"][0]["prompt"]]
-        (profile_step,) = [
-            step for step in evidence["trace"] if step.get("type") == "effective_prompt_audit"
-        ]
+        (profile_step,) = [step for step in evidence["trace"] if step.get("type") == "effective_prompt_audit"]
         (sdk,) = profile_step["audit"]["records"]
         assert not profile_step["audit"]["failures"] and sdk["validated"] is True
         assert set(sdk["sections"]) == {
@@ -268,49 +272,30 @@ def test_public_baseline_keeps_context_private_grading_report_and_resume(
             "memory_forbidden",
             "skills",
         }
-        assert (
-            profile_step["profile_identity"]
-            == recipe["target"]["adapter"]["config"]["prompt_profile_identity"]
-        )
-        (gateway,) = [
-            step for step in evidence["trace"] if step.get("type") == "trusted_model_gateway"
-        ]
+        assert profile_step["profile_identity"] == recipe["target"]["adapter"]["config"]["prompt_profile_identity"]
+        (gateway,) = [step for step in evidence["trace"] if step.get("type") == "trusted_model_gateway"]
         (gateway_record,) = gateway["records"]
-        wire = [
-            dict(role=message["role"], content=message["content"])
-            for message in calls[0]["messages"]
-        ]
+        wire = [dict(role=message["role"], content=message["content"]) for message in calls[0]["messages"]]
         wire_sha = sha256(
-            json.dumps(wire, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode(
-                "ascii"
-            )
+            json.dumps(wire, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii")
         ).hexdigest()
         assert [message["role"] for message in wire] == ["system", "user", "user"]
         system_sha = sha256(wire[0]["content"].encode("utf-8")).hexdigest()
         public_sha = sha256(rows["test"][0]["prompt"].encode("utf-8")).hexdigest()
         assert sdk["public_input_sha256"] == public_sha
-        assert (
-            sdk["messages_sha256"] == gateway_record["request_audit"]["messages_sha256"] == wire_sha
-        )
-        assert (
-            sdk["system_sha256"] == gateway_record["request_audit"]["system_sha256"] == system_sha
-        )
+        assert sdk["messages_sha256"] == gateway_record["request_audit"]["messages_sha256"] == wire_sha
+        assert sdk["system_sha256"] == gateway_record["request_audit"]["system_sha256"] == system_sha
         assert gateway_record["error"] is None and gateway_record["usage"]["total_tokens"] == 6
         assert [t["function"]["name"] for t in calls[0]["tools"]] == ["read_file"]
         assert len(local_provider_network["gateway_creations"]) == 1
         assert local_provider_network["task_creations"] == [task["resources"]["task"]]
         assert local_provider_network["task_starts"] == [task["resources"]["task"]]
-        assert all(
-            not any(rows[split][0]["prompt"] in text for text in texts)
-            for split in ("train", "val")
-        )
+        assert all(not any(rows[split][0]["prompt"] in text for text in texts) for split in ("train", "val"))
         assert result["usage"]["known_calls"] == len(calls)
         assert result["usage_context"]["incomplete_usage"] == 0
         assert result["usage_context"]["unknown_call_counts"] == 0
         assert result["usage_context"]["deterministic_grading_records"] == 1
-        assert (root / "README.md").is_file() and "jiuwenswarm" in (root / "README.md").read_text(
-            encoding="utf-8"
-        )
+        assert (root / "README.md").is_file() and "jiuwenswarm" in (root / "README.md").read_text(encoding="utf-8")
         assert not (root / "changes.md").exists()
 
         before_calls = len(calls)
@@ -354,6 +339,4 @@ def test_public_baseline_keeps_context_private_grading_report_and_resume(
             fixture_gateway_route_isolated=True,
             external_model_requests=0,
         )
-        (tmp_path / "qa-profile-evidence.json").write_text(
-            json.dumps(proof, indent=2) + "\n", encoding="utf-8"
-        )
+        (tmp_path / "qa-profile-evidence.json").write_text(json.dumps(proof, indent=2) + "\n", encoding="utf-8")

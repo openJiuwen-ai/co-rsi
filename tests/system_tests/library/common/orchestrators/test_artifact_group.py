@@ -14,11 +14,11 @@ from corsi.kernel.assembly import create_run, resume_run
 from corsi.kernel.recipe import normalize_recipe
 from corsi.substrate.configuration import fields
 from corsi.substrate.storage.snapshot_store import FileRules, SnapshotStore
+from tests.fixtures.continuous_session_driver import OfflineSessionDriver
 from tests.unit_tests.adapters.workers.continuous_session.session_inputs import config as session_config
 from tests.unit_tests.adapters.workers.continuous_session.session_inputs import (
     fixture_import_path as fixture_import_path,
 )
-from tests.fixtures.continuous_session_driver import OfflineSessionDriver
 
 
 class GroupInterrupted(Exception):
@@ -37,10 +37,7 @@ def test_group_uses_frozen_opponents_and_resumes_native_roles(tmp_path):
         json.dumps(
             dict(
                 num_agents=3,
-                agents=[
-                    dict(id=name, objective="Role " + name, editable=[f"agents/{name}.txt"])
-                    for name in "abc"
-                ],
+                agents=[dict(id=name, objective="Role " + name, editable=[f"agents/{name}.txt"]) for name in "abc"],
             )
         )
     )
@@ -65,9 +62,7 @@ def test_group_uses_frozen_opponents_and_resumes_native_roles(tmp_path):
                 select=dict(use="greedy_best"),
                 rollout=dict(use="full_or_random_sampler"),
                 diagnose=dict(use="raw_passthrough"),
-                optimize=dict(
-                    use="artifact_single_session", config=dict(session=session, timeout=45)
-                ),
+                optimize=dict(use="artifact_single_session", config=dict(session=session, timeout=45)),
                 filter=dict(use="resource_guard"),
                 gate=dict(
                     use="group_lexicographic",
@@ -147,7 +142,9 @@ def test_group_uses_frozen_opponents_and_resumes_native_roles(tmp_path):
     calls = [json.loads(line) for line in (directory / "task-calls.jsonl").read_text().splitlines()]
     witnesses = [row for row in calls if isinstance(row["plan"]["round"], str)]
     assert [row["plan"]["round"] for row in witnesses] == [
-        "group-root", "attempt-0-group", "attempt-1-group",
+        "group-root",
+        "attempt-0-group",
+        "attempt-1-group",
     ]
     assert witnesses[-1]["snapshot"] == result["selected_version"]
     assert len(calls) == 27  # 24 scoring games plus three showcases.
@@ -156,14 +153,10 @@ def test_group_uses_frozen_opponents_and_resumes_native_roles(tmp_path):
         assert len({row["plan"]["seed"] for row in current}) == 1
         assert all(row["plan"]["order"] in round["orders"] for row in current)
         frozen = dict(a=str(5 - index), b="5", c="5")
-        assert all(
-            sum(row["values"][name] != frozen[name] for name in "abc") <= 1 for row in current
-        )
+        assert all(sum(row["values"][name] != frozen[name] for name in "abc") <= 1 for row in current)
     store = SnapshotStore(directory, FileRules(lambda _: True, "group-test"), create=False)
     selected = store.load(result["selected_version"])
-    assert {name: selected.files[f"agents/{name}.txt"].content for name in "abc"} == dict(
-        a=b"3", b=b"5", c=b"5"
-    )
+    assert {name: selected.files[f"agents/{name}.txt"].content for name in "abc"} == dict(a=b"3", b=b"5", c=b"5")
     with resume_run(directory) as run:
         assert run.run() == result
     assert len((tmp_path / "turns.jsonl").read_text().splitlines()) == 6
@@ -187,7 +180,6 @@ def test_group_uses_frozen_opponents_and_resumes_native_roles(tmp_path):
     assert showcases[-1]["snapshot"] == branched["selected_version"]
 
 
-
 class Driver(OfflineSessionDriver):
     def normalize_config(self, config):
         value = fields(config, dict(env_names=["PYTHONPATH"]), ("trace",))
@@ -200,14 +192,8 @@ class Driver(OfflineSessionDriver):
             raise AssertionError
         index, role = re.search(r"attempt-(\d+)-agent-([abc])", turn["attempt_id"]).groups()
         path = Path(turn["directory"]) / "native.json"
-        previous = (
-            read_json(path)
-            if path.exists()
-            else {"history": [], "session": "group-session-" + role}
-        )
-        if not (
-            turn["previous_session_id"] == (previous["session"] if previous["history"] else None)
-        ):
+        previous = read_json(path) if path.exists() else {"history": [], "session": "group-session-" + role}
+        if not (turn["previous_session_id"] == (previous["session"] if previous["history"] else None)):
             raise AssertionError
         before = {name: (workspace / f"agents/{name}.txt").read_text() for name in "abc"}
         # A real rendezvous proves all three managed calls are in flight together.
@@ -221,11 +207,7 @@ class Driver(OfflineSessionDriver):
             raise AssertionError("Group workers were serialized")
         target = workspace / f"agents/{role}.txt"
         target.write_text(
-            str(int(before[role]) - 1)
-            if role == "a"
-            else str(int(before[role]) + 1)
-            if role == "b"
-            else "invalid"
+            str(int(before[role]) - 1) if role == "a" else str(int(before[role]) + 1) if role == "b" else "invalid"
         )
         entry = dict(
             role=role,
@@ -238,10 +220,7 @@ class Driver(OfflineSessionDriver):
         write_json(path, previous)
         with open(config["trace"], "a") as log:
             log.write(json.dumps(entry) + "\n")
-        receipt = {
-            key: turn[key]
-            for key in ("schema", "scope_id", "binding", "backend", "attempt_id", "sequence")
-        }
+        receipt = {key: turn[key] for key in ("schema", "scope_id", "binding", "backend", "attempt_id", "sequence")}
         receipt.update(
             status="completed",
             dispatched=True,
@@ -297,9 +276,7 @@ class Benchmark:
     retry_safe = True
     grader_id, runtime_id = "group-offline-grader", "group-offline-runtime"
     metrics = {
-        name + ".rank": dict(
-            unit="rank", direction="minimize", aggregation="mean", zero_is_failure=False
-        )
+        name + ".rank": dict(unit="rank", direction="minimize", aggregation="mean", zero_is_failure=False)
         for name in "abc"
     }
     failure_scores = {name + ".rank": 999.0 for name in "abc"}
@@ -331,5 +308,4 @@ class Benchmark:
 
     def grade(self, task, output, *, timeout):
         assert task.public_input.get("evaluation_purpose") != "showcase"
-        return dict(scores={name + ".rank": float(output["payload"][name]) for name in "abc"},
-                    artifacts=[])
+        return dict(scores={name + ".rank": float(output["payload"][name]) for name in "abc"}, artifacts=[])

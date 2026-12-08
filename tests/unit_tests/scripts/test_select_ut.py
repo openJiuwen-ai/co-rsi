@@ -1,0 +1,484 @@
+# Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
+
+import json
+import logging
+import subprocess
+
+import pytest
+
+from scripts import select_ut as selection
+
+
+def write(root, path, content=""):
+    target = root / path
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(content, encoding="utf-8")
+
+
+@pytest.fixture
+def rules():
+    return {"base": [], "groups": {}}
+
+
+def test_all_relationships_accumulate_and_missing_file_forces_full(tmp_path, rules):
+    source = "library/sample/source.py"
+    mirror = selection.UT + "library/sample/test_source.py"
+    direct = selection.UT + "test_direct.py"
+    indirect = selection.UT + "test_indirect.py"
+    helper_test = selection.UT + "test_with_helper.py"
+    group_dir = selection.UT + "dynamic/"
+    grouped = group_dir + "test_dynamic.py"
+    missing = "library/unconnected.py"
+    files = {
+        source: "",
+        mirror: "",
+        direct: "from library.sample import source as subject",
+        indirect: "from tests.support import helper as shared",
+        "tests/support/helper.py": "import library.sample.bridge as bridge",
+        helper_test: "from tests.support import subject_helper as helper",
+        "tests/support/subject_helper.py": "from library.sample import source",
+        "library/sample/bridge.py": "from . import source as implementation",
+        selection.UT + "test_relative.py": "from library.sample.bridge import value as other",
+        grouped: "",
+        missing: "",
+    }
+    for path, content in files.items():
+        write(tmp_path, path, content)
+    rules["base"] = [grouped + "::test_node"]
+    rules["groups"] = {
+        "dynamic": {"sources": [source], "tests": [group_dir]},
+        "secondary": {"sources": ["library/sample/"], "tests": [grouped, mirror]},
+    }
+    selected = selection.select(tmp_path, files.keys(), [("M", source)], rules)
+    assert selected.targets == sorted([mirror, direct, selection.UT + "test_relative.py", group_dir, helper_test])
+    assert selected.reasons[mirror] == {f"{source}: mirror", f"{source}: group secondary"}
+    assert selected.reasons[direct] == {f"{source}: direct import"}
+    assert selected.reasons[selection.UT + "test_relative.py"] == {
+        f"{source}: two-hop import via library/sample/bridge.py"
+    }
+    assert selected.reasons[helper_test] == {f"{source}: two-hop import via tests/support/subject_helper.py"}
+    assert indirect not in selected.reasons  # Three hops.
+    assert selected.reasons[grouped] == {f"{source}: group secondary"}
+    assert selected.reasons[rules["base"][0]] == {"base"}
+    changed_test = selection.select(tmp_path, files.keys(), [("M", grouped)], rules)
+    assert changed_test.reasons[mirror] == {f"{grouped}: group secondary"}
+    assert changed_test.reasons[group_dir] == {f"{grouped}: group dynamic"}
+    mixed = selection.select(tmp_path, files.keys(), [("M", source), ("M", missing)], rules)
+    assert mixed.targets == [selection.UT]
+    assert mixed.fallback == [f"{missing}: no UT association"]
+
+
+@pytest.mark.parametrize(
+    "changes, targets",
+    [
+        ([("M", "docs/testing.md"), ("A", ".agents/skills/tool/run.py")], [selection.DOCUMENT_UT]),
+        ([("T", "docs/testing.md")], [selection.UT]),
+        ([("M", "src/corsi/agents/codex/seed/prompts/system.md")], [selection.UT]),
+        ([("M", "tests/conftest.py")], [selection.UT]),
+        ([("M", selection.SELECTOR)], [selection.UT]),
+        ([("D", selection.UT + "test_deleted.py")], [selection.UT]),
+        ([("D", selection.ST + "test_old.py")], []),
+        (
+            [("D", selection.ST + "test_old.py"), ("A", selection.ST + "test_new.py")],
+            [],
+        ),
+        (None, [selection.UT]),
+    ],
+)
+def test_classification(tmp_path, rules, changes, targets):
+    assert selection.select(tmp_path, set(), changes, rules).targets == targets
+
+
+def test_bad_python_analysis_forces_full_even_with_a_mirror(tmp_path, rules):
+    source = "library/sample.py"
+    test = selection.UT + "library/test_sample.py"
+    write(tmp_path, source, "from . import")
+    write(tmp_path, test)
+    plan = selection.select(tmp_path, {source, test}, [("M", source)], rules)
+    assert plan.candidate == [test]
+    assert plan.targets == [selection.UT]
+    assert plan.fallback[0].startswith(f"{source}: import analysis failed")
+
+
+def test_st_change_keeps_targeted_ut_and_records_local_st(tmp_path, rules):
+    source = "library/sample.py"
+    test = selection.UT + "library/test_sample.py"
+    st = selection.ST + "test_sample.py"
+    for path in (source, test, st):
+        write(tmp_path, path)
+    paths = {source, test, st}
+    changes = [("M", source)]
+    plan = selection.select(tmp_path, paths, [*changes, ("A", st)], rules)
+    assert plan.candidate == [test]
+    assert plan.system == {st}
+    assert plan.targets == [test]
+    plan = selection.select(tmp_path, paths, changes, rules)
+    assert plan.targets == [test]
+
+
+def test_git_diff_uses_nul_paths_and_both_rename_sides(tmp_path):
+    def git(*args):
+        return selection.git(tmp_path, *args)
+
+    git("init", "-q")
+    git("config", "user.email", "tests@example.invalid")
+    git("config", "user.name", "selection test")
+    write(tmp_path, "old file.py", "value = 1\n")
+    write(tmp_path, "edit.py", "value = 2\n")
+    git("add", ".")
+    git("commit", "-qm", "base")
+    base = selection.resolve(tmp_path, "HEAD")
+    git("mv", "old file.py", "new\nfile.py")
+    write(tmp_path, "edit.py", "value = 3\n")
+    write(tmp_path, "untracked.py")
+    assert set(selection.changes_for(tmp_path, None, None)) == {
+        ("D", "old file.py"),
+        ("A", "new\nfile.py"),
+        ("M", "edit.py"),
+        ("A", "untracked.py"),
+    }
+    git("add", ".")
+    git("commit", "-qm", "head")
+    head = selection.resolve(tmp_path, "HEAD")
+    assert set(selection.changes_for(tmp_path, base, head)) == {
+        ("D", "old file.py"),
+        ("A", "new\nfile.py"),
+        ("M", "edit.py"),
+        ("A", "untracked.py"),
+    }
+    assert selection.changes_for(tmp_path, "unavailable", head) is None
+
+
+def test_st_type_change_runs_only_base_in_ci_and_includes_st_locally(tmp_path, monkeypatch, caplog):
+    caplog.set_level(logging.INFO, logger=selection.PLAN_LOG.name)
+    def git(*args):
+        return selection.git(tmp_path, *args)
+
+    git("init", "-q")
+    git("config", "user.email", "tests@example.invalid")
+    git("config", "user.name", "selection test")
+    st = selection.ST + "test_changed.py"
+    ut = selection.UT + "test_smoke.py"
+    test_body = "from pathlib import Path\ndef test_runs(): Path(__file__).with_suffix('.ran').touch()\n"
+    write(tmp_path, ut, test_body)
+    write(tmp_path, ".gitignore", "__pycache__/\n")
+    write(tmp_path, "fixture.txt", "link target")
+    write(tmp_path, selection.RULES, json.dumps({"base": [ut], "groups": {}}))
+    (tmp_path / selection.ST).mkdir(parents=True)
+    (tmp_path / st).symlink_to("../../fixture.txt")
+    git("add", ".")
+    git("commit", "-qm", "symlink")
+    base = selection.resolve(tmp_path, "HEAD")
+
+    (tmp_path / st).unlink()
+    write(tmp_path, st, test_body)
+    assert selection.changes_for(tmp_path, None, None) == [("T", st)]
+    git("add", ".")
+    git("commit", "-qm", "regular ST")
+    head = selection.resolve(tmp_path, "HEAD")
+
+    monkeypatch.setattr(selection, "ROOT", tmp_path)
+    assert selection.main(["--ci-run", "--base", base, "--head", head]) == 0
+    assert (tmp_path / ut).with_suffix(".ran").exists()
+    assert f"Execution targets: {[ut]!r}" in caplog.text
+    assert not (tmp_path / st).with_suffix(".ran").exists()
+    (tmp_path / ut).with_suffix(".ran").unlink()
+    assert selection.main(["--run", "--base", base, "--head", head]) == 0
+    assert f"Execution targets: {[st, ut]!r}" in caplog.text
+    assert (tmp_path / ut).with_suffix(".ran").is_file()
+    assert (tmp_path / st).with_suffix(".ran").is_file()
+
+
+def test_historical_replay_reads_head_files_and_current_rules(tmp_path, rules):
+    def git(*args):
+        return selection.git(tmp_path, *args)
+
+    git("init", "-q")
+    git("config", "user.email", "tests@example.invalid")
+    git("config", "user.name", "selection test")
+    source = "library/sample.py"
+    test = selection.UT + "library/test_sample.py"
+    write(tmp_path, source, "before = True")
+    write(tmp_path, test, "def test_sample(): pass")
+    git("add", ".")
+    git("commit", "-qm", "base")
+    base = selection.resolve(tmp_path, "HEAD")
+    write(tmp_path, source, "after = True")
+    git("add", ".")
+    git("commit", "-qm", "historical head")
+    head = selection.resolve(tmp_path, "HEAD")
+    (tmp_path / test).unlink()
+    write(tmp_path, selection.RULES, json.dumps(rules))
+    changes = selection.changes_for(tmp_path, base, head)
+    ordinary = selection.head_preview(tmp_path, head, changes, replay=False)
+    assert selection.RULES in ordinary.rule_error
+    replay = selection.head_preview(tmp_path, head, changes, replay=True)
+    assert replay.targets == [test]
+    assert replay.reasons[test] == {f"{source}: mirror"}
+
+
+@pytest.mark.parametrize(
+    "replacement, message",
+    [
+        ('["../escape"]', "invalid repository path"),
+        ('["library/typo/"]', "no matching file"),
+        ('["library/", "library/"]', "duplicate entry"),
+    ],
+)
+def test_light_validation_reports_field_and_path(tmp_path, rules, replacement, message):
+    rules["groups"]["sample"] = {"sources": json.loads(replacement), "tests": []}
+    write(tmp_path, selection.RULES, json.dumps(rules))
+    with pytest.raises(selection.RuleError, match=rf"groups\.sample\.sources: .*{message}"):
+        selection.load_rules(tmp_path, {"library/sample.py"})
+
+
+def test_duplicate_group_names_fail(tmp_path):
+    write(tmp_path, selection.RULES, '{"groups":{"same":{},"same":{}},"base":[]}')
+    with pytest.raises(selection.RuleError, match="duplicate field or group name 'same'"):
+        selection.load_rules(tmp_path, set())
+
+
+def test_collection_and_real_execution_deduplicate(tmp_path):
+    folder = selection.UT + "demo/"
+    path = folder + "test_example.py"
+    node = path + "::test_run[old]"
+    write(
+        tmp_path,
+        path,
+        "import pytest\n@pytest.mark.parametrize('value', ['old'])\ndef test_run(value):\n    print('BODY-EXECUTED')\n",
+    )
+    targets = {folder, path, node}
+    selection.check_collection(tmp_path, targets)
+    launch = subprocess.run(
+        [selection.sys.executable, "-m", "pytest", "-s", *selection.deduplicate(targets)],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert launch.stdout.count("BODY-EXECUTED") == 1
+    empty = selection.UT + "empty/"
+    write(tmp_path, empty + "test_empty.py")
+    with pytest.raises(selection.RuleError, match="test_run.*removed"):
+        selection.check_collection(tmp_path, {path, node.replace("[old]", "[removed]"), empty})
+    with pytest.raises(selection.RuleError, match=empty):
+        selection.check_collection(tmp_path, {folder, empty})
+
+
+def test_bad_rules_keep_full_run_and_fail_even_when_pytest_passes(tmp_path, monkeypatch, caplog):
+    caplog.set_level(logging.INFO, logger=selection.PLAN_LOG.name)
+    monkeypatch.setattr(selection, "ROOT", tmp_path)
+    monkeypatch.setattr(selection, "changes_for", lambda *_: [("M", "library/change.py")])
+    monkeypatch.setattr(selection, "inventory", lambda *_: {"library/change.py"})
+    write(tmp_path, selection.RULES, "{")
+    calls = []
+
+    def run(args, **kwargs):
+        calls.append(args)
+        return subprocess.CompletedProcess(args, 0)
+
+    monkeypatch.setattr(selection.subprocess, "run", run)
+    assert selection.main(["--run"]) == selection.RULE_FAILURE
+    assert calls == [[selection.sys.executable, *selection.PYTEST, "--", selection.UT]]
+    out = caplog.text
+    assert "Rule validation failed" in out
+    assert "pytest exit=0" in out
+
+
+def test_gepa_recipe_change_selects_real_binding_test():
+    path = "library/algorithms/gepa/recipe.yaml"
+    test = selection.UT + "orchestration/test_recipe_stages.py"
+    paths = selection.inventory(selection.ROOT)
+    rules = selection.load_rules(selection.ROOT, paths)
+    plan = selection.select(selection.ROOT, paths, [("M", path)], rules)
+    assert plan.reasons[test] == {f"{path}: group gepa-recipe-operator-binding"}
+    assert plan.targets == sorted({*rules["base"], test})
+
+
+@pytest.mark.parametrize(
+    "source,expected,unrelated",
+    [
+        ("config/model_prices.example.yaml", "substrate/test_pricing", "run/test_harness_selection"),
+        (
+            "src/corsi/agents/liteagent/runtime/run_agent.py",
+            "agents/liteagent/test_resource_profiles",
+            "agents/test_pinned_task_release",
+        ),
+        (
+            "plugins/rsi-lab/tools/rsi_lab_native.py",
+            "plugins/rsi_lab/test_persistent_session_lifecycle",
+            "plugins/rsi_lab/test_plugin_integration",
+        ),
+        (
+            "adapters/benchmarks/paper/judge/prompts/paper_scoring_rubric.md",
+            "adapters/benchmarks/paper/judge/test_judge_rubric",
+            "examples/paper_refinement/test_recipe",
+        ),
+        (
+            "experiments/harness-method-comparison/jiuwenswarm-searchqa-ahe.yaml",
+            "run/test_role_binding",
+            "run/test_worker_execution_binding",
+        ),
+    ],
+)
+def test_repository_rules_run_related_dynamic_consumers(source, expected, unrelated):
+    paths = selection.inventory(selection.ROOT)
+    rules = selection.load_rules(selection.ROOT, paths)
+    plan = selection.select(selection.ROOT, paths, [("M", source)], rules)
+
+    reasons = plan.reasons[selection.UT + expected + ".py"]
+    assert any(reason.startswith(f"{source}: group ") for reason in reasons)
+    other = selection.UT + unrelated + ".py"
+    assert plan.reasons.get(other, set()) == ({"base"} if other in rules["base"] else set())
+    assert not plan.fallback
+    assert selection.UT + expected + ".py" in plan.targets
+    assert selection.UT not in plan.targets
+
+
+def test_group_overlap_requires_every_trigger_to_select_all_targets(tmp_path):
+    source = "library/example.py"
+    target = "tests/unit_tests/library/test_example.py"
+    extra = "tests/unit_tests/library/test_other.py"
+    paths = {source, target, extra}
+    for path in paths:
+        file = tmp_path / path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.touch()
+    group = {"sources": [source], "tests": [target]}
+    with pytest.raises(selection.RuleError, match="groups.example"):
+        selection.check_group_overlap(tmp_path, paths, {"example": group})
+    group["tests"].append(extra)
+    selection.check_group_overlap(tmp_path, paths, {"example": group})
+
+
+@pytest.mark.parametrize(("count", "group_warning", "table_warning"), [(2, False, False), (3, True, True)])
+def test_overlap_review_thresholds(tmp_path, count, group_warning, table_warning, caplog):
+    target = "tests/unit_tests/test_consumer.py"
+    sources = [f"library/source{i}.py" for i in range(15)]
+    paths = {*sources, target}
+    for path in paths:
+        file = tmp_path / path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.touch()
+    (tmp_path / target).write_text("".join(f"import library.source{i}\n" for i in range(count)))
+    groups = {
+        "feature": {"sources": sources[:5], "tests": [target]},
+        "other": {"sources": sources[5:], "tests": [target]},
+        "duplicate": {"sources": sources[:1] + sources[5:], "tests": [target]},
+    }
+    selection.check_group_overlap(tmp_path, paths, groups)
+    warnings = caplog.text
+    assert ("Review groups.feature" in warnings) == group_warning
+    assert ("Review all groups" in warnings) == table_warning
+
+
+@pytest.mark.parametrize("target", ["test_sample.py", "test_sample.py::test_one", ""])
+def test_base_registers_collectable_files_only(tmp_path, rules, target):
+    folder = selection.UT + "demo/"
+    paths = {folder + "test_sample.py", "library/source.py"}
+    rules["base"] = [folder + target]
+    write(tmp_path, selection.RULES, json.dumps(rules))
+    if target == "test_sample.py":
+        assert selection.load_rules(tmp_path, paths)["base"] == [folder + target]
+    else:
+        with pytest.raises(selection.RuleError, match="base:"):
+            selection.load_rules(tmp_path, paths)
+
+
+def test_ci_plan_uses_tested_commit_without_pytest(tmp_path, rules, monkeypatch):
+    root = tmp_path / "repo"
+    output = tmp_path / "plan.json"
+    write(root, selection.RULES, json.dumps(rules))
+    write(root, "library/source.py")
+
+    def git(*args):
+        return selection.git(root, *args).decode().strip()
+
+    git("init", "-q")
+    git("config", "user.name", "test")
+    git("config", "user.email", "test@example.test")
+    git("add", ".")
+    git("commit", "-qm", "base")
+    monkeypatch.setattr(selection, "ROOT", root)
+    monkeypatch.setattr(selection, "check_collection", lambda *_: pytest.fail("unexpected collection"))
+    for path, expected in [
+        ("docs/readme.md", [selection.DOCUMENT_UT]),
+        (selection.ST + "test_changed.py", []),
+    ]:
+        write(root, path)
+        git("add", ".")
+        git("commit", "-qm", path)
+        assert selection.main(["--ci-plan", str(output), "--base", "HEAD^", "--head", "HEAD"]) == 0
+        plan = json.loads(output.read_text())
+        assert plan["targets"] == expected
+        assert plan["action"] == ("run" if expected else "skip")
+    assert selection.main(["--ci-plan", str(output), "--head", "HEAD"]) == 0
+    assert json.loads(output.read_text())["targets"] == [selection.UT]
+
+
+@pytest.mark.parametrize(
+    ("change", "extra"),
+    [
+        (("M", "docs/testing.md"), [selection.DOCUMENT_UT]),
+        (("M", ".agents/skills/tool/run.py"), []),
+        (("D", selection.ST + "test_removed.py"), []),
+    ],
+)
+def test_non_product_changes_include_base(tmp_path, rules, change, extra):
+    base = selection.UT + "test_common.py"
+    rules["base"] = [base]
+    plan = selection.select(tmp_path, {base}, [change], rules)
+    assert plan.targets == sorted([base, *extra])
+    assert plan.reasons[base] == {"base"}
+
+
+def test_ci_combines_pr_and_workspace_using_checkout_files(tmp_path, rules, monkeypatch, capsys, caplog):
+    caplog.set_level(logging.INFO, logger=selection.PLAN_LOG.name)
+    root = tmp_path / "repo"
+    output = tmp_path / "plan.json"
+    ut = selection.UT + "test_new.py"
+    st = selection.ST + "test_pr.py"
+    write(root, selection.RULES, json.dumps(rules))
+    write(root, "library/source.py")
+    write(root, "uv.lock", "original")
+    git = selection.git
+    git(root, "init", "-q")
+    git(root, "config", "user.name", "test")
+    git(root, "config", "user.email", "test@example.test")
+    git(root, "add", ".")
+    git(root, "commit", "-qm", "base")
+    write(root, st, "def test_pr(): pass\n")
+    write(root, "docs/test.md")
+    git(root, "add", ".")
+    git(root, "commit", "-qm", "PR")
+
+    monkeypatch.setattr(selection, "ROOT", root)
+    args = ["--ci-plan", str(output), "--base", "HEAD^", "--head", "HEAD"]
+    (root / st).unlink()
+    git(root, "add", "-u")
+    write(root, "uv.lock", "installed")
+    write(root, ut, "from pathlib import Path\ndef test_new(): Path(__file__).with_suffix('.ran').touch()\n")
+    assert selection.main(args) == 0
+    plan = json.loads(output.read_text())
+    assert plan["targets"] == [selection.UT]
+    assert plan["rule_error"] is None
+    assert plan["changed_st"] == []
+    assert selection.DOCUMENT_UT in plan["candidate_ut"]
+    assert ut in plan["candidate_ut"]
+    assert any("uv.lock" in reason for reason in plan["fallback"])
+    logged = caplog.text
+    assert f"Workspace change: D {st!r}" in logged
+
+    assert selection.main(["--ci-run", *args[2:]]) == 0
+    assert (root / ut).with_suffix(".ran").exists()
+
+    write(root, st, "def test_pr(): pass\n")
+    assert selection.main(["--ci-plan", str(output), "--head", "HEAD"]) == 0
+    plan = json.loads(output.read_text())
+    assert plan["targets"] == [selection.UT]
+    assert plan["changed_st"] == [st]
+
+    with pytest.raises(SystemExit) as exc:
+        selection.main([*args[:-1], "HEAD^"])
+    assert exc.value.code == 2
+    assert "checked out HEAD" in capsys.readouterr().err

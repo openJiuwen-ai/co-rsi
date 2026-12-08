@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Paper task behavior with the managed artifact operators."""
 
@@ -14,9 +13,7 @@ from examples.paper_refinement.checks import check_artifact
 from tests.unit_tests.examples.paper_refinement.revision_cases import CONCL, case_files, located, mutate
 
 KNOWLEDGE = "context/KNOWLEDGE.md"
-SURFACE = ScopeGuard(
-    SurfaceSpec(("main.tex", "sections/*.tex"), ("context/**", "evidence/**", "refs.bib"), ())
-)
+SURFACE = ScopeGuard(SurfaceSpec(("main.tex", "sections/*.tex"), ("context/**", "evidence/**", "refs.bib"), ()))
 
 
 OLD, NEW = "$1.3\\times$ speedup", "$1.8\\times$ speedup"
@@ -36,9 +33,7 @@ def workspace(tmp_path):
 
 def test_legal_local_revision_passes_l0(workspace):  # PAPER-V01
     parent = case_files()
-    model, _ = mutate(
-        workspace, located(CONCL), [dict(op="replace", path=CONCL, old_text=OLD, new_text=NEW)]
-    )
+    model, _ = mutate(workspace, located(CONCL), [dict(op="replace", path=CONCL, old_text=OLD, new_text=NEW)])
     files = {p: workspace.read_bytes(p) for p in parent}
     assert [p for p in parent if files[p] != parent[p]] == [CONCL]
     d = check_artifact(
@@ -78,10 +73,13 @@ def _image_ready():
     docker = shutil.which("docker")
     if docker is None:
         return False
-    return subprocess.run(
-        [str(Path(docker).absolute()), "image", "inspect", "paper-tex:min"],
-        capture_output=True,
-    ).returncode == 0
+    return (
+        subprocess.run(
+            [str(Path(docker).absolute()), "image", "inspect", "paper-tex:min"],
+            capture_output=True,
+        ).returncode
+        == 0
+    )
 
 
 @pytest.mark.skipif(not _image_ready(), reason="paper-tex:min docker image not built")

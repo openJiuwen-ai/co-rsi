@@ -7,8 +7,4 @@ CASE = PROJECT / "examples/paper_refinement/seed"
 
 
 def case_files():
-    return {
-        path.relative_to(CASE).as_posix(): path.read_bytes()
-        for path in sorted(CASE.rglob("*"))
-        if path.is_file()
-    }
+    return {path.relative_to(CASE).as_posix(): path.read_bytes() for path in sorted(CASE.rglob("*")) if path.is_file()}

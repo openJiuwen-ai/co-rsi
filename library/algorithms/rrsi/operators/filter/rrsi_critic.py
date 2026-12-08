@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Review complete actual edits before formal evaluation; errors never accept."""
 
@@ -94,9 +93,7 @@ class RRSICritic(FilterOperator):
         return Decision(False, reason if decision_reason is None else decision_reason)
 
     def check(self, parent, candidate, diff, rollout, ctx):
-        syntax = check_syntax(
-            parent, candidate, diff, required_entries=self.config["required_entries"]
-        )
+        syntax = check_syntax(parent, candidate, diff, required_entries=self.config["required_entries"])
         if not syntax.accepted:
             return self._reject(parent, candidate, ctx, syntax.reason)
         proposal = object_json(ctx.config["mutation_metadata"])
@@ -119,9 +116,7 @@ class RRSICritic(FilterOperator):
             edits=edits,
             changed=changed,
             parent={p: parent.files[p].decode("utf-8") for p in changed if p in parent.files},
-            candidate={
-                p: candidate.files[p].decode("utf-8") for p in changed if p in candidate.files
-            },
+            candidate={p: candidate.files[p].decode("utf-8") for p in changed if p in candidate.files},
         )
         changes, additions = [], []
         for path in changed:

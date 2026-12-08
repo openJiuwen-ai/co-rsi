@@ -8,10 +8,10 @@ import pytest
 
 from corsi.kernel.evaluation.managed import ManagedEvaluation
 from corsi.kernel.execution.supervisor import ProcessExecutor
-from tests.unit_tests.kernel.runtime_scenarios import spec
 from tests.support.benchmark import evaluation_prepared
 from tests.support.evaluation import Benchmark as BaseBenchmark
 from tests.support.evaluation import run, setup
+from tests.unit_tests.kernel.runtime_scenarios import spec
 
 
 def test_managed_evaluation_does_not_reapply_deadline_after_bookkeeping(tmp_path):
@@ -36,15 +36,16 @@ def test_managed_evaluation_does_not_reapply_deadline_after_bookkeeping(tmp_path
     evaluator.call_runner = ManagedEvaluation(
         executor,
         dict(module="tests.support.evaluation", name="Target"),
-        dict(module="tests.support.evaluation", name="Benchmark",
-             prepared=evaluation_prepared(BaseBenchmark, evaluator.tasks),
-             runtime=dict(directory=str(tmp_path), run_id="run", root_id="snapshot")),
+        dict(
+            module="tests.support.evaluation",
+            name="Benchmark",
+            prepared=evaluation_prepared(BaseBenchmark, evaluator.tasks),
+            runtime=dict(directory=str(tmp_path), run_id="run", root_id="snapshot"),
+        ),
     )
     report = run(evaluator, execution_timeout=5, grading_timeout=5)
     assert report["valid"] == 1 and report["errors"] == 0
-    assert all(
-        call["elapsed"] >= 20 and call["error"] is None for call in report["items"][0]["calls"]
-    )
+    assert all(call["elapsed"] >= 20 and call["error"] is None for call in report["items"][0]["calls"])
 
 
 def test_unmanaged_evaluation_keeps_wall_time_limit():
@@ -100,9 +101,12 @@ def test_real_grade_timeout_remains_fatal(tmp_path):
     executor = ProcessExecutor(tmp_path / "executions")
     result = executor.execute(
         "grade-timeout",
-        dict(module=__name__, name="SlowBenchmark",
-             prepared=evaluation_prepared(SlowBenchmark, ()),
-             runtime=dict(directory=str(tmp_path), run_id="run", root_id="snapshot")),
+        dict(
+            module=__name__,
+            name="SlowBenchmark",
+            prepared=evaluation_prepared(SlowBenchmark, ()),
+            runtime=dict(directory=str(tmp_path), run_id="run", root_id="snapshot"),
+        ),
         "grade",
         [None, {}],
         timeout=1,
@@ -114,9 +118,7 @@ def test_real_grade_timeout_remains_fatal(tmp_path):
 
 
 @pytest.mark.parametrize("deadline", ["missing", None, True, float("nan")])
-def test_current_execution_cannot_use_legacy_deadline_exception(
-    current_execution_copy, deadline
-):
+def test_current_execution_cannot_use_legacy_deadline_exception(current_execution_copy, deadline):
     from corsi.kernel.execution.supervisor import ExecutionUncertain
 
     executor, directory = current_execution_copy

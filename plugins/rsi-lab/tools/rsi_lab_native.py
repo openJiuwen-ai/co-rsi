@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Create visible Jiuwen resources through the SDK; chat stays on its public channel."""
 
@@ -36,11 +35,7 @@ class NativeSessions:
         if client is None:
             raise RuntimeError("Jiuwen 原生 Agent 服务不可用")
         result = await client.send_request(self.envelope(method, params, self.user_id))
-        if (
-            not result.ok
-            or not isinstance(result.payload, dict)
-            or result.payload.get("success") is False
-        ):
+        if not result.ok or not isinstance(result.payload, dict) or result.payload.get("success") is False:
             raise RuntimeError(f"Jiuwen 未接受 {method}：{result.payload}")
         return result.payload
 

@@ -82,9 +82,7 @@ class _LoadedModelSession:
                 )
             else:
                 slot = blob_store.resolve(model_ref.blob_sha256)
-                self._portable_weights = json.loads(
-                    (slot / "weights.json").read_text(encoding="utf-8")
-                )
+                self._portable_weights = json.loads((slot / "weights.json").read_text(encoding="utf-8"))
         elif backend == "piccolo_reference_engine":
             self._load_hf_model()
         elif backend == "sglang_systemone":
@@ -105,11 +103,7 @@ class _LoadedModelSession:
         torch_dtype = (
             torch.bfloat16
             if self.dtype == "bfloat16" and self._hf_device.type == "cuda"
-            else (
-                torch.float16
-                if self.dtype == "float16" and self._hf_device.type == "cuda"
-                else torch.float32
-            )
+            else (torch.float16 if self.dtype == "float16" and self._hf_device.type == "cuda" else torch.float32)
         )
         peft_dir: str | None = None
         if self.model_ref.blob_sha256 and self.model_ref.format == "hf_full_safetensors":
@@ -205,7 +199,7 @@ class _LoadedModelSession:
 
         prior_bias = self.layout.get("prior_bias")
         if isinstance(prior_bias, list) and len(prior_bias) == len(probs):
-            adjusted = [max(1e-8, p * float(b)) for p, b in zip(probs, prior_bias)]
+            adjusted = [max(1e-8, p * float(b)) for p, b in zip(probs, prior_bias, strict=False)]
             total = sum(adjusted) or 1.0
             probs = [p / total for p in adjusted]
 
@@ -266,9 +260,7 @@ class JevBatchServingTarget:
             ),
             ("blob_store_dir",),
         )
-        cfg["blob_store_dir"] = str(
-            (Path(base_dir) / text(cfg["blob_store_dir"], "blob_store_dir")).resolve()
-        )
+        cfg["blob_store_dir"] = str((Path(base_dir) / text(cfg["blob_store_dir"], "blob_store_dir")).resolve())
         if cfg["backend"] not in (
             "portable_jev",
             "piccolo_reference_engine",
@@ -338,9 +330,7 @@ class JevBatchServingTarget:
             )
         ref = ModelRef.from_bytes(snapshot.files["model/checkpoint_ref.json"].content)
         layout_path = ref.inference_config_path
-        layout_bytes = (
-            snapshot.files[layout_path].content if layout_path in snapshot.files else None
-        )
+        layout_bytes = snapshot.files[layout_path].content if layout_path in snapshot.files else None
         return ref, _parse_inference_layout(layout_bytes)
 
     def _record_vram_state(self, *, active: bool, snapshot_id: str, split: str) -> None:

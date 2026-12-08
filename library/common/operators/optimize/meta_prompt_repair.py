@@ -1,5 +1,6 @@
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Apply one externally proposed prompt edit as a normal managed candidate."""
+
 import hashlib
 import re
 

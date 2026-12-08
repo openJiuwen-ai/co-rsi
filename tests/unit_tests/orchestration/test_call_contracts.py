@@ -1,10 +1,9 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Managed call identity and batch results through real execution."""
 
 import pytest
 
-from corsi.contracts.models import DiagnosticFinding, DiagnosisReport, OperatorContext, VersionSummary
+from corsi.contracts.models import DiagnosisReport, DiagnosticFinding, OperatorContext, VersionSummary
 from corsi.contracts.validation import InvalidOperatorOutput, validate_selection
 from corsi.orchestration.runtime import BoundOperator, OrchestrationRuntime
 from tests.unit_tests.kernel.durable_selection import items, select_operator
@@ -28,9 +27,7 @@ def test_call_identity_and_reuse(tmp_path):
     first = runtime.call(op, stage_input=item, key="attempt-0:select")
     assert runtime.call(op, stage_input=item, key="attempt-0:select") == first
     with pytest.raises(ValueError, match="identity conflict"):
-        runtime.call(
-            op, stage_input=("attempt-0", (VersionSummary("different"),)), key="attempt-0:select"
-        )
+        runtime.call(op, stage_input=("attempt-0", (VersionSummary("different"),)), key="attempt-0:select")
     binding = kernel.config["operators"]["select"]
     kernel.config["operators"]["select"] = dict(binding, config=dict(binding["config"], mode="reuse"))
     with pytest.raises(ValueError, match="identity conflict"):
@@ -218,7 +215,9 @@ def test_managed_diagnose_preserves_each_finding(tmp_path):
 
     key = f"{attempt}:diagnose"
     stage_input = dict(
-        attempt=attempt, parent=root.snapshot_id, ctx=OperatorContext(call_id=attempt),
+        attempt=attempt,
+        parent=root.snapshot_id,
+        ctx=OperatorContext(call_id=attempt),
         report=report,
     )
     diagnosis = runtime.call(runtime.operators.diagnose, key=key, stage_input=stage_input)
@@ -245,7 +244,12 @@ class MultiAngleDiagnoser(Operators):
         task_ids = tuple(item["task_id"] for item in rollout["items"])
         findings = tuple(
             DiagnosticFinding(
-                f"Observation {angle}", f"Hypothesis {angle}", task_ids, ("main.py",), (), "",
+                f"Observation {angle}",
+                f"Hypothesis {angle}",
+                task_ids,
+                ("main.py",),
+                (),
+                "",
             )
             for angle in range(3)
         )

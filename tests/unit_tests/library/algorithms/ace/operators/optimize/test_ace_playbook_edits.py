@@ -2,16 +2,17 @@
 """ACE playbook parsing, prompt handoff and append-only edits."""
 
 import json
+
 import pytest
+
 from corsi.contracts.interfaces import DiagnoseContext, OptimizeContext
 from corsi.contracts.models import DiagnosisReport, DiagnosticFinding, ScopeView
 from corsi.contracts.validation import InvalidOperatorOutput
-from library.common.operators._shared.optimization_object import read_object
 from library.algorithms.ace.operators.diagnose.ace_reflection_diagnoser import ACEReflectionDiagnoser
 from library.algorithms.ace.operators.optimize.ace_playbook_mutator import ACEPlaybookMutator
+from library.common.operators._shared.optimization_object import read_object
 from tests.support.rollout_report import report
 from tests.support.structured_operator_inputs import Model, obj
-
 
 pytestmark = pytest.mark.unit
 
@@ -37,11 +38,7 @@ def diagnosis():
 def test_method_prompts_and_real_candidate_edits(solver_workspace, native):
     dc, mc, kind, marker = (ACEReflectionDiagnoser, ACEPlaybookMutator, "playbook", "ACE")
     store, root, scope = solver_workspace
-    old = (
-        '{"entries":[{"id":"old","content":"Keep interfaces"}]}'
-        if kind == "playbook"
-        else "Follow interfaces."
-    )
+    old = '{"entries":[{"id":"old","content":"Keep interfaces"}]}' if kind == "playbook" else "Follow interfaces."
     new = (
         '{"entries":[{"id":"old","content":"Keep interfaces"},{"id":"new","content":"Check edge cases"}]}'
         if kind == "playbook"
@@ -106,9 +103,7 @@ def test_invalid_playbook_contents(content):
 
 
 def test_playbook_empty_entries_is_valid():
-    assert read_object({"main.py": b'{"entries":[]}'}, obj("playbook"))["main.py"] == {
-        "entries": []
-    }
+    assert read_object({"main.py": b'{"entries":[]}'}, obj("playbook"))["main.py"] == {"entries": []}
 
 
 @pytest.mark.parametrize(
@@ -124,13 +119,7 @@ def test_ace_cannot_remove_change_or_reorder_old_entries(solver_workspace, entri
     old = b'{"entries":[{"id":"old","content":"Keep"}]}'
     with store.edit(root, scope) as candidate:
         candidate.write_bytes("main.py", old)
-        model = Model(
-            dict(
-                operations=[
-                    dict(op="write", path="main.py", content=json.dumps(dict(entries=entries)))
-                ]
-            )
-        )
+        model = Model(dict(operations=[dict(op="write", path="main.py", content=json.dumps(dict(entries=entries)))]))
         with pytest.raises(InvalidOperatorOutput, match="preserve"):
             ACEPlaybookMutator("Improve", obj("playbook")).optimize(
                 candidate,

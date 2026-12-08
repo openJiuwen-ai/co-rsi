@@ -223,7 +223,7 @@ AgentClient 声明 usage_protocol=corsi.external-agent.v1，由 worker_model.bui
 
 宿主派发由 `adapters/targets/harness/dispatch.py` 选择本机 runner 或 Broker。容器使用注册的适配器入口和 `adapters/shared/task_entry.py` 读取任务包、展开候选和准备工作目录。适配器消费框架请求及角色字段，将候选资源、工作目录、工具限制、模型配置、冻结发布身份、超时及可选源码产物交给 runner。DSH、Pi、Claude Worker 的候选文件作为工作区数据，只有 Target 加载候选插件、扩展或 Skill。runner 装配上游环境，直接调用 SDK/CLI 或启动 `runtime/run_agent.py`。Codex 以隔离 Python 调用其 SDK，JiuwenSwarm 的 Target 和连续会话 Driver 共用后端脚本，继续加载上游 `machine_entry.py`。固定版与源码版保留各自的资源和产物选择。
 
-已冻结容器沿用原镜像及原发布身份，宿主派发可识别历史入口。JiuwenSwarm 新发布记录使用 `runtime/run_agent.py`，旧身份继续以原文件名和摘要读取。Task 校验所属镜像的精确发布身份，源码环境读取历史回执时保留原构建定义及产物键。
+已冻结容器沿用原镜像及原发布身份，宿主派发可识别历史入口。JiuwenSwarm 新发布记录使用显式运行时版本，旧身份继续以原文件名和摘要读取。Task 校验所属镜像的精确发布身份，源码环境读取历史回执时保留原构建定义及产物键。
 
 容器 Native Worker 使用共享 Broker 与可信模型网关。每次调用通过注册的 Harness 入口派发一个执行容器。Broker 执行身份绑定父快照与输入文件摘要，宿主按运行、执行、任务核对回执。编辑通过 Broker 的 `workspace` 文件通道返回，由宿主检查 Scope 后交给 CandidateWorkspace。Docker 报告的任务完成时间超过 deadline、回执身份不符或清理未确认时拒绝交付。网关审计提供实际模型请求数和用量。自动 Broker 的 Worker 默认物理调用上限来自角色的 `max_calls` 或有效轮数，显式 `CORSI_BROKER_MAX_CALLS` 作为服务上限。AHE 编辑使用独立的有效轮数和超时。
 
@@ -307,7 +307,7 @@ Jiuwen runner 从候选快照读取实际选择的系统 Prompt。存在 `agent.
 ## 12. JiuwenSwarm 可信文本提示策略
 
 1. `prompt_profile` 是 Jiuwen Target 专属字段：缺省或 `native` 保留原生策略，显式 `qa_text_v1` 使用本节无工具文本策略，`qa_skill_v1` 按§13使用实际选择的原生资源。Worker 的 normalize/构造入口均拒绝 Target 专属字段；不能根据工具为空自动选择 profile。
-2. normalizer 将 profile/version 与后端 `runtime/` 中 `profile.py`、`prompt_guard.py` 的 SHA 写入 `prompt_profile_identity`；C Experiment 验证必须在配置/composition SHA之前持久化该字段，使 load、plan、prepared Recipe 与 resolved config一致，不能只在执行时生成。执行前再次核对，Broker 透传后由 Task 镜像在运行前比对。身份不符、缺失或未知 profile 均拒绝。运行文件迁移前冻结的 profile 身份仍绑定原版本，使用原版本继续执行。旧无 profile payload 保持兼容。
+2. normalizer 将 profile 名和版本写入 `prompt_profile_identity`；C Experiment 验证必须在配置/composition SHA之前持久化该字段，使 load、plan、prepared Recipe 与 resolved config一致，不能只在执行时生成。执行前再次核对，Broker 透传后由 Task 镜像在运行前比对。身份不符、缺失或未知 profile 均拒绝。运行文件迁移前冻结的 profile 身份仍绑定原版本，使用原版本继续执行。旧无 profile payload 保持兼容。
 3. profile 只由 C 可信代码部署到独立 run-local 目录，经原生扩展接口注册。候选仍只可编辑声明的 `prompts/system.md`，不得编辑 manifest、扩展、守卫或审计。保留 identity（含自定义 instructions 一次）、原生 Safety、output、memory_forbidden 四个 section；不携带文件/Shell/Skill/回载能力规则。开启原生 forbidden-memory 定义仅生成敏感信息禁存约束，主记忆执行仍关闭。
 4. Rail 使用原生公共 builder，保持动态 user 信封；最终输入由入口独立注册的 SDK 模型输入回调核验。一次性进程内 attestation 绑定真实 agent、profile/version、调用序号、section/system 摘要；候选文字不能创建 attestation。最终公开输入须在原生信封中完整且只出现一次，工具和工具调用上下文为空。扩展被吞掉的加载错误、后置污染、身份或输入变化均通过 SDK 可传播的 `AbortError` 在 provider 请求前拒绝。
 5. `effective_prompt_audit` 及 Gateway `request_audit` 记录摘要、角色白名单、字符数、工具数和状态，不记录题面、instructions、Key、URL 或完整 system。两端使用 `role-content-json-ascii-v1` 规范化消息，供最终输入交叉核验；原生较早的 `llm_call_start` 不作为最终完整提示证据。Gateway 只观察，不改请求或正式计量；负向零物理调用须由 provider/Gateway 独立证明，不能仅凭原生 attempt 日志判断。
@@ -322,7 +322,7 @@ Jiuwen runner 从候选快照读取实际选择的系统 Prompt。存在 `agent.
 
 Target按agent.yaml的skills选择零个/多个原生Skill，tools只准入已有read_file；可选prompts.system只能选择prompts/下文件，省略时沿用system.md。agent.yaml仅允许mode/tools/skills/prompts资源选择，模型、凭据和执行设置不可写。Broker、Task及Adapter重复校验。config/config.yaml、components.yaml与可信守卫仍受保护；Task保持零宿主挂载、无socket/真Key、固定模型出口和独立账本，复用原生Runtime与工具，不新增执行内核。
 
-qa_skill_v1保留identity/safety/output/memory_forbidden，选中Skill时另保留原生skills段。部署清单及准备与执行身份还包含 `runtime/skill_tools.py`。Task manifest冻结本次复制的Skill文件集合、每份原字节SHA及实际工具集合。库根的原生skills_state.json不是Skill资源，不进入白名单，也不可读。实际读取和模型输入前重复比较；允许合法assistant/tool对话，公开题面、原生Safety和完整系统提示仍按§12核验。
+qa_skill_v1保留identity/safety/output/memory_forbidden，选中Skill时另保留原生skills段。部署清单还包含 `runtime/skill_tools.py`。Task manifest冻结本次复制的Skill文件集合、每份原字节SHA及实际工具集合。库根的原生skills_state.json不是Skill资源，不进入白名单，也不可读。实际读取和模型输入前重复比较；允许合法assistant/tool对话，公开题面、原生Safety和完整系统提示仍按§12核验。
 
 原生工具前置Rail只准入已公布的本次Skill文件绝对路径，拒绝其他文件、../、符号链接和篡改。拒绝使用逐调用skip/force-finish，标记失败审计，最终工具输入transform再次校验并AbortError阻断。ResourceGuard 绑定 JiuwenSwarm 后按可见 Scope检查资源语法、Skill名称与所在目录一致、有效description/正文以及受限agent选择，不额外固定两个文件；LF/CRLF解析不改变字节。组件/AHE补丁阶段由可信装配指定resource_backend=jiuwenswarm，使用对应agent.yaml契约，Worker或候选不能用字段切换校验器；LiteAgent缺省形态不变。AHE依原Scope支持增删并保留manifest/Diff校验。当前 GEPA、ACE 和 OPRO Harness Experiment 开放 Target 注册的单一指令文件。OPRO 的直接 Recipe 支持 Target 消费的多文件 Scope。
 
@@ -413,7 +413,7 @@ Anthropic 公开 SDK 发行与 CLI 发行物，闭源内核没有受支持的源
 1. JiuwenSwarm Worker 使用 `agent.worker.execution: broker|process`，生成 Recipe 冻结内部 `worker_execution`。省略时默认通过 Broker 使用 `corsi-jiuwenswarm:latest` 或配置选定的镜像。显式 Worker 本地环境使用进程，直接 Recipe 中声明的本地运行路径也进入同一进程配置校验。
 2. Broker Worker 由 Task 镜像提供原生环境，控制端不要求 source_dir/python_executable。显式 Worker environment 与 Broker 模式冲突。process 模式继续使用独立环境，连续会话保留原协议。AHE 的内置 LiteAgent editor 规则继续生效。
 3. Task 按 worker_operation 分流；Worker 只加载可信模板，候选文件作为工作区数据。回执声明 read/create/modify；删除未开放。最终差异通过 Scope 检查后才回写，失败和取消不提交候选。
-4. 容器 runtime_identity 冻结来源、锁、平台和受信执行代码摘要，控制端与 Task 在模型派发前比对。历史无新身份的 Target 请求保留原字段形态。网关物理调用与原生 max_turns 分别解释。
+4. 容器 runtime_identity 冻结来源、依赖锁、平台和运行时版本。改变 Task 运行协议时更新运行时版本，改变源码打包协议时更新打包版本。控制端与 Task 在模型派发前比对。历史无新身份的 Target 请求保留原字段形态。网关物理调用与原生 max_turns 分别解释。
 5. `jiuwenswarm-source` 只提供 Target。显式 setup 在仓外私有目录准备；`source_environment` 和 `source_build_identity` 沿用源码后端配置契约。可编辑源码来自固定的 JiuwenSwarm 上游项目。同一快照还承载提示词、Skill 和配置。Core 与依赖使用冻结环境。基线文件清单记录内容 SHA-256 与可执行标记并独立保存，Recipe 仅保存清单摘要与环境身份。环境身份冻结 task_image 引用；实际镜像解析身份由 Broker 归档。
 6. Python 候选产物按有效源码与环境定位，每 key 使用 POSIX 锁。独立发布身份保存在 artifact-identities；产物和回执缺失不能抹去已发布事实。完整孤立产物可核验后补回执；已登记产物丢失、损坏或身份冲突时失败。准备和打包进入任务时限。
 7. Broker 校验并只读挂载 `CORSI_JIUWENSWARM_SOURCE_ARTIFACTS` 下的产物，Task 核对后解包到私有目录，显式绑定候选 Swarm 和固定 Core；启动及任务结束后的导入来源检查禁止宿主 fallback。源码组不提供 Worker，不改变评分与 Gate 职责。

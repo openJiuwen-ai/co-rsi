@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Shared test components for component evolution fixtures."""
 
@@ -33,7 +32,5 @@ def workspace(tmp_path):
             }
         )
     )
-    scope = ScopeGuard(
-        ScopeSpec(["runtime/**", "tools/**", "agent.yaml"], ["prompts/**", "skills/**"])
-    )
+    scope = ScopeGuard(ScopeSpec(["runtime/**", "tools/**", "agent.yaml"], ["prompts/**", "skills/**"]))
     return store, root, scope

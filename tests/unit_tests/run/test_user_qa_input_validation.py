@@ -37,8 +37,9 @@ def test_duplicate_members_and_replaced_inputs_are_rejected(tmp_path, monkeypatc
 
     source = tmp_path / "test.jsonl"
     source.write_text(json.dumps(row) + "\n")
-    configure_provider(monkeypatch, dict(api_key="fixture", base_url="https://example.invalid/v1",
-                                         model_name="offline"), tmp_path)
+    configure_provider(
+        monkeypatch, dict(api_key="fixture", base_url="https://example.invalid/v1", model_name="offline"), tmp_path
+    )
     plan = experiment.validate_experiment(config, output / "input", offline=True)
     assert plan["data_plan"]["inputs"]["test"]["sha256"] == sha256(source.read_bytes()).hexdigest()
     experiment_run._initialize(output, config, plan=plan, evaluate_only=True)

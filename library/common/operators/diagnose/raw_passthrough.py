@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Preserve all public Train facts without model interpretation or truncation."""
 
@@ -20,6 +19,4 @@ class RawPassthrough(DiagnoseOperator):
     def diagnose(self, parent, rollout, ctx):
         if rollout["split"] != "train" or rollout["snapshot_id"] != parent.snapshot_id:
             raise ValueError("Diagnosis requires the selected parent's Train feedback")
-        return DiagnosisReport(
-            parent.snapshot_id, json.dumps(rollout, ensure_ascii=False, sort_keys=True)
-        )
+        return DiagnosisReport(parent.snapshot_id, json.dumps(rollout, ensure_ascii=False, sort_keys=True))

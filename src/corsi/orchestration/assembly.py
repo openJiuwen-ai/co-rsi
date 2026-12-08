@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Load and bind an orchestration implementation through its entry contract."""
 
@@ -38,9 +37,7 @@ def operator_slots(use):
 
     entry = load(use)
     configurable = getattr(entry, "configurable_operators", tuple(stage.value for stage in Stage))
-    return tuple(configurable), deepcopy(
-        getattr(entry, "fixed_operators", {})
-    )
+    return tuple(configurable), deepcopy(getattr(entry, "fixed_operators", {}))
 
 
 def configurable_bindings(use, operators):
@@ -61,9 +58,7 @@ def configurable_bindings(use, operators):
             )
     for stage in required:
         if stage not in operators:
-            raise ConfigurationError(
-                f"orchestrator.operators.{stage}", "Required by this orchestrator"
-            )
+            raise ConfigurationError(f"orchestrator.operators.{stage}", "Required by this orchestrator")
     return required, fixed
 
 
@@ -73,20 +68,14 @@ class OrchestratorBinding:
     config: dict
 
     def run(self, runtime, root):
-        ctx = OrchestrationContext(
-            MappingProxyType(deepcopy(self.config)), runtime.operators, runtime, root
-        )
+        ctx = OrchestrationContext(MappingProxyType(deepcopy(self.config)), runtime.operators, runtime, root)
         return self.algorithm.run(ctx)
 
     def recover(self, runtime, root):
         recover = getattr(self.algorithm, "recover", None)
         if recover is None:
             return False
-        recover(
-            OrchestrationContext(
-                MappingProxyType(deepcopy(self.config)), runtime.operators, runtime, root
-            )
-        )
+        recover(OrchestrationContext(MappingProxyType(deepcopy(self.config)), runtime.operators, runtime, root))
         return True
 
 

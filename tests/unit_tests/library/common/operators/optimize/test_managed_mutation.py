@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Managed mutation commits, model receipts and workspace limits."""
 
@@ -65,9 +64,7 @@ def test_model_retry_uses_new_execution_and_counts_failed_call(tmp_path):
 
 @pytest.mark.usefixtures("local_component_checks")
 @pytest.mark.parametrize("outcome", ["limit", "failure", "success"])
-def test_managed_workspace_counts_each_write_and_commits_only_complete_batch(
-    recipe_config, tmp_path, outcome
-):
+def test_managed_workspace_counts_each_write_and_commits_only_complete_batch(recipe_config, tmp_path, outcome):
     from corsi.kernel.assembly import create_run
     from corsi.kernel.recipe import normalize_recipe
 
@@ -78,9 +75,7 @@ def test_managed_workspace_counts_each_write_and_commits_only_complete_batch(
         "config": {"fail_after_first": outcome == "failure"},
         "workspace": {"max_operations": 1 if outcome == "limit" else 2},
     }
-    with create_run(
-        normalize_recipe(recipe_config, base_dir=tmp_path), run_dir=tmp_path / "run"
-    ) as run:
+    with create_run(normalize_recipe(recipe_config, base_dir=tmp_path), run_dir=tmp_path / "run") as run:
         kernel = run._kernel
         root = kernel.snapshots.load(run.root_id)
         if outcome == "success":

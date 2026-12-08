@@ -6,17 +6,17 @@ from corsi.run.experiment import load_experiment, plan_experiment
 
 def test_composed_entry_and_old_defaults():
     for mode, attempts in [("baseline", 0), ("evolution", 1)]:
-        path = {"baseline": "builtin:hello_world/codex.yaml",
-                "evolution": "tests/fixtures/evolution/codex-searchqa.yaml"}[mode]
+        path = {
+            "baseline": "builtin:hello_world/codex.yaml",
+            "evolution": "tests/fixtures/evolution/codex-searchqa.yaml",
+        }[mode]
         config = load_experiment(path)["config"]
         assert config["agent"]["backend"] == "codex"
         assert config["agent"]["target"]["allow_web_search"] is False
         assert config["loop"]["max_attempts"] == attempts
         assert config["system_prompt"] == ""
         recipe = plan_experiment(path, "/tmp/not-created-codex-test")["recipe"]
-        assert recipe["target"][
-            "adapter"
-        ]["config"]["container_image"] == config["agent"]["target"]["container_image"]
+        assert recipe["target"]["adapter"]["config"]["container_image"] == config["agent"]["target"]["container_image"]
         if attempts:
             worker = recipe["worker"]["client"]["config"]
             assert worker["backend"] == "codex"

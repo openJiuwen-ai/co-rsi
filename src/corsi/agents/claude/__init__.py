@@ -38,8 +38,7 @@ def normalize_options(config, *, base_dir=None):
         raise ValueError("Unsupported trusted Claude reasoning effort")
     config.setdefault("provider", "anthropic-messages")
     options = shared(dict(config, model_api="chat_completions"), base_dir=base_dir)
-    gateway_options = ("container_image", "model_only_network", "trusted_model_gateway",
-        "upstream_stream")
+    gateway_options = ("container_image", "model_only_network", "trusted_model_gateway", "upstream_stream")
     if not all(options.get(key) for key in gateway_options):
         raise ValueError("Claude Code requires the trusted streaming Messages gateway")
     integer(options.get("max_calls"), "max_calls", 1)
@@ -73,12 +72,15 @@ def _plugins(files):
         if manifest:
             plugin = manifest[1]
             value = load_json_strict(content)
-            if not isinstance(value, dict) or value.get("name") != plugin or any(
-                key not in ("name", "version", "description") or not isinstance(item, str)
-                for key, item in value.items()
+            if (
+                not isinstance(value, dict)
+                or value.get("name") != plugin
+                or any(
+                    key not in ("name", "version", "description") or not isinstance(item, str)
+                    for key, item in value.items()
+                )
             ):
-                raise ValueError("Claude plugin manifest may only"
-                " declare its local name and metadata")
+                raise ValueError("Claude plugin manifest may only declare its local name and metadata")
             manifests.add(plugin)
         elif skill and content.decode("utf-8").strip():
             skills.setdefault(skill[1], []).append(f"{skill[1]}:{skill[2]}")
@@ -97,12 +99,10 @@ def validate_candidate(files, config):
 
 def validate_resources(root):
     root = Path(root)
-    files = {path.relative_to(root).as_posix(): path.read_bytes()
-             for path in root.rglob("*") if path.is_file()}
+    files = {path.relative_to(root).as_posix(): path.read_bytes() for path in root.rglob("*") if path.is_file()}
     if "AGENTS.md" not in files:
         raise ValueError("Claude Code snapshot requires AGENTS.md")
     return _plugins(files)
-
 
 
 def bundled_cli(expected):

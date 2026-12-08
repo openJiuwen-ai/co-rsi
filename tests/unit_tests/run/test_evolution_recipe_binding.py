@@ -27,9 +27,7 @@ def test_conflicting_schedule_unknown_parameters_and_resource_scope_rejected(tmp
         load_experiment(config)
 
 
-@pytest.mark.parametrize(
-    "method,stage,schema", [("ahe", "gate", 1), ("ace", "select", 2), ("ace", "gate", 1)]
-)
+@pytest.mark.parametrize("method,stage,schema", [("ahe", "gate", 1), ("ace", "select", 2), ("ace", "gate", 1)])
 def test_experiment_rejects_explicit_unused_or_fixed_stage(tmp_path, method, stage, schema):
     import yaml
 
@@ -127,9 +125,7 @@ def test_jiuwen_and_current_liteagent_method_assembly_coexist(tmp_path, monkeypa
         source_dir=str(tmp_path / "native/sources/jiuwenswarm"),
         python_executable=str(tmp_path / "native/venv/bin/python"),
     )
-    monkeypatch.setattr(
-        "corsi.agents.jiuwenswarm.environment.load_environment", lambda directory: metadata
-    )
+    monkeypatch.setattr("corsi.agents.jiuwenswarm.environment.load_environment", lambda directory: metadata)
     for method, benchmark, flow in (
         ("component", "hotpotqa", "default"),
         ("opro", "searchqa", "opro"),
@@ -149,7 +145,8 @@ def test_jiuwen_and_current_liteagent_method_assembly_coexist(tmp_path, monkeypa
         target, worker = jiuwen["target"]["adapter"], jiuwen["worker"]["client"]
         assert target["name"] == "AgentTarget" and target["config"]["backend"] == "jiuwenswarm"
         assert (worker["module"], worker["name"]) == (
-            "corsi.adapters.workers.client", "AgentClient",
+            "corsi.adapters.workers.client",
+            "AgentClient",
         )
         if method == "component":
             assert jiuwen["scope"] == dict(
@@ -164,9 +161,7 @@ def test_jiuwen_and_current_liteagent_method_assembly_coexist(tmp_path, monkeypa
             _write_config(
                 tmp_path / ("mini-" + method + ".yaml"),
                 method=method,
-                overrides=dict(
-                    agent=dict(target=dict(container_image=image), worker=dict(container_image=image))
-                ),
+                overrides=dict(agent=dict(target=dict(container_image=image), worker=dict(container_image=image))),
             ),
             tmp_path / ("mini-" + method),
         )["recipe"]

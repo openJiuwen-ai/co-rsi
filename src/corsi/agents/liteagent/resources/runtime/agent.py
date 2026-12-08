@@ -67,8 +67,7 @@ def _rail_result(result):
     """Map the SDK's terminal payload to LiteAgent's text result."""
     output = result.get("output")
     completed = (
-        result.get("result_type") in (None, "answer")
-        and not result.get("error") and not result.get("cancelled")
+        result.get("result_type") in (None, "answer") and not result.get("error") and not result.get("cancelled")
     )
     if completed and isinstance(output, str) and output.strip():
         return output, "completed"
@@ -112,8 +111,7 @@ class LiteAgent(BaseAgent):
         finally:
             for rail in reversed(registered):
                 await self.unregister_rail(rail)
-        return {"answer": answer, "stop_reason": reason, "turns": ctx.turn,
-                "messages": messages}
+        return {"answer": answer, "stop_reason": reason, "turns": ctx.turn, "messages": messages}
 
     async def stream(self, inputs, session=None, stream_modes=None):
         result = await self.invoke(inputs, session)
@@ -125,8 +123,9 @@ class LiteAgent(BaseAgent):
         name = requested = call.name
         arguments = call.arguments
         metadata = {}
-        event = ToolCallInputs(tool_call=call.model_copy(deep=True), tool_name=name,
-                               tool_args=arguments, react_iteration=ctx.turn)
+        event = ToolCallInputs(
+            tool_call=call.model_copy(deep=True), tool_name=name, tool_args=arguments, react_iteration=ctx.turn
+        )
         callbacks.inputs = event
         try:
             if name not in allowed:
@@ -164,9 +163,18 @@ class LiteAgent(BaseAgent):
         finish = callbacks.consume_force_finish()
         output = event.tool_msg.content
         ctx.tool_history.append(dict(tool=name, args=executed_args, result=output))
-        ctx.trace.event("tool_call", **ctx.identity, turn=ctx.turn, tool=requested,
-                        executed_name=name, tool_call_id=original_id, args=executed_args,
-                        result=content, model_result=output, result_metadata=metadata)
+        ctx.trace.event(
+            "tool_call",
+            **ctx.identity,
+            turn=ctx.turn,
+            tool=requested,
+            executed_name=name,
+            tool_call_id=original_id,
+            args=executed_args,
+            result=content,
+            model_result=output,
+            result_metadata=metadata,
+        )
         return output, finish
 
     async def _turns(self, ctx, messages, callbacks):
@@ -192,8 +200,8 @@ class LiteAgent(BaseAgent):
                 if finish is not None:
                     return _rail_result(finish.result)
                 messages[:] = [
-                    message.model_dump(exclude_none=True) if isinstance(message, BaseMessage)
-                    else message for message in inputs.messages
+                    message.model_dump(exclude_none=True) if isinstance(message, BaseMessage) else message
+                    for message in inputs.messages
                 ]
                 inputs.messages = messages
                 names = dict.fromkeys(item.name for item in inputs.tools or [])
@@ -204,7 +212,8 @@ class LiteAgent(BaseAgent):
                 inputs.tools = [ToolInfo(**tool.schema) for tool in allowed.values()] or None
                 ctx.trace.event("model_turn", **ctx.identity, turn=ctx.turn)
                 inputs.response = await ctx.model_call(
-                    messages, tools=schemas or None,
+                    messages,
+                    tools=schemas or None,
                 )
                 await callbacks.fire(Event.AFTER_MODEL_CALL)
                 finish = callbacks.consume_force_finish()
@@ -225,10 +234,12 @@ class LiteAgent(BaseAgent):
             if not calls:
                 feedback = ctx.state.pop("_jev_continue_feedback", None)
                 if feedback and ctx.turn < ctx.max_turns and ctx.budget.remaining:
-                    messages.extend([
-                        {"role": "assistant", "content": content},
-                        {"role": "user", "content": feedback},
-                    ])
+                    messages.extend(
+                        [
+                            {"role": "assistant", "content": content},
+                            {"role": "user", "content": feedback},
+                        ]
+                    )
                     continue
                 answer = content.strip()
                 if answer and not re.search(r"<｜｜DSML｜｜\s*(?:tool_calls|calls)>", answer):
@@ -239,12 +250,21 @@ class LiteAgent(BaseAgent):
                     final_only = True
                     continue
                 break
-            message = {"role": "assistant", "content": content, "tool_calls": [
-                dict(id=call.id, type="function", function={
-                    "name": call.name, "arguments": call.arguments,
-                })
-                for call in calls
-            ]}
+            message = {
+                "role": "assistant",
+                "content": content,
+                "tool_calls": [
+                    dict(
+                        id=call.id,
+                        type="function",
+                        function={
+                            "name": call.name,
+                            "arguments": call.arguments,
+                        },
+                    )
+                    for call in calls
+                ],
+            }
             if assistant.reasoning_content:
                 message["reasoning_content"] = assistant.reasoning_content
             messages.append(message)
@@ -259,8 +279,12 @@ class LiteAgent(BaseAgent):
 
 def model_call(config):
     client_config = ModelClientConfig(
-        client_provider="OpenAI", api_base=config["base_url"], api_key=config["api_key"],
-        api_mode="chat_completions", max_retries=0, use_shared_llm_http_client=False,
+        client_provider="OpenAI",
+        api_base=config["base_url"],
+        api_key=config["api_key"],
+        api_mode="chat_completions",
+        max_retries=0,
+        use_shared_llm_http_client=False,
     )
     model_name = config["model_name"]
     model = Model(client_config, ModelRequestConfig(model=model_name))
@@ -272,36 +296,56 @@ def model_call(config):
             except Exception:
                 if attempt + 1 == config["llm_max_retries"]:
                     raise
-                await asyncio.sleep(min(2 ** attempt, 5))
+                await asyncio.sleep(min(2**attempt, 5))
 
     return invoke
 
 
 async def run(
-    question, *, workspace_dir, emit, max_turns=100, working_dir,
-    llm_config, web_config, system_prompt_append="",
-    enable_file_tools=False, editable_paths=None, conversation_history=None, session_id=None,
+    question,
+    *,
+    workspace_dir,
+    emit,
+    max_turns=100,
+    working_dir,
+    llm_config,
+    web_config,
+    system_prompt_append="",
+    enable_file_tools=False,
+    editable_paths=None,
+    conversation_history=None,
+    session_id=None,
 ):
     resources = workspace.load(workspace_dir)
     if enable_file_tools:
         from corsi.agents.liteagent.resources.tools.files import attach
+
         attach(resources, Path(working_dir), editable_paths=editable_paths)
     history = conversation_history or []
     if conversation_history is not None and any(
-        not isinstance(row, dict) or row.get("role") not in {"user", "assistant"}
-        or not isinstance(row.get("content"), str) for row in history
+        not isinstance(row, dict)
+        or row.get("role") not in {"user", "assistant"}
+        or not isinstance(row.get("content"), str)
+        for row in history
     ):
         raise ValueError("Invalid text-only conversation history")
     resources.system_prompt += "\n\n" + system_prompt_append
     trace = Trace(emit)
     trace.event("run_start", question=question)
-    ctx = Context(resources, trace, Path(working_dir), question,
-                  web_config, model_call(llm_config), max_turns, TurnBudget(max_turns))
+    ctx = Context(
+        resources,
+        trace,
+        Path(working_dir),
+        question,
+        web_config,
+        model_call(llm_config),
+        max_turns,
+        TurnBudget(max_turns),
+    )
     if session_id:
         trace.event("session", session_id=session_id)
     instance = LiteAgent(AgentCard(id="liteagent", name="liteagent"))
-    instance.configure({"context": ctx, "history": history,
-        "text_only": conversation_history is not None})
+    instance.configure({"context": ctx, "history": history, "text_only": conversation_history is not None})
     result = await instance.invoke({"user_input": question, "session_id": session_id})
     trace.event("run_end", stop_reason=result["stop_reason"], turns=ctx.turn)
     return result

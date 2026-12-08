@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Structured mutation operations and model response handling."""
 
@@ -34,10 +33,7 @@ def test_operations_apply_sequentially_and_keep_modes(solver_workspace):
         result = store.create_candidate(root, candidate)
     assert result.snapshot.files["main.py"].content.endswith(b"return 3\n")
     assert result.snapshot.files["main.py"].executable
-    assert (
-        result.snapshot.files["new.py"].content == b""
-        and not result.snapshot.files["new.py"].executable
-    )
+    assert result.snapshot.files["new.py"].content == b"" and not result.snapshot.files["new.py"].executable
     assert result.snapshot.files["secret.txt"] == root.files["secret.txt"]
 
 
@@ -89,9 +85,7 @@ def test_replace_requires_one_match(solver_workspace, old):
     store, root, scope = solver_workspace
     with store.edit(root, scope) as candidate:
         with pytest.raises(FileOperationError):
-            apply_operations(
-                candidate, [dict(op="replace", path="main.py", old_text=old, new_text="")]
-            )
+            apply_operations(candidate, [dict(op="replace", path="main.py", old_text=old, new_text="")])
 
 
 def test_overlapping_replace_is_not_unique(solver_workspace):
@@ -99,9 +93,7 @@ def test_overlapping_replace_is_not_unique(solver_workspace):
     with store.edit(root, scope) as candidate:
         candidate.write_bytes("main.py", b"aaa")
         with pytest.raises(FileOperationError, match="exactly once"):
-            apply_operations(
-                candidate, [dict(op="replace", path="main.py", old_text="aa", new_text="b")]
-            )
+            apply_operations(candidate, [dict(op="replace", path="main.py", old_text="aa", new_text="b")])
 
 
 def test_missing_file_and_binary_text_operations_fail(solver_workspace):

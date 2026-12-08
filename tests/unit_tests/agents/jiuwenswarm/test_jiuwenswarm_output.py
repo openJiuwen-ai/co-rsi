@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """C observation projection preserves text and the native writer contract."""
 
@@ -78,18 +77,12 @@ class Writer:
 
 def writer(*, block_bytes=8192, **kwargs):
     def measure(selected, event, sequence):
-        return len(
-            (
-                json.dumps(native_record(selected, event, sequence), ensure_ascii=False) + "\n"
-            ).encode()
-        )
+        return len((json.dumps(native_record(selected, event, sequence), ensure_ascii=False) + "\n").encode())
 
     selected = output.projecting_writer(
         Writer,
         measure_event=measure,
-        make_observation=lambda selected, payload: Event(
-            dict(payload, event_type="corsi.output_projection")
-        ),
+        make_observation=lambda selected, payload: Event(dict(payload, event_type="corsi.output_projection")),
         block_bytes=block_bytes,
     )
     return selected(**kwargs)
@@ -125,9 +118,7 @@ def finish(selected, status="completed"):
     selected.write_result(result)
     assert result == original
     assert {
-        key: value
-        for key, value in selected.records[-1].items()
-        if key not in ("sequence", "request_id", "session_id")
+        key: value for key, value in selected.records[-1].items() if key not in ("sequence", "request_id", "session_id")
     } == original
     assert [row["sequence"] for row in selected.records] == list(range(len(selected.records)))
     return result
@@ -177,11 +168,7 @@ def test_phase_type_and_every_nontext_boundary_preserve_order_and_native_payload
         text("chat.reasoning", "二", timestamp=2),
         text("chat.reasoning", "三", phase="next"),
         text("chat.delta", "pre"),
-        Event(
-            dict(
-                event_type="chat.tool_call", tool_name="read_file", arguments={"path": "public.txt"}
-            )
-        ),
+        Event(dict(event_type="chat.tool_call", tool_name="read_file", arguments={"path": "public.txt"})),
         Event(dict(event_type="chat.tool_result", content="tool result")),
         text("chat.delta", "4"),
         text("chat.delta", "2"),
@@ -194,9 +181,7 @@ def test_phase_type_and_every_nontext_boundary_preserve_order_and_native_payload
     finish(selected)
     assert events == originals
     native = [
-        row
-        for row in selected.records
-        if row["type"] == "event" and row["event_type"] != "corsi.output_projection"
+        row for row in selected.records if row["type"] == "event" and row["event_type"] != "corsi.output_projection"
     ]
     assert [(row["event_type"], row["payload"].get("content")) for row in native] == [
         ("chat.reasoning", "一二"),
@@ -224,9 +209,7 @@ def test_failure_and_cancel_flush_tail_before_the_same_native_result(status):
     assert selected.records[-1]["status"] == status
 
 
-@pytest.mark.parametrize(
-    "patch", [dict(ok=False), dict(is_complete=True), dict(runtime_completion="failed")]
-)
+@pytest.mark.parametrize("patch", [dict(ok=False), dict(is_complete=True), dict(runtime_completion="failed")])
 def test_controlled_text_event_is_not_coalesced_or_mutated(patch):
     selected = writer()
     selected.write_event(text("chat.delta", "before"))

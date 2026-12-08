@@ -39,13 +39,11 @@ def test_normalize_config_accepts_agent_router_and_rejects_transitions() -> None
         )
 
 
-
 def _two_stages() -> list[dict]:
     return [
         {"id": "stage_harness", "phase": "harness"},
         {"id": "stage_model", "phase": "model"},
     ]
-
 
 
 def test_adaptive_stage_router_routes_by_bottleneck_and_cooldown() -> None:
@@ -81,9 +79,7 @@ def test_adaptive_stage_router_routes_by_bottleneck_and_cooldown() -> None:
         "timr_rate": 0.0,
         "mean_tokens_ratio": 1.05,
     }
-    harness_step = {
-        "stage_id": "stage_harness", "phase": "harness", "metrics": {"stage_promoted_count": 1}
-    }
+    harness_step = {"stage_id": "stage_harness", "phase": "harness", "metrics": {"stage_promoted_count": 1}}
     held_stage, held_info = router.select_next_stage(
         current_stage_id="stage_harness",
         stages=stages,
@@ -130,7 +126,6 @@ def test_adaptive_stage_router_routes_by_bottleneck_and_cooldown() -> None:
     )
     assert next_id3 == "stage_harness"
     assert info3["reason"] == "m_to_h_pruning_handoff"
-
 
 
 def test_extract_stage_diagnostics_computes_failure_attribution_shares() -> None:
@@ -200,4 +195,3 @@ def test_extract_stage_diagnostics_computes_failure_attribution_shares() -> None
     assert metrics["format_near_miss"] == 0.5
     assert metrics["mean_tokens_ratio"] == 0.9
     assert metrics["calibration_drift"] > 0.0
-

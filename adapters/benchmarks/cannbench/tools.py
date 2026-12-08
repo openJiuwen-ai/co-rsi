@@ -1,5 +1,6 @@
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Named CANNBench tools over the current managed Agent workspace."""
+
 import hashlib
 import json
 import time
@@ -15,8 +16,11 @@ from corsi.contracts.benchmark_tools import ToolResult, ToolSpec
 
 
 def delivery_source_digest(files):
-    project = {path: hashlib.sha256(data).hexdigest() for path, data in files.items()
-               if path.startswith("project/") and path != "project/DELIVERY.md"}
+    project = {
+        path: hashlib.sha256(data).hexdigest()
+        for path, data in files.items()
+        if path.startswith("project/") and path != "project/DELIVERY.md"
+    }
     return hashlib.sha256(json.dumps(project, sort_keys=True).encode()).hexdigest()
 
 
@@ -37,9 +41,7 @@ class _Tool:
 
 def stage_tools():
     def bind(name, description, properties, required, handler):
-        schema = dict(
-            type="object", properties=properties, required=required, additionalProperties=False
-        )
+        schema = dict(type="object", properties=properties, required=required, additionalProperties=False)
         return _Tool(ToolSpec(name, description, schema, {"type": "object"}), handler)
 
     string = {"type": "string"}
@@ -145,9 +147,7 @@ def _measure(kind, request, *, context):
 
     def remaining():
         now = time.monotonic()
-        limit = (
-            limits["timeout"] if kind in {"case", "kernel_experiment"} else limits["total_timeout"]
-        )
+        limit = limits["timeout"] if kind in {"case", "kernel_experiment"} else limits["total_timeout"]
         seconds = min(
             limit - (now - started),
             limits["total_timeout"] - state.spent - (now - started),
@@ -169,8 +169,9 @@ def _measure(kind, request, *, context):
             from adapters.benchmarks.cannbench.measurements.kernel_experiment import submit_source
 
             validate_request({"kind": "experiment", "experiment": request["experiment"]}, {})
-            value = submit_source(state.benchmark, request, cache=state.cache, call=state.calls,
-                                  context=context, remaining=remaining)
+            value = submit_source(
+                state.benchmark, request, cache=state.cache, call=state.calls, context=context, remaining=remaining
+            )
         else:
             if kind == "case":
                 request = validate_request(request, state.cases)
@@ -178,33 +179,40 @@ def _measure(kind, request, *, context):
     except _Budget as exc:
         value = dict(available=False, reason=str(exc))
     except TimeoutError as exc:
-        value = dict(available=False, reason="probe_timeout", build_status="unknown",
-                     failure_log=_failure_log(state.benchmark, exc, "timeout"))
+        value = dict(
+            available=False,
+            reason="probe_timeout",
+            build_status="unknown",
+            failure_log=_failure_log(state.benchmark, exc, "timeout"),
+        )
     except AdapterError as exc:
         remote = (exc.facts or {}).get("remote_execution")
         if remote is not None:
             state.remote_uncertain = True
             from adapters.benchmarks.cannbench.client import uncertain_session_evidence
 
-            context.record(f"profiling-remote-{state.calls}-uncertain",
-                            uncertain_session_evidence(state.benchmark, remote))
+            context.record(
+                f"profiling-remote-{state.calls}-uncertain", uncertain_session_evidence(state.benchmark, remote)
+            )
         value = dict(
             available=False,
-            reason="remote_execution_uncertain"
-            if remote is not None
-            else "probe_platform_unavailable",
+            reason="remote_execution_uncertain" if remote is not None else "probe_platform_unavailable",
             build_status="unknown",
             failure_log=_failure_log(state.benchmark, exc, "platform"),
         )
         if kind == "public_correctness":
             feedback = (exc.facts or {}).get("public_feedback", {})
-            value.update(public_feedback=feedback,
-                build_status=feedback.get("evaluation", {}).get("build_status", "unknown"))
+            value.update(
+                public_feedback=feedback, build_status=feedback.get("evaluation", {}).get("build_status", "unknown")
+            )
             if feedback.get("failure_log"):
                 value["failure_log"] = feedback["failure_log"]
     except (ValueError, OSError, RuntimeError, KeyError, TypeError) as exc:
-        value = dict(available=False, reason="invalid_request_or_measurement_unavailable",
-                     failure_log=_failure_log(state.benchmark, exc, "platform"))
+        value = dict(
+            available=False,
+            reason="invalid_request_or_measurement_unavailable",
+            failure_log=_failure_log(state.benchmark, exc, "platform"),
+        )
     finally:
         if admitted:
             state.spent += time.monotonic() - started
@@ -219,9 +227,7 @@ def _measure(kind, request, *, context):
                 f"profiling-probe-{state.calls}",
                 dict(
                     request=(
-                        {"kind": kind, "experiment": request["experiment"]}
-                        if kind == "kernel_experiment"
-                        else request
+                        {"kind": kind, "experiment": request["experiment"]} if kind == "kernel_experiment" else request
                     ),
                     result=value,
                     call=state.calls,
@@ -245,6 +251,7 @@ def _measure_project(state, files, kind, request, remaining):
                 target.write_bytes(data)
         bundle = pack(project)
         from corsi.adapters.shared.project_bundle import tree_digest
+
         source_id = tree_digest(project)
     key = hashlib.sha256((source_id + json.dumps(request, sort_keys=True)).encode()).hexdigest()
     remaining()
@@ -253,6 +260,7 @@ def _measure_project(state, files, kind, request, remaining):
     else:
         if kind == "public_correctness":
             from adapters.benchmarks.cannbench.measurements.public_validation import validate_suite
+
             value = validate_suite(state.benchmark, bundle, timeout=remaining())
         else:
             value = state.benchmark.measure_probe(bundle, request, timeout=remaining())
@@ -268,6 +276,7 @@ def _measure_project(state, files, kind, request, remaining):
 def _failure_log(benchmark, exc, stage):
     from adapters.benchmarks.cannbench.measurements.profile_summary import failure_log
     from corsi.substrate.telemetry.log_redaction import redact_text, secrets_from
+
     text = redact_text(type(exc).__name__ + ": " + str(exc), secrets_from(benchmark.config["eval"]))
     # Operator validation exceptions do not necessarily end in Error.
     # Keep their sanitized diagnostic through the public error-line filter.
@@ -280,18 +289,22 @@ def _compare(state, files, original, arguments, *, context, remaining):
     if set(arguments) != {"A", "B", "descriptions"}:
         raise ValueError("Two source arms and descriptions are required")
     descriptions = arguments["descriptions"]
-    if not isinstance(descriptions, dict) or set(descriptions) != {"A", "B"} or any(
-        not isinstance(value, str) or not 1 <= len(value.strip()) <= 160 or not value.isprintable()
-        for value in descriptions.values()
+    if (
+        not isinstance(descriptions, dict)
+        or set(descriptions) != {"A", "B"}
+        or any(
+            not isinstance(value, str) or not 1 <= len(value.strip()) <= 160 or not value.isprintable()
+            for value in descriptions.values()
+        )
     ):
         raise ValueError("Expected short A/B mechanism descriptions")
     baseline = _project_sources(original)
     parent = _project_sources(files)
     if parent.keys() != baseline.keys():
-        return dict(available=False, verdict="NO_VERDICT", reason="ablation_file_set_differs",
-                    descriptions=descriptions)
-    if any(data != baseline[name] and not _editable_kernel(context, name)
-           for name, data in parent.items()):
+        return dict(
+            available=False, verdict="NO_VERDICT", reason="ablation_file_set_differs", descriptions=descriptions
+        )
+    if any(data != baseline[name] and not _editable_kernel(context, name) for name, data in parent.items()):
         return dict(
             available=False,
             verdict="NO_VERDICT",
@@ -321,8 +334,7 @@ def _compare(state, files, original, arguments, *, context, remaining):
             raise ValueError("A/B source exceeds size limit")
         sources[label] = arm
     if sources.get("A") == sources.get("B"):
-        return dict(available=False, verdict="NO_VERDICT", reason="ablation_arms_identical",
-                    descriptions=descriptions)
+        return dict(available=False, verdict="NO_VERDICT", reason="ablation_arms_identical", descriptions=descriptions)
     return dict(
         measure_pair(state.benchmark, sources, set(state.cases.values()), timeout=remaining()),
         descriptions=descriptions,
@@ -330,8 +342,11 @@ def _compare(state, files, original, arguments, *, context, remaining):
 
 
 def _project_sources(files):
-    return {name.removeprefix("project/"): data for name, data in files.items()
-            if name.startswith("project/") and name != "project/DELIVERY.md"}
+    return {
+        name.removeprefix("project/"): data
+        for name, data in files.items()
+        if name.startswith("project/") and name != "project/DELIVERY.md"
+    }
 
 
 def _editable_kernel(context, name):
@@ -345,9 +360,7 @@ def _editable_kernel(context, name):
 
 def measure_kernel_experiment(experiment, files, *, context):
     """Measure an internal source-only experiment in the managed stage."""
-    return _measure(
-        "kernel_experiment", {"experiment": experiment, "files": files}, context=context
-    )
+    return _measure("kernel_experiment", {"experiment": experiment, "files": files}, context=context)
 
 
 class _Budget(Exception):

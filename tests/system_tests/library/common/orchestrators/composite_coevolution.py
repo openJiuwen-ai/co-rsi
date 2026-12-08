@@ -69,7 +69,6 @@ class HybridLayerTarget:
         )
 
 
-
 class TwoLayerBenchmark:
     """Deterministic Train/Val/Test benchmark measuring both accuracy (`score`) and `tokens`."""
 
@@ -80,18 +79,10 @@ class TwoLayerBenchmark:
     grader_id = "two-layer-co-evo:v1"
     runtime_id = "two-layer-runtime:v1"
     metrics = {
-        "score": dict(
-            unit="fraction", direction="maximize", aggregation="mean", zero_is_failure=False
-        ),
-        "tokens": dict(
-            unit="token", direction="minimize", aggregation="mean", zero_is_failure=False
-        ),
-        "ece": dict(
-            unit="fraction", direction="minimize", aggregation="mean", zero_is_failure=False
-        ),
-        "interface_valid": dict(
-            unit="fraction", direction="maximize", aggregation="mean", zero_is_failure=False
-        ),
+        "score": dict(unit="fraction", direction="maximize", aggregation="mean", zero_is_failure=False),
+        "tokens": dict(unit="token", direction="minimize", aggregation="mean", zero_is_failure=False),
+        "ece": dict(unit="fraction", direction="minimize", aggregation="mean", zero_is_failure=False),
+        "interface_valid": dict(unit="fraction", direction="maximize", aggregation="mean", zero_is_failure=False),
     }
     failure_scores = {"score": 0.0, "tokens": 999.0, "ece": 1.0, "interface_valid": 0.0}
 
@@ -130,18 +121,20 @@ class TwoLayerBenchmark:
 
     def grade(self, task: Task, output: dict, *, timeout: float):
         output = output["payload"]
-        return dict(scores=dict(
-            score=float(output["score"]),
-            tokens=float(output["tokens"]),
-            ece=float(output["ece"]),
-            interface_valid=float(output["interface_valid"]),
-        ), artifacts=[])
+        return dict(
+            scores=dict(
+                score=float(output["score"]),
+                tokens=float(output["tokens"]),
+                ece=float(output["ece"]),
+                interface_valid=float(output["interface_valid"]),
+            ),
+            artifacts=[],
+        )
 
     def aggregate(self, scores: list[dict]):
         n = max(1, len(scores))
         return {
-            key: sum(float(row[key]) for row in scores) / n
-            for key in ("score", "tokens", "ece", "interface_valid")
+            key: sum(float(row[key]) for row in scores) / n for key in ("score", "tokens", "ece", "interface_valid")
         }
 
 

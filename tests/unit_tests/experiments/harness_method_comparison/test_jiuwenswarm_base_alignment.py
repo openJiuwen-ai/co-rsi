@@ -69,9 +69,7 @@ def common_budgets(config):
 
 @pytest.mark.parametrize("benchmark", ["aime", "searchqa", "hotpotqa", "nq"])
 def test_same_sampled_baseline_has_equal_budgets_and_original_dataset(experiments, benchmark):
-    mini, jiuwen = [
-        selected(experiments, backend, benchmark) for backend in ("liteagent", "jiuwenswarm")
-    ]
+    mini, jiuwen = [selected(experiments, backend, benchmark) for backend in ("liteagent", "jiuwenswarm")]
     assert common_budgets(mini) == common_budgets(jiuwen)
     target = jiuwen["agent"]["target"]
     high_budget = benchmark in ("hotpotqa", "musique")
@@ -85,15 +83,12 @@ def test_same_sampled_baseline_has_equal_budgets_and_original_dataset(experiment
     assert mini["system_prompt"] == jiuwen["system_prompt"]
     assert mini["loop"]["max_attempts"] == jiuwen["loop"]["max_attempts"] == 0
     assert mini["training"] is jiuwen["training"] is None
-    assert jiuwen["benchmark"]["config"]["counts"]["test"] == {"aime": 20, "searchqa": 32}.get(
-        benchmark, 2
-    )
+    assert jiuwen["benchmark"]["config"]["counts"]["test"] == {"aime": 20, "searchqa": 32}.get(benchmark, 2)
 
 
 def test_gepa_baseline_uses_same_larger_answer_budget(experiments):
     mini, jiuwen = [
-        selected(experiments, backend, "searchqa", method="gepa")
-        for backend in ("liteagent", "jiuwenswarm")
+        selected(experiments, backend, "searchqa", method="gepa") for backend in ("liteagent", "jiuwenswarm")
     ]
     assert common_budgets(mini) == common_budgets(jiuwen)
     target = jiuwen["agent"]["target"]
@@ -115,17 +110,16 @@ def test_gepa_baseline_uses_same_larger_answer_budget(experiments):
         ("gepa", "searchqa"),
     ],
 )
-def test_evolution_worker_public_budget_matches_without_replacing_native_client(
-    experiments, method, benchmark
-):
+def test_evolution_worker_public_budget_matches_without_replacing_native_client(experiments, method, benchmark):
     mini, jiuwen = [
         selected(experiments, backend, benchmark, method=method, mode="evolution")
         for backend in ("liteagent", "jiuwenswarm")
     ]
     workers = [config["agent"]["worker"] for config in (mini, jiuwen)]
-    assert [
-        (worker["max_tokens"], worker["timeout"], worker["reasoning_effort"]) for worker in workers
-    ] == [(65536, 900, "high"), (65536, 900, "high")]
+    assert [(worker["max_tokens"], worker["timeout"], worker["reasoning_effort"]) for worker in workers] == [
+        (65536, 900, "high"),
+        (65536, 900, "high"),
+    ]
     assert workers[1]["max_turns"] == 1 and workers[1]["max_calls"] == 4
     assert workers[1]["model_api"] == "auto"
     assert not set(workers[1]) & {"type", "name", "resources", "container_image", "llm_max_retries"}
@@ -136,16 +130,12 @@ def test_evolution_worker_public_budget_matches_without_replacing_native_client(
 
 
 def test_aligned_task_limits_keep_harness_specific_permissions_and_api(experiments):
-    mini, jiuwen = [
-        selected(experiments, backend, "searchqa") for backend in ("liteagent", "jiuwenswarm")
-    ]
+    mini, jiuwen = [selected(experiments, backend, "searchqa") for backend in ("liteagent", "jiuwenswarm")]
     left, right = mini["agent"], jiuwen["agent"]
     assert left["resources"] == "benchmark-evolution" and right["resources"] == "resources"
     assert left["target"]["enable_file_tools"] is True
     assert "enable_file_tools" not in right["target"] and "llm_max_retries" not in right["target"]
-    assert (
-        left["target"]["model_api"] == "chat_completions" and right["target"]["model_api"] == "auto"
-    )
+    assert left["target"]["model_api"] == "chat_completions" and right["target"]["model_api"] == "auto"
     assert right["target"]["prompt_profile"] == "qa_skill_v1"
     assert right["worker"]["reasoning_effort"] == "high" and right["worker"]["max_calls"] == 4
     assert jiuwen["evolution"]["editable_components"] == ["prompt", "skill", "config"]

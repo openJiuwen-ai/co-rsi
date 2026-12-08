@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Diagnose evidence must remain valid after the editor's second budget."""
 
@@ -13,10 +12,16 @@ pytestmark = pytest.mark.unit
 
 @pytest.mark.parametrize("limit", [0, 1, 1000, 12000])
 def test_editor_second_budget_preserves_nested_json_and_late_task_answers(limit):
-    original = [dict(task_id=f"task-{i}", answer=f"Wrong {i}",
-                     trace=[dict(text='\\"\n中文' * 20000)]) for i in range(2)]
-    summary = json.dumps(dict(analysis="Inspect both failures", reflection_evidence=dict(
-        evidence=json.dumps(original, ensure_ascii=False))), ensure_ascii=False)
+    original = [
+        dict(task_id=f"task-{i}", answer=f"Wrong {i}", trace=[dict(text='\\"\n中文' * 20000)]) for i in range(2)
+    ]
+    summary = json.dumps(
+        dict(
+            analysis="Inspect both failures",
+            reflection_evidence=dict(evidence=json.dumps(original, ensure_ascii=False)),
+        ),
+        ensure_ascii=False,
+    )
     feedback, omissions = llm_patch_mutator.feedback_input(summary, limit)
     encoded = feedback["reflection_evidence"]["evidence"]
     evidence = json.loads(encoded)

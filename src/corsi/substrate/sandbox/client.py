@@ -77,11 +77,7 @@ class BrokerClient:
             json.dumps([request["run_id"], request["execution_id"]]).encode(),
             hashlib.sha256,
         ).hexdigest()
-        connection_type = (
-            http.client.HTTPSConnection
-            if self.url.scheme == "https"
-            else http.client.HTTPConnection
-        )
+        connection_type = http.client.HTTPSConnection if self.url.scheme == "https" else http.client.HTTPConnection
         connection = connection_type(self.url.hostname, self.url.port, timeout=15)
         try:
             connection.request(
@@ -97,14 +93,8 @@ class BrokerClient:
             if response.status != 200:
                 if operation == "health" and response.status in (400, 404, 405, 501):
                     raise _HealthUnsupported("Broker health operation is unavailable")
-                error = (
-                    _TransientBrokerError
-                    if response.status in (408, 429, 500, 502, 503, 504)
-                    else SandboxError
-                )
-                raise error(
-                    f"Broker {operation} failed (HTTP {response.status}); retain execution identity"
-                )
+                error = _TransientBrokerError if response.status in (408, 429, 500, 502, 503, 504) else SandboxError
+                raise error(f"Broker {operation} failed (HTTP {response.status}); retain execution identity")
             return json.loads(raw)
         finally:
             connection.close()

@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Only the two-agent handoff and its failure boundaries; no model or NPU calls."""
 
@@ -33,12 +32,8 @@ def test_external_usage_keeps_diagnose_and_optimize_stages(tmp_path, monkeypatch
         )
     records = {}
     monkeypatch.setattr(worker_model, "UsageRecorder", lambda archive: None)
-    meter = SimpleNamespace(
-        record=lambda call_id, ctx, *args, **kwargs: records.setdefault(call_id, ctx.stage)
-    )
-    worker_model.collect_usage(
-        SimpleNamespace(directory=tmp_path), SimpleNamespace(run_id="run"), meter
-    )
+    meter = SimpleNamespace(record=lambda call_id, ctx, *args, **kwargs: records.setdefault(call_id, ctx.stage))
+    worker_model.collect_usage(SimpleNamespace(directory=tmp_path), SimpleNamespace(run_id="run"), meter)
     assert records == {
         "planning:external-agent": "diagnose",
         "coding:external-agent": "optimize",

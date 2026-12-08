@@ -81,10 +81,7 @@ def test_method_is_shared_by_data_modes_and_counts_are_derived(assets, method):
     assert left["schema_version"] == right["schema_version"] == 1
     assert left["evolution"] == right["evolution"]
     assert left["agent"] == right["agent"]
-    assert (
-        fixed["composition"]["references"]["method"]
-        == sampled["composition"]["references"]["method"]
-    )
+    assert fixed["composition"]["references"]["method"] == sampled["composition"]["references"]["method"]
     assert left["benchmark"]["config"]["source"] == "local"
     assert right["benchmark"]["config"]["source"] == "skillopt2000"
     assert "splits" not in right["benchmark"]["config"]
@@ -102,14 +99,10 @@ def test_method_is_shared_by_data_modes_and_counts_are_derived(assets, method):
 
 @pytest.mark.parametrize("method", ["gepa", "ahe"])
 def test_harness_does_not_override_shared_parameters(assets, method):
-    definition = yaml.safe_load(
-        (assets / "evolution-policies" / (method + ".yaml")).read_text(encoding="utf-8")
-    )
+    definition = yaml.safe_load((assets / "evolution-policies" / (method + ".yaml")).read_text(encoding="utf-8"))
     assert "harnesses" not in definition
     configs = [
-        load_experiment(select(assets, backend=backend, method=method))[
-            "config"
-        ]
+        load_experiment(select(assets, backend=backend, method=method))["config"]
         for backend in ("liteagent", "jiuwenswarm")
     ]
     assert configs[0]["training"] == configs[1]["training"] == definition["training"]
@@ -126,17 +119,12 @@ def test_harness_does_not_override_shared_parameters(assets, method):
     for key, value in definition["evolution"].items():
         if key == "search":
             assert configs[0]["orchestrator"]["config"] == configs[1]["orchestrator"]["config"]
-            assert all(
-                configs[0]["orchestrator"]["config"][option] == setting
-                for option, setting in value.items()
-            )
+            assert all(configs[0]["orchestrator"]["config"][option] == setting for option, setting in value.items())
         else:
             assert parameters[0][key] == value
     # Public Task budgets align; native Worker and resource boundaries stay
     # specific to each Harness.
-    assert (
-        configs[1]["agent"]["target"]["max_tokens"] == configs[0]["agent"]["target"]["max_tokens"]
-    )
+    assert configs[1]["agent"]["target"]["max_tokens"] == configs[0]["agent"]["target"]["max_tokens"]
     assert configs[1]["evolution"]["editable_components"] == (
         ["prompt", "skill", "config"] if method == "ahe" else ["prompt"]
     )
@@ -148,12 +136,8 @@ def test_harness_does_not_override_shared_parameters(assets, method):
         )
 
 
-@pytest.mark.parametrize(
-    "method,tokens", [("gepa", 32768), ("ahe", 16384)]
-)
-def test_baseline_uses_selected_task_resources_and_evaluation_without_search(
-    assets, method, tokens
-):
+@pytest.mark.parametrize("method,tokens", [("gepa", 32768), ("ahe", 16384)])
+def test_baseline_uses_selected_task_resources_and_evaluation_without_search(assets, method, tokens):
     candidate = load_experiment(select(assets, method=method))
     baseline = load_experiment(select(assets, method=method, mode="baseline"))
     a, b = baseline["config"], candidate["config"]
@@ -194,9 +178,7 @@ def test_invalid_search_override_cannot_hide_behind_baseline_mode(assets):
     [("gepa", ["prompt"]), ("ahe", ["prompt", "skill", "tool", "code", "config"])],
 )
 def test_transfer_preserves_budget_and_method_scope_but_uses_zero_search(assets, method, resources):
-    path = select(
-        assets, name="nq", method=method, mode="transfer", transfer_from="not-yet-mounted/run"
-    )
+    path = select(assets, name="nq", method=method, mode="transfer", transfer_from="not-yet-mounted/run")
     resolved = load_experiment(path)
     archived_path = path.parent / "not-yet-mounted/run"
     target_baseline = load_experiment(select(assets, name="nq", method=method, mode="baseline"))
@@ -236,10 +218,7 @@ def test_harness_method_adapters_do_not_redefine_shared_algorithm_parameters(ass
     harness = yaml.safe_load((assets / "_base" / (backend + ".yaml")).read_text(encoding="utf-8"))
     for patch in harness["methods"].values():
         assert not {"training", "search", "edit_budget", "max_evidence_chars"} & patch.keys()
-        assert (
-            not {"strategy", "search", "edit_budget", "max_evidence_chars"}
-            & patch.get("evolution", {}).keys()
-        )
+        assert not {"strategy", "search", "edit_budget", "max_evidence_chars"} & patch.get("evolution", {}).keys()
 
 
 @pytest.mark.parametrize(
@@ -266,9 +245,7 @@ def test_invalid_composition_is_rejected_before_any_outputs(assets, case):
             lambda value: value.update(agent=dict(worker={})),
         )
     elif case == "method_data":
-        update(
-            assets / "evolution-policies/component.yaml", lambda value: value.update(benchmark={})
-        )
+        update(assets / "evolution-policies/component.yaml", lambda value: value.update(benchmark={}))
     elif case == "harness_search":
         update(
             assets / "_base/liteagent.yaml",
@@ -289,11 +266,7 @@ def test_invalid_composition_is_rejected_before_any_outputs(assets, case):
             ),
         )
     elif case == "entry_source":
-        update(
-            path, lambda value: value.update(
-                overrides=dict(benchmark=dict(config=dict(source="skillopt2000")))
-            )
-        )
+        update(path, lambda value: value.update(overrides=dict(benchmark=dict(config=dict(source="skillopt2000")))))
     elif case == "transfer_fields":
         update(path, lambda value: value.update(transfer_from="source/run"))
     elif case == "fragment_extends":
@@ -306,9 +279,7 @@ def test_invalid_composition_is_rejected_before_any_outputs(assets, case):
     else:
         update(
             path,
-            lambda value: value.update(
-                overrides=dict(agent=dict(target=dict(api_key="literal-key")))
-            ),
+            lambda value: value.update(overrides=dict(agent=dict(target=dict(api_key="literal-key")))),
         )
     with pytest.raises(ValueError):
         load_experiment(path)
@@ -325,18 +296,14 @@ def test_harness_variant_conflict_is_rejected_before_scheduling(assets):
         load_experiment(path)
 
 
-@pytest.mark.parametrize(
-    "field,value", [("search", {}), ("edit_budget", 6), ("max_evidence_chars", 120000)]
-)
+@pytest.mark.parametrize("field,value", [("search", {}), ("edit_budget", 6), ("max_evidence_chars", 120000)])
 def test_harness_baseline_cannot_reintroduce_algorithm_parameters(assets, field, value):
     path = select(assets, mode="baseline")
     update(
         assets / "_base/liteagent.yaml",
         lambda runtime: runtime["config"]["evolution"].update({field: value}),
     )
-    with pytest.raises(
-        ExperimentError, match="baseline skeleton cannot define algorithm parameters"
-    ):
+    with pytest.raises(ExperimentError, match="baseline skeleton cannot define algorithm parameters"):
         load_experiment(path)
 
 

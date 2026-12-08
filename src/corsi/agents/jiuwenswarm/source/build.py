@@ -38,7 +38,7 @@ def tree_identity(root):
 
 
 def _definition():
-    return dict(release=release_identity(), packaging=sha256_file(Path(__file__)))
+    return dict(release=release_identity(), packaging="1")
 
 
 def baseline_files(root, identity):
@@ -71,10 +71,12 @@ def load_environment(directory):
             pre_codecheck_runtime_identity,
             pre_relocation_runtime_identity,
             pre_rename_runtime_identity,
+            pre_ruff_runtime_identity,
         )
         from . import project_runtime_identity
 
         supported_releases = (
+            pre_ruff_runtime_identity(),
             pre_relocation_runtime_identity(),
             pre_codecheck_runtime_identity(),
             project_runtime_identity(),
@@ -85,11 +87,13 @@ def load_environment(directory):
             dict(release=release, packaging=release["runtime_files"]["source/build.py"])
             for release in supported_releases
         ]
-        if definition not in supported and (definition.get("packaging") != previous_packaging
+        if definition not in supported and (
+            definition.get("packaging") != previous_packaging
             or any(
-            previous_release.get(key) != current["release"][key]
-            for key in ("sources", "dependency_lock", "platform")
-        )):
+                previous_release.get(key) != current["release"][key]
+                for key in ("sources", "dependency_lock", "platform")
+            )
+        ):
             raise ValueError("JiuwenSwarm source environment definition changed")
     for name in ("upstream", "artifacts", "locks", "artifact-identities"):
         if (root / name).is_symlink() or not (root / name).is_dir():
@@ -122,8 +126,7 @@ def setup_environment(directory, *, source_cache=None, offline=False, cancelled=
                 root / "backend", source_cache=source_cache, offline=offline, cancelled=cancelled
             )
         source = Path(metadata["source_dir"])
-        listing = run_supervised(["git", "-C", str(source), "ls-files", "-z"], timeout=120,
-                                 cancelled=cancelled)
+        listing = run_supervised(["git", "-C", str(source), "ls-files", "-z"], timeout=120, cancelled=cancelled)
         paths = [path for path in listing.split("\0") if path]
         with tempfile.TemporaryDirectory(prefix="prepare-", dir=root) as temporary:
             stage = Path(temporary) / "upstream"
@@ -132,10 +135,7 @@ def setup_environment(directory, *, source_cache=None, offline=False, cancelled=
                 if cancelled():
                     raise InterruptedError("JiuwenSwarm source preparation cancelled")
                 origin = source / relative
-                if (
-                    origin.is_symlink() or not origin.is_file()
-                    or not origin.resolve().is_relative_to(source.resolve())
-                ):
+                if origin.is_symlink() or not origin.is_file() or not origin.resolve().is_relative_to(source.resolve()):
                     raise ValueError("Source baseline requires tracked regular files")
                 target = stage / "sources/jiuwenswarm" / relative
                 target.parent.mkdir(parents=True, exist_ok=True)
@@ -149,8 +149,7 @@ def setup_environment(directory, *, source_cache=None, offline=False, cancelled=
             for name in ("artifacts", "locks", "artifact-identities"):
                 (root / name).mkdir(exist_ok=True)
             write_json_atomic(root / "baseline-files.json", files)
-            identity = dict(definition=_definition(),
-                files_sha256=sha256_file(root / "baseline-files.json"))
+            identity = dict(definition=_definition(), files_sha256=sha256_file(root / "baseline-files.json"))
             write_json_atomic(root / "environment.json", identity)
         return dict(identity, directory=str(root))
 
@@ -177,8 +176,7 @@ def _candidate(directory, identity, content, deadline, cancelled):
             raise ValueError("JiuwenSwarm project has no Process CLI entry")
         expected = {prefix + name: state for name, state in file_identity(content).items()}
         overlays = {prefix + name: state.content for name, state in content.items()}
-    key = hashlib.sha256(json.dumps(dict(environment=identity, files=expected),
-                                    sort_keys=True).encode()).hexdigest()
+    key = hashlib.sha256(json.dumps(dict(environment=identity, files=expected), sort_keys=True).encode()).hexdigest()
     product = directory / "artifacts" / (key + ".tar.gz")
     receipt = directory / "artifacts" / (key + ".json")
     published = directory / "artifact-identities" / (key + ".json")
@@ -201,11 +199,8 @@ def _candidate(directory, identity, content, deadline, cancelled):
             except BlockingIOError:
                 time.sleep(0.05)
         previous = load_json_strict(published.read_bytes()) if published.exists() else None
-        if previous is not None and (
-            previous.get("key") != key or sha256_file(product) != previous.get("sha256")
-        ):
-            raise ValueError("Previously published JiuwenSwarm"
-            " source artifact is missing or changed")
+        if previous is not None and (previous.get("key") != key or sha256_file(product) != previous.get("sha256")):
+            raise ValueError("Previously published JiuwenSwarm source artifact is missing or changed")
         if receipt.exists():
             descriptor = load_json_strict(receipt.read_bytes())
             if descriptor.get("key") != key or sha256_file(product) != descriptor.get("sha256"):
@@ -248,19 +243,18 @@ def verify_archive(archive, expected):
         for item in stream:
             if not item.isfile() or item.name not in expected or item.name in observed:
                 raise ValueError("Invalid JiuwenSwarm source archive member")
-            observed[
-                item.name
-            ] = dict(sha256=hashlib.sha256(stream.extractfile(item).read()).hexdigest(),
-                                       executable=bool(item.mode & 0o111))
+            observed[item.name] = dict(
+                sha256=hashlib.sha256(stream.extractfile(item).read()).hexdigest(), executable=bool(item.mode & 0o111)
+            )
     if observed != expected:
         raise ValueError("JiuwenSwarm source archive differs from candidate identity")
 
 
 async def candidate_artifact(directory, identity, content, timeout):
     stopping = threading.Event()
-    job = asyncio.create_task(asyncio.to_thread(
-        _candidate, Path(directory), identity, content, time.monotonic() + timeout, stopping
-    ))
+    job = asyncio.create_task(
+        asyncio.to_thread(_candidate, Path(directory), identity, content, time.monotonic() + timeout, stopping)
+    )
     try:
         return await asyncio.shield(job)
     except asyncio.CancelledError:

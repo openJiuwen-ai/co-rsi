@@ -2,7 +2,9 @@
 """GEPA prompt handoff and atomic instruction edits."""
 
 import json
+
 import pytest
+
 from corsi.contracts.interfaces import DiagnoseContext, OptimizeContext
 from corsi.contracts.models import DiagnosisReport, DiagnosticFinding, ScopeView
 from corsi.contracts.validation import InvalidOperatorOutput
@@ -11,7 +13,6 @@ from library.algorithms.gepa.operators.diagnose.gepa_reflection_diagnoser import
 from library.algorithms.gepa.operators.optimize.gepa_instruction_mutator import GEPAInstructionMutator
 from tests.support.rollout_report import report
 from tests.support.structured_operator_inputs import Model, obj
-
 
 pytestmark = pytest.mark.unit
 
@@ -37,11 +38,7 @@ def diagnosis():
 def test_method_prompts_and_real_candidate_edits(solver_workspace, native):
     dc, mc, kind, marker = (GEPAReflectionDiagnoser, GEPAInstructionMutator, "instruction", "GEPA")
     store, root, scope = solver_workspace
-    old = (
-        '{"entries":[{"id":"old","content":"Keep interfaces"}]}'
-        if kind == "playbook"
-        else "Follow interfaces."
-    )
+    old = '{"entries":[{"id":"old","content":"Keep interfaces"}]}' if kind == "playbook" else "Follow interfaces."
     new = (
         '{"entries":[{"id":"old","content":"Keep interfaces"},{"id":"new","content":"Check edge cases"}]}'
         if kind == "playbook"
@@ -74,14 +71,14 @@ def test_method_prompts_and_real_candidate_edits(solver_workspace, native):
         config = dict(
             primary_metric="score",
             population=json.dumps(dict(skip_perfect_score=False, max_evidence_chars=24000)),
-            train_inputs=json.dumps({"t0": {"question": "public train question"},
-                                     "g0": {"question": "held-out question"}}),
+            train_inputs=json.dumps(
+                {"t0": {"question": "public train question"}, "g0": {"question": "held-out question"}}
+            ),
         )
     result = dc({"instructions": ["main.py"]}, obj(kind)).diagnose(
         view,
         rollout,
-        DiagnoseContext(call_id="a", model=model, record=records.__setitem__, history=History(),
-                        config=config),
+        DiagnoseContext(call_id="a", model=model, record=records.__setitem__, history=History(), config=config),
     )
     with store.edit(root, scope) as candidate:
         candidate.write_bytes("main.py", old.encode())

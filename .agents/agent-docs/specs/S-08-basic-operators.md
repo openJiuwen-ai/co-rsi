@@ -9,8 +9,8 @@ modules:
 files:
 - src/corsi/orchestration/worker_capability.py
 - library/algorithms/opro/operators/diagnose/opro_history_diagnoser.py
-- tests/unit_tests/unit_tests/library/algorithms/opro/operators/diagnose/test_opro_train_projection.py
-- tests/unit_tests/unit_tests/library/common/operators/diagnose/test_worker_diagnosis_contract.py
+- tests/unit_tests/library/algorithms/opro/operators/diagnose/test_opro_train_projection.py
+- tests/unit_tests/library/common/operators/diagnose/test_worker_diagnosis_contract.py
 - library/algorithms/gepa/operators/filter/gepa_minibatch_guard.py
 - library/common/operators/filter/novelty_and_minibatch_guard.py
 - library/common/operators/diagnose/component_rca.py
@@ -30,8 +30,8 @@ files:
 - library/common/operators/_shared/file_operations.py
 - library/algorithms/rrsi/operators/optimize/rrsi_patch.py
 - library/algorithms/rrsi/operators/filter/rrsi_critic.py
-- tests/unit_tests/unit_tests/library/algorithms/rrsi/test_rrsi_policy.py
-- tests/system_tests/unit_tests/library/algorithms/rrsi/test_rrsi_runtime.py
+- tests/unit_tests/library/algorithms/rrsi/test_rrsi_policy.py
+- tests/system_tests/library/algorithms/rrsi/test_rrsi_runtime.py
 - library/common/operators/diagnose/agentic_diagnoser.py
 - library/common/operators/optimize/agentic_mutator.py
 - library/common/operators/optimize/continuous_session_mutator.py
@@ -217,7 +217,7 @@ Filter 使用同一 Scope 可见视图；自动配置的 ResourceGuard 必需入
 
 工具、代码或配置可编辑时装配 ResourceGuard，并经 Harness 注册表调用所选 Target 的可选 Scope 资源检查。Scope 内提供可见文件和变更路径，完整候选仍由保存及启动入口校验。LiteAgent 在 Scope 内检查可见配置与工具定义，Codex 使用自己的外围资源规则。权限、计量和实际加载条件见 [S-11](S-11-recipe-assembly.md#37-experiment-配置与编译) 和 [S-15](S-15-agent-components.md)。modules 只限制文件范围，不实现 ModularRSI 搜索或模块整合算法。
 
-验证入口包括 Diagnose 的 `tests/unit_tests/unit_tests/library/common/operators/diagnose/test_reflection_merge.py`、Optimize 的 `tests/unit_tests/unit_tests/library/common/operators/optimize/test_resource_evolution.py` 和资源演进集成测试 `tests/system_tests/run/experiments/test_resource_evolution.py`。
+验证入口包括 Diagnose 的 `tests/unit_tests/library/common/operators/diagnose/test_reflection_merge.py`、Optimize 的 `tests/unit_tests/library/common/operators/optimize/test_resource_evolution.py` 和资源演进集成测试 `tests/system_tests/run/experiments/test_resource_evolution.py`。
 
 ### 3.9 A 组件策略的原生 Agent 适配
 
@@ -233,7 +233,7 @@ Filter 使用同一 Scope 可见视图；自动配置的 ResourceGuard 必需入
 
 - **用量与原子写回：**原生聚合响应经绑定计量能力调用并完整记录，先验证 error/records/agent_usage.complete，再转为 A 需要的 content 响应；过滤/错误/未知用量不进入 A 解析。A 定向补丁先应用到内存候选代理，检查 edit_budget、真实权限及 agent.yaml 的资源字段，整批成功才经 CandidateWorkspace 写回；非法后续操作不能留下已写入的前缀。ResourceGuard 与严格 AgentGate 继续适用，失败和空修改不等于晋升。
 
-验证入口包括组件诊断 `tests/unit_tests/unit_tests/library/common/operators/diagnose/test_component_diagnosis.py`、候选修改 `tests/unit_tests/unit_tests/library/common/operators/optimize/test_component_evolution.py` 和完整场景 `tests/system_tests/run/experiments/test_component_evolution.py`。
+验证入口包括组件诊断 `tests/unit_tests/library/common/operators/diagnose/test_component_diagnosis.py`、候选修改 `tests/unit_tests/library/common/operators/optimize/test_component_evolution.py` 和完整场景 `tests/system_tests/run/experiments/test_component_evolution.py`。
 
 ### 3.10 GEPA 与 Train 小批量快筛
 

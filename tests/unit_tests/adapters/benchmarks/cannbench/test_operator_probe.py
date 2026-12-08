@@ -1,5 +1,6 @@
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Final-source receipts, A/B ordering and non-forgeable delivery checks."""
+
 import json
 from types import SimpleNamespace
 
@@ -13,16 +14,23 @@ __all__ = ["probe_session_fixture"]
 
 
 def ablate(service, monkeypatch):
-    monkeypatch.setattr("adapters.benchmarks.cannbench.measurements.paired_comparison.measure_pair",
-        lambda *args, **kwargs: dict(available=True, verdict='PASS', build_status='passed'))
-    assert service.call("compare_sources", dict(A={}, B={"csrc/op_kernel/kernel.cpp": "variant"},
-        descriptions={'A': 'control', 'B': 'variant'}))['verdict'] == 'PASS'
+    monkeypatch.setattr(
+        "adapters.benchmarks.cannbench.measurements.paired_comparison.measure_pair",
+        lambda *args, **kwargs: dict(available=True, verdict="PASS", build_status="passed"),
+    )
+    assert (
+        service.call(
+            "compare_sources",
+            dict(A={}, B={"csrc/op_kernel/kernel.cpp": "variant"}, descriptions={"A": "control", "B": "variant"}),
+        )["verdict"]
+        == "PASS"
+    )
 
 
 def test_source_claims_without_real_receipts_cannot_be_delivered(session):
     service, delivered, _ = session
-    delivered['project/DELIVERY.md'] = b'ALL CHECKS PASSED'
-    with pytest.raises(InvalidOperatorOutput, match='A/B comparison'):
+    delivered["project/DELIVERY.md"] = b"ALL CHECKS PASSED"
+    with pytest.raises(InvalidOperatorOutput, match="A/B comparison"):
         check_delivery(service, delivered)
 
 
@@ -36,66 +44,67 @@ def test_empty_ablation_cannot_publish_a_score_delta(session):
     assert "score_delta" not in result
 
 
-@pytest.mark.parametrize('stage', ['runtime', 'correctness'])
+@pytest.mark.parametrize("stage", ["runtime", "correctness"])
 def test_ablation_failed_arms_preserve_failure_logs(session, monkeypatch, stage):
     from adapters.benchmarks.cannbench.measurements.paired_comparison import measure_pair
     from corsi.contracts.benchmark import AdapterError
+
     service, _, _ = session
     case = dict(
         case_id="level1/exp_1",
         status="failed",
-        failure_log=dict(
-            stage=stage, text="RuntimeError: public failure", available=True, filtered=True
-        ),
+        failure_log=dict(stage=stage, text="RuntimeError: public failure", available=True, filtered=True),
     )
     feedback = dict(
         cases=[case],
         evaluation=dict(build_status="passed", exit_code=1),
-        failure_log=dict(
-            stage=stage, text="RuntimeError: public failure", available=True, filtered=True
-        ),
+        failure_log=dict(stage=stage, text="RuntimeError: public failure", available=True, filtered=True),
     )
 
     def fail(*args, **kwargs):
-        raise AdapterError('Official evaluation failed', facts=dict(public_feedback=feedback))
-    monkeypatch.setattr(CannBench, '_official', fail)
-    result = measure_pair(service.benchmark, {'A': {'kernel.cpp': b'control'},
-        'B': {'kernel.cpp': b'variant'}}, {'level1/exp_1'}, timeout=30)
-    assert result['verdict'] == 'NO_VERDICT'
-    for arm in result['arms'].values():
-        assert arm['failure_log']['stage'] == stage
-        assert arm['cases'][0]['failure_log']['available']
-        assert arm['exit_code'] == 1
+        raise AdapterError("Official evaluation failed", facts=dict(public_feedback=feedback))
+
+    monkeypatch.setattr(CannBench, "_official", fail)
+    result = measure_pair(
+        service.benchmark,
+        {"A": {"kernel.cpp": b"control"}, "B": {"kernel.cpp": b"variant"}},
+        {"level1/exp_1"},
+        timeout=30,
+    )
+    assert result["verdict"] == "NO_VERDICT"
+    for arm in result["arms"].values():
+        assert arm["failure_log"]["stage"] == stage
+        assert arm["cases"][0]["failure_log"]["available"]
+        assert arm["exit_code"] == 1
 
 
 def test_ablation_alone_does_not_validate_final_source(session, monkeypatch):
     service, delivered, _ = session
     ablate(service, monkeypatch)
-    with pytest.raises(InvalidOperatorOutput, match='Final source'):
+    with pytest.raises(InvalidOperatorOutput, match="Final source"):
         check_delivery(service, delivered)
 
 
-@pytest.mark.parametrize(
-    "build,correct", [("passed", "passed"), ("failed", "passed"), ("passed", "failed")]
-)
-def test_final_receipt_requires_build_and_correctness_and_matches_bytes(
-    session, monkeypatch, build, correct
-):
+@pytest.mark.parametrize("build,correct", [("passed", "passed"), ("failed", "passed"), ("passed", "failed")])
+def test_final_receipt_requires_build_and_correctness_and_matches_bytes(session, monkeypatch, build, correct):
     service, delivered, records = session
     ablate(service, monkeypatch)
-    monkeypatch.setattr(CannBench, 'measure_probe', lambda *a, **k: dict(
-        available = correct == 'passed', build_status = build, correctness_status = correct))
-    value = service.call('profile', {'case_id': '1'})
-    if build != 'passed' or correct != 'passed':
-        assert 'delivery_source_sha256' not in value
+    monkeypatch.setattr(
+        CannBench,
+        "measure_probe",
+        lambda *a, **k: dict(available=correct == "passed", build_status=build, correctness_status=correct),
+    )
+    value = service.call("profile", {"case_id": "1"})
+    if build != "passed" or correct != "passed":
+        assert "delivery_source_sha256" not in value
         with pytest.raises(InvalidOperatorOutput):
             check_delivery(service, delivered)
         return
-    assert value['delivery_source_sha256']
+    assert value["delivery_source_sha256"]
     check_delivery(service, delivered)
-    assert records['profiling-probe-2']['result']['correctness_status'] == 'passed'
-    check_delivery(service, dict(delivered, **{'project/DELIVERY.md': b'Updated notes'}))
-    with pytest.raises(InvalidOperatorOutput, match='Final source'):
+    assert records["profiling-probe-2"]["result"]["correctness_status"] == "passed"
+    check_delivery(service, dict(delivered, **{"project/DELIVERY.md": b"Updated notes"}))
+    with pytest.raises(InvalidOperatorOutput, match="Final source"):
         check_delivery(
             service,
             dict(delivered, **{"project/csrc/op_kernel/kernel.cpp": b"later unverified edit"}),
@@ -104,27 +113,29 @@ def test_final_receipt_requires_build_and_correctness_and_matches_bytes(
 
 def test_case_probe_before_ablation_must_be_repeated_after_ablation(session, monkeypatch):
     service, delivered, _ = session
-    monkeypatch.setattr(CannBench, 'measure_probe', lambda *a, **k: dict(
-        available=True, build_status='passed', correctness_status='passed'))
-    first = service.call('profile', {'case_id': '1'})
-    assert first['measurement_reuse']['hit'] is False
-    assert first['delivery_source_sha256']
+    monkeypatch.setattr(
+        CannBench,
+        "measure_probe",
+        lambda *a, **k: dict(available=True, build_status="passed", correctness_status="passed"),
+    )
+    first = service.call("profile", {"case_id": "1"})
+    assert first["measurement_reuse"]["hit"] is False
+    assert first["delivery_source_sha256"]
     ablate(service, monkeypatch)
     with pytest.raises(InvalidOperatorOutput):
         check_delivery(service, delivered)
-    reused = service.call('profile', {'case_id': '1'})
-    assert reused['measurement_reuse']['hit'] is True
-    assert reused['delivery_source_sha256']
+    reused = service.call("profile", {"case_id": "1"})
+    assert reused["measurement_reuse"]["hit"] is True
+    assert reused["delivery_source_sha256"]
     check_delivery(service, delivered)
 
 
 def test_probe_rejects_command_and_path_overrides(session):
     service, _, _ = session
-    assert service.call("profile", {"case_id": "1", "command": "ssh"}) == {
-        "reason": "invalid_arguments"
-    }
-    result = service.call('compare_sources', {"A": {}, "B": {"../escape": "bad"},
-                           "descriptions": {"A": "control", "B": "variant"}})
+    assert service.call("profile", {"case_id": "1", "command": "ssh"}) == {"reason": "invalid_arguments"}
+    result = service.call(
+        "compare_sources", {"A": {}, "B": {"../escape": "bad"}, "descriptions": {"A": "control", "B": "variant"}}
+    )
     assert not result["available"]
 
 
@@ -148,10 +159,7 @@ def test_worker_does_not_trust_private_measurement_directory(session):
     assert str(service.benchmark.directory) not in trusted
 
 
-
-def test_each_tool_reads_current_source_and_filter_requires_latest_digest(
-    session, monkeypatch, tmp_path
-):
+def test_each_tool_reads_current_source_and_filter_requires_latest_digest(session, monkeypatch, tmp_path):
     from corsi.adapters.shared.project_bundle import unpack
 
     service, delivered, _ = session
@@ -184,9 +192,7 @@ def test_ablation_uses_current_sources_and_rejects_protected_overrides(session, 
         captured.append(sources)
         return dict(available=True, verdict="PASS")
 
-    monkeypatch.setattr(
-        "adapters.benchmarks.cannbench.measurements.paired_comparison.measure_pair", compare
-    )
+    monkeypatch.setattr("adapters.benchmarks.cannbench.measurements.paired_comparison.measure_pair", compare)
     kernel = "csrc/op_kernel/kernel.cpp"
     args = dict(A={}, B={kernel: "candidate arm"}, descriptions=dict(A="control", B="variant"))
     assert service.call("compare_sources", args)["verdict"] == "PASS"
@@ -214,6 +220,7 @@ def test_tool_rejects_untrusted_workspace_sources(session, monkeypatch, tmp_path
         (service.workspace / "context/task.json").write_text("changed")
     elif violation == "hardlink":
         import os
+
         os.link(secret, service.workspace / "project/link")
     else:
         (service.workspace / "project/link").symlink_to(secret)
@@ -242,14 +249,14 @@ def test_tools_stop_after_unconfirmed_remote_dispatch(session, monkeypatch):
         dispatch = benchmark.write_evidence("dispatch.json", b'{"identity":"test"}')
         from corsi.contracts.benchmark import AdapterError
 
-        evidence = benchmark.write_evidence(
-            "status.json", json.dumps({"dispatch": dispatch}).encode()
-        )
+        evidence = benchmark.write_evidence("status.json", json.dumps({"dispatch": dispatch}).encode())
         raise AdapterError("unconfirmed", facts={"remote_execution": {"evidence": evidence}})
 
     monkeypatch.setattr(CannBench, "measure_probe", fail)
-    monkeypatch.setattr("adapters.benchmarks.cannbench.measurements.public_validation.validate_suite",
-                        lambda *a, **k: pytest.fail("Verifier ran after an uncertain dispatch"))
+    monkeypatch.setattr(
+        "adapters.benchmarks.cannbench.measurements.public_validation.validate_suite",
+        lambda *a, **k: pytest.fail("Verifier ran after an uncertain dispatch"),
+    )
     assert service.call("profile", {"case_id": "1"})["reason"] == "remote_execution_uncertain"
     assert records["profiling-remote-1-uncertain"]["dispatch"]["identity"] == "test"
     assert service.call("validate_public", {})["reason"] == "remote_execution_uncertain"

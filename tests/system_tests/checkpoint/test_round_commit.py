@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Resume each algorithm from a published checkpoint after moving its source."""
 
@@ -15,7 +14,6 @@ from corsi.orchestration.runtime import OrchestrationRuntime
 from corsi.substrate.reporting import read_report
 from tests.unit_tests.cli.commands import contents
 from tests.unit_tests.library.algorithms.rrsi.rrsi_recipe import recipe as rrsi_recipe
-
 
 INSTRUCTION = "prompts/system.md"
 
@@ -82,8 +80,8 @@ def method_recipe(root, method):
 
         return make_gepa_config(root)
     if method == "ace":
-        from tests.system_tests.library.algorithms.ace.ace_recipe import ace_recipe
         from tests.support.recipe import make_config
+        from tests.system_tests.library.algorithms.ace.ace_recipe import ace_recipe
 
         return ace_recipe(make_config(root), root, "online")
     return rrsi_recipe(root)
@@ -93,7 +91,11 @@ def assert_gepa_continuation(run, result, first_node, first_probe, model_calls, 
     kernel = run._kernel
     nodes = [first_node, *run.candidates()[1:]]
     assert [node["status"] for node in nodes] == [
-        "admitted", "rejected_filter", "admitted", "no_change", "no_change",
+        "admitted",
+        "rejected_filter",
+        "admitted",
+        "no_change",
+        "no_change",
     ]
     assert [node["reason"] for node in nodes[3:]] == ["perfect_minibatch"] * 2
     assert result["reason"] == "metric_budget"
@@ -113,14 +115,16 @@ def assert_gepa_continuation(run, result, first_node, first_probe, model_calls, 
     version_state = run.version_state()
     assert version_state["current_version"] == version_state["selected_version"] == selected
     for parent, child, instruction in (
-        (root, specialist, b"specialist"), (specialist, best, b"best"),
+        (root, specialist, b"specialist"),
+        (specialist, best, b"best"),
     ):
         snapshot = kernel.snapshots.load(child["snapshot_id"])
         assert snapshot.parent_id == parent["snapshot_id"]
         assert snapshot.files[INSTRUCTION].content == instruction
     probes = [first_probe]
     probes.extend(
-        row for row in read_report(kernel.archive.directory)["evaluations"]
+        row
+        for row in read_report(kernel.archive.directory)["evaluations"]
         if row["evaluation_id"].startswith(("attempt-1:probe:", "attempt-2:probe:"))
     )
     for node, probe in zip(nodes[:3], probes, strict=True):
@@ -131,14 +135,16 @@ def assert_gepa_continuation(run, result, first_node, first_probe, model_calls, 
     assert all('"g0"' not in message[1]["content"] for message in model_calls)
     diagnosis = json.loads(model_calls[0][1]["content"])
     assert "input" in json.loads(diagnosis["rollout"]["evidence"])[0]
-    assert Counter((call["snapshot"], call["task"]) for call in calls) == Counter({
-        (run.root_id, "train"): 1,
-        (nodes[1]["snapshot_id"], "train"): 1,
-        (specialist["snapshot_id"], "train"): 1,
-        (selected, "train"): 3,
-        (selected, "g0"): 1,
-        (selected, "g1"): 1,
-    })
+    assert Counter((call["snapshot"], call["task"]) for call in calls) == Counter(
+        {
+            (run.root_id, "train"): 1,
+            (nodes[1]["snapshot_id"], "train"): 1,
+            (specialist["snapshot_id"], "train"): 1,
+            (selected, "train"): 3,
+            (selected, "g0"): 1,
+            (selected, "g1"): 1,
+        }
+    )
 
 
 def assert_ace_continuation(run, result, first_playbook, model_calls, calls):
@@ -152,22 +158,20 @@ def assert_ace_continuation(run, result, first_playbook, model_calls, calls):
     assert kernel.snapshots.load(previous) == first_playbook
     previous_book = first_playbook.files[INSTRUCTION].content
     assert b"helpful=1" in previous_book and b"lesson-1" in previous_book
-    tally = kernel.snapshots.load(
-        kernel.archive.get("attempt-1-tally:activate")["event"]["snapshot"]["snapshot_id"]
-    )
+    tally = kernel.snapshots.load(kernel.archive.get("attempt-1-tally:activate")["event"]["snapshot"]["snapshot_id"])
     selected = kernel.snapshots.load(result["selected_version"])
     assert tally.parent_id == previous
     assert selected.parent_id == tally.snapshot_id
     updated = previous_book.replace(b"helpful=1", b"helpful=2")
     assert tally.files[INSTRUCTION].content == updated
-    assert selected.files[INSTRUCTION].content == (
-        updated + b"\n[g-00003] helpful=0 harmful=0 :: lesson-2\n"
-    )
+    assert selected.files[INSTRUCTION].content == (updated + b"\n[g-00003] helpful=0 harmful=0 :: lesson-2\n")
     assert [msg[0]["content"].partition("]")[0] + "]" for msg in model_calls] == [
-        "[ACE: reflect]", "[ACE: reflect]", "[ACE: curate]",
+        "[ACE: reflect]",
+        "[ACE: reflect]",
+        "[ACE: curate]",
     ]
     evidence = json.loads(json.loads(model_calls[0][1]["content"])["evidence"])
-    item, = evidence
+    (item,) = evidence
     assert item["task_id"] == "train-1" and item["input"]["prompt"] == "Question 1"
     assert calls == [
         dict(snapshot=previous, split="train", score=0),
@@ -185,7 +189,7 @@ def assert_rrsi_continuation(run, result, decision, model_calls, calls):
     assert search["best_score"] == 0.8
     assert search["best_version"] == incumbent
     assert search["incumbent_id"] == result["selected_version"]
-    promoted, = kernel.archive.query(kind="attempt_finished", status="promoted")
+    (promoted,) = kernel.archive.query(kind="attempt_finished", status="promoted")
     assert promoted["event"]["attempt_id"] == "attempt-2"
     loser = kernel.archive.get("attempt-3:terminal")["event"]
     winner = promoted["event"]
@@ -196,31 +200,35 @@ def assert_rrsi_continuation(run, result, decision, model_calls, calls):
     for event in (winner, loser):
         assert event["parent"]["snapshot_id"] == incumbent
         assert {row["evaluation_id"] for row in event["evaluation_refs"]} == {
-            "attempt-1:candidate-val", f"{event['attempt_id']}:candidate-val",
+            "attempt-1:candidate-val",
+            f"{event['attempt_id']}:candidate-val",
         }
     requests = [json.loads(message[1]["content"]) for message in model_calls]
     proposals = [request for request in requests if "evolution" in request]
     assert [(req["evolution"]["round"], req["evolution"]["candidate_slot"]) for req in proposals] == [
-        (1, 0), (1, 1),
+        (1, 0),
+        (1, 1),
     ]
-    assert Counter((call["snapshot"], call["task"], call["repetition"]) for call in calls) == Counter({
-        (incumbent, "train", 0): 2,
-        (selected.snapshot_id, "val", 0): 1,
-        (loser["candidate"]["snapshot_id"], "val", 0): 1,
-    })
+    assert Counter((call["snapshot"], call["task"], call["repetition"]) for call in calls) == Counter(
+        {
+            (incumbent, "train", 0): 2,
+            (selected.snapshot_id, "val", 0): 1,
+            (loser["candidate"]["snapshot_id"], "val", 0): 1,
+        }
+    )
 
 
 @pytest.mark.usefixtures("local_component_checks")
 @pytest.mark.parametrize("method", ["population", "ace", "rrsi"])
 def test_checkpoint_branch_replays_the_natural_method_continuation(
-    method, tmp_path, monkeypatch,
+    method,
+    tmp_path,
+    monkeypatch,
 ):
     source, output = tmp_path / "source", tmp_path / "continuation"
     recipe = normalize_recipe(method_recipe(tmp_path, method), base_dir=tmp_path)
     if method == "rrsi":
-        decision, terminal, round_workers, round_targets = interrupt_rrsi_round(
-            recipe, source, tmp_path
-        )
+        decision, terminal, round_workers, round_targets = interrupt_rrsi_round(recipe, source, tmp_path)
         opening = resume_run(source)
     else:
         opening = create_run(recipe, run_dir=source)
@@ -242,10 +250,9 @@ def test_checkpoint_branch_replays_the_natural_method_continuation(
             assert kernel.journal.get("run:finished") is None
             if method == "population":
                 assert kernel.archive.accepted_versions() == []
-                first_node, = run.candidates()[1:]
-                first_probe, = (
-                    row for row in read_report(source)["evaluations"]
-                    if ":probe:" in row["evaluation_id"]
+                (first_node,) = run.candidates()[1:]
+                (first_probe,) = (
+                    row for row in read_report(source)["evaluations"] if ":probe:" in row["evaluation_id"]
                 )
             elif method == "ace":
                 activated = kernel.archive.get("attempt-0-curate:activate")["event"]
@@ -253,12 +260,12 @@ def test_checkpoint_branch_replays_the_natural_method_continuation(
             else:
                 assert kernel.journal.get("rrsi:round-0:decision") == decision
                 assert kernel.archive.get("attempt-0:terminal") == terminal
-                promoted, = kernel.archive.query(kind="attempt_finished", status="promoted")
+                (promoted,) = kernel.archive.query(kind="attempt_finished", status="promoted")
                 assert promoted["event"]["attempt_id"] == "attempt-1"
                 assert promoted["event"]["candidate"]["snapshot_id"] == decision["incumbent_id"]
 
     history = catalog.history(source)
-    checkpoint, = history["checkpoints"]
+    (checkpoint,) = history["checkpoints"]
     assert checkpoint["completed_round"] == 1
     state = json.loads((source / "checkpoints/round-1.json").read_bytes())
     source_log = tmp_path / ("worker.jsonl" if method == "rrsi" else "model.jsonl")
@@ -269,8 +276,7 @@ def test_checkpoint_branch_replays_the_natural_method_continuation(
     elif method == "population":
         assert len(worker_prefix.splitlines()) == 2
         assert Counter(
-            (call["snapshot"], call["task"])
-            for call in map(json.loads, target_prefix.splitlines())
+            (call["snapshot"], call["task"]) for call in map(json.loads, target_prefix.splitlines())
         ) == Counter(
             (snapshot, task)
             for snapshot in (first_node["parent_snapshot_id"], first_node["snapshot_id"])
@@ -285,14 +291,18 @@ def test_checkpoint_branch_replays_the_natural_method_continuation(
     selection = dict(source_run_id=history["source_run_id"], checkpoint_id="round:1")
     before = contents(source)
     created = branch.create(
-        source, output, selection=selection,
+        source,
+        output,
+        selection=selection,
         overrides={"worker": {"client": {"config": {"log": str(branch_log)}}}},
     )
     assert created["start_round"] == 2
     assert contents(source) == before
     offline = source.rename(tmp_path / "offline-source")
     first_attempt = {
-        "population": "attempt-1", "ace": "attempt-1-reflection-0", "rrsi": "attempt-2",
+        "population": "attempt-1",
+        "ace": "attempt-1-reflection-0",
+        "rrsi": "attempt-2",
     }[method]
     branch_targets = output / "target-calls.jsonl"
 
@@ -309,7 +319,7 @@ def test_checkpoint_branch_replays_the_natural_method_continuation(
 
         branch_workers = branch_log.read_bytes()
         assert branch_workers.startswith(branch_prefix)
-        new_messages = branch_workers[len(branch_prefix):].splitlines()
+        new_messages = branch_workers[len(branch_prefix) :].splitlines()
         assert len(new_messages) == {"population": 4, "ace": 3, "rrsi": 4}[method]
         messages = [json.loads(line) for line in new_messages]
         target_bytes = branch_targets.read_bytes()

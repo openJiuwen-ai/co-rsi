@@ -18,7 +18,8 @@ def make_config(tmp_path, name, scoring, splits, *, ensure_ascii=True):
     config["loop"]["max_attempts"] = 0
     config["loop"]["concurrency"] = dict(max_operator_calls=1, max_active_workers=1)
     config["benchmark"] = dict(
-        use=name, config=dict(source="local", splits={split: f"{split}.jsonl" for split in splits}),
+        use=name,
+        config=dict(source="local", splits={split: f"{split}.jsonl" for split in splits}),
     )
     if name == "searchqa":
         config["benchmark"]["variant"] = scoring.replace("_", "-")

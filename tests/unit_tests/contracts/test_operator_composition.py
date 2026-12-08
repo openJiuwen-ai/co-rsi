@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Six operator implementations compose through the public contracts."""
 
@@ -95,11 +94,7 @@ class RecordingCandidate:
 def test_six_operator_implementations_compose_through_the_contracts():
     ctx = OperatorContext(call_id="attempt")
     versions = (VersionSummary("parent", 0.0),)
-    history = (
-        AttemptSummary(
-            "old", "parent", "failed", AttemptStatus.FAILED, "exception", Stage.OPTIMIZE
-        ),
-    )
+    history = (AttemptSummary("old", "parent", "failed", AttemptStatus.FAILED, "exception", Stage.OPTIMIZE),)
     choice = validate_selection(HistoryAwareSelect().select(versions, history, ctx), versions)
     with pytest.raises(InvalidOperatorOutput):
         validate_selection(Selection(history[0].candidate_id), versions)
@@ -117,9 +112,7 @@ def test_six_operator_implementations_compose_through_the_contracts():
     feedback["snapshot_id"] = "parent"
     for item in feedback["items"]:
         item["snapshot_id"] = "parent"
-    feedback = validate_train_feedback(
-        feedback, parent_id="parent", conditions=feedback["conditions"]
-    )
+    feedback = validate_train_feedback(feedback, parent_id="parent", conditions=feedback["conditions"])
     parent = ScopeView("parent", {"operator.py": b"def solve(): return 1\n"})
     diagnosis = validate_diagnosis(
         FeedbackDiagnose().diagnose(
@@ -130,9 +123,7 @@ def test_six_operator_implementations_compose_through_the_contracts():
         parent_id="parent",
     )
     workspace = RecordingCandidate(parent.files)
-    validate_optimize_result(
-        RewriteOptimize().optimize(workspace, diagnosis, OptimizeContext(call_id="optimize"))
-    )
+    validate_optimize_result(RewriteOptimize().optimize(workspace, diagnosis, OptimizeContext(call_id="optimize")))
     assert workspace.files["operator.py"] == b"def solve(): return 2\n"
     assert parent.files["operator.py"] == b"def solve(): return 1\n"
 

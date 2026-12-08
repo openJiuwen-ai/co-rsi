@@ -10,9 +10,7 @@ from pathlib import Path
 
 
 def _load_package(name, directory):
-    spec = util.spec_from_file_location(
-        name, directory / "__init__.py", submodule_search_locations=[str(directory)]
-    )
+    spec = util.spec_from_file_location(name, directory / "__init__.py", submodule_search_locations=[str(directory)])
     if spec is None or spec.loader is None:
         raise ImportError(f"Cannot load {name} from {directory}")
     package = util.module_from_spec(spec)
@@ -26,10 +24,15 @@ async def _run_isolated():
         os.dup2(sys.stderr.fileno(), sys.stdout.fileno())
         from openjiuwen.core.common.logging.log_config import configure_log_config
 
-        configure_log_config({
-            "backend": "default", "level": "CRITICAL", "output": ["console"],
-            "interface_output": ["console"], "performance_output": ["console"],
-        })
+        configure_log_config(
+            {
+                "backend": "default",
+                "level": "CRITICAL",
+                "output": ["console"],
+                "interface_output": ["console"],
+                "performance_output": ["console"],
+            }
+        )
         # Load trusted helpers before executing the candidate package.
         if "corsi" not in sys.modules:
             package_dir = Path(__file__).resolve().parents[3]

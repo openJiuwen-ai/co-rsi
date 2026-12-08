@@ -219,9 +219,7 @@ class OpenAICompatJudge:
         usage = attempt_usage(u.get("prompt_tokens"), u.get("completion_tokens"), cached)
         choice = data["choices"][0]
         if choice.get("finish_reason") == "length":
-            raise JudgeTruncated(
-                f"truncated at max_tokens={self.max_tokens} (finish_reason=length)", usage
-            )
+            raise JudgeTruncated(f"truncated at max_tokens={self.max_tokens} (finish_reason=length)", usage)
         return choice["message"].get("content") or "", usage
 
 

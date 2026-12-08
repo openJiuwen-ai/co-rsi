@@ -12,18 +12,19 @@ def explain(usage, facts, grading_metering):
     policy = grading_metering or {}
     selected = []
     if policy.get("mode") == "none" and policy.get("no_model") is True:
-        grades = [
-            fact for fact in facts if fact.get("context", {}).get("purpose") == "grading_usage"
-        ]
+        grades = [fact for fact in facts if fact.get("context", {}).get("purpose") == "grading_usage"]
 
         def scope(fact):
             context = fact["context"]
-            return (fact.get("scope_id"), context.get("evaluation_id"),
-                    context.get("snapshot_id"), context.get("task_id"))
+            return (
+                fact.get("scope_id"),
+                context.get("evaluation_id"),
+                context.get("snapshot_id"),
+                context.get("task_id"),
+            )
 
         detailed = {
-            scope(fact) for fact in grades
-            if fact.get("granularity") == "detail" and fact.get("scope_id") is not None
+            scope(fact) for fact in grades if fact.get("granularity") == "detail" and fact.get("scope_id") is not None
         }
         selected = []
         for fact in grades:
@@ -44,17 +45,12 @@ def explain(usage, facts, grading_metering):
 
     return dict(
         deterministic_grading_records=len(selected),
-        incomplete_usage=max(
-            0, usage.get("incomplete_usage", 0) - sum(not f["usage"]["complete"] for f in selected)
-        ),
+        incomplete_usage=max(0, usage.get("incomplete_usage", 0) - sum(not f["usage"]["complete"] for f in selected)),
         unknown_call_counts=max(
             0,
-            usage.get("unknown_call_counts", 0)
-            - sum(f.get("call_count") is None for f in selected),
+            usage.get("unknown_call_counts", 0) - sum(f.get("call_count") is None for f in selected),
         ),
-        incomplete_cost=max(
-            0, usage.get("incomplete_cost", 0) - sum(incomplete_cost(fact) for fact in selected)
-        ),
+        incomplete_cost=max(0, usage.get("incomplete_cost", 0) - sum(incomplete_cost(fact) for fact in selected)),
     )
 
 

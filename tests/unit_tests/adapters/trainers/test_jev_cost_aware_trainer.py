@@ -13,9 +13,7 @@ def test_jev_trainer_cost_aware_rl_preserves_reward_margins(tmp_path: Path) -> N
     store = BlobStore(blob_dir)
     trainer = JevDecisionTrainerAdapter(blob_store_dir=blob_dir, engine="portable_jev")
 
-    seed_ref = ModelRef(
-        model_id="seed", base_model="portable-jev-seed", format="portable_json_weights"
-    )
+    seed_ref = ModelRef(model_id="seed", base_model="portable-jev-seed", format="portable_json_weights")
     base_sample = {
         "sample_id": "s1",
         "category": "jev_before_final",
@@ -55,4 +53,3 @@ def test_jev_trainer_cost_aware_rl_preserves_reward_margins(tmp_path: Path) -> N
     w_high = published_option_bias(res_high.model_ref)
     # Higher reward margin [1.5, -0.5] (delta=2.0) must drive a strictly larger bias update than [0.9, 0.0] (delta=0.9).
     assert (w_high[0] - w_high[1]) > (w_low[0] - w_low[1]) * 1.5
-

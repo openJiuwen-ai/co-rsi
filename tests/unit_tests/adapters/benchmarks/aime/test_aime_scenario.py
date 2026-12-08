@@ -19,9 +19,7 @@ def aime_source(tmp_path, monkeypatch):
     for year, count in ((2025, 8), (2026, 8)):
         payload = (
             b"\n".join(
-                data.encode(
-                    dict(id=i, problem=f"{year} problem {i}: what is {i}+1?", answer=str(i + 1))
-                )
+                data.encode(dict(id=i, problem=f"{year} problem {i}: what is {i}+1?", answer=str(i + 1)))
                 for i in range(count)
             )
             + b"\n"
@@ -39,24 +37,16 @@ def test_dataset_roles_are_deterministic_and_all_artifacts_are_checked(aime_sour
     manifest, files, _ = data.build(aime_source, **config)
     assert (manifest, files) == data.build(aime_source, **config)[:2]
     assert all(member.startswith("aime2025:") for member in manifest["members"]["train"])
-    assert all(
-        member.startswith("aime2026:")
-        for split in ("val", "test")
-        for member in manifest["members"][split]
-    )
+    assert all(member.startswith("aime2026:") for split in ("val", "test") for member in manifest["members"][split])
     assert not set(manifest["members"]["train"]) & set(manifest["members"]["val"])
-    full, _, _ = data.build(
-        aime_source, counts=dict.fromkeys(("train", "val", "test"), "all"), seed=42
-    )
+    full, _, _ = data.build(aime_source, counts=dict.fromkeys(("train", "val", "test"), "all"), seed=42)
     assert full["counts"]["train"] == 8
     assert len(set(full["members"]["val"]) | set(full["members"]["test"])) == 8
     assert not set(full["members"]["val"]) & set(full["members"]["test"])
     root = tmp_path / "dataset"
     data.write_dataset(root, aime_source, **config)
     assert data.verify_dataset(root / "manifest.json") == manifest
-    (root / "test.jsonl").write_bytes(
-        files["test.jsonl"].replace(b'"expected": "', b'"expected": "999')
-    )
+    (root / "test.jsonl").write_bytes(files["test.jsonl"].replace(b'"expected": "', b'"expected": "999'))
     with pytest.raises(ValueError, match="changed"):
         data.verify_dataset(root / "manifest.json")
 
@@ -79,8 +69,7 @@ def test_predecessor_dataset_keeps_bytes_and_declared_filenames(aime_source, tmp
     for field in ("counts", "members"):
         manifest[field] = {roles.get(key, key): value for key, value in manifest[field].items()}
     manifest["sha256"] = {
-        roles.get(Path(name).stem, Path(name).stem) + ".jsonl": value
-        for name, value in manifest["sha256"].items()
+        roles.get(Path(name).stem, Path(name).stem) + ".jsonl": value for name, value in manifest["sha256"].items()
     }
     for current, previous in roles.items():
         (root / (current + ".jsonl")).rename(root / (previous + ".jsonl"))

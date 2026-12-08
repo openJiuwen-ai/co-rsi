@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Exercise a native-session fixture through the formal run and real Docker Broker."""
 
@@ -14,8 +13,8 @@ from corsi.substrate.sandbox.docker_api import DockerAPI
 from corsi.substrate.sandbox.experiment_broker import ExperimentBroker
 from library.common.operators.optimize.continuous_session_mutator import ContinuousSessionMutator
 from tests.support.container_resources import assert_removed
-from tests.unit_tests.adapters.workers.continuous_session.session_inputs import config
 from tests.support.sandbox_broker import SECRET, service
+from tests.unit_tests.adapters.workers.continuous_session.session_inputs import config
 
 
 class ExitBeforeResult(ContinuousSessionMutator):
@@ -59,14 +58,20 @@ def container_run(tmp_path, recipe_config, monkeypatch):
     }
     broker_root = tmp_path / "broker"
     broker = ExperimentBroker(
-        broker_root, SECRET,
-        {"offline-no-model": dict(
-            llm=dict(
-                api_key="synthetic", base_url="http://127.0.0.1:9/v1",
-                model_name="offline-no-model", max_tokens=16,
-            ),
-            max_calls=1, timeout=5,
-        )},
+        broker_root,
+        SECRET,
+        {
+            "offline-no-model": dict(
+                llm=dict(
+                    api_key="synthetic",
+                    base_url="http://127.0.0.1:9/v1",
+                    model_name="offline-no-model",
+                    max_tokens=16,
+                ),
+                max_calls=1,
+                timeout=5,
+            )
+        },
         [image],
     )
     with service(broker) as url:
@@ -77,14 +82,10 @@ def container_run(tmp_path, recipe_config, monkeypatch):
         yield recipe_config, broker_root
 
 
-def test_container_session_resumes_verified_history_after_interrupted_turn(
-    tmp_path, container_run
-):
+def test_container_session_resumes_verified_history_after_interrupted_turn(tmp_path, container_run):
     recipe, broker_root = container_run
     recipe["loop"].update(max_attempts=3, max_retries=0, stage_timeout=12)
-    recipe["orchestrator"]["operators"]["optimize"]["config"]["session"]["driver"]["mode"] = (
-        "hang-second-attempt"
-    )
+    recipe["orchestrator"]["operators"]["optimize"]["config"]["session"]["driver"]["mode"] = "hang-second-attempt"
     with create_run(normalize_recipe(recipe, base_dir=tmp_path), run_dir=tmp_path / "run") as run:
         result = run.run()
         assert len(result["versions"]) == 3
@@ -127,6 +128,7 @@ def test_container_session_recovers_outer_publication_windows(tmp_path, containe
     run_dir = tmp_path / "run"
     root = tmp_path / "conversation/broker-checkpoints"
     with create_run(normalize_recipe(recipe, base_dir=tmp_path), run_dir=run_dir) as run:
+
         def stop_after_interrupted_execution(label):
             second = run._kernel.journal.get("attempt-1:optimize:start:0")
             if label == "optimize:result" and second is not None:
@@ -168,9 +170,7 @@ def test_container_session_recovers_outer_publication_windows(tmp_path, containe
         assert journal.get("attempt-1:optimize:execution:2") is None
         assert len(result["versions"]) == 4
     checkpoint = json.loads((root / "3/offline-native.json").read_bytes())
-    assert [row["attempt_id"] for row in checkpoint["history"]] == [
-        "attempt-0", "attempt-1", "attempt-2"
-    ]
+    assert [row["attempt_id"] for row in checkpoint["history"]] == ["attempt-0", "attempt-1", "attempt-2"]
     assert checkpoint["history"][1]["parent"].count("# edited by offline turn") == 1
     assert checkpoint["history"][2]["parent"].count("# edited by offline turn") == 2
     receipts = [json.loads(path.read_bytes()) for path in broker_root.glob("*.json")]

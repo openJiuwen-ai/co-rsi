@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Reusable artifact strategies; tasks own knowledge/goals."""
 
@@ -42,7 +41,9 @@ class ArtifactPatch(LLMPatchMutator):
     @classmethod
     def implementation_dependencies(cls, config):
         return (
-            *LLMPatchMutator.implementation_dependencies, context, changed_lines,
+            *LLMPatchMutator.implementation_dependencies,
+            context,
+            changed_lines,
             *task_function_dependencies(config),
         )
 
@@ -59,18 +60,17 @@ class ArtifactPatch(LLMPatchMutator):
         return dict(result, **extra) if extra["function"] is not None else result
 
     def __init__(
-        self, objective="Improve the artifact according to its task context.",
-        function=None, parameters=None, **config,
+        self,
+        objective="Improve the artifact according to its task context.",
+        function=None,
+        parameters=None,
+        **config,
     ):
         super().__init__(objective, **config)
         self.parameters = {} if parameters is None else parameters
         if function is None and self.parameters:
             raise ValueError("Patch parameters require a task function")
-        self.function = (
-            bind_task_function(function, self.parameters, None, None)
-            if function is not None
-            else None
-        )
+        self.function = bind_task_function(function, self.parameters, None, None) if function is not None else None
         self.task_input = None
 
     def optimize(self, candidate, diagnosis, ctx):
@@ -80,9 +80,8 @@ class ArtifactPatch(LLMPatchMutator):
         task_input = self.function(candidate, diagnosis, **self.parameters)
         if not isinstance(task_input, ArtifactPatchInput):
             raise ValueError("Patch task function must return ArtifactPatchInput")
-        if (
-            not set(task_input.paths) <= set(candidate.list_paths())
-            or not set(task_input.write_paths) <= set(task_input.paths)
+        if not set(task_input.paths) <= set(candidate.list_paths()) or not set(task_input.write_paths) <= set(
+            task_input.paths
         ):
             raise ValueError("Invalid existing-file patch policy")
         if type(task_input.max_patch_lines) is not int or task_input.max_patch_lines < 1:
@@ -122,13 +121,9 @@ class ArtifactPatch(LLMPatchMutator):
                 current[path] = operation["content"]
             else:
                 total += changed_lines(operation["old_text"], operation["new_text"])
-                current[path] = current[path].replace(
-                    operation["old_text"], operation["new_text"], 1
-                )
+                current[path] = current[path].replace(operation["old_text"], operation["new_text"], 1)
             if total > policy.max_patch_lines:
-                raise FileOperationError(
-                    f"Patch changes {total} lines > max_patch_lines={policy.max_patch_lines}"
-                )
+                raise FileOperationError(f"Patch changes {total} lines > max_patch_lines={policy.max_patch_lines}")
 
 
 class ArtifactAgent(TaskAgentIsolation, AgenticMutator):
@@ -148,10 +143,7 @@ class _Proposal:
     def access(self, path):
         return (
             "editable"
-            if (
-                self.candidate.access(path) == "editable"
-                and any(matches(path, pattern) for pattern in self.patterns)
-            )
+            if (self.candidate.access(path) == "editable" and any(matches(path, pattern) for pattern in self.patterns))
             else "readonly"
         )
 

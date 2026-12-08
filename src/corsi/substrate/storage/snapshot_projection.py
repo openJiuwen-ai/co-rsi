@@ -1,6 +1,6 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Bounded projection of canonical snapshot JSON, retaining full identity checks."""
+
 import base64
 import hashlib
 import json
@@ -63,7 +63,7 @@ def read_selected(stream, snapshot_id, select):
             validate_relative_path(name)
             if previous is not None and name <= previous:
                 raise SnapshotError("Unsorted or duplicate snapshot path")
-            if any('/'.join(name.split('/')[:i]) in names for i in range(1, len(name.split('/')))):
+            if any("/".join(name.split("/")[:i]) in names for i in range(1, len(name.split("/")))):
                 raise SnapshotError("File/directory path conflict")
             names.add(name)
             previous = name
@@ -75,8 +75,8 @@ def read_selected(stream, snapshot_id, select):
                 or not isinstance(entry["executable"], bool)
             ):
                 raise SnapshotError("Invalid snapshot file record")
-            encoded = entry['content']
-            alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
+            encoded = entry["content"]
+            alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
             encoding_error = "Invalid or noncanonical Base64"
             if not isinstance(encoded, str) or len(encoded) % 4:
                 raise SnapshotError(encoding_error)
@@ -88,16 +88,16 @@ def read_selected(stream, snapshot_id, select):
             elif encoded.endswith("="):
                 if len(encoded) < 4 or alphabet.index(encoded[-2]) & 3:
                     raise SnapshotError(encoding_error)
-            digest.update(_canonical(name) + b':' + _canonical(entry))
+            digest.update(_canonical(name) + b":" + _canonical(entry))
             if select(name):
-                files[name] = FileState(base64.b64decode(encoded, validate=True), entry['executable'])
+                files[name] = FileState(base64.b64decode(encoded, validate=True), entry["executable"])
         token(',"parent_id":')
         parent = value()
         token(',"root_id":')
         root = value()
         token(',"snapshot_id":')
         stored = value()
-        token('}')
+        token("}")
         if buffer or stream.read(1):
             raise SnapshotError("Trailing snapshot data")
         _check_id(root)
@@ -112,7 +112,7 @@ def read_selected(stream, snapshot_id, select):
         digest.update(b'},"parent_id":' + _canonical(parent))
         if parent is not None:
             digest.update(b',"root_id":' + _canonical(root))
-        digest.update(b'}')
+        digest.update(b"}")
         if stored != snapshot_id or digest.hexdigest() != snapshot_id:
             raise SnapshotError("Snapshot content or ancestry does not match its identifier")
         return files

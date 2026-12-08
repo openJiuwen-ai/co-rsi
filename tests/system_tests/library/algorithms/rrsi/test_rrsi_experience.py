@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """RRSI experience follows committed rounds and keeps frozen Gate references."""
 
@@ -37,7 +36,5 @@ def test_expired_run_records_facts_without_starting_experience_model(tmp_path):
         assert result["reason"] == "deadline"
         rows = run._kernel.archive.query(kind="experience_recorded")
         assert len(rows) == 2
-        assert all(
-            row["event"]["experience"]["summary_source"] == "facts_only_fallback" for row in rows
-        )
+        assert all(row["event"]["experience"]["summary_source"] == "facts_only_fallback" for row in rows)
         assert not (tmp_path / "summary-model.jsonl").exists()

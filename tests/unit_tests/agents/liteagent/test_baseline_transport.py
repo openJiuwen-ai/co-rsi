@@ -40,9 +40,7 @@ def test_transport_contains_only_resources_and_public_question(tmp_path, monkeyp
     data = json.loads(base64.b64decode(captured[0]["files"]["corsi-task-request.json"]))
     assert data["question"] == "PUBLIC_QUESTION"
     assert "PRIVATE_CANARY" not in json.dumps(data) and "private-answer.txt" not in data["files"]
-    assert "real-key-canary" not in json.dumps(captured) and "private-provider" not in json.dumps(
-        captured
-    )
+    assert "real-key-canary" not in json.dumps(captured) and "private-provider" not in json.dumps(captured)
     assert data["config"]["api_key"] == "task-local-placeholder"
     assert captured[0]["profile"] == "container"
     (source / "outside").symlink_to(tmp_path / "private-answer.txt")

@@ -3,6 +3,7 @@
 
 import pytest
 import yaml
+
 from corsi.kernel.recipe import RecipeError, normalize_recipe
 from corsi.kernel.runtime import operator_class
 from tests.support.paths import PROJECT
@@ -32,9 +33,7 @@ def test_evaluation_entry_loads_and_enforces_zero_attempts(recipe_config, tmp_pa
         ("ahe", {"rollout", "diagnose", "optimize", "filter", "gate"}, "gate"),
     ],
 )
-def test_method_recipe_rejects_explicit_unavailable_stages(
-    recipe_config, tmp_path, method, stages, conflict
-):
+def test_method_recipe_rejects_explicit_unavailable_stages(recipe_config, tmp_path, method, stages, conflict):
     overlay = yaml.safe_load((PROJECT / f"library/algorithms/{method}/recipe.yaml").read_text())
     recipe_config["orchestrator"] = overlay["orchestrator"]
     result = normalize_recipe(recipe_config, base_dir=tmp_path, components=False)
@@ -52,14 +51,34 @@ def test_method_recipe_rejects_explicit_unavailable_stages(
 @pytest.mark.parametrize(
     "method, bindings",
     [
-        ("gepa", dict(rollout="GEPAMinibatchSampler", diagnose="GEPAReflectionDiagnoser",
-                      optimize="GEPAInstructionMutator", filter="GEPAMinibatchGuard")),
-        ("ace", dict(rollout="ACETaskStreamSampler", diagnose="ACEPlaybookReflector",
-                     optimize="ACEPlaybookUpdater", filter="ACEPlaybookGuard")),
-        ("opro", dict(diagnose="OPROHistoryDiagnoser", optimize="OPROTextOptimizer",
-                      filter="ResourceGuard")),
-        ("ahe", dict(rollout="FullOrRandomSampler", diagnose="AHEDebugger",
-                     optimize="AHEAgenticMutator", gate="AHEAttributionGate")),
+        (
+            "gepa",
+            dict(
+                rollout="GEPAMinibatchSampler",
+                diagnose="GEPAReflectionDiagnoser",
+                optimize="GEPAInstructionMutator",
+                filter="GEPAMinibatchGuard",
+            ),
+        ),
+        (
+            "ace",
+            dict(
+                rollout="ACETaskStreamSampler",
+                diagnose="ACEPlaybookReflector",
+                optimize="ACEPlaybookUpdater",
+                filter="ACEPlaybookGuard",
+            ),
+        ),
+        ("opro", dict(diagnose="OPROHistoryDiagnoser", optimize="OPROTextOptimizer", filter="ResourceGuard")),
+        (
+            "ahe",
+            dict(
+                rollout="FullOrRandomSampler",
+                diagnose="AHEDebugger",
+                optimize="AHEAgenticMutator",
+                gate="AHEAttributionGate",
+            ),
+        ),
     ],
 )
 def test_algorithm_recipe_resolves_its_own_stages(recipe_config, tmp_path, method, bindings):

@@ -59,9 +59,9 @@ def scene(tmp_path):
 def test_ace_rejects_inner_factory_that_returns_another_class(scene, monkeypatch):
     grader, _, prepared = scene
     inner = type(grader.inner)
-    monkeypatch.setattr(inner, "create", classmethod(
-        lambda cls, prepared, context: SimpleNamespace(grade=grader.inner.grade)
-    ))
+    monkeypatch.setattr(
+        inner, "create", classmethod(lambda cls, prepared, context: SimpleNamespace(grade=grader.inner.grade))
+    )
     with pytest.raises(ValueError, match="must return an instance of the selected Benchmark"):
         ACEReflectionBenchmark.create(prepared, grader.context)
 
@@ -75,8 +75,15 @@ def reflected(task):
 
 def answer(task):
     return dict(
-        status="completed", snapshot_id="root", elapsed=0.0, payload=None, artifacts=[],
-        task_id=task.task_id, content_id=task.content_id, repetition=task.repetition, answer="42",
+        status="completed",
+        snapshot_id="root",
+        elapsed=0.0,
+        payload=None,
+        artifacts=[],
+        task_id=task.task_id,
+        content_id=task.content_id,
+        repetition=task.repetition,
+        answer="42",
     )
 
 
@@ -100,9 +107,7 @@ def test_current_ace_retry_tasks_retain_identity_and_private_grading_integrity(s
     directory = grader.context.directory
     before_tasks = deepcopy(tasks)
     before_files = {
-        path.relative_to(directory).as_posix(): path.read_bytes()
-        for path in directory.rglob("*")
-        if path.is_file()
+        path.relative_to(directory).as_posix(): path.read_bytes() for path in directory.rglob("*") if path.is_file()
     }
     retries = _retry_tasks(
         SimpleNamespace(tasks=tuple(tasks.values())),
@@ -125,9 +130,7 @@ def test_current_ace_retry_tasks_retain_identity_and_private_grading_integrity(s
         assert evidence == before_output
     assert tasks == before_tasks
     assert before_files == {
-        path.relative_to(directory).as_posix(): path.read_bytes()
-        for path in directory.rglob("*")
-        if path.is_file()
+        path.relative_to(directory).as_posix(): path.read_bytes() for path in directory.rglob("*") if path.is_file()
     }
 
 
@@ -144,9 +147,7 @@ def test_current_ace_retry_tasks_retain_identity_and_private_grading_integrity(s
 )
 def test_reflected_scoring_preserves_each_existing_benchmark_protocol(scene, module, name):
     grader, tasks, prepared = scene
-    cls = implementation(
-        dict(module=f"adapters.benchmarks.{module}.benchmark", name=name, config={})
-    )
+    cls = implementation(dict(module=f"adapters.benchmarks.{module}.benchmark", name=name, config={}))
     directory = grader.context.directory
     original_ref = prepared["conditions"]["grading"]["answers"]
     path = directory / original_ref["path"]
@@ -162,9 +163,7 @@ def test_reflected_scoring_preserves_each_existing_benchmark_protocol(scene, mod
     inner_prepared["private_artifacts"][0] = reference
     inner_prepared["conditions"].update(grader_id=cls.grader_id, metrics=cls.metrics)
     inner_prepared["conditions"]["grading"]["answers"] = reference
-    inner_context = ScoringContext(
-        inner_prepared, {}, directory=directory, run_id="run", root_id="root"
-    )
+    inner_context = ScoringContext(inner_prepared, {}, directory=directory, run_id="run", root_id="root")
     grader.inner = cls.create(inner_prepared, inner_context)
     original = tasks["train"]
     retry = reflected(original)
@@ -216,10 +215,7 @@ def test_invalid_identity_or_derivation_is_fatal(scene, case):
     elif case == "original_input":
         task = replace(tasks["train"], public_input=dict(prompt="modified"))
     elif case in ("origins_tampered", "answers_tampered"):
-        reference = (
-            grader.origins if case == "origins_tampered"
-            else prepared["conditions"]["grading"]["answers"]
-        )
+        reference = grader.origins if case == "origins_tampered" else prepared["conditions"]["grading"]["answers"]
         (grader.context.directory / reference["path"]).write_text("{}")
     evidence = answer(task)
     if case == "output_original_id":
@@ -233,15 +229,24 @@ def test_invalid_identity_or_derivation_is_fatal(scene, case):
     assert failure.value.fatal
 
 
-@pytest.mark.parametrize("module", (
-    "corsi.adapters.benchmarks.context_qa.nq",
-    "corsi.adapters.benchmarks.nq",
-))
+@pytest.mark.parametrize(
+    "module",
+    (
+        "corsi.adapters.benchmarks.context_qa.nq",
+        "corsi.adapters.benchmarks.nq",
+    ),
+)
 def test_retired_grader_module_is_rejected_when_wrapped(tmp_path, module):
     from library.algorithms.ace.reflection_grading import ACEReflectionBenchmark
 
     with pytest.raises((ModuleNotFoundError, ValueError), match="corsi.adapters.benchmarks"):
-        ACEReflectionBenchmark.resolve_config(dict(benchmark=dict(
-            module=module, name="NaturalQuestions",
-            config={"manifest": "dataset/manifest.json"},
-        )), base_dir=tmp_path)
+        ACEReflectionBenchmark.resolve_config(
+            dict(
+                benchmark=dict(
+                    module=module,
+                    name="NaturalQuestions",
+                    config={"manifest": "dataset/manifest.json"},
+                )
+            ),
+            base_dir=tmp_path,
+        )

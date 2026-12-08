@@ -11,16 +11,20 @@ TOOLS = [
         "name": "web_search",
         "description": "Find links to sources for a search query.",
         "parameters": {
-            "type": "object", "properties": {"query": {"type": "string"}},
-            "required": ["query"], "additionalProperties": False,
+            "type": "object",
+            "properties": {"query": {"type": "string"}},
+            "required": ["query"],
+            "additionalProperties": False,
         },
     },
     {
         "name": "web_fetch",
         "description": "Read the text of a web page. Long pages return the first 16000 characters.",
         "parameters": {
-            "type": "object", "properties": {"url": {"type": "string"}},
-            "required": ["url"], "additionalProperties": False,
+            "type": "object",
+            "properties": {"url": {"type": "string"}},
+            "required": ["url"],
+            "additionalProperties": False,
         },
     },
 ]
@@ -35,7 +39,10 @@ async def _document_service(config, name, payload):
         raise ValueError(f"{name} requires an explicitly configured document service")
     url = urlsplit(address)
     local_http = url.scheme == "http" and url.hostname in {
-        "localhost", "127.0.0.1", "::1", "host.docker.internal",
+        "localhost",
+        "127.0.0.1",
+        "::1",
+        "host.docker.internal",
     }
     valid_origin = url.hostname and url.username is None
     valid_scheme = url.scheme == "https" or local_http
@@ -52,8 +59,7 @@ async def _document_service(config, name, payload):
         address = url._replace(netloc=f"model-egress:{port}").geturl()
     try:
         async with httpx.AsyncClient(timeout=60, trust_env=False) as client:
-            async with client.stream("POST", address, json=payload, headers=headers,
-                extensions=extensions) as response:
+            async with client.stream("POST", address, json=payload, headers=headers, extensions=extensions) as response:
                 if not response.is_success:
                     raise ValueError(f"{name} service returned HTTP {response.status_code}")
                 content = bytearray()
@@ -76,7 +82,8 @@ async def web_search(args, invocation):
     if not isinstance(query, str) or not query.strip():
         raise ValueError("Supply a search query")
     result = await _document_service(
-        invocation.context.web, "web_search",
+        invocation.context.web,
+        "web_search",
         {"query": query.strip(), "max_num_results": 10, "provider": "google"},
     )
     items = result.get("items")
@@ -95,11 +102,12 @@ async def web_fetch(args, invocation):
     if set(args) != {"url"} or not isinstance(url, str):
         raise ValueError("Supply a single HTTP or HTTPS URL")
     address = urlsplit(url.strip())
-    if address.scheme not in {"http",
-        "https"} or not address.hostname or address.username is not None:
+    if address.scheme not in {"http", "https"} or not address.hostname or address.username is not None:
         raise ValueError("Supply a public HTTP or HTTPS URL without credentials")
     result = await _document_service(
-        invocation.context.web, "web_fetch", {"url": url.strip(), "max_tokens": 100000},
+        invocation.context.web,
+        "web_fetch",
+        {"url": url.strip(), "max_tokens": 100000},
     )
     document = result.get("semanticDocument")
     if not isinstance(document, str) or not document.strip():
@@ -107,4 +115,4 @@ async def web_fetch(args, invocation):
     if len(document) <= TEXT_LIMIT:
         return document
     marker = "\n[Page text truncated]"
-    return document[:TEXT_LIMIT - len(marker)] + marker
+    return document[: TEXT_LIMIT - len(marker)] + marker

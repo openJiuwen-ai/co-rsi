@@ -9,9 +9,13 @@ from corsi.orchestration.runtime import OrchestrationRuntime
 
 def test_explicit_none_round_limit_is_not_the_run_limit(tmp_path, monkeypatch):
     facts = {}
-    kernel = SimpleNamespace(config=dict(max_attempts=1), operators={}, model=None,
+    kernel = SimpleNamespace(
+        config=dict(max_attempts=1),
+        operators={},
+        model=None,
         archive=SimpleNamespace(directory=tmp_path, query=lambda **kwargs: []),
-        journal=SimpleNamespace(get=facts.get, put=lambda key, value: facts.setdefault(key, value)))
+        journal=SimpleNamespace(get=facts.get, put=lambda key, value: facts.setdefault(key, value)),
+    )
     control = RoundConfiguration(kernel)
     kernel.round_configuration = control
     monkeypatch.setattr(control, "_restore", lambda requests, index: None)

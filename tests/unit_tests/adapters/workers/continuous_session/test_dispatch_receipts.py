@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Dispatch entry point and verification of continuous-session receipts."""
 
@@ -45,9 +44,7 @@ def test_resume_with_different_native_identity_is_rejected(tmp_path):
     # must then reject the fixture's actual checkpoint with another identity.
     mutator = ContinuousSessionMutator(**config(tmp_path, "wrong_session"))
     with store.edit(parent, guard) as view:
-        mutator.optimize(
-            view, DiagnosisReport(parent.snapshot_id, "Improve"), context(scope, {}, "attempt-0")
-        )
+        mutator.optimize(view, DiagnosisReport(parent.snapshot_id, "Improve"), context(scope, {}, "attempt-0"))
     with store.edit(parent, guard) as view:
         with pytest.raises(InvalidOperatorOutput, match="reported failed delivery"):
             mutator.optimize(

@@ -18,6 +18,7 @@ MAX_REQUEST = 4 * 1024 * 1024
 @contextmanager
 def serve(session, *, uid=None, process_group=os.getpgrp, require_listing=False):
     """Expose only session-local descriptors and results across the process boundary."""
+
     class Handler(socketserver.StreamRequestHandler):
         def handle(self):
             self.request.settimeout(2)
@@ -29,9 +30,7 @@ def serve(session, *, uid=None, process_group=os.getpgrp, require_listing=False)
                     raise ValueError("Invalid tool request size")
                 result = session.dispatch(json.loads(raw))
             except (OSError, ValueError, TypeError, KeyError, subprocess.TimeoutExpired):
-                result = dict(
-                    isError=True, content=[dict(type="text", text="Invalid tool request")]
-                )
+                result = dict(isError=True, content=[dict(type="text", text="Invalid tool request")])
             self.wfile.write(json.dumps(result, allow_nan=False).encode() + b"\n")
 
     with tempfile.TemporaryDirectory(prefix="corsi-tool-", dir="/tmp") as temporary:
@@ -48,9 +47,7 @@ def serve(session, *, uid=None, process_group=os.getpgrp, require_listing=False)
                 if require_listing and not session.listed:
                     from corsi.contracts.validation import InvalidOperatorOutput
 
-                    raise InvalidOperatorOutput(
-                        "Harness did not discover the authorized Benchmark tools"
-                    )
+                    raise InvalidOperatorOutput("Harness did not discover the authorized Benchmark tools")
             finally:
                 server.shutdown()
                 thread.join()
@@ -73,7 +70,10 @@ def _owned_peer(pid, group):
             return True
         parent = subprocess.run(
             ["/bin/ps", "-o", "ppid=", "-p", str(pid)],
-            capture_output=True, text=True, timeout=1, check=False,
+            capture_output=True,
+            text=True,
+            timeout=1,
+            check=False,
         )
         if parent.returncode != 0 or not parent.stdout.strip():
             return False
@@ -87,23 +87,36 @@ def native_arguments(agent, state, endpoint, *, timeout=1200):
         import tomllib
 
         config = Path(os.environ.get("CODEX_HOME", str(Path.home() / ".codex"))) / "config.toml"
-        configured = (
-            tomllib.loads(config.read_text()).get("mcp_servers", {}) if config.is_file() else {}
-        )
+        configured = tomllib.loads(config.read_text()).get("mcp_servers", {}) if config.is_file() else {}
         if "corsi_stage" in configured or any("corsi_stage" in arg for arg in agent["args"]):
             raise ValueError("Reserved MCP server name corsi_stage")
-        unsafe = ("--dangerously-bypass-approvals-and-sandbox", "--yolo", "sandbox_mode",
-                  "sandbox_workspace_write", "--add-dir", "--sandbox")
+        unsafe = (
+            "--dangerously-bypass-approvals-and-sandbox",
+            "--yolo",
+            "sandbox_mode",
+            "sandbox_workspace_write",
+            "--add-dir",
+            "--sandbox",
+        )
         if any(any(flag in arg for flag in unsafe) for arg in agent["args"]):
             raise ValueError("Benchmark tool stages require the managed Codex sandbox")
         relay = str(Path(__file__).with_name("tool_relay.py"))
-        return ["--config", f"mcp_servers.corsi_stage.command={json.dumps(sys.executable)}",
-                "--config", f"mcp_servers.corsi_stage.args={json.dumps([relay, str(endpoint)])}",
-                "--config", "mcp_servers.corsi_stage.required=true",
-                "--config", f"mcp_servers.corsi_stage.tool_timeout_sec={timeout}",
-                "--config", 'mcp_servers.corsi_stage.default_tools_approval_mode="approve"',
-                "--config", "sandbox_workspace_write.exclude_tmpdir_env_var=true",
-                "--config", "sandbox_workspace_write.exclude_slash_tmp=true"]
+        return [
+            "--config",
+            f"mcp_servers.corsi_stage.command={json.dumps(sys.executable)}",
+            "--config",
+            f"mcp_servers.corsi_stage.args={json.dumps([relay, str(endpoint)])}",
+            "--config",
+            "mcp_servers.corsi_stage.required=true",
+            "--config",
+            f"mcp_servers.corsi_stage.tool_timeout_sec={timeout}",
+            "--config",
+            'mcp_servers.corsi_stage.default_tools_approval_mode="approve"',
+            "--config",
+            "sandbox_workspace_write.exclude_tmpdir_env_var=true",
+            "--config",
+            "sandbox_workspace_write.exclude_slash_tmp=true",
+        ]
     if backend == "workswarm":
         return ["--corsi-stage-tools", str(endpoint), str(timeout)]
     if backend == "jiuwenswarm_isolated":
@@ -192,12 +205,13 @@ class ToolSession:
             raise ValueError("Invalid arguments or expired tool session")
         self.sequence += 1
         tool = self.tools[name]
-        identity = dict(
-            name=name, version=tool.spec.version, arguments=arguments, sequence=self.sequence
-        )
+        identity = dict(name=name, version=tool.spec.version, arguments=arguments, sequence=self.sequence)
         self.context.record(f"benchmark-tool-{self.sequence}-started", identity)
         result = tool.invoke(arguments, context=self.context)
-        self.context.record(f"benchmark-tool-{self.sequence}-result",
-                            dict(identity, status=result.status, public=result.public))
-        return dict(isError=result.status == "error",
-                    content=[dict(type="text", text=json.dumps(result.public, allow_nan=False))])
+        self.context.record(
+            f"benchmark-tool-{self.sequence}-result", dict(identity, status=result.status, public=result.public)
+        )
+        return dict(
+            isError=result.status == "error",
+            content=[dict(type="text", text=json.dumps(result.public, allow_nan=False))],
+        )

@@ -84,9 +84,7 @@ def report():
     )
 
 
-def test_views_show_configured_scope_and_actual_results_without_mutating_run(
-    directory, report, monkeypatch
-):
+def test_views_show_configured_scope_and_actual_results_without_mutating_run(directory, report, monkeypatch):
     monkeypatch.setattr(output, "read_report", lambda _: report)
     before = {p.name: p.read_bytes() for p in (directory / "run").iterdir()}
     result = output.summarize(directory)
@@ -103,9 +101,7 @@ def test_views_show_configured_scope_and_actual_results_without_mutating_run(
     assert {p.name: p.read_bytes() for p in (directory / "run").iterdir()} == before
 
 
-def test_available_pool_is_distinct_from_configured_sample_and_private_members(
-    directory, report, monkeypatch
-):
+def test_available_pool_is_distinct_from_configured_sample_and_private_members(directory, report, monkeypatch):
     dataset = directory / "input/dataset"
     dataset.mkdir(parents=True)
     (dataset / "manifest.json").write_text(
@@ -125,9 +121,7 @@ def test_available_pool_is_distinct_from_configured_sample_and_private_members(
     assert "PRIVATE_MEMBER_ID" not in text
 
 
-@pytest.mark.parametrize(
-    "condition", ["missing", "incomplete", "wrong_snapshot", "early_stop", "truncated"]
-)
+@pytest.mark.parametrize("condition", ["missing", "incomplete", "wrong_snapshot", "early_stop", "truncated"])
 def test_missing_or_incomplete_final_is_not_a_zero_score(directory, report, monkeypatch, condition):
     if condition == "missing":
         report["evaluations"].pop()
@@ -144,9 +138,7 @@ def test_missing_or_incomplete_final_is_not_a_zero_score(directory, report, monk
     assert result["metrics"] is None and not result["final_complete"]
     assert "暂无完整最终成绩（不记为零分）" in (directory / "README.md").read_text()
     if condition == "incomplete":
-        rows = list(
-            csv.DictReader(io.StringIO((directory / "reports/evaluations.csv").read_text()))
-        )
+        rows = list(csv.DictReader(io.StringIO((directory / "reports/evaluations.csv").read_text())))
         assert rows[-1]["correct"] == ""
 
 
@@ -161,8 +153,8 @@ def test_redaction_markup_and_csv_formula_strings(directory, report, monkeypatch
     rows = list(csv.DictReader(io.StringIO((directory / "reports/attempts.csv").read_text())))
     assert rows[0]["reason"].startswith("'=SUM")
     with workflow.stage(directory, "test"):
-        sys.stdout.write(secret[:7])
-        sys.stdout.write(secret[7:] + "\n")
+        sys.stdout.write(secret[:7])  # noqa: TID251 -- exercise split writes
+        sys.stdout.write(secret[7:] + "\n")  # noqa: TID251 -- exercise split writes
     assert secret not in (directory / "logs/test.log").read_text()
 
 
@@ -262,9 +254,7 @@ def pure_baseline(directory, report, monkeypatch):
     meta = output.metadata(directory)
     meta["experiment"]["config"]["loop"]["max_attempts"] = 0
     output.publish(directory, "reports/experiment.json", json.dumps(meta))
-    report.update(
-        reason="evaluation_only", mode="frozen_evaluation", attempts=[], selected_version="root"
-    )
+    report.update(reason="evaluation_only", mode="frozen_evaluation", attempts=[], selected_version="root")
     report["evaluations"] = [dict(report["evaluations"][-1], snapshot_id="root")]
     monkeypatch.setattr(output, "read_report", lambda _: report)
 
@@ -289,9 +279,7 @@ def test_frozen_evaluation_publishes_resource_origin(directory, report, monkeypa
     meta = output.metadata(directory)
     meta["experiment"]["config"]["transfer_from"] = str(source)
     output.publish(directory, "reports/experiment.json", json.dumps(meta))
-    output.publish(
-        directory, "input/transfer-provenance.json", json.dumps(dict(selected_version="child"))
-    )
+    output.publish(directory, "input/transfer-provenance.json", json.dumps(dict(selected_version="child")))
 
     result = output.summarize(directory)
 
@@ -312,9 +300,7 @@ def test_old_empty_exports_and_baseline_changes_are_retained(directory, report, 
     assert (directory / "changes.md").read_text() == "historical page retained"
     assert "stale export" not in (directory / "reports/attempts.csv").read_text()
     assert "stale export" not in (directory / "reports/task-failures.csv").read_text()
-    assert (directory / "reports/attempts.csv").is_file() and (
-        directory / "reports/task-failures.csv"
-    ).is_file()
+    assert (directory / "reports/attempts.csv").is_file() and (directory / "reports/task-failures.csv").is_file()
 
 
 @pytest.mark.parametrize("backend", ["jiuwenswarm", "liteagent"])

@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Actual CLI subprocess delivery and Scope enforcement, without paid model calls."""
 
@@ -58,7 +57,4 @@ def test_recipe_can_select_agentic_without_model_capability(recipe_config, tmp_p
     recipe_config["worker"] = None
     recipe_config["orchestrator"]["operators"]["optimize"] = dict(use="agentic_mutator")
     resolved = resolve(recipe_config, tmp_path)
-    assert (
-        resolved.config["orchestrator"]["operators"]["optimize"]["config"]["objective"]
-        == DEFAULT_OBJECTIVE
-    )
+    assert resolved.config["orchestrator"]["operators"]["optimize"]["config"]["objective"] == DEFAULT_OBJECTIVE

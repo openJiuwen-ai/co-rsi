@@ -1,8 +1,8 @@
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """AHE editor delivery and resource validation at the Experiment entry."""
 
-import json
 import base64
+import json
 import os
 import shutil
 import sys
@@ -10,12 +10,13 @@ from contextlib import ExitStack
 
 import pytest
 import yaml
-from tests.system_tests.agents.jiuwenswarm.method_broker_scenario import PRIVATE, TARGET_MODEL, run_method_source
+
 from corsi.run.experiment_run import execute
 from corsi.run.resource_transfer import selected_resources
-from tests.support.liteagent_search import offline_scene as offline_scene
-from tests.unit_tests.run.experiment_configurations import configuration, write_single_config
 from tests.support.liteagent_http import provider
+from tests.support.liteagent_search import offline_scene as offline_scene
+from tests.system_tests.agents.jiuwenswarm.method_broker_scenario import PRIVATE, TARGET_MODEL, run_method_source
+from tests.unit_tests.run.experiment_configurations import configuration, write_single_config
 
 MARKER = "REUSABLE_METHOD_RULE"
 
@@ -23,9 +24,7 @@ MARKER = "REUSABLE_METHOD_RULE"
 @pytest.mark.usefixtures("local_component_checks")
 @pytest.mark.parametrize("profile", ["process", "container"])
 @pytest.mark.usefixtures("offline_scene")
-def test_ahe_external_editor_manifest_resource_guard_final_and_resume(
-    tmp_path, monkeypatch, profile
-):
+def test_ahe_external_editor_manifest_resource_guard_final_and_resume(tmp_path, monkeypatch, profile):
     log = tmp_path / "editor-calls.jsonl"
     script = """import json,sys
 from pathlib import Path
@@ -64,24 +63,29 @@ print('<MANIFEST>'+json.dumps(dict(failure_evidence=['train-0'],root_cause='inst
                     readonly_components=[],
                     modules=dict(instruction=["prompts/system.md"]),
                 ),
-                orchestrator=dict(config=dict(max_steps=1, use_debugger=False),
-                    operators=dict(optimize=dict(
-                    use="ahe_agentic_mutator",
-                    config=dict(timeout=40, agent=dict(
-                        backend="command",
-                        command=command,
-                        args=["-c", script, "{workspace}", "{prompt_file}", log_path],
-                    )),
-                ))),
+                orchestrator=dict(
+                    config=dict(max_steps=1, use_debugger=False),
+                    operators=dict(
+                        optimize=dict(
+                            use="ahe_agentic_mutator",
+                            config=dict(
+                                timeout=40,
+                                agent=dict(
+                                    backend="command",
+                                    command=command,
+                                    args=["-c", script, "{workspace}", "{prompt_file}", log_path],
+                                ),
+                            ),
+                        )
+                    ),
+                ),
             ),
         ),
     )
     requests = []
 
     def reply(response):
-        response["choices"][0]["message"]["content"] = (
-            "42" if MARKER in str(requests[-1]["messages"]) else "wrong"
-        )
+        response["choices"][0]["message"]["content"] = "42" if MARKER in str(requests[-1]["messages"]) else "wrong"
 
     root = tmp_path / "experiment"
     with ExitStack() as stack:
@@ -109,10 +113,15 @@ print('<MANIFEST>'+json.dumps(dict(failure_evidence=['train-0'],root_cause='inst
             )
             config.write_text(yaml.safe_dump(document))
             broker = ExperimentBroker(
-                tmp_path / "broker", SECRET,
-                {"container-editor": dict(
-                    llm=dict(llm, model_name="container-editor"), max_calls=1, timeout=5,
-                )},
+                tmp_path / "broker",
+                SECRET,
+                {
+                    "container-editor": dict(
+                        llm=dict(llm, model_name="container-editor"),
+                        max_calls=1,
+                        timeout=5,
+                    )
+                },
                 [image],
             )
             auth = tmp_path / "broker-auth"
@@ -122,9 +131,7 @@ print('<MANIFEST>'+json.dumps(dict(failure_evidence=['train-0'],root_cause='inst
 
         result, code = execute(root, config=config, offline=True, audit_final=True)
         assert code == 0 and result["final_complete"] and result["metrics"]["correct"] == 1
-        assert (
-            result["usage"]["incomplete_usage"] > 0 and result["usage"]["unknown_call_counts"] > 0
-        )
+        assert result["usage"]["incomplete_usage"] > 0 and result["usage"]["unknown_call_counts"] > 0
         if profile == "container":
             receipts = list((root / "run").glob("executions/*/artifacts/agentic-sandbox.json"))
             assert len(receipts) == 1
@@ -142,24 +149,20 @@ print('<MANIFEST>'+json.dumps(dict(failure_evidence=['train-0'],root_cause='inst
         execute(root, resume=True, audit_final=True)
         assert len(requests) == count
         if profile == "container":
-            assert list((root / "run").glob("executions/*/artifacts"
-            "/agentic-sandbox.json")) == receipts
+            assert list((root / "run").glob("executions/*/artifacts/agentic-sandbox.json")) == receipts
         else:
             assert log.read_text().splitlines() == ["edited"]
             assert "用量记录不完整" in (root / "README.md").read_text()
 
 
 @pytest.mark.usefixtures("local_component_checks")
-def test_builtin_ahe_edits_resources_with_metered_tool_calls_and_resume(
-    tmp_path, monkeypatch, offline_scene
-):
+def test_builtin_ahe_edits_resources_with_metered_tool_calls_and_resume(tmp_path, monkeypatch, offline_scene):
     workers = []
     requests = []
     edits = {
         "prompts/system.md": "Reusable guidance from the editor",
         "skills/main/SKILL.md": (
-            "---\nname: main\ndescription: Reusable guidance\n---\n"
-            "Check the answer against the supplied evidence.\n"
+            "---\nname: main\ndescription: Reusable guidance\n---\nCheck the answer against the supplied evidence.\n"
         ),
         "rails/learned.py": (
             "from openjiuwen.core.single_agent.rail.base import AgentRail\n"
@@ -191,8 +194,7 @@ def test_builtin_ahe_edits_resources_with_metered_tool_calls_and_resume(
         choice = response["choices"][0]
         if request["model"] == "worker-test":
             workers.append(request)
-            private_markers = ("VAL_QUESTION_", "TEST_QUESTION_", "GATE_QUESTION_",
-                "SEALED_QUESTION_")
+            private_markers = ("VAL_QUESTION_", "TEST_QUESTION_", "GATE_QUESTION_", "SEALED_QUESTION_")
             assert all(marker not in text for marker in private_markers)
             assert "worker-test" == request["model"]
             if not any(m["role"] == "tool" for m in request["messages"]):
@@ -283,12 +285,8 @@ def test_builtin_ahe_edits_resources_with_metered_tool_calls_and_resume(
         count = len(requests)
         restored, code = execute(root, resume=True, audit_final=True)
         assert code == 0 and restored["metrics"] == result["metrics"] and len(requests) == count
-        frozen = json.loads((root / "reports/experiment.json").read_bytes())["experiment"][
-            "config"
-        ]
-        frozen.update(
-            mode="transfer", transfer_from=str(root / "run"), transfer_resources=categories
-        )
+        frozen = json.loads((root / "reports/experiment.json").read_bytes())["experiment"]["config"]
+        frozen.update(mode="transfer", transfer_from=str(root / "run"), transfer_resources=categories)
         frozen["orchestrator"] = dict(use="evaluation", config={}, operators={})
         frozen["loop"]["max_attempts"] = 0
         path = tmp_path / "rail-transfer.yaml"
@@ -312,13 +310,14 @@ def test_liteagent_ahe_reads_edits_and_returns_the_prompt_through_container_work
     assert recipe["worker"]["client"]["config"]["container_image"] == image
 
     report = source.report
-    terminal, = [attempt["terminal"]["event"] for attempt in report["attempts"]]
+    (terminal,) = [attempt["terminal"]["event"] for attempt in report["attempts"]]
     assert (terminal["status"], terminal["reason"]) == (
-        "updated", "Retained evaluated AHE edit (1 EFFECTIVE)",
+        "updated",
+        "Retained evaluated AHE edit (1 EFFECTIVE)",
     )
     assert source.result["final_complete"] and source.result["metrics"]["correct"] == 1
     assert report["selected_version"] != report["root_id"]
-    test, = [evaluation for evaluation in report["evaluations"] if evaluation["split"] == "test"]
+    (test,) = [evaluation for evaluation in report["evaluations"] if evaluation["split"] == "test"]
     assert test["snapshot_id"] == report["selected_version"]
     assert all(evaluation["complete"] for evaluation in report["evaluations"])
 
@@ -327,11 +326,7 @@ def test_liteagent_ahe_reads_edits_and_returns_the_prompt_through_container_work
     assert "[AHE: debug task]" in debug_messages and "TRAIN_QUESTION_" in debug_messages
     assert "[AHE: debug overview]" in json.dumps(overview["messages"])
     assert not debug.get("tools") and not overview.get("tools")
-    assert all(
-        canary not in json.dumps(request["messages"])
-        for request in source.workers
-        for canary in PRIVATE
-    )
+    assert all(canary not in json.dumps(request["messages"]) for request in source.workers for canary in PRIVATE)
     assert len(edit) == 4
     messages = edit[-1]["messages"]
     tool_calls = [call["function"] for message in messages for call in message.get("tool_calls", [])]
@@ -339,18 +334,14 @@ def test_liteagent_ahe_reads_edits_and_returns_the_prompt_through_container_work
     prompt = "prompts/system.md"
     assert all(json.loads(call["arguments"])["path"] == prompt for call in tool_calls)
     changed = json.loads(tool_calls[1]["arguments"])["content"]
-    first_read, write, last_read = [
-        message["content"] for message in messages if message["role"] == "tool"
-    ]
+    first_read, write, last_read = [message["content"] for message in messages if message["role"] == "tool"]
     original = (source.root / "input/source" / prompt).read_text().strip()
     assert original in first_read
     assert f"Wrote {prompt}" in write
     assert source.marker in changed and changed in last_read
     assert source.selected_prompt == changed.encode()
 
-    receipts = [
-        json.loads(path.read_bytes()) for path in (destination / "broker-state").glob("*.json")
-    ]
+    receipts = [json.loads(path.read_bytes()) for path in (destination / "broker-state").glob("*.json")]
     debug_receipt, overview_receipt, edit_receipt = sorted(
         (receipt for receipt in receipts if ":worker:liteagent:" in receipt["execution_id"]),
         key=lambda receipt: receipt["result_paths"],
@@ -363,8 +354,9 @@ def test_liteagent_ahe_reads_edits_and_returns_the_prompt_through_container_work
     )
     returned = edit_receipt["result"]["files"][f"workspace/{prompt}"]
     assert base64.b64decode(returned) == source.selected_prompt
-    sealed, = [
-        json.dumps(request["messages"]) for request in source.calls
+    (sealed,) = [
+        json.dumps(request["messages"])
+        for request in source.calls
         if request["model"] == TARGET_MODEL and "TEST_QUESTION_" in json.dumps(request["messages"])
     ]
     assert changed in sealed

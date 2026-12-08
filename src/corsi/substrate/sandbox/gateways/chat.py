@@ -34,9 +34,7 @@ def request_message_audit(messages, tools=None):
         if isinstance(message, dict):
             normalized.append(dict(role=message.get("role"), content=message.get("content")))
         else:
-            normalized.append(
-                dict(role=getattr(message, "role", None), content=getattr(message, "content", None))
-            )
+            normalized.append(dict(role=getattr(message, "role", None), content=getattr(message, "content", None)))
 
     def digest(value):
         value = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
@@ -48,12 +46,8 @@ def request_message_audit(messages, tools=None):
         schema_version=1,
         canonicalization="role-content-json-ascii-v1",
         messages_sha256=digest(normalized),
-        system_sha256=hashlib.sha256(systems[0].encode("utf-8")).hexdigest()
-        if single_text_system
-        else digest(systems),
-        system_digest_kind="single-system-text-utf8-v1"
-        if single_text_system
-        else "system-list-json-ascii-v1",
+        system_sha256=hashlib.sha256(systems[0].encode("utf-8")).hexdigest() if single_text_system else digest(systems),
+        system_digest_kind="single-system-text-utf8-v1" if single_text_system else "system-list-json-ascii-v1",
         system_characters=sum(len(value) for value in systems if isinstance(value, str)),
         system_count=len(systems),
         message_count=len(normalized),
@@ -63,9 +57,7 @@ def request_message_audit(messages, tools=None):
             else "invalid"
             for row in normalized
         ],
-        message_characters=[
-            len(row["content"]) if isinstance(row["content"], str) else None for row in normalized
-        ],
+        message_characters=[len(row["content"]) if isinstance(row["content"], str) else None for row in normalized],
         tool_count=len(tools) if isinstance(tools, list) else 0,
     )
 
@@ -88,9 +80,7 @@ def read_chat_stream(response, timeout, observe_usage=None, observe_chunk=None):
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             raise TimeoutError("Model stream deadline exceeded")
-        response_socket = getattr(
-            getattr(getattr(response, "fp", None), "raw", None), "_sock", None
-        )
+        response_socket = getattr(getattr(getattr(response, "fp", None), "raw", None), "_sock", None)
         if response_socket is not None:
             response_socket.settimeout(remaining)
         line = response.readline(LIMIT + 1)
@@ -167,16 +157,12 @@ def read_chat_stream(response, timeout, observe_usage=None, observe_chunk=None):
                 if not isinstance(function, dict) or set(function) - {"name", "arguments"}:
                     raise ValueError(fields_error)
                 tool_id = tool.get("id")
-                if tool.get("type") not in (None, "function") or (
-                    tool_id is not None and not isinstance(tool_id, str)
-                ):
+                if tool.get("type") not in (None, "function") or (tool_id is not None and not isinstance(tool_id, str)):
                     raise ValueError(fields_error)
                 for value in function.values():
                     if value is not None and not isinstance(value, str):
                         raise ValueError(fields_error)
-                row = tools.setdefault(
-                    index, dict(id="", type="function", function=dict(name="", arguments=""))
-                )
+                row = tools.setdefault(index, dict(id="", type="function", function=dict(name="", arguments="")))
                 if tool.get("id"):
                     row["id"] += tool["id"]
                     collected += len(tool["id"].encode())
@@ -188,9 +174,7 @@ def read_chat_stream(response, timeout, observe_usage=None, observe_chunk=None):
                     dict(
                         index=index,
                         **{key: tool[key] for key in ("id", "type") if tool.get(key) is not None},
-                        function={
-                            key: value for key, value in function.items() if value is not None
-                        },
+                        function={key: value for key, value in function.items() if value is not None},
                     )
                 )
             if safe_tools:
@@ -265,20 +249,14 @@ class Gateway:
             # Detach final records from request threads before their sockets are
             # closed. Late callbacks cannot mutate the caller's frozen audit.
             self.audit["records"] = [dict(record) for record in self.audit["records"]]
-            pending = [
-                row
-                for row in self.audit["records"]
-                if row.get("error") == "incomplete model request"
-            ]
+            pending = [row for row in self.audit["records"] if row.get("error") == "incomplete model request"]
             for row in pending:
                 row.update(
                     error="Model request unsettled after Worker exit",
                     error_kind="unsettled",
                     error_stage="worker_exit",
                 )
-            self.audit.update(
-                settlement_complete=complete and not pending, settlement_pending=len(pending)
-            )
+            self.audit.update(settlement_complete=complete and not pending, settlement_pending=len(pending))
             if pending:
                 self.audit["stopped"] = True
             self.save()
@@ -331,10 +309,7 @@ class Gateway:
         prev_full = self._session_prefixes.get(sid)
         prefix_ok = True
         if valid_prompt and prev_full is not None:
-            prefix_ok = (
-                len(prompt_ids) >= len(prev_full)
-                and prompt_ids[: len(prev_full)] == prev_full
-            )
+            prefix_ok = len(prompt_ids) >= len(prev_full) and prompt_ids[: len(prev_full)] == prev_full
         if valid_prompt and valid_comp:
             self._session_prefixes[sid] = list(prompt_ids) + list(comp_ids)
 
@@ -357,11 +332,7 @@ class Gateway:
     def invoke(self, request, *, start_stream=None, observe_chunk=None, session_id=None):
         with self.request_lock:
             with self.lock:
-                if (
-                    self.closing
-                    or self.audit["stopped"]
-                    or len(self.audit["records"]) >= self.config["max_calls"]
-                ):
+                if self.closing or self.audit["stopped"] or len(self.audit["records"]) >= self.config["max_calls"]:
                     raise ValueError("Trusted model request budget exhausted or gateway stopped")
             options = dict(start_stream=start_stream, observe_chunk=observe_chunk)
             if session_id is not None:
@@ -412,9 +383,7 @@ class Gateway:
                     if key == "enable_thinking"
                     else isinstance(value, dict) and value == {"type": "disabled"}
                     if key == "thinking"
-                    else isinstance(value, dict)
-                    and set(value) == {"enabled"}
-                    and value["enabled"] is False
+                    else isinstance(value, dict) and set(value) == {"enabled"} and value["enabled"] is False
                 )
                 if not self.config.get("downstream_sse") or not valid:
                     raise ValueError("Unsupported native probe control")
@@ -422,11 +391,7 @@ class Gateway:
                 # Recognize only their exact disabled forms and discard them;
                 # the trusted reasoning policy still controls the real request.
             downstream = request.get("stream", False)
-            if (
-                not isinstance(downstream, bool)
-                or request.get("n", 1) != 1
-                or isinstance(request.get("n"), bool)
-            ):
+            if not isinstance(downstream, bool) or request.get("n", 1) != 1 or isinstance(request.get("n"), bool):
                 raise ValueError("Invalid stream or multiple completion request")
             if downstream and not self.config.get("downstream_sse", False):
                 raise ValueError("Downstream streaming is disabled")
@@ -479,11 +444,7 @@ class Gateway:
         deadline = started + self.config["timeout"]
         try:
             parsed = urlsplit(self.config["llm"]["base_url"])
-            cls = (
-                http.client.HTTPSConnection
-                if parsed.scheme == "https"
-                else http.client.HTTPConnection
-            )
+            cls = http.client.HTTPSConnection if parsed.scheme == "https" else http.client.HTTPConnection
             connection = cls(parsed.hostname, parsed.port, timeout=self.config["timeout"])
             # Connect explicitly below, then never let request()/send() reopen a
             # socket closed by settlement after the last dispatch guard. The
@@ -513,9 +474,7 @@ class Gateway:
                 if getattr(connection, "sock", None) is not None:
                     connection.sock.settimeout(max(0.001, deadline - time.monotonic()))
                 response = connection.getresponse()
-                response_socket = getattr(
-                    getattr(getattr(response, "fp", None), "raw", None), "_sock", None
-                )
+                response_socket = getattr(getattr(getattr(response, "fp", None), "raw", None), "_sock", None)
                 if response_socket is not None:
                     with self.lock:
                         self.response_sockets.add(response_socket)
@@ -567,7 +526,8 @@ class Gateway:
                 record["usage"] = observed if valid_usage(observed) else None
                 details = failure.get("error")
                 if isinstance(details, dict) and details.get("code") in (
-                    "content_filter", "content_policy_violation",
+                    "content_filter",
+                    "content_policy_violation",
                 ):
                     record["error_code"] = details["code"]
                 record.update(
@@ -590,17 +550,14 @@ class Gateway:
             if not valid and warn_unknown:
                 record["warning"] = "usage_unknown"
             choices = value.get("choices", [])
-            if (
-                not isinstance(choices, list)
-                or len(choices) != 1
-                or not isinstance(choices[0], dict)
-            ):
+            if not isinstance(choices, list) or len(choices) != 1 or not isinstance(choices[0], dict):
                 raise ValueError("Only one model completion is allowed")
             finish = choices[0].get("finish_reason")
             record["finish_reason"] = finish
             message = choices[0].get("message")
             consistent = (
-                isinstance(message, dict) and message.get("function_call") is None
+                isinstance(message, dict)
+                and message.get("function_call") is None
                 and bool(message.get("tool_calls")) == (finish == "tool_calls")
             )
             if self.config.get("debug_llm_io"):
@@ -614,8 +571,7 @@ class Gateway:
             )
             if self.config.get("role"):
                 record["terminal_usage"] = valid and (
-                    (finish in ("stop", "tool_calls") and consistent)
-                    or finish in ("length", "content_filter")
+                    (finish in ("stop", "tool_calls") and consistent) or finish in ("length", "content_filter")
                 )
                 if finish in ("stop", "tool_calls") and not consistent:
                     record["error"] = "Model finish reason contradicts completion"
@@ -641,9 +597,7 @@ class Gateway:
                     raise ValueError("Invalid completion message")
                 delta = dict(delta)
                 if delta.get("tool_calls"):
-                    delta["tool_calls"] = [
-                        dict(tool, index=index) for index, tool in enumerate(delta["tool_calls"])
-                    ]
+                    delta["tool_calls"] = [dict(tool, index=index) for index, tool in enumerate(delta["tool_calls"])]
                 chunk = dict(
                     {key: value[key] for key in ("id", "model", "created") if key in value},
                     choices=[dict(index=0, delta=delta, finish_reason=finish)],
@@ -653,9 +607,7 @@ class Gateway:
 
                 fallback = BytesIO(b"data: " + json.dumps(chunk).encode() + b"\n\ndata: [DONE]\n\n")
                 observed = []
-                read_chat_stream(
-                    fallback, max(0.001, deadline - time.monotonic()), observe_chunk=observed.append
-                )
+                read_chat_stream(fallback, max(0.001, deadline - time.monotonic()), observe_chunk=observed.append)
                 if start_stream is not None:
                     start_stream()
                 if observe_chunk is not None:
@@ -682,9 +634,7 @@ class Gateway:
             # LiteAgent retries inside the same native turn. Keep the physical
             # reservation and any observed usage even when the turn continues.
             retryable = (
-                self.config.get("retry_upstream_timeout", False)
-                and isinstance(exc, TimeoutError)
-                and not downstream
+                self.config.get("retry_upstream_timeout", False) and isinstance(exc, TimeoutError) and not downstream
             )
             if retryable:
                 record["retryable_timeout"] = True
@@ -708,7 +658,8 @@ def handler(gateway, token=None):
 
         def do_POST(self):  # noqa: N802
             if token is not None and not hmac.compare_digest(
-                self.headers.get("Authorization", "").encode(), ("Bearer " + token).encode(),
+                self.headers.get("Authorization", "").encode(),
+                ("Bearer " + token).encode(),
             ):
                 self.send_error(403)
                 return
@@ -755,8 +706,10 @@ def handler(gateway, token=None):
                 path = self.path
                 if gateway.config.get("capture_rl_trajectories") and path.startswith("/sessions/"):
                     _, _, session_id, suffix = path.split("/", 3)
-                    if not session_id or len(session_id) > 128 or not all(
-                        char.isascii() and (char.isalnum() or char in "_.-") for char in session_id
+                    if (
+                        not session_id
+                        or len(session_id) > 128
+                        or not all(char.isascii() and (char.isalnum() or char in "_.-") for char in session_id)
                     ):
                         raise ValueError("Invalid trajectory session")
                     path = "/" + suffix
@@ -768,29 +721,22 @@ def handler(gateway, token=None):
                 if not 0 < size <= LIMIT:
                     raise ValueError("Invalid model request size")
                 data = json.loads(self.rfile.read(size))
-                if (
-                    isinstance(data, dict)
-                    and data.get("stream")
-                    and gateway.config.get("downstream_sse")
-                ):
-                    status, raw = gateway.invoke(
-                        data, start_stream=start_stream, observe_chunk=observe_chunk
-                    )
+                if isinstance(data, dict) and data.get("stream") and gateway.config.get("downstream_sse"):
+                    status, raw = gateway.invoke(data, start_stream=start_stream, observe_chunk=observe_chunk)
                 else:
-                    status, raw = (gateway.invoke(data, session_id=session_id)
-                                   if session_id is not None else gateway.invoke(data))
+                    status, raw = (
+                        gateway.invoke(data, session_id=session_id) if session_id is not None else gateway.invoke(data)
+                    )
             except (ValueError, TypeError):
                 gateway.reject("Invalid request or trusted model budget exhausted")
                 status, raw = (
                     403,
-                    b'{"error":{"message":"Trusted model policy'
-                    b' rejected request","type":"gateway_policy"}}',
+                    b'{"error":{"message":"Trusted model policy rejected request","type":"gateway_policy"}}',
                 )
             except OSError:
                 return
             if streaming:
-                if status == 200 and hasattr(gateway,
-                    "terminal_events") and self.path.endswith("/responses"):
+                if status == 200 and hasattr(gateway, "terminal_events") and self.path.endswith("/responses"):
                     for event in gateway.terminal_events(raw):
                         observe_chunk(event)
                 elif status == 200:
@@ -831,8 +777,7 @@ def handler(gateway, token=None):
     return Handler
 
 
-def serve(gateway, *, interface="model-egress", token="task-local-placeholder",
-    server_type=ThreadingHTTPServer):
+def serve(gateway, *, interface="model-egress", token="task-local-placeholder", server_type=ThreadingHTTPServer):
     from contextlib import nullcontext
 
     config = gateway.config
@@ -849,9 +794,13 @@ def serve(gateway, *, interface="model-egress", token="task-local-placeholder",
 
         network = forward_services(interface, routes, min(config["timeout"], 60))
     signal.signal(signal.SIGTERM, stop)
-    with network, server_type(
-        (interface, 8080), handler(gateway, token),
-    ) as server:
+    with (
+        network,
+        server_type(
+            (interface, 8080),
+            handler(gateway, token),
+        ) as server,
+    ):
         server.timeout = 0.2
         try:
             while not stopping:

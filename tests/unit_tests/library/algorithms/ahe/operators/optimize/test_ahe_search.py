@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 import json
 from types import SimpleNamespace
@@ -22,9 +21,7 @@ def test_manifest_and_effects_match_categorical_flashrsi_semantics():
             dict(path="new.py", fix_tasks=[], risk_tasks=[]),
         ],
     )
-    manifest = parse_manifest(
-        "<MANIFEST>" + json.dumps(value) + "</MANIFEST>"
-    )
+    manifest = parse_manifest("<MANIFEST>" + json.dumps(value) + "</MANIFEST>")
     assert manifest["changes"][1]["predicted_fix_tasks"] == []
     report = verdicts(manifest, dict(a=0, b=0.3, c=1, d=1), dict(a=1, b=0.8, c=0, d=0))
     assert report["changes"][0]["verdict"] == "MIXED"
@@ -69,22 +66,25 @@ def test_delivery_preserves_changes_to_existing_runtime_files(tmp_path):
         pytest.param((0, 0, 1), (1, 0, 0), "MIXED", ["fix-1"], ["fix-2"], id="mixed"),
         pytest.param((1, 0, 0), (0, 0, 0), "INEFFECTIVE", [], ["fix-1", "fix-2"], id="ineffective"),
         pytest.param((0, 0, 1), (1, 1, 1), "EFFECTIVE", ["fix-1", "fix-2"], [], id="effective"),
-        pytest.param((0, 0, 1), (1, 0, 1), "PARTIALLY_EFFECTIVE", ["fix-1"], ["fix-2"],
-                     id="partially-effective"),
+        pytest.param((0, 0, 1), (1, 0, 1), "PARTIALLY_EFFECTIVE", ["fix-1"], ["fix-2"], id="partially-effective"),
     ],
 )
 def test_gate_records_and_retains_each_attribution(before, after, verdict, fixed, still_failed):
     from library.algorithms.ahe.operators.gate.ahe_attribution_gate import AHEAttributionGate
 
     def report(scores):
-        return {"items": [
-            {"task_id": task, "scores": {"score": score}}
-            for task, score in zip(("fix-1", "fix-2", "risk"), scores, strict=True)
-        ]}
+        return {
+            "items": [
+                {"task_id": task, "scores": {"score": score}}
+                for task, score in zip(("fix-1", "fix-2", "risk"), scores, strict=True)
+            ]
+        }
 
-    manifest = {"changes": [
-        {"path": "solver.py", "predicted_fix_tasks": ["fix-1", "fix-2"], "risk_tasks": ["risk"]},
-    ]}
+    manifest = {
+        "changes": [
+            {"path": "solver.py", "predicted_fix_tasks": ["fix-1", "fix-2"], "risk_tasks": ["risk"]},
+        ]
+    }
     artifacts = {}
     ctx = SimpleNamespace(
         config={"primary_metric": "score"},

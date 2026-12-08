@@ -177,9 +177,7 @@ class _Handler(BaseHTTPRequestHandler):
             return
         if _Handler.mode == "slow":
             time.sleep(2)
-        content = json.dumps(
-            {"dimensions": {d: "B" for d in RUBRIC_V1}, "winner": "B", "rationale": "x"}
-        )
+        content = json.dumps({"dimensions": {d: "B" for d in RUBRIC_V1}, "winner": "B", "rationale": "x"})
         out = {
             "choices": [
                 {

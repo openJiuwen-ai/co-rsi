@@ -59,8 +59,14 @@ def normalize_options(config, *, base_dir=None):
 
 def execution_options(config):
     fields = (
-        "timeout", "container_image", "model_only_network", "trusted_model_gateway",
-        "upstream_stream", "max_calls", "allow_web_search", "runtime_identity",
+        "timeout",
+        "container_image",
+        "model_only_network",
+        "trusted_model_gateway",
+        "upstream_stream",
+        "max_calls",
+        "allow_web_search",
+        "runtime_identity",
     )
     return {key: config[key] for key in fields if key in config}
 
@@ -90,9 +96,7 @@ def validate_config(content):
         raise ValueError("Codex candidate config may only activate local plugins")
     plugins = config.get("plugins", {})
     if not isinstance(plugins, dict) or any(
-        not isinstance(entry, dict)
-        or set(entry) != {"enabled"}
-        or not isinstance(entry["enabled"], bool)
+        not isinstance(entry, dict) or set(entry) != {"enabled"} or not isinstance(entry["enabled"], bool)
         for entry in plugins.values()
     ):
         raise ValueError("Invalid Codex plugin activation")

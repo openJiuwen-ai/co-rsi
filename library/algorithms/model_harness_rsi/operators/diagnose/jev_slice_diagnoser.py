@@ -12,7 +12,6 @@ from corsi.contracts.model_rsi import ModelRef
 from corsi.contracts.models import DiagnosisReport, DiagnosticFinding, ScopeView
 from corsi.substrate.configuration import fields, integer, text
 from library.algorithms.model_harness_rsi.operators._shared.model_data import (
-    SliceDiagnosticRow,
     compute_blind_slice_diagnostics,
     extract_decision_records_from_rollout,
 )
@@ -29,11 +28,7 @@ def _load_no_jev_baseline_tasks(baseline_path: str | None) -> dict[str, dict]:
     except Exception:
         return {}
     if isinstance(data, dict) and isinstance(data.get("tasks"), dict):
-        return {
-            str(tid): dict(info)
-            for tid, info in data["tasks"].items()
-            if isinstance(info, dict)
-        }
+        return {str(tid): dict(info) for tid, info in data["tasks"].items() if isinstance(info, dict)}
     return {}
 
 
@@ -188,9 +183,7 @@ class JevSliceDiagnoser(DiagnoseOperator):
             if isinstance(loaded_mix, dict):
                 raw_w = loaded_mix.get("weights", loaded_mix)
                 if isinstance(raw_w, dict):
-                    current_mixture = {
-                        str(k): float(v) for k, v in raw_w.items() if isinstance(v, (int, float))
-                    }
+                    current_mixture = {str(k): float(v) for k, v in raw_w.items() if isinstance(v, (int, float))}
 
         parent_ref = None
         if "model/checkpoint_ref.json" in parent.files:
@@ -256,7 +249,6 @@ class JevSliceDiagnoser(DiagnoseOperator):
             recommended_method = "jev_candidate_rl"
 
         if ctx.model_catalog is not None:
-
             all_entries = ctx.model_catalog.list_entries(promoted_only=False)
             with_blobs = [e for e in all_entries if e.model_ref.blob_sha256 is not None]
             has_local_dir_seed = bool(
@@ -268,9 +260,7 @@ class JevSliceDiagnoser(DiagnoseOperator):
             promoted_blobs = [e for e in with_blobs if e.promoted]
             if len(promoted_blobs) >= self.merge_after_promoted_count and len(with_blobs) >= 2:
                 base_entry = all_entries[0] if has_local_dir_seed else with_blobs[0]
-                weak_slices = tuple(
-                    r.slice_key for r in sorted(rows, key=lambda item: item.accuracy)[:3]
-                )
+                weak_slices = tuple(r.slice_key for r in sorted(rows, key=lambda item: item.accuracy)[:3])
                 complementary = ctx.model_catalog.select_complementary(
                     weak_slices, top_k=min(3, len(with_blobs)), include_unpromoted=True
                 )
@@ -282,11 +272,7 @@ class JevSliceDiagnoser(DiagnoseOperator):
                     ):
                         specialists.append(entry)
                 if not specialists:
-                    specialists = [
-                        e
-                        for e in with_blobs
-                        if e.model_ref.model_id != base_entry.model_ref.model_id
-                    ][:2]
+                    specialists = [e for e in with_blobs if e.model_ref.model_id != base_entry.model_ref.model_id][:2]
                 if len(specialists) == 1 and base_entry.model_ref.format == "peft_lora":
                     # Include base LoRA too when no separate non-LoRA seed exists.
                     specialists = [base_entry, specialists[0]]
@@ -325,11 +311,7 @@ class JevSliceDiagnoser(DiagnoseOperator):
                 rescue_bonus=self.rescue_bonus,
             )
 
-        if (
-            self.enable_cost_aware_rewards
-            and recommended_action == "train"
-            and trace_bridge_samples
-        ):
+        if self.enable_cost_aware_rewards and recommended_action == "train" and trace_bridge_samples:
             recommended_method = "jev_candidate_rl"
 
         plan_envelope = dict(

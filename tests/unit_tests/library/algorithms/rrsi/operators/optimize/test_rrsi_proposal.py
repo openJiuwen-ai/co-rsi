@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """RRSI decisions use measured costs, accepted trajectories and explicit units."""
 
@@ -35,9 +34,7 @@ def test_patch_and_critic_bind_manifest_to_actual_candidate():
         model=Model(json.dumps(dict(edits=[edit]))),
         record=artifacts.__setitem__,
     )
-    RRSIPatch("improve reliability").optimize(
-        workspace, DiagnosisReport("parent", "train only"), ctx
-    )
+    RRSIPatch("improve reliability").optimize(workspace, DiagnosisReport("parent", "train only"), ctx)
     assert workspace.files["prompts/system.md"] == b"improved instruction"
     candidate = ScopeView("child", workspace.files)
     mutation_metadata = artifacts.get("mutation-metadata")
@@ -47,9 +44,7 @@ def test_patch_and_critic_bind_manifest_to_actual_candidate():
         mutation_metadata=json.dumps(mutation_metadata),
     )
     verdict = json.dumps(dict(accept=True, reason="one general mechanism", components=["prompt"]))
-    guard = FilterContext(
-        call_id="attempt", config=options, model=Model(verdict), record=artifacts.__setitem__
-    )
+    guard = FilterContext(call_id="attempt", config=options, model=Model(verdict), record=artifacts.__setitem__)
     diff = (FileChange("prompts/system.md", "modified"),)
     assert RRSICritic().check(parent, candidate, diff, {}, guard).accepted
     filter_metadata = artifacts.get("filter-metadata")
@@ -59,9 +54,7 @@ def test_patch_and_critic_bind_manifest_to_actual_candidate():
     with pytest.raises(ValueError, match="differs"):
         RRSICritic().check(parent, hidden, diff, {}, guard)
     for invalid in ("partial JSON", RuntimeError("provider disconnected")):
-        guard = FilterContext(
-            call_id="attempt", config=options, model=Model(invalid), record=artifacts.__setitem__
-        )
+        guard = FilterContext(call_id="attempt", config=options, model=Model(invalid), record=artifacts.__setitem__)
         with pytest.raises((ValueError, RuntimeError)):
             RRSICritic().check(parent, candidate, diff, {}, guard)
 
@@ -89,9 +82,7 @@ def test_complete_review_limit_and_reserved_slots_are_enforced_before_calls():
         record=lambda *_: None,
     )
     with pytest.raises(ValueError, match="complete-review"):
-        RRSIPatch("objective", max_input_chars=10).optimize(
-            Workspace(), DiagnosisReport("parent", "train"), ctx
-        )
+        RRSIPatch("objective", max_input_chars=10).optimize(Workspace(), DiagnosisReport("parent", "train"), ctx)
     assert calls == []
 
 
@@ -249,8 +240,6 @@ def test_structured_finding_does_not_expand_component_write_scope():
         record=artifacts.__setitem__,
     )
     with pytest.raises(ValueError, match="path does not match"):
-        RRSIPatch("objective").optimize(
-            workspace, DiagnosisReport("parent", "summary", (finding,)), ctx
-        )
+        RRSIPatch("objective").optimize(workspace, DiagnosisReport("parent", "summary", (finding,)), ctx)
     assert workspace.files == {"prompts/system.md": b"general instruction"}
     assert "mutation-metadata" not in artifacts

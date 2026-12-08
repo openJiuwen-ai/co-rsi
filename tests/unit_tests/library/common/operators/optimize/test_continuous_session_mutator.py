@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Opt-in continuous Optimize behavior through the real supervised subprocess path."""
 
@@ -31,15 +30,11 @@ def test_config_normalization_and_existing_agent_cannot_bypass_driver(tmp_path):
 def test_instruction_object_is_optional_and_survives_normalization(tmp_path):
     value = config(tmp_path)
     obj = dict(kind="instruction", paths=["main.py"])
-    normalized = ContinuousSessionMutator.normalize_config(
-        dict(value, optimization_object=obj), base_dir=tmp_path
-    )
+    normalized = ContinuousSessionMutator.normalize_config(dict(value, optimization_object=obj), base_dir=tmp_path)
     assert normalized["optimization_object"] == obj
     assert ContinuousSessionMutator.normalize_config(normalized, base_dir=tmp_path) == normalized
     assert ContinuousSessionMutator(**normalized).optimization_object == obj
-    assert "optimization_object" not in ContinuousSessionMutator.normalize_config(
-        value, base_dir=tmp_path
-    )
+    assert "optimization_object" not in ContinuousSessionMutator.normalize_config(value, base_dir=tmp_path)
     assert not (tmp_path / "conversation").exists()
 
 
@@ -93,17 +88,12 @@ def test_turns_resume_history_across_parent_change_and_rollback(tmp_path):
                 DiagnosisReport(selected.snapshot_id, "Improve visible source"),
                 context(scope, turn_records, f"attempt-{index}"),
             )
-            assert (
-                view.read_bytes("main.py")
-                == selected.files["main.py"].content + b"# edited by offline turn\n"
-            )
+            assert view.read_bytes("main.py") == selected.files["main.py"].content + b"# edited by offline turn\n"
             assert view.read_bytes("reference.txt") == b"read-only"
         records.append(turn_records)
     checkpoint = read_json(tmp_path / "conversation/offline-native.json")
     history = checkpoint["history"]
-    assert [entry["parent_snapshot"] for entry in history] == [
-        selected.snapshot_id for selected in selected_parents
-    ]
+    assert [entry["parent_snapshot"] for entry in history] == [selected.snapshot_id for selected in selected_parents]
     assert [entry["parent"] for entry in checkpoint["history"]] == [
         selected.files["main.py"].content.decode() for selected in selected_parents
     ]
@@ -150,9 +140,7 @@ def test_outer_timeout_cannot_import_or_silently_resume(tmp_path):
 )
 @pytest.mark.usefixtures("fixture_import_path")
 @pytest.mark.skipif(os.name != "posix", reason="Managed executor requires POSIX")
-def test_changed_mutator_configuration_cannot_reuse_conversation(
-    tmp_path, change
-):
+def test_changed_mutator_configuration_cannot_reuse_conversation(tmp_path, change):
     store, parent, guard, scope = candidate(tmp_path)
     original = config(tmp_path)
     with store.edit(parent, guard) as view:

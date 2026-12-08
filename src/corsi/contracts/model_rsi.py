@@ -22,12 +22,8 @@ TrainMethod = Literal[
 ]
 FinetuneType = Literal["full", "lora", "merge_only"]
 
-VALID_MODEL_FORMATS: frozenset[str] = frozenset(
-    {"hf_full_safetensors", "peft_lora", "gguf", "portable_json_weights"}
-)
-VALID_INFERENCE_PROTOCOLS: frozenset[str] = frozenset(
-    {"jev_systemone", "openai_chat", "openai_responses"}
-)
+VALID_MODEL_FORMATS: frozenset[str] = frozenset({"hf_full_safetensors", "peft_lora", "gguf", "portable_json_weights"})
+VALID_INFERENCE_PROTOCOLS: frozenset[str] = frozenset({"jev_systemone", "openai_chat", "openai_responses"})
 VALID_TRAIN_METHODS: frozenset[str] = frozenset(
     {
         "jev_ce_sft",
@@ -43,17 +39,13 @@ VALID_FINETUNE_TYPES: frozenset[str] = frozenset({"full", "lora", "merge_only"})
 
 
 def _canonical_json(data: object) -> bytes:
-    return json.dumps(data, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode(
-        "utf-8"
-    )
+    return json.dumps(data, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
 
 
 def _check_sha256_or_none(value: str | None, field_name: str) -> None:
     if value is None:
         return
-    if not isinstance(value, str) or len(value) != 64 or any(
-        c not in "0123456789abcdef" for c in value
-    ):
+    if not isinstance(value, str) or len(value) != 64 or any(c not in "0123456789abcdef" for c in value):
         raise ValueError(f"{field_name} must be a 64-character lowercase hex sha256 or None")
 
 
@@ -87,9 +79,7 @@ class ModelRef:
         if self.format not in VALID_MODEL_FORMATS:
             raise ValueError(f"Unsupported ModelRef.format: {self.format!r}")
         if self.inference_protocol not in VALID_INFERENCE_PROTOCOLS:
-            raise ValueError(
-                f"Unsupported ModelRef.inference_protocol: {self.inference_protocol!r}"
-            )
+            raise ValueError(f"Unsupported ModelRef.inference_protocol: {self.inference_protocol!r}")
         _check_sha256_or_none(self.blob_sha256, "ModelRef.blob_sha256")
         _check_sha256_or_none(self.train_dataset_sha256, "ModelRef.train_dataset_sha256")
         if type(self.blob_size_bytes) is not int or self.blob_size_bytes < 0:
@@ -113,9 +103,7 @@ class ModelRef:
         return data
 
     def to_bytes(self) -> bytes:
-        return (json.dumps(self.to_dict(), indent=2, sort_keys=True, ensure_ascii=False) + "\n").encode(
-            "utf-8"
-        )
+        return (json.dumps(self.to_dict(), indent=2, sort_keys=True, ensure_ascii=False) + "\n").encode("utf-8")
 
     @classmethod
     def from_dict(cls, mapping: dict) -> ModelRef:
@@ -235,9 +223,7 @@ class TrainRecipeConfig:
     def from_dict(cls, mapping: dict) -> TrainRecipeConfig:
         payload = dict(mapping)
         if "merge_sources" in payload:
-            payload["merge_sources"] = tuple(
-                (str(item[0]), float(item[1])) for item in payload["merge_sources"]
-            )
+            payload["merge_sources"] = tuple((str(item[0]), float(item[1])) for item in payload["merge_sources"])
         return cls(**payload)
 
     def job_fingerprint(
@@ -325,7 +311,6 @@ class TrainResult:
             metrics=dict(self.metrics),
         )
 
-
     @classmethod
     def from_dict(cls, value: dict) -> TrainResult:
         data = dict(value)
@@ -350,9 +335,7 @@ class ModelCatalogReadPort(Protocol):
     def get_by_snapshot(self, snapshot_id: str) -> ModelCatalogEntry | None:
         ...
 
-    def select_complementary(
-        self, slice_keys: tuple[str, ...], *, top_k: int = 2
-    ) -> tuple[ModelCatalogEntry, ...]:
+    def select_complementary(self, slice_keys: tuple[str, ...], *, top_k: int = 2) -> tuple[ModelCatalogEntry, ...]:
         ...
 
     def resolve_blob_path(self, blob_sha256: str) -> Path:

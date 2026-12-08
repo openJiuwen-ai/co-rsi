@@ -17,12 +17,21 @@ from corsi.substrate.evaluation.evaluator import ExecutionUncertain
 class PracticeTool:
     spec = ToolSpec(
         name="practice",
-        description=("Test your policy source against frozen opponents. Returns your standing, "
-                     "sample observations and a private file with the complete trace."),
-        input_schema=dict(type="object", additionalProperties=False,
+        description=(
+            "Test your policy source against frozen opponents. Returns your standing, "
+            "sample observations and a private file with the complete trace."
+        ),
+        input_schema=dict(
+            type="object",
+            additionalProperties=False,
             required=["source", "seed", "seat", "max_ticks"],
-            properties=dict(source=dict(type="string"), seed=dict(type="integer"),
-                            seat=dict(type="integer"), max_ticks=dict(type="integer"))),
+            properties=dict(
+                source=dict(type="string"),
+                seed=dict(type="integer"),
+                seat=dict(type="integer"),
+                max_ticks=dict(type="integer"),
+            ),
+        ),
         output_schema=dict(type="object"),
     )
 
@@ -42,9 +51,15 @@ class PracticeTool:
         decisions = value["decisions"]
         # JiuwenSwarm's duplex protocol caps each message at 1 MiB.
         # Keep the model reply small and expose the same full trace as the Python client.
-        return ToolResult("ok", dict(value, decisions=decisions[:4],
-                                     decision_count=len(decisions),
-                                     trace_path=str(service.mailbox / trace_name)))
+        return ToolResult(
+            "ok",
+            dict(
+                value,
+                decisions=decisions[:4],
+                decision_count=len(decisions),
+                trace_path=str(service.mailbox / trace_name),
+            ),
+        )
 
 
 class GamePracticeService:
@@ -61,14 +76,18 @@ class GamePracticeService:
         self.role = ctx.config["agent_id"]
         forbidden_seeds = json.loads(ctx.config.get("forbidden_practice_seeds", "[]"))
         self.heldout_seeds = tuple(sorted(set(self.heldout_seeds) | set(forbidden_seeds)))
-        self.files = candidate.supervisor_files if hasattr(candidate, 'supervisor_files') else {
-            p: candidate.read_bytes(p) for p in candidate.list_paths()}
-        self.sources = {r: self.files[self.policy_path or f"agents/{r}/{self.policy_name}"].decode()
-                        for r in self.roles}
+        self.files = (
+            candidate.supervisor_files
+            if hasattr(candidate, "supervisor_files")
+            else {p: candidate.read_bytes(p) for p in candidate.list_paths()}
+        )
+        self.sources = {
+            r: self.files[self.policy_path or f"agents/{r}/{self.policy_name}"].decode() for r in self.roles
+        }
         self.mailbox = state / "probe"
         self.mailbox.mkdir(mode=0o700)
         self.mailbox_fd = None
-        if os.name == 'posix':
+        if os.name == "posix":
             self.mailbox_fd = os.open(
                 self.mailbox,
                 os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC | os.O_NOFOLLOW,
@@ -87,7 +106,8 @@ class GamePracticeService:
 
     def instructions(self):
         from adapters.benchmarks.games.tasks import GameBenchmark
-        training_seed = GameBenchmark.training_seed(self.ctx.config.get('group_round', 0))
+
+        training_seed = GameBenchmark.training_seed(self.ctx.config.get("group_round", 0))
         while training_seed in self.heldout_seeds:
             training_seed += 1000000
         return (
@@ -114,24 +134,22 @@ class GamePracticeService:
         # Pin the original directory: an Agent cannot redirect a root reader
         # or writer by replacing its writable mailbox with a symlink.
         if self.mailbox_fd is None:
-            raise RuntimeError('Private practice requires Linux directory capabilities')
-        names = sorted(n for n in os.listdir(self.mailbox_fd) if n.endswith('.request.json'))[:64]
+            raise RuntimeError("Private practice requires Linux directory capabilities")
+        names = sorted(n for n in os.listdir(self.mailbox_fd) if n.endswith(".request.json"))[:64]
         for name in names:
-            response = name.replace('.request.json', '.response.json')
+            response = name.replace(".request.json", ".response.json")
             try:
                 os.stat(response, dir_fd=self.mailbox_fd, follow_symlinks=False)
                 continue
             except FileNotFoundError:
                 pass
             try:
-                descriptor = os.open(
-                    name, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW, dir_fd=self.mailbox_fd
-                )
-                with os.fdopen(descriptor, 'rb') as stream:
+                descriptor = os.open(name, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW, dir_fd=self.mailbox_fd)
+                with os.fdopen(descriptor, "rb") as stream:
                     info = os.fstat(stream.fileno())
                     wrong_owner = self.uid is not None and info.st_uid != self.uid
                     if not stat.S_ISREG(info.st_mode) or info.st_size > 1024 * 1024 or wrong_owner:
-                        raise ValueError('Untrusted private practice request')
+                        raise ValueError("Untrusted private practice request")
                     request = json.loads(stream.read(1024 * 1024 + 1))
             except (ValueError, OSError):
                 request = None
@@ -148,12 +166,13 @@ class GamePracticeService:
                 continue
 
     def publish_private(self, name, value):
-        temporary = uuid.uuid4().hex + '.response.tmp'
-        descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
-                             0o600, dir_fd=self.mailbox_fd)
+        temporary = uuid.uuid4().hex + ".response.tmp"
+        descriptor = os.open(
+            temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=self.mailbox_fd
+        )
         try:
             try:
-                with os.fdopen(descriptor, 'w', closefd=False) as stream:
+                with os.fdopen(descriptor, "w", closefd=False) as stream:
                     json.dump(value, stream)
                     if self.uid is not None:
                         os.fchown(stream.fileno(), self.uid, self.uid)
@@ -167,7 +186,7 @@ class GamePracticeService:
                 pass
 
     def __del__(self):
-        descriptor = getattr(self, 'mailbox_fd', None)
+        descriptor = getattr(self, "mailbox_fd", None)
         if descriptor is not None:
             os.close(descriptor)
             self.mailbox_fd = None
@@ -192,14 +211,18 @@ class GamePracticeService:
                 "max_ticks",
             }:
                 raise ValueError("Unsupported private practice request")
-            source, seed, seat, ticks = (
-                request[k] for k in ("source", "seed", "seat", "max_ticks")
-            )
-            if not (isinstance(source, str) and len(source.encode()) <= 1024 * 1024
-                    and type(seed) is int and self.min_seed <= seed < 2**32
-                    and seed not in self.heldout_seeds
-                    and type(seat) is int and 0 <= seat < len(self.roles)
-                    and type(ticks) is int and 300 <= ticks <= self.max_ticks):
+            source, seed, seat, ticks = (request[k] for k in ("source", "seed", "seat", "max_ticks"))
+            if not (
+                isinstance(source, str)
+                and len(source.encode()) <= 1024 * 1024
+                and type(seed) is int
+                and self.min_seed <= seed < 2**32
+                and seed not in self.heldout_seeds
+                and type(seat) is int
+                and 0 <= seat < len(self.roles)
+                and type(ticks) is int
+                and 300 <= ticks <= self.max_ticks
+            ):
                 raise ValueError("Invalid private practice parameters")
             value = self.query(request, deadline=deadline)
             if time.monotonic() >= deadline:
@@ -211,27 +234,25 @@ class GamePracticeService:
         except (ValueError, OSError, RuntimeError, KeyError):
             value = error
         with self.lock:
-            self.ctx.record(
-                f"private-practice-{index}", dict(role=self.role, complete=value.get("complete"))
-            )
+            self.ctx.record(f"private-practice-{index}", dict(role=self.role, complete=value.get("complete")))
             canonical = self.history / f"{self.ctx.call_id.replace(':', '_')}-{index}.json.gz"
-            canonical.write_bytes(gzip.compress(json.dumps(value, separators=(',', ':')).encode(), mtime=0))
+            canonical.write_bytes(gzip.compress(json.dumps(value, separators=(",", ":")).encode(), mtime=0))
         return value
 
     def query(self, request, *, deadline):
         order = [r for r in self.roles if r != self.role]
-        order.insert(request['seat'], self.role)
-        with tempfile.TemporaryDirectory(prefix='game-private-opponents-') as temporary:
+        order.insert(request["seat"], self.role)
+        with tempfile.TemporaryDirectory(prefix="game-private-opponents-") as temporary:
             root = Path(temporary)
-            workspace, output = root / 'workspace', root / 'output'
+            workspace, output = root / "workspace", root / "output"
             for name, data in self.files.items():
                 path = workspace / name
                 if not path.resolve().is_relative_to(workspace.resolve()):
-                    raise ValueError('Invalid task path')
+                    raise ValueError("Invalid task path")
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(data)
-            policy = workspace / (self.policy_path or f'agents/{self.role}/{self.policy_name}')
-            policy.write_text(request['source'], encoding='utf-8')
+            policy = workspace / (self.policy_path or f"agents/{self.role}/{self.policy_name}")
+            policy.write_text(request["source"], encoding="utf-8")
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 raise TimeoutError("Practice deadline expired")

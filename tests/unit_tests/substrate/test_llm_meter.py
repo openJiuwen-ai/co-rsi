@@ -32,9 +32,7 @@ def runtime_directory(tmp_path, monkeypatch):
                         currency="USD",
                         pricing=dict(
                             mode="fixed",
-                            rates=dict(
-                                input="1", cache_read="0.10", cache_write="1.25", output="5"
-                            ),
+                            rates=dict(input="1", cache_read="0.10", cache_write="1.25", output="5"),
                         ),
                     )
                 }
@@ -44,9 +42,7 @@ def runtime_directory(tmp_path, monkeypatch):
     path = tmp_path / "prices.yaml"
     path.write_text(yaml.safe_dump(config))
     monkeypatch.setenv("CORSI_PRICES_FILE", str(path))
-    (tmp_path / "empty.yaml").write_text(
-        yaml.safe_dump(dict(unit="per_million_tokens", providers={}))
-    )
+    (tmp_path / "empty.yaml").write_text(yaml.safe_dump(dict(unit="per_million_tokens", providers={})))
 
 
 CTX = CallContext("run", "worker_usage", "diagnose")
@@ -179,9 +175,7 @@ def test_agent_core_model_call_scope_and_default_usage_fields():
     facts = []
     meter = UsageMeter("run", facts.append)
     model = Model(
-        ModelClientConfig(
-            client_provider="OpenAI", api_key="test-only", api_base="http://127.0.0.1:1"
-        ),
+        ModelClientConfig(client_provider="OpenAI", api_key="test-only", api_base="http://127.0.0.1:1"),
         ModelRequestConfig(model="test"),
     )
 
@@ -196,9 +190,7 @@ def test_agent_core_model_call_scope_and_default_usage_fields():
     from openjiuwen.core.runner import Runner
     from openjiuwen.core.runner.callback.events import LLMCallEvents
 
-    model._client.invoke = Runner.callback_framework.emit_after(LLMCallEvents.LLM_INVOKE_OUTPUT)(
-        response
-    )
+    model._client.invoke = Runner.callback_framework.emit_after(LLMCallEvents.LLM_INVOKE_OUTPUT)(response)
     wrapped = MeteredModel(model, meter, provider="openai", model_name="configured")
     result = asyncio.run(wrapped.invoke(CTX, messages=[]))
     assert result.content == ""
@@ -224,18 +216,14 @@ def test_stream_cumulative_usage_and_interruption():
                         content="x",
                         usage_metadata=UsageMetadata(input_tokens=100, output_tokens=count),
                     )
-                    await Runner.callback_framework.trigger(
-                        LLMCallEvents.LLM_STREAM_OUTPUT, result=result
-                    )
+                    await Runner.callback_framework.trigger(LLMCallEvents.LLM_STREAM_OUTPUT, result=result)
                     yield result
                 if kwargs.get("interrupt"):
                     raise ConnectionError("stream disconnected")
 
     for interrupt in (False, True):
         facts = []
-        wrapped = MeteredModel(
-            StreamModel(), UsageMeter("run", facts.append), provider="test", model_name="test"
-        )
+        wrapped = MeteredModel(StreamModel(), UsageMeter("run", facts.append), provider="test", model_name="test")
 
         async def consume(wrapped=wrapped, interrupt=interrupt):
             return [chunk async for chunk in wrapped.stream(CTX, interrupt=interrupt)]
@@ -264,18 +252,13 @@ def test_parallel_model_contexts_and_failed_persistence_keep_result():
                 response = AssistantMessage(
                     content="kept", usage_metadata=UsageMetadata(input_tokens=10, output_tokens=20)
                 )
-                await Runner.callback_framework.trigger(
-                    LLMCallEvents.LLM_INVOKE_OUTPUT, result=response
-                )
+                await Runner.callback_framework.trigger(LLMCallEvents.LLM_INVOKE_OUTPUT, result=response)
                 return response
 
     facts = []
     meter = UsageMeter("run", facts.append)
     wrapped = MeteredModel(Model(), meter, provider="test", model_name="model")
-    contexts = [
-        CallContext("run", purpose, "test")
-        for purpose in ("worker_usage", "target_usage", "grading_usage")
-    ]
+    contexts = [CallContext("run", purpose, "test") for purpose in ("worker_usage", "target_usage", "grading_usage")]
 
     async def concurrent():
         await asyncio.gather(*(wrapped.invoke(ctx) for ctx in contexts))
@@ -304,9 +287,7 @@ def test_external_target_budget_stops_before_next_stage():
 
     def execute(*args, **kwargs):
         result = original(*args, **kwargs)
-        result["token_usage"] = dict(
-            provider="test", model="test", usage=dict(input_tokens=100, output_tokens=10)
-        )
+        result["token_usage"] = dict(provider="test", model="test", usage=dict(input_tokens=100, output_tokens=10))
         return result
 
     target.execute = execute
@@ -384,9 +365,7 @@ def test_delta_stream_usage():
 
     class DeltaModel:
         async def stream(self, **kwargs):
-            yield AssistantMessage(
-                content="a", usage_metadata=UsageMetadata(input_tokens=10, output_tokens=2)
-            )
+            yield AssistantMessage(content="a", usage_metadata=UsageMetadata(input_tokens=10, output_tokens=2))
             yield AssistantMessage(content="b", usage_metadata=UsageMetadata(output_tokens=3))
 
     facts = []
@@ -416,9 +395,7 @@ def test_real_model_stream_scope_is_stable():
     from corsi.substrate.metering.agent_core_meter import MeteredModel
 
     model = Model(
-        ModelClientConfig(
-            client_provider="OpenAI", api_key="test-only", api_base="http://127.0.0.1:1"
-        ),
+        ModelClientConfig(client_provider="OpenAI", api_key="test-only", api_base="http://127.0.0.1:1"),
         ModelRequestConfig(model="test"),
     )
     ids = []
@@ -430,13 +407,11 @@ def test_real_model_stream_scope_is_stable():
                 content="x", usage_metadata=UsageMetadata(input_tokens=100, output_tokens=count)
             )
 
-    model._client.stream = Runner.callback_framework.emit_after(
-        LLMCallEvents.LLM_STREAM_OUTPUT, item_key="result"
-    )(chunks)
-    facts = []
-    wrapped = MeteredModel(
-        model, UsageMeter("run", facts.append), provider="test", model_name="test"
+    model._client.stream = Runner.callback_framework.emit_after(LLMCallEvents.LLM_STREAM_OUTPUT, item_key="result")(
+        chunks
     )
+    facts = []
+    wrapped = MeteredModel(model, UsageMeter("run", facts.append), provider="test", model_name="test")
 
     async def consume():
         return [chunk async for chunk in wrapped.stream(CTX, messages=[])]
@@ -463,9 +438,7 @@ def test_bound_context_and_failed_call_usage():
 
     facts = []
     model = Model()
-    wrapped = MeteredModel(
-        model, UsageMeter("run", facts.append), provider="test", model_name="test"
-    )
+    wrapped = MeteredModel(model, UsageMeter("run", facts.append), provider="test", model_name="test")
     with pytest.raises(ValueError):
         asyncio.run(wrapped.invoke(CallContext("other", "worker_usage", "diagnose")))
     assert model.calls == 0
@@ -499,11 +472,7 @@ def test_failed_external_target_usage_is_kept():
         raise AdapterError(
             "temporary",
             retryable=True,
-            facts=dict(
-                token_usage=dict(
-                    provider="test", model="test", usage=dict(input_tokens=10, output_tokens=2)
-                )
-            ),
+            facts=dict(token_usage=dict(provider="test", model="test", usage=dict(input_tokens=10, output_tokens=2))),
         )
 
     target.execute = fail

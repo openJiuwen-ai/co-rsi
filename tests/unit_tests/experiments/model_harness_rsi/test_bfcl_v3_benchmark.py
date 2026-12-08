@@ -34,16 +34,16 @@ def test_bfcl_v3_mock_prepare_and_score_answer(tmp_path: Path) -> None:
 
     # Exact 2D call sequence inside <answer>
     exact_ans = (
-        '<answer>[["mkdir(dir_name=\'notes\')", "cd(folder=\'notes\')", '
-        '"echo(content=\'hello\', file_name=\'a.txt\')"], ["cat(file_name=\'a.txt\')"]]</answer>'
+        "<answer>[[\"mkdir(dir_name='notes')\", \"cd(folder='notes')\", "
+        "\"echo(content='hello', file_name='a.txt')\"], [\"cat(file_name='a.txt')\"]]</answer>"
     )
     scores = BfclV3MultiTurnBenchmark.score_answer(exact_ans, expected, BfclV3MultiTurnBenchmark.scoring)
     assert scores == {"correct": 1, "exact_match": 1.0, "f1": 1.0}
 
     # Flat 1D equivalent sequence also earns full exact state + function credit
     flat_ans = (
-        '<answer>["mkdir(dir_name=\'notes\')", "cd(folder=\'notes\')", '
-        '"echo(content=\'hello\', file_name=\'a.txt\')", "cat(file_name=\'a.txt\')"]</answer>'
+        "<answer>[\"mkdir(dir_name='notes')\", \"cd(folder='notes')\", "
+        "\"echo(content='hello', file_name='a.txt')\", \"cat(file_name='a.txt')\"]</answer>"
     )
     assert BfclV3MultiTurnBenchmark.score_answer(flat_ans, expected, BfclV3MultiTurnBenchmark.scoring) == {
         "correct": 1,
@@ -53,12 +53,10 @@ def test_bfcl_v3_mock_prepare_and_score_answer(tmp_path: Path) -> None:
 
     # Missing read-only verification call (`cat`) gives partial F1 but exact_match=0
     partial_ans = (
-        '<answer>[["mkdir(dir_name=\'notes\')", "cd(folder=\'notes\')", '
-        '"echo(content=\'hello\', file_name=\'a.txt\')"]]</answer>'
+        "<answer>[[\"mkdir(dir_name='notes')\", \"cd(folder='notes')\", "
+        "\"echo(content='hello', file_name='a.txt')\"]]</answer>"
     )
-    partial_scores = BfclV3MultiTurnBenchmark.score_answer(
-        partial_ans, expected, BfclV3MultiTurnBenchmark.scoring
-    )
+    partial_scores = BfclV3MultiTurnBenchmark.score_answer(partial_ans, expected, BfclV3MultiTurnBenchmark.scoring)
     assert partial_scores["correct"] == 0
     assert partial_scores["exact_match"] == 0.0
     assert 0.5 < partial_scores["f1"] < 1.0
@@ -69,7 +67,6 @@ def test_bfcl_v3_mock_prepare_and_score_answer(tmp_path: Path) -> None:
         "exact_match": 0.0,
         "f1": 0.0,
     }
-
 
 
 def test_bfcl_cli_session_isolation_and_error_filtering(tmp_path: Path) -> None:
@@ -131,7 +128,6 @@ def test_bfcl_cli_session_isolation_and_error_filtering(tmp_path: Path) -> None:
     assert run_cli("--history", task=other_task)["calls"] == [other_call]
 
 
-
 def test_bfcl_v3_offline_cached_base_plus_long_context_preserves_prefix(tmp_path: Path) -> None:
     """Verify extending Test from 32 to 100 keeps train/val/test[:32] prefix identical."""
     from experiments.model_harness_rsi.hybrid_coevolution.bfcl_v3_benchmark import prepare_bfcl_v3_multi_turn
@@ -171,7 +167,9 @@ def test_bfcl_v3_offline_cached_base_plus_long_context_preserves_prefix(tmp_path
             f"class {cls}:\n    def _load_scenario(self, cfg, long_context=False): pass\n",
             encoding="utf-8",
         )
-        (doc_dir / doc).write_text('{"name":"noop","description":"noop","parameters":{"type":"dict","properties":{}}}\n', encoding="utf-8")
+        (doc_dir / doc).write_text(
+            '{"name":"noop","description":"noop","parameters":{"type":"dict","properties":{}}}\n', encoding="utf-8"
+        )
 
     def _write_split(filename: str, prefix: str, count: int) -> None:
         q_lines, a_lines = [], []
@@ -210,6 +208,7 @@ def test_bfcl_v3_offline_cached_base_plus_long_context_preserves_prefix(tmp_path
         offline=True,
         cache_root=cache_root,
     )
+
     def read_ids(path: Path) -> list[str]:
         lines = path.read_text(encoding="utf-8").splitlines()
         return [json.loads(line)["task_id"] for line in lines if line.strip()]
@@ -222,4 +221,3 @@ def test_bfcl_v3_offline_cached_base_plus_long_context_preserves_prefix(tmp_path
     assert len(large_test) == 6
     assert large_test[:2] == small_test
     assert all(tid.startswith("lc_") for tid in large_test[len(small_test) :])
-

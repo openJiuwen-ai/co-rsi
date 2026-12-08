@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Read-only historical evidence queries, served by the scheduler on demand."""
 
@@ -28,23 +27,17 @@ class HistoryService:
             for row in kernel.archive.history()
             if row["event"].get("metadata", {}).get("invocation") != "manual"
         ]
-        self.snapshots = {
-            e["snapshot"]["snapshot_id"] for e in self.events if e["kind"] == "snapshot_recorded"
-        }
+        self.snapshots = {e["snapshot"]["snapshot_id"] for e in self.events if e["kind"] == "snapshot_recorded"}
         self.evaluations = {
             e["evaluation_id"]: e
             for e in self.events
             if e["kind"] == "evaluation_recorded" and e["purpose"] in ("train", "val")
         }
-        visible_attempts = {
-            e["attempt_id"] for e in self.events if e["kind"] == "experience_recorded"
-        }
+        visible_attempts = {e["attempt_id"] for e in self.events if e["kind"] == "experience_recorded"}
         inherited = kernel.journal.get("branch:state")
         if inherited:
             visible_attempts.update(row["attempt_id"] for row in inherited["experiences"])
-        self.experiences = {
-            row["attempt_id"]: row for row in experiences if row["attempt_id"] in visible_attempts
-        }
+        self.experiences = {row["attempt_id"]: row for row in experiences if row["attempt_id"] in visible_attempts}
         self.calls = 0
 
     def _candidates(self, request):
@@ -57,17 +50,22 @@ class HistoryService:
         )
         # The model gets public search facts, never raw stage artifacts or Gate reasons.
         fields = (
-            "node_id", "attempt_id", "parent_node_id", "parent_snapshot_id", "snapshot_id",
-            "status", "batch_id", "slot", "source_attempt", "promoted",
+            "node_id",
+            "attempt_id",
+            "parent_node_id",
+            "parent_snapshot_id",
+            "snapshot_id",
+            "status",
+            "batch_id",
+            "slot",
+            "source_attempt",
+            "promoted",
         )
         return [
             dict(
                 {key: n[key] for key in fields if key in n},
                 evaluations=[
-                    {
-                        k: e[k]
-                        for k in ("evaluation_id", "snapshot_id", "purpose", "complete", "metrics")
-                    }
+                    {k: e[k] for k in ("evaluation_id", "snapshot_id", "purpose", "complete", "metrics")}
                     for e in n["evaluations"]
                 ],
             )
@@ -87,9 +85,7 @@ class HistoryService:
         if type(count) is not int or count < 1:
             raise ValueError("Expected positive proposal count")
         for bound in ("min_score", "max_score"):
-            if bound in request and (
-                type(request[bound]) not in (int, float) or not math.isfinite(request[bound])
-            ):
+            if bound in request and (type(request[bound]) not in (int, float) or not math.isfinite(request[bound])):
                 raise ValueError("Expected a finite score threshold")
         order = request.get("display_order", "best_first")
         if order not in ("best_first", "ascending"):
@@ -192,16 +188,12 @@ class HistoryService:
     def _view(self, snapshot_id):
         if snapshot_id not in self.snapshots:
             raise ValueError("Unknown run snapshot")
-        return self.kernel.snapshots.view(
-            self.kernel.snapshots.load(snapshot_id), self.kernel.scope
-        ).files
+        return self.kernel.snapshots.view(self.kernel.snapshots.load(snapshot_id), self.kernel.scope).files
 
     def _report(self, event):
         # Read only committed report artifacts; EvaluationRecorder.load can repair
         # unfinished persistence, which is deliberately not a query capability.
-        token = hashlib.sha256(
-            repr((self.kernel.archive.run_id, event["evaluation_id"])).encode()
-        ).hexdigest()
+        token = hashlib.sha256(repr((self.kernel.archive.run_id, event["evaluation_id"])).encode()).hexdigest()
         prefix = f"evaluations/{token}/"
         refs = [
             r
@@ -245,9 +237,7 @@ class HistoryService:
             detail = dict(entry)
             if event is not None and event["purpose"] == entry["split"]:
                 report = self._report(event)
-                detail.update(
-                    {key: report[key] for key in ("items", "public_feedback") if key in report}
-                )
+                detail.update({key: report[key] for key in ("items", "public_feedback") if key in report})
             evaluations.append(detail)
         value["evaluations"] = evaluations
         return value
@@ -277,9 +267,7 @@ class HistoryService:
                 "candidates": set(),
                 "proposals": {"paths", "compare_to"},
             }
-            options = (
-                {"scope", "anchor", "status"} if kind in ("candidates", "proposals") else set()
-            )
+            options = {"scope", "anchor", "status"} if kind in ("candidates", "proposals") else set()
             if kind == "experience_list":
                 options.add("status")
             if kind == "proposals":
@@ -294,10 +282,7 @@ class HistoryService:
                         "seed",
                     )
                 )
-            if (
-                kind not in keys
-                or set(request) - {"kind", "offset", "limit"} - options != keys[kind]
-            ):
+            if kind not in keys or set(request) - {"kind", "offset", "limit"} - options != keys[kind]:
                 raise ValueError("Invalid history query fields")
             # Public experience pagination has its own budget, independent of
             # the Diagnose operator's initial history summary.
@@ -310,9 +295,7 @@ class HistoryService:
                 raise ValueError(invalid)
             if offset < 0 or not 1 <= limit <= max_chars:
                 raise ValueError(invalid)
-            if any(
-                not isinstance(request[k], str) or not request[k] for k in keys[kind] - {"paths"}
-            ):
+            if any(not isinstance(request[k], str) or not request[k] for k in keys[kind] - {"paths"}):
                 raise ValueError("Expected nonempty query identifiers")
             if kind == "candidates":
                 value = self._candidates(request)
@@ -322,17 +305,14 @@ class HistoryService:
                 value = dict(
                     snapshots=sorted(self.snapshots),
                     evaluations=[
-                        {k: e[k] for k in ("evaluation_id", "snapshot", "purpose")}
-                        for e in self.evaluations.values()
+                        {k: e[k] for k in ("evaluation_id", "snapshot", "purpose")} for e in self.evaluations.values()
                     ],
                     attempts=[
                         {k: e[k] for k in ("attempt_id", "status", "parent", "candidate") if k in e}
                         for e in self.events
                         if e["kind"] == "attempt_finished"
                     ],
-                    experiences=[
-                        e["attempt_id"] for e in self.events if e["kind"] == "experience_recorded"
-                    ],
+                    experiences=[e["attempt_id"] for e in self.events if e["kind"] == "experience_recorded"],
                 )
             elif kind == "files":
                 value = sorted(self._view(request["snapshot_id"]))

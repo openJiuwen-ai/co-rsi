@@ -68,9 +68,7 @@ class JevProbAndLatencyGuard(FilterOperator):
             return Decision(True, f"ModelRef {cand_ref.model_id} validated without active probe")
 
         train_items = list(rollout.get("items") or ())
-        probe_ids = tuple(
-            str(item["task_id"]) for item in train_items[: self.probe_task_count]
-        )
+        probe_ids = tuple(str(item["task_id"]) for item in train_items[: self.probe_task_count])
         if not probe_ids:
             return Decision(True, f"ModelRef {cand_ref.model_id} validated (empty probe set)")
 

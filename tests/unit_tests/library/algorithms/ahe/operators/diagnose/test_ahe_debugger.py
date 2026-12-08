@@ -1,12 +1,11 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 import json
 from types import SimpleNamespace
 
 import pytest
 
-from library.algorithms.ahe.operators.diagnose.ahe_debugger import AHEDebugger
 from library.algorithms.ahe.config import normalize_ahe
+from library.algorithms.ahe.operators.diagnose.ahe_debugger import AHEDebugger
 
 pytestmark = pytest.mark.unit
 
@@ -46,16 +45,21 @@ def test_large_rollouts_keep_failure_details_and_debugger_overview(monkeypatch):
     monkeypatch.setattr("library.algorithms.ahe.operators.diagnose.ahe_debugger.invoke", debug)
     ctx = SimpleNamespace(
         config=dict(ahe=json.dumps(config), primary_metric="score"),
-        inputs=dict(declined_edits=[], train_inputs={
-            "a-success": {"prompt": "success " * 30000},
-            "z-failure": {"prompt": "failure question"},
-        }),
+        inputs=dict(
+            declined_edits=[],
+            train_inputs={
+                "a-success": {"prompt": "success " * 30000},
+                "z-failure": {"prompt": "failure question"},
+            },
+        ),
         record=lambda key, value: records.update({key: value}),
     )
-    rollout = dict(items=[
-        dict(task_id="a-success", scores=dict(score=1), trace="large trace " * 30000),
-        dict(task_id="z-failure", scores=dict(score=0), answer="wrong answer"),
-    ])
+    rollout = dict(
+        items=[
+            dict(task_id="a-success", scores=dict(score=1), trace="large trace " * 30000),
+            dict(task_id="z-failure", scores=dict(score=0), answer="wrong answer"),
+        ]
+    )
     report = AHEDebugger().diagnose(SimpleNamespace(snapshot_id="parent"), rollout, ctx)
     evidence = json.loads(report.summary)
     assert len(report.summary) <= 30000
@@ -101,10 +105,6 @@ def test_debugger_exposes_previous_verdict_rollback_and_declines():
         ctx,
     )
     evidence = json.loads(diagnosis.summary)
-    assert evidence["previous_change_evaluation"] == dict(
-        attribution, manifest=manifest, rollback_sources=rollback
-    )
+    assert evidence["previous_change_evaluation"] == dict(attribution, manifest=manifest, rollback_sources=rollback)
     assert evidence["declined_edits"] == declined
-    assert artifacts["ahe-evidence"]["previous_change_evaluation"] == evidence[
-        "previous_change_evaluation"
-    ]
+    assert artifacts["ahe-evidence"]["previous_change_evaluation"] == evidence["previous_change_evaluation"]

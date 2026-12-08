@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Persistent six-stage execution and recovery after real process crashes."""
 
@@ -19,9 +18,7 @@ def test_complete_run_is_idempotent_and_explicit_audit(tmp_path):
         event = record["event"]
         saved = kernel.archive.get(f"runtime:attempt-0:{event['stage']}")
         assert event["artifacts"] == saved["event"]["artifacts"]
-        assert event["status"] == (
-            "accepted" if event["stage"] in ("filter", "gate") else "completed"
-        )
+        assert event["status"] == ("accepted" if event["stage"] in ("filter", "gate") else "completed")
     history = kernel.archive.history()
     assert kernel.run(root) == result
     assert kernel.archive.history() == history
@@ -64,9 +61,7 @@ def test_local_termination_and_finite_retry(tmp_path, mode, status):
             assert failure["stage"] == ("diagnose" if mode == "retry" else "optimize")
             assert failure["artifacts"] and failure["reason"]
         elif mode == "reject":
-            record = kernel.archive.query(
-                attempt_id=f"attempt-{index}", stage="filter", kind="stage_result"
-            )[0]
+            record = kernel.archive.query(attempt_id=f"attempt-{index}", stage="filter", kind="stage_result")[0]
             assert record["event"]["status"] == "rejected"
 
 

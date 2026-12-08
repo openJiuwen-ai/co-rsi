@@ -2,6 +2,7 @@
 """GEPA requires a valid visible instruction object."""
 
 import pytest
+
 from corsi.contracts.interfaces import DiagnoseContext
 from corsi.contracts.models import ScopeView
 from corsi.contracts.validation import InvalidOperatorOutput
@@ -11,12 +12,11 @@ from library.algorithms.gepa.operators.optimize.gepa_instruction_mutator import 
 from tests.support.rollout_report import report
 from tests.support.structured_operator_inputs import Model, obj
 
-
 pytestmark = pytest.mark.unit
 
 
 def test_invalid_diagnosis_object_fails_before_model():
-    dc, mc, kind, marker = (GEPAReflectionDiagnoser, GEPAInstructionMutator, "instruction", "GEPA")
+    dc, mc, kind = GEPAReflectionDiagnoser, GEPAInstructionMutator, "instruction"
     model = Model()
     with pytest.raises(InvalidOperatorOutput):
         dc({"instructions": ["main.py"]}, obj(kind)).diagnose(

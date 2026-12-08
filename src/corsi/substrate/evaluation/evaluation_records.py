@@ -45,16 +45,10 @@ class EvaluationRecorder:
                 if (plan["run_id"], plan["evaluation_id"]) != identity:
                     raise ValueError("Wrong evaluation artifact association")
                 self.facts.append(fact)
-                self.artifacts.append(
-                    dict(path=relative, sha256=artifact_digest(self.archive.directory, relative))
-                )
+                self.artifacts.append(dict(path=relative, sha256=artifact_digest(self.archive.directory, relative)))
         self.sequence = len(self.facts)
         # A terminal report may exist before its index event was committed.
-        if (
-            self.facts
-            and self.facts[-1]["kind"] == "report"
-            and self.archive.evaluation(evaluation_id) is None
-        ):
+        if self.facts and self.facts[-1]["kind"] == "report" and self.archive.evaluation(evaluation_id) is None:
             from corsi.contracts.evaluation import validate_report
 
             validate_report(self.facts[-1]["report"])

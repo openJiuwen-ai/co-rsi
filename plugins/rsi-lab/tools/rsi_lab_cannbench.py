@@ -15,19 +15,26 @@ PROFILE = "containers/cannbench/.env.rsi-lab"
 SECRET = "CORSI_CANNBENCH_PASSWORD"
 OPERATOR = "level1/exp"
 OPERATORS = {
-    "select": "greedy_best", "rollout": "full_or_random_sampler",
-    "diagnose": "artifact_agent_diagnoser", "optimize": "artifact_agent",
-    "filter": "task_function_filter", "gate": "task_function_gate",
+    "select": "greedy_best",
+    "rollout": "full_or_random_sampler",
+    "diagnose": "artifact_agent_diagnoser",
+    "optimize": "artifact_agent",
+    "filter": "task_function_filter",
+    "gate": "task_function_gate",
 }
-PARALLEL_OPERATORS = {**OPERATORS, "select": "batch_function_selector",
-                      "diagnose": "artifact_joint_agent_diagnoser"}
+PARALLEL_OPERATORS = {**OPERATORS, "select": "batch_function_selector", "diagnose": "artifact_joint_agent_diagnoser"}
 
 
 def parallel_method():
-    return dict(id="tree_exploration", label="多父本并行优化",
-                description="按质量、子代收益、探索与停滞四项加权选择父本，一个Agent联合诊断，再由多个Agent独立实现；公开正确性通过后批量测评并更新演化树。",
-                optimization_objects=["artifact"], operators=PARALLEL_OPERATORS,
-                orchestrator_config={"parents_per_round": 4}, fixed_operator_stages=[])
+    return dict(
+        id="tree_exploration",
+        label="多父本并行优化",
+        description="按质量、子代收益、探索与停滞四项加权选择父本，一个Agent联合诊断，再由多个Agent独立实现；公开正确性通过后批量测评并更新演化树。",
+        optimization_objects=["artifact"],
+        operators=PARALLEL_OPERATORS,
+        orchestrator_config={"parents_per_round": 4},
+        fixed_operator_stages=[],
+    )
 
 
 _MOUNTS = {
@@ -86,9 +93,17 @@ def profile(runtime):
         else:
             missing.append(key)
     example = runtime / "examples/cannbench_operator"
-    task_files = ("cannbench_product.py", "checks.py", "gate.py", "operator_options.json",
-                  "task/operators.yaml", "task/task.json", "task/KNOWLEDGE.md",
-                  "task/DIAGNOSIS.md", "task/IMPLEMENT.md")
+    task_files = (
+        "cannbench_product.py",
+        "checks.py",
+        "gate.py",
+        "operator_options.json",
+        "task/operators.yaml",
+        "task/task.json",
+        "task/KNOWLEDGE.md",
+        "task/DIAGNOSIS.md",
+        "task/IMPLEMENT.md",
+    )
     if any(not (example / name).is_file() for name in task_files) or not (example / "knowledge").is_dir():
         missing.append("cannbench_product")
     if not password:
@@ -110,8 +125,10 @@ def catalog(core, runtime, key, manifest, check_image=True):
         scenario_label=label,
         optimization_objects=["artifact"],
         description=manifest["description"]
-        + (" 可手动选择阶段算子；通用诊断提出方向与验证计划，"
-           "实现提交受管探针，通过编译及公开用例正确性验证后交付，平台独立复核。"),
+        + (
+            " 可手动选择阶段算子；通用诊断提出方向与验证计划，"
+            "实现提交受管探针，通过编译及公开用例正确性验证后交付，平台独立复核。"
+        ),
         runner=RUNNER,
         operator=OPERATOR,
         runtime_image=IMAGE,
@@ -146,9 +163,7 @@ def configuration(core, runtime, payload):
     defaults = dict(base_operators) if parallel else {}
     if method and not parallel:
         bindings = core.artifact_method(runtime, method)["orchestrator"]["operators"]
-        defaults = {
-            stage: binding["use"] for stage, binding in bindings.items() if stage not in ("filter", "gate")
-        }
+        defaults = {stage: binding["use"] for stage, binding in bindings.items() if stage not in ("filter", "gate")}
     choices = payload.get("operators") or {}
     if not isinstance(choices, dict):
         raise core.LabError("CANNBENCH_CONFIG", "阶段算子须为映射")
@@ -164,7 +179,7 @@ def configuration(core, runtime, payload):
             raise core.LabError("CANNBENCH_CONFIG", f"不支持的阶段算子：{stage}/{name}")
         selected[stage] = name
     workers = {}
-    for key in ('exploration_workers', 'evaluation_workers'):
+    for key in ("exploration_workers", "evaluation_workers"):
         count = payload.get(key, 4)
         if type(count) is not int or count < 1:
             raise core.LabError("CANNBENCH_CONFIG", "探索与测评并行数必须为正整数")
@@ -176,11 +191,16 @@ def configuration(core, runtime, payload):
         raise core.LabError("CANNBENCH_CONFIG", "多父本选择与联合诊断须选择多父本并行优化方法")
     if parallel and not (multi_parent and joint):
         raise core.LabError("CANNBENCH_CONFIG", "并行流程须使用多父本选择和联合诊断")
-    value = {"operator": OPERATOR, "method": method or "artifact_single", "max_attempts": rounds,
-             "optimization_flow": "tree_exploration" if parallel else "default",
-             **workers, "memory_mb": 8192,
-             "scope": {"editable": ["project/**"], "readonly": ["context/**"]},
-             "operators": effective}
+    value = {
+        "operator": OPERATOR,
+        "method": method or "artifact_single",
+        "max_attempts": rounds,
+        "optimization_flow": "tree_exploration" if parallel else "default",
+        **workers,
+        "memory_mb": 8192,
+        "scope": {"editable": ["project/**"], "readonly": ["context/**"]},
+        "operators": effective,
+    }
     if selected:
         value["operators"] = effective
         value["method"] = method or "custom"
@@ -210,32 +230,72 @@ def _base(core, runtime, run_root, *, readonly=False):
     volume = _identity(run_root) + "-runs"
     mode = ",readonly" if readonly else ""
     helper = Path(__file__).with_name("rsi_lab_cannbench_runtime.py")
-    argv = ["docker", "run", "--rm", "--init", "--cap-drop", "ALL",
-            "--security-opt", "no-new-privileges", "--entrypoint", "/opt/rsi-agents/bin/python",
-            "--mount", core.docker_mount(runtime / "src", "/opt/corsi/src", readonly=True),
-            "--mount", core.docker_mount(runtime / "library", "/opt/corsi/library", readonly=True),
-            "--mount", core.docker_mount(runtime / "adapters", "/opt/corsi/adapters", readonly=True),
-            "--mount", core.docker_mount(runtime / "config", "/opt/corsi/config", readonly=True),
-            "--mount", core.docker_mount(runtime / "containers/cannbench/launch.py",
-                                  "/usr/local/libexec/corsi-launch.py", readonly=True),
-            "--mount", core.docker_mount(
-                runtime / "examples/__init__.py", "/opt/corsi/examples/__init__.py", readonly=True
-            ),
-            "--mount", core.docker_mount(runtime / "examples/cannbench_operator/cannbench_product.py",
-                                  "/opt/corsi/examples/cannbench_operator/cannbench_product.py", readonly=True),
-            "--mount", core.docker_mount(runtime / "examples/cannbench_operator/checks.py",
-                                  "/opt/corsi/examples/cannbench_operator/checks.py", readonly=True),
-            "--mount", core.docker_mount(runtime / "examples/cannbench_operator/gate.py",
-                                  "/opt/corsi/examples/cannbench_operator/gate.py", readonly=True),
-            "--mount", core.docker_mount(runtime / "examples/cannbench_operator/operator_options.json",
-                                  "/opt/corsi/examples/cannbench_operator/operator_options.json", readonly=True),
-            "--mount", core.docker_mount(runtime / "examples/cannbench_operator/task",
-                                  "/opt/corsi/examples/cannbench_operator/task", readonly=True),
-            "--mount", core.docker_mount(runtime / "examples/cannbench_operator/knowledge",
-                                  "/opt/corsi/examples/cannbench_operator/knowledge", readonly=True),
-            "--mount", core.docker_mount(helper.parent, "/rsi-lab", readonly=True),
-            "--mount", core.docker_mount(run_root / "cannbench-public", "/rsi-public"),
-            "--mount", f"type=volume,source={volume},target=/work{mode}"]
+    argv = [
+        "docker",
+        "run",
+        "--rm",
+        "--init",
+        "--cap-drop",
+        "ALL",
+        "--security-opt",
+        "no-new-privileges",
+        "--entrypoint",
+        "/opt/rsi-agents/bin/python",
+        "--mount",
+        core.docker_mount(runtime / "src", "/opt/corsi/src", readonly=True),
+        "--mount",
+        core.docker_mount(runtime / "library", "/opt/corsi/library", readonly=True),
+        "--mount",
+        core.docker_mount(runtime / "adapters", "/opt/corsi/adapters", readonly=True),
+        "--mount",
+        core.docker_mount(runtime / "config", "/opt/corsi/config", readonly=True),
+        "--mount",
+        core.docker_mount(
+            runtime / "containers/cannbench/launch.py", "/usr/local/libexec/corsi-launch.py", readonly=True
+        ),
+        "--mount",
+        core.docker_mount(runtime / "examples/__init__.py", "/opt/corsi/examples/__init__.py", readonly=True),
+        "--mount",
+        core.docker_mount(
+            runtime / "examples/cannbench_operator/cannbench_product.py",
+            "/opt/corsi/examples/cannbench_operator/cannbench_product.py",
+            readonly=True,
+        ),
+        "--mount",
+        core.docker_mount(
+            runtime / "examples/cannbench_operator/checks.py",
+            "/opt/corsi/examples/cannbench_operator/checks.py",
+            readonly=True,
+        ),
+        "--mount",
+        core.docker_mount(
+            runtime / "examples/cannbench_operator/gate.py",
+            "/opt/corsi/examples/cannbench_operator/gate.py",
+            readonly=True,
+        ),
+        "--mount",
+        core.docker_mount(
+            runtime / "examples/cannbench_operator/operator_options.json",
+            "/opt/corsi/examples/cannbench_operator/operator_options.json",
+            readonly=True,
+        ),
+        "--mount",
+        core.docker_mount(
+            runtime / "examples/cannbench_operator/task", "/opt/corsi/examples/cannbench_operator/task", readonly=True
+        ),
+        "--mount",
+        core.docker_mount(
+            runtime / "examples/cannbench_operator/knowledge",
+            "/opt/corsi/examples/cannbench_operator/knowledge",
+            readonly=True,
+        ),
+        "--mount",
+        core.docker_mount(helper.parent, "/rsi-lab", readonly=True),
+        "--mount",
+        core.docker_mount(run_root / "cannbench-public", "/rsi-public"),
+        "--mount",
+        f"type=volume,source={volume},target=/work{mode}",
+    ]
     if not helper.with_name("_corsi_view_records.py").is_file():
         argv += [
             "--mount",
@@ -266,8 +326,10 @@ def start(core, root, runtime, run_root, name, experiment, descriptor, manifest,
         explore = settings.get("exploration_workers", 4)
         evaluate = settings.get("evaluation_workers", 4)
         flow_label = f"{explore}路探索 / {evaluate}路测评 · 联合诊断"
-    description = (f"CANNBench {settings.get('operator', OPERATOR)} · {flow_label} · {settings['max_attempts']} 轮\n"
-                   "评分：官方精度与性能，使用同一公开算子套件。")
+    description = (
+        f"CANNBench {settings.get('operator', OPERATOR)} · {flow_label} · {settings['max_attempts']} 轮\n"
+        "评分：官方精度与性能，使用同一公开算子套件。"
+    )
     if settings.get("operators"):
         description += "\n阶段算子：" + "、".join(
             f"{stage}={choice}" for stage, choice in settings["operators"].items()
@@ -277,8 +339,15 @@ def start(core, root, runtime, run_root, name, experiment, descriptor, manifest,
     if missing:
         description += "\n缺少运行依赖：" + "、".join(missing)
     if dry_run:
-        return dict(success=True, dry_run=True, run_name=name, experiment=experiment, ready=not missing,
-                    commands=[dict(step="run", display=description)], missing=missing)
+        return dict(
+            success=True,
+            dry_run=True,
+            run_name=name,
+            experiment=experiment,
+            ready=not missing,
+            commands=[dict(step="run", display=description)],
+            missing=missing,
+        )
     if missing:
         raise core.LabError("CANNBENCH_ENV", "缺少运行依赖：" + "、".join(missing))
     if core.docker_text(["info", "--format", "{{.ServerVersion}}"], timeout=8) is None:
@@ -315,15 +384,34 @@ def start(core, root, runtime, run_root, name, experiment, descriptor, manifest,
             core.write_managed_json(run_root / "input" / "runtime-settings.json", runtime_settings)
         argv, volume = _base(core, runtime, run_root)
         argv += [
-            "--memory", "8g", "--memory-swap", "8g", "--cpus", "2", "--pids-limit", "512",
-            "--name", container, "--hostname", container, "--env", SECRET, "--env", "CORSI_EXPERIENCE_ENABLED=1",
+            "--memory",
+            "8g",
+            "--memory-swap",
+            "8g",
+            "--cpus",
+            "2",
+            "--pids-limit",
+            "512",
+            "--name",
+            container,
+            "--hostname",
+            container,
+            "--env",
+            SECRET,
+            "--env",
+            "CORSI_EXPERIENCE_ENABLED=1",
         ]
         for cap in ("CHOWN", "DAC_OVERRIDE", "SETUID", "SETGID", "KILL"):
             argv += ["--cap-add", cap]
         for key, path in paths.items():
             argv += ["--mount", core.docker_mount(path, _MOUNTS[key][0], readonly=True)]
-        argv += [image, "/rsi-lab/rsi_lab_cannbench_runtime.py", "run",
-                 "resume" if resume else "run", str(settings["max_attempts"])]
+        argv += [
+            image,
+            "/rsi-lab/rsi_lab_cannbench_runtime.py",
+            "run",
+            "resume" if resume else "run",
+            str(settings["max_attempts"]),
+        ]
         grading = core.load_mapping(paths["GRADING_CONFIG"])[0]
         try:
             grace = int(grading["eval"]["timeout"]) + 45
@@ -335,17 +423,37 @@ def start(core, root, runtime, run_root, name, experiment, descriptor, manifest,
         if not resume:
             core.write_managed_json(
                 request,
-                dict(descriptor, runner=RUNNER, experiment=experiment, fingerprint=fingerprint,
-                     scenario_label=manifest["title"], image=image, recovery_grace=grace),
+                dict(
+                    descriptor,
+                    runner=RUNNER,
+                    experiment=experiment,
+                    fingerprint=fingerprint,
+                    scenario_label=manifest["title"],
+                    image=image,
+                    recovery_grace=grace,
+                ),
             )
-        job = dict(run_name=name, run_root=str(run_root), experiment=experiment, kind="artifact", runner=RUNNER,
-                   status="running", current_step="run", started_at=core.now_iso(), steps=["run"], image=IMAGE,
-                   containers={"run": container}, volume=volume, recovery_grace=grace,
-                   logs={"run": str(run_root / "logs" / "lab-run.log")})
+        job = dict(
+            run_name=name,
+            run_root=str(run_root),
+            experiment=experiment,
+            kind="artifact",
+            runner=RUNNER,
+            status="running",
+            current_step="run",
+            started_at=core.now_iso(),
+            steps=["run"],
+            image=IMAGE,
+            containers={"run": container},
+            volume=volume,
+            recovery_grace=grace,
+            logs={"run": str(run_root / "logs" / "lab-run.log")},
+        )
         jobs["jobs"][name] = job
         core.save_jobs(root, jobs)
-        command = dict(step="run", argv=argv, display=description, container=container,
-                       log=job["logs"]["run"], managed=True)
+        command = dict(
+            step="run", argv=argv, display=description, container=container, log=job["logs"]["run"], managed=True
+        )
         core.launch_pipeline(root, name, [command], {**os.environ, SECRET: password})
     return dict(success=True, dry_run=False, job=job, commands=[dict(step="run", display=description)])
 

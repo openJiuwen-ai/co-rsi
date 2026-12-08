@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Read observed WorkSwarm session usage without estimating tokens from prompts."""
 
@@ -13,12 +12,22 @@ def session_usage(session_id, home, call_id):
     import sqlite3
     from contextlib import closing
     from pathlib import Path
+
     if not re.fullmatch(r"[0-9a-fA-F-]{36}", session_id):
         raise ValueError("Invalid native session ID")
     path = Path(home) / ".jiuwenswarm/agent/sessions" / session_id / "session_token_usage.sqlite3"
-    result = dict(native_session_id=session_id, sequence=0, call_id=call_id,
-        input_tokens=0, output_tokens=0, total_tokens=0, calls=0, complete=False,
-        source="agentic_session_sqlite", missing_usage_calls=0)
+    result = dict(
+        native_session_id=session_id,
+        sequence=0,
+        call_id=call_id,
+        input_tokens=0,
+        output_tokens=0,
+        total_tokens=0,
+        calls=0,
+        complete=False,
+        source="agentic_session_sqlite",
+        missing_usage_calls=0,
+    )
     if not path.is_file() or path.is_symlink():
         return result
     try:
@@ -29,7 +38,7 @@ def session_usage(session_id, home, call_id):
     except sqlite3.Error:
         return result
     seen = set()
-    for request, category, incoming, outgoing in rows:
+    for request, _category, incoming, outgoing in rows:
         if request in seen:
             continue
         seen.add(request)
