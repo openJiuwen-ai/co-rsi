@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Recipe configuration, assembly and persistent execution contracts."""
 
@@ -115,8 +114,7 @@ def test_complete_results_survive_commit_interruptions(recipe_config, tmp_path, 
         (f"{run_id}:recipe:benchmark:0", "prepare"),
     ]
     requests = [
-        json.loads(path.read_bytes())["execution_id"]
-        for path in (directory / "executions").glob("*/request.json")
+        json.loads(path.read_bytes())["execution_id"] for path in (directory / "executions").glob("*/request.json")
     ]
     assert sorted(requests) == [f"{run_id}:recipe:benchmark:0", f"{run_id}:recipe:root:0"]
 
@@ -126,12 +124,12 @@ def test_real_interruption_during_preparation(recipe_config, tmp_path):
     recipe_path = tmp_path / "recipe.yaml"
     recipe_path.write_text(yaml.safe_dump(recipe_config))
     directory = tmp_path / "run"
-    code = ("from corsi.kernel.recipe import load_recipe\nfrom corsi.kernel.assembly import "
-        "create_run\nimport sys\nwith create_run(load_recipe(sys.argv[1]),run_dir=sys.argv[2]): pass")
-    env = dict(os.environ, PYTHONPATH=os.pathsep.join(sys.path))
-    process = subprocess.Popen(
-        [sys.executable, "-c", code, str(recipe_path), str(directory)], env=env
+    code = (
+        "from corsi.kernel.recipe import load_recipe\nfrom corsi.kernel.assembly import "
+        "create_run\nimport sys\nwith create_run(load_recipe(sys.argv[1]),run_dir=sys.argv[2]): pass"
     )
+    env = dict(os.environ, PYTHONPATH=os.pathsep.join(sys.path))
+    process = subprocess.Popen([sys.executable, "-c", code, str(recipe_path), str(directory)], env=env)
     try:
         until = time.monotonic() + 20
         while not (tmp_path / "prepare.log").exists() and time.monotonic() < until:
@@ -182,9 +180,7 @@ def test_resume_rejects_invalid_format_without_editing_identity(recipe_config, t
         data = json.loads(format_bytes)
         data[field] = actual
         marker.write_text(json.dumps(data))
-        with pytest.raises(
-            assembly.RunConflict, match=rf"run-format.json.{field}: expected .* got {actual!r}"
-        ):
+        with pytest.raises(assembly.RunConflict, match=rf"run-format.json.{field}: expected .* got {actual!r}"):
             with resume_run(directory):
                 pytest.fail(f"Invalid {field} reached the scheduler")
         assert identity.read_bytes() == before

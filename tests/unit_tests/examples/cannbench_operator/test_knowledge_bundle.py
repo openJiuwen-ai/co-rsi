@@ -8,9 +8,7 @@ from examples.cannbench_operator.knowledge.knowledge_query import read, search
 
 
 def test_bundle_filters_platform_status_backend_and_adapts_skills(tmp_path):
-    local, upstream, knowledge, legacy = [
-        tmp_path / p for p in ("local", "upstream", "knowledge", "legacy")
-    ]
+    local, upstream, knowledge, legacy = [tmp_path / p for p in ("local", "upstream", "knowledge", "legacy")]
     for name in SKILLS:
         path = local / name
         path.mkdir(parents=True)
@@ -34,21 +32,16 @@ def test_bundle_filters_platform_status_backend_and_adapts_skills(tmp_path):
         path = knowledge / "knowledge" / branch / f"{name}.md"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(
-            f"---\ntitle: {name}\nstatus: {status}\nplatforms"
-            f": [{platform}]\n---\nDataCopyPad signature",
+            f"---\ntitle: {name}\nstatus: {status}\nplatforms: [{platform}]\n---\nDataCopyPad signature",
             encoding="utf-8",
         )
     output = tmp_path / "bundle"
-    manifest = build_bundle(
-        output, local_skills=local, upstream_skills=upstream, knowledge=knowledge, legacy_kb=legacy
-    )
+    manifest = build_bundle(output, local_skills=local, upstream_skills=upstream, knowledge=knowledge, legacy_kb=legacy)
     assert manifest["cards"] == 2
     assert not (output / "knowledge/ops/triton").exists()
     assert not list(output.rglob("legacy.md")) and not list(output.rglob("benchmark.py"))
     assert not (output / "kb/frameworks.md").exists()
-    assert "用满 UB 为目标" in (output / "skills/ascendc-tiling-design/SKILL.md").read_text(
-        encoding="utf-8"
-    )
+    assert "用满 UB 为目标" in (output / "skills/ascendc-tiling-design/SKILL.md").read_text(encoding="utf-8")
     results = search(output, "DataCopyPad")
     assert results["matches"] == 2
     assert all(r["status"] == "stable" for r in results["results"])
@@ -56,9 +49,7 @@ def test_bundle_filters_platform_status_backend_and_adapts_skills(tmp_path):
     assert read(output, card).encode("utf-8") == (knowledge / card).read_bytes()
     with pytest.raises(ValueError, match="bundle-relative"):
         read(output, "../private.md")
-    assert "完整工程重构" in (output / "skills/ascendc-perf-optimize/SKILL.md").read_text(
-        encoding="utf-8"
-    )
+    assert "完整工程重构" in (output / "skills/ascendc-perf-optimize/SKILL.md").read_text(encoding="utf-8")
     with pytest.raises(FileExistsError):
         build_bundle(
             output,

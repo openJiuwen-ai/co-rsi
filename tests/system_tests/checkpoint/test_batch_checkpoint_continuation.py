@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Compare the actual first calls after importing a completed round."""
 
@@ -18,8 +17,11 @@ def first_inputs(run):
     select = decode(journal.get(f"call:{attempt}:select:identity")["input"])
     rollout = decode(journal.get(f"call:{attempt}:rollout:identity")["input"])
     return (
-        select["versions"], select["history"], select["ctx"].config["seed"],
-        rollout["parent"], rollout["tasks"],
+        select["versions"],
+        select["history"],
+        select["ctx"].config["seed"],
+        rollout["parent"],
+        rollout["tasks"],
     )
 
 
@@ -57,7 +59,8 @@ def test_batch_round_import_preserves_next_select_and_rollout(tmp_path, recipe_c
     assert [row["completed_round"] for row in listed["checkpoints"]] == [1]
     before = contents(source)
     created = branch.create(
-        source, output,
+        source,
+        output,
         selection=dict(source_run_id=listed["source_run_id"], checkpoint_id="round:1"),
     )
     assert created["start_round"] == 2

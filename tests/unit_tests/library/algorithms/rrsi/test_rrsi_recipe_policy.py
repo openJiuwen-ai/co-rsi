@@ -8,9 +8,7 @@ ROOT = PROJECT / "experiments"
 
 
 def test_rrsi_entry_loads_canonical_counts_and_stages_without_a_run():
-    config = load_experiment(
-        ROOT.parent / "examples/searchqa_harness/variants/liteagent-rrsi.yaml"
-    )["config"]
+    config = load_experiment(ROOT.parent / "examples/searchqa_harness/variants/liteagent-rrsi.yaml")["config"]
     assert config["benchmark"]["config"]["counts"] == dict(train=40, val=40, test=100)
     assert config["orchestrator"]["use"] == "rrsi"
     assert set(config["orchestrator"]["operators"]) == {

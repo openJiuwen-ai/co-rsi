@@ -2,9 +2,9 @@
 """All published research definitions round trip without external fragments."""
 
 import yaml
+
 from corsi.run.experiment import load_experiment
 from tests.support.paths import PROJECT
-
 
 ROOT = PROJECT / "experiments"
 

@@ -18,22 +18,25 @@ def session(tmp_path):
     records = []
     tool = SimpleNamespace(
         spec=ToolSpec("sample", "Return a public marker", {"type": "object"}, {"type": "object"}),
-        invoke=lambda arguments, *, context: ToolResult(
-            "validation_failed", {"marker": context.call_id}
-        ),
+        invoke=lambda arguments, *, context: ToolResult("validation_failed", {"marker": context.call_id}),
     )
     available = {"sample": tool, "other": tool}
-    context = ToolContext("owning-call", tmp_path, time.monotonic() + 20,
-                          lambda name, value: records.append((name, value)),
-                          None, {}, tmp_path, 4096)
+    context = ToolContext(
+        "owning-call",
+        tmp_path,
+        time.monotonic() + 20,
+        lambda name, value: records.append((name, value)),
+        None,
+        {},
+        tmp_path,
+        4096,
+    )
     return ToolSession(available, ["sample"], context), records
 
 
 def test_authorized_tool_and_validation_failure_are_distinct(tmp_path):
     bound, records = session(tmp_path)
-    assert [t["name"] for t in bound.dispatch({"method": "tools/list"})["tools"]] == [
-        "benchmark_sample"
-    ]
+    assert [t["name"] for t in bound.dispatch({"method": "tools/list"})["tools"]] == ["benchmark_sample"]
     with pytest.raises(ValueError, match="not authorized"):
         bound.dispatch({"method": "tools/call", "params": {"name": "benchmark_other"}})
     assert not records
@@ -51,13 +54,21 @@ def test_peer_in_another_launch_cannot_use_tool_socket(tmp_path):
         assert exchange(str(endpoint), {"method": "tools/list"})["tools"]
         owning_group = -1
         peer = subprocess.check_output(
-            [sys.executable, "-c", """
+            [
+                sys.executable,
+                "-c",
+                """
 import json, socket, sys
 with socket.socket(socket.AF_UNIX) as conn:
     conn.connect(sys.argv[1])
     conn.sendall(b'{"method":"tools/call","params":{"name":"benchmark_sample"}}\\n')
     print(conn.makefile("r").readline())
-""", str(endpoint)], text=True, start_new_session=True, timeout=5,
+""",
+                str(endpoint),
+            ],
+            text=True,
+            start_new_session=True,
+            timeout=5,
         )
     assert json.loads(peer)["isError"] and not records
 
@@ -72,11 +83,20 @@ def test_unsupported_profile_and_duplicate_registration_fail_before_launch(tmp_p
     with pytest.raises(ValueError, match="Duplicate benchmark_tools"):
         normalize(dict(benchmark_tools=["sample", "sample"], agent=dict(backend="codex")))
     with pytest.raises(ValueError, match="do not support"):
-        normalize(dict(benchmark_tools=["sample"], agent=dict(backend="codex"),
-                       sandbox=dict(profile="container", image="test", gateway_ref="test")))
+        normalize(
+            dict(
+                benchmark_tools=["sample"],
+                agent=dict(backend="codex"),
+                sandbox=dict(profile="container", image="test", gateway_ref="test"),
+            )
+        )
     with pytest.raises(ValueError, match="do not support"):
-        normalize(dict(benchmark_tools=["practice"], agent=dict(
-            backend="command", command="python", args=["--prompt", "{prompt_file}"])))
+        normalize(
+            dict(
+                benchmark_tools=["practice"],
+                agent=dict(backend="command", command="python", args=["--prompt", "{prompt_file}"]),
+            )
+        )
 
 
 def test_filter_requires_final_source_and_ordered_ablation():
@@ -84,22 +104,32 @@ def test_filter_requires_final_source_and_ordered_ablation():
     from examples.cannbench_operator.checks import check_artifact
 
     files = {
-        "project/build.sh": b"build", "project/setup.py": b"setup",
+        "project/build.sh": b"build",
+        "project/setup.py": b"setup",
         "project/cann_bench/__init__.py": b"parent",
     }
     parent = SimpleNamespace(snapshot_id="parent", files=files)
-    candidate = SimpleNamespace(snapshot_id="candidate", files=dict(files, **{
-        "project/cann_bench/__init__.py": b"candidate",
-    }))
-    source = delivery_source_digest(candidate.files)
-    correct = dict(
-        build_status="passed", correctness_status="passed", delivery_source_sha256=source
+    candidate = SimpleNamespace(
+        snapshot_id="candidate",
+        files=dict(
+            files,
+            **{
+                "project/cann_bench/__init__.py": b"candidate",
+            },
+        ),
     )
-    pair = dict(name="benchmark_compare_sources", status="ok", sequence=2,
-                public=dict(build_status="passed", verdict="PASS"))
+    source = delivery_source_digest(candidate.files)
+    correct = dict(build_status="passed", correctness_status="passed", delivery_source_sha256=source)
+    pair = dict(
+        name="benchmark_compare_sources", status="ok", sequence=2, public=dict(build_status="passed", verdict="PASS")
+    )
     probe = dict(name="benchmark_profile", status="ok", sequence=1, public=correct)
-    complete = dict(name="benchmark_validate_public", status="ok", sequence=3,
-                    public=dict(correct, complete=True, operator_matches=True))
+    complete = dict(
+        name="benchmark_validate_public",
+        status="ok",
+        sequence=3,
+        public=dict(correct, complete=True, operator_matches=True),
+    )
 
     def check(policy, receipts, delivered=candidate):
         ctx = SimpleNamespace(inputs={"benchmark_tool_receipts": receipts})
@@ -111,8 +141,9 @@ def test_filter_requires_final_source_and_ordered_ablation():
     assert check("public", [complete]).accepted
     assert not check("public", [complete], delivered=parent).accepted
     assert not check("public", [dict(complete, status="validation_failed")]).accepted
-    complete_parent = dict(complete, public=dict(complete["public"],
-                           delivery_source_sha256=delivery_source_digest(parent.files)))
+    complete_parent = dict(
+        complete, public=dict(complete["public"], delivery_source_sha256=delivery_source_digest(parent.files))
+    )
     assert check("public", [complete_parent], delivered=parent).accepted
 
 
@@ -135,9 +166,7 @@ def test_workswarm_resolves_native_cli_from_its_installed_environment(tmp_path, 
     prompt = state / "TASK.md"
     prompt.write_text("Measure the authorized case")
     arguments = native_arguments({"backend": "workswarm"}, state, tmp_path / "socket")
-    request = launch(
-        normalize_agent({}), tmp_path, state, prompt, "session", tool_arguments=arguments
-    )
+    request = launch(normalize_agent({}), tmp_path, state, prompt, "session", tool_arguments=arguments)
     assert request["argv"][0] == str(interpreter)
     assert request["argv"][1].endswith("/workswarm_tools.py")
     assert request["argv"][2:4] == [str(tmp_path / "socket"), "1200"]

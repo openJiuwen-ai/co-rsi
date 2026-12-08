@@ -131,36 +131,42 @@ class MessagesGateway(Gateway):
             endpoint = parsed.path.rstrip("/")
             if not endpoint.endswith("/v1"):
                 endpoint = f"{endpoint}/v1"
-            cls = (
-                http.client.HTTPSConnection
-                if parsed.scheme == "https" else http.client.HTTPConnection
-            )
+            cls = http.client.HTTPSConnection if parsed.scheme == "https" else http.client.HTTPConnection
             connection = cls(parsed.hostname, parsed.port, timeout=timeout)
             try:
-                connection.request("POST", f"{endpoint}/messages", json.dumps(body).encode(), {
-                    "Content-Type": "application/json", "Accept": "text/event-stream",
-                    "x-api-key": llm["api_key"], "anthropic-version": "2023-06-01",
-                })
+                connection.request(
+                    "POST",
+                    f"{endpoint}/messages",
+                    json.dumps(body).encode(),
+                    {
+                        "Content-Type": "application/json",
+                        "Accept": "text/event-stream",
+                        "x-api-key": llm["api_key"],
+                        "anthropic-version": "2023-06-01",
+                    },
+                )
                 response = connection.getresponse()
                 status = response.status
-                if status != 200 or not response.getheader("Content-Type", "").startswith(
-                    "text/event-stream"
-                ):
+                if status != 200 or not response.getheader("Content-Type", "").startswith("text/event-stream"):
                     raise ValueError("Messages upstream rejected request")
                 raw, usage, finish = _read_stream(response, connection, timeout)
             finally:
                 connection.close()
         except (OSError, ValueError, KeyError, TypeError, http.client.HTTPException):
             with self.lock:
-                record.update(status_code=status, error="Messages upstream transport"
-                " or protocol failure")
+                record.update(status_code=status, error="Messages upstream transport or protocol failure")
                 self.audit["stopped"] = True
                 self.save()
             return 502, b'{"error":{"message":"Trusted Messages gateway failed"}}'
         with self.lock:
-            record.update(status_code=status, usage=_normalized_usage(usage), finish_reason=finish,
-                          error=None if finish in ("end_turn", "stop_sequence", "tool_use")
-                          else f"Messages generation stopped: {finish}")
+            record.update(
+                status_code=status,
+                usage=_normalized_usage(usage),
+                finish_reason=finish,
+                error=None
+                if finish in ("end_turn", "stop_sequence", "tool_use")
+                else f"Messages generation stopped: {finish}",
+            )
             if record["error"]:
                 self.audit["stopped"] = True
             self.save()
@@ -174,9 +180,11 @@ def handler(gateway):
 
         def do_POST(self):  # noqa: N802
             try:
-                paths = ("/v1/messages", "/v1/messages?beta=true") if gateway.config.get(
-                    "claude_messages", False
-                ) else ("/v1/messages",)
+                paths = (
+                    ("/v1/messages", "/v1/messages?beta=true")
+                    if gateway.config.get("claude_messages", False)
+                    else ("/v1/messages",)
+                )
                 if self.path not in paths or self.headers.get("Transfer-Encoding"):
                     raise ValueError("Only /v1/messages is permitted")
                 size = int(self.headers.get("Content-Length", "0"))
@@ -185,12 +193,9 @@ def handler(gateway):
                 status, raw = gateway.invoke(json.loads(self.rfile.read(size)))
             except (ValueError, TypeError):
                 gateway.reject("Messages request violated gateway policy")
-                status, raw = (
-                    403, b'{"error":{"message":"Trusted Messages policy rejected request"}}'
-                )
+                status, raw = (403, b'{"error":{"message":"Trusted Messages policy rejected request"}}')
             self.send_response(status)
-            self.send_header("Content-Type", "text/event-stream" if status == 200
-                else "application/json")
+            self.send_header("Content-Type", "text/event-stream" if status == 200 else "application/json")
             self.send_header("Content-Length", str(len(raw)))
             self.end_headers()
             try:

@@ -25,9 +25,7 @@ def test_explicit_ahe_recipe_preserves_workswarm_and_configured_command(tmp_path
     implicit = load_experiment(write_config(config, method="ahe"))["config"]
     assert implicit["orchestrator"]["operators"]["optimize"]["name"] == "AHELiteAgentMutator"
 
-    explicit = load_experiment(
-        write_config(config, method="ahe", overrides=dict(recipe=str(recipe)))
-    )["config"]
+    explicit = load_experiment(write_config(config, method="ahe", overrides=dict(recipe=str(recipe))))["config"]
     optimize = explicit["orchestrator"]["operators"]["optimize"]
     assert optimize["name"] == "AHEAgenticMutator"
     assert optimize["config"]["agent"] == {"backend": "workswarm"}
@@ -35,9 +33,9 @@ def test_explicit_ahe_recipe_preserves_workswarm_and_configured_command(tmp_path
 
     agent = dict(backend="workswarm", args=["--custom"], model="editor-model")
     override = dict(operators=dict(optimize=dict(config=dict(agent=agent, timeout=45))))
-    configured = load_experiment(write_config(
-        config, method="ahe", overrides=dict(recipe=str(recipe), orchestrator=override)
-    ))["config"]["orchestrator"]["operators"]["optimize"]
+    configured = load_experiment(
+        write_config(config, method="ahe", overrides=dict(recipe=str(recipe), orchestrator=override))
+    )["config"]["orchestrator"]["operators"]["optimize"]
     assert configured["config"]["agent"] == agent
     assert configured["config"]["timeout"] == 45
 
@@ -51,11 +49,14 @@ def test_ahe_dependency_missing_and_baseline_needs_no_agent(monkeypatch, tmp_pat
             tmp_path / "external.yaml",
             method="ahe",
             overrides=dict(
-                orchestrator=dict(operators=dict(optimize=dict(
-                    use="ahe_agentic_mutator",
-                    config=dict(agent=dict(backend="workswarm", command="missing-editor"),
-                        timeout=40),
-                ))),
+                orchestrator=dict(
+                    operators=dict(
+                        optimize=dict(
+                            use="ahe_agentic_mutator",
+                            config=dict(agent=dict(backend="workswarm", command="missing-editor"), timeout=40),
+                        )
+                    )
+                ),
             ),
         )
     )["config"]
@@ -93,9 +94,7 @@ def test_experiment_keeps_explicit_filter_in_resolved_flow(tmp_path, backend):
         components=config["agent"]["components"],
         resources=config["agent"].get("resources", "text"),
     )
-    expected = dict(flow, operators=dict(
-        flow["operators"], filter=dict(binding, config=dict(backend=backend))
-    ))
+    expected = dict(flow, operators=dict(flow["operators"], filter=dict(binding, config=dict(backend=backend))))
     assert _recipe(backend, harness(backend), {}, profile, {})["orchestrator"] == expected
     worker = worker_selection(config["agent"], flow["operators"])
     assert worker["backend"] == "liteagent" and worker["max_turns"] == 1
@@ -112,9 +111,7 @@ def test_experiment_keeps_explicit_filter_in_resolved_flow(tmp_path, backend):
         ("resource_guard", 2, "metering"),
     ],
 )
-def test_explicit_ahe_filter_adapts_after_selection(
-    tmp_path, schema, recipe_filter, bad_field, recipe_config
-):
+def test_explicit_ahe_filter_adapts_after_selection(tmp_path, schema, recipe_filter, bad_field, recipe_config):
     import sys
 
     import yaml
@@ -134,11 +131,7 @@ def test_explicit_ahe_filter_adapts_after_selection(
     # An option belonging to the replaced ResourceGuard must not leak into the new Filter.
     recipe["orchestrator"]["operators"]["filter"] = dict(
         use=recipe_filter,
-        **(
-            {"config": {"required_entries": {"outside.py": True}}}
-            if recipe_filter == "resource_guard"
-            else {}
-        ),
+        **({"config": {"required_entries": {"outside.py": True}}} if recipe_filter == "resource_guard" else {}),
     )
     (tmp_path / "ahe.yaml").write_text(yaml.safe_dump(recipe))
     path = tmp_path / "experiment.yaml"
@@ -181,9 +174,7 @@ def test_explicit_ahe_filter_adapts_after_selection(
     migrated = tmp_path / "single.yaml"
     write_fixture(path, migrated)
     plan = plan_experiment(migrated, tmp_path / "planned")
-    frozen = normalize_recipe(plan["recipe"], base_dir=plan["base_dir"]).config["orchestrator"][
-        "operators"
-    ]
+    frozen = normalize_recipe(plan["recipe"], base_dir=plan["base_dir"]).config["orchestrator"]["operators"]
     assert frozen["filter"]["name"] == "AHEManifestFilter"
     assert frozen["filter"]["config"]["python_version"] == config["python_version"]
     assert frozen["filter"]["metering"] == "external"
@@ -206,14 +197,10 @@ def test_custom_optimize_binding_is_concrete_in_lab_preview(tmp_path, start_with
     options = {}
     if start_with_custom:
         recipe = method_recipe("ace")
-        recipe["orchestrator"]["operators"]["optimize"] = dict(
-            custom, config=dict(evidence_chars=800)
-        )
+        recipe["orchestrator"]["operators"]["optimize"] = dict(custom, config=dict(evidence_chars=800))
         (tmp_path / "ace.yaml").write_text(yaml.safe_dump(recipe))
         options["recipe"] = "ace.yaml"
-    optimize = dict(
-        use="direct_llm_patch", config=dict(objective="Custom objective"), metering="none"
-    )
+    optimize = dict(use="direct_llm_patch", config=dict(objective="Custom objective"), metering="none")
     path = write_config(
         tmp_path / "custom.yaml",
         method="ace",
@@ -226,9 +213,7 @@ def test_custom_optimize_binding_is_concrete_in_lab_preview(tmp_path, start_with
     assert query_experiment_scope(config, {})["selection"]["operators"]["optimize"] == binding
 
 
-def test_missing_editor_publishes_failure_before_run_dispatch(
-    tmp_path, monkeypatch
-):
+def test_missing_editor_publishes_failure_before_run_dispatch(tmp_path, monkeypatch):
     import json
 
     from corsi.run import experiment_run
@@ -262,17 +247,21 @@ def test_missing_editor_publishes_failure_before_run_dispatch(
                     readonly_components=[],
                     modules=dict(instruction=["prompts/system.md"]),
                 ),
-                orchestrator=dict(operators=dict(optimize=dict(
-                    use="ahe_agentic_mutator",
-                    config=dict(
-                        timeout=40,
-                        agent=dict(
-                            backend="command",
-                            command="corsi-nonexistent-agent-for-test",
-                            args=["{prompt_file}"],
-                        ),
-                    ),
-                ))),
+                orchestrator=dict(
+                    operators=dict(
+                        optimize=dict(
+                            use="ahe_agentic_mutator",
+                            config=dict(
+                                timeout=40,
+                                agent=dict(
+                                    backend="command",
+                                    command="corsi-nonexistent-agent-for-test",
+                                    args=["{prompt_file}"],
+                                ),
+                            ),
+                        )
+                    )
+                ),
             ),
         ),
     )

@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Committed event identity, legacy queries and Journal recovery boundaries."""
 
@@ -248,7 +247,10 @@ from datetime import UTC,datetime
 from corsi.substrate.storage.archive import Archive
 from corsi.substrate.storage.run_events import RunEvents
 service=RunEvents(Archive(Path(sys.argv[1]), "run"))
-service.append_fact(dict(record_id="start", run_id="run", kind="attempt_started", attempt_id="start", occurred_at=datetime.now(UTC).isoformat()))
+service.append_fact(dict(
+    record_id="start", run_id="run", kind="attempt_started", attempt_id="start",
+    occurred_at=datetime.now(UTC).isoformat()
+))
 os._exit(81)
 """
     result = subprocess.run(
@@ -328,7 +330,7 @@ def test_event_load_keeps_queue_bounded_and_formal_facts_complete(tmp_path):
     assert len(service.archive.history()) == 100
     assert peak_queue <= service.observations.queue_bytes
     assert service.observations.status()["dropped"] == 0
-    sys.stdout.write(
+    sys.stdout.write(  # noqa: TID251 -- JSON load metrics
         json.dumps(
             dict(
                 events=10000,
@@ -341,7 +343,8 @@ def test_event_load_keeps_queue_bounded_and_formal_facts_complete(tmp_path):
                 peak_memory_bytes=peak_memory,
                 status=service.observations.status(),
             )
-        ) + "\n"
+        )
+        + "\n"
     )
 
 

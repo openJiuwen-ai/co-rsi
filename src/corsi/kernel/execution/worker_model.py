@@ -87,9 +87,7 @@ def build_model(directory, configuration):
                 "model_trace_recorded",
                 model_call_id=call_id,
                 part=name,
-                artifacts=[
-                    dict(path=relative, sha256=artifact_digest(directory.parent.parent, relative))
-                ],
+                artifacts=[dict(path=relative, sha256=artifact_digest(directory.parent.parent, relative))],
             )
         except Exception:
             _emergency()
@@ -335,31 +333,48 @@ class BoundTrainer:
                     if setter is not None:
                         setter(None)
             self._catalog.register(
-                result.model_ref, attempt_id=self._context.attempt_id, promoted=False,
+                result.model_ref,
+                attempt_id=self._context.attempt_id,
+                promoted=False,
             )
             self._record_compute(result, call_id)
             return result
 
     def train(
-        self, *, parent_ref, records, recipe_config, output_model_id, slice_scores_hint=None,
+        self,
+        *,
+        parent_ref,
+        records,
+        recipe_config,
+        output_model_id,
+        slice_scores_hint=None,
     ):
         self._check_no_sealed_task_ids(records)
         clean_records, receipt = self._guard.filter_records(records)
         if not clean_records:
-            raise ValueError(
-                f"All {receipt.checked_count} training records were empty or removed by decontamination"
-            )
-        return self._execute_once("train", dict(
-            parent_ref=parent_ref, records=clean_records, recipe_config=recipe_config,
-            output_model_id=output_model_id, decontamination_receipt=receipt,
-            slice_scores_hint=slice_scores_hint,
-        ))
+            raise ValueError(f"All {receipt.checked_count} training records were empty or removed by decontamination")
+        return self._execute_once(
+            "train",
+            dict(
+                parent_ref=parent_ref,
+                records=clean_records,
+                recipe_config=recipe_config,
+                output_model_id=output_model_id,
+                decontamination_receipt=receipt,
+                slice_scores_hint=slice_scores_hint,
+            ),
+        )
 
     def merge(self, *, parent_refs, recipe_config, output_model_id, slice_scores_hint=None):
-        return self._execute_once("merge", dict(
-            parent_refs=parent_refs, recipe_config=recipe_config,
-            output_model_id=output_model_id, slice_scores_hint=slice_scores_hint,
-        ))
+        return self._execute_once(
+            "merge",
+            dict(
+                parent_refs=parent_refs,
+                recipe_config=recipe_config,
+                output_model_id=output_model_id,
+                slice_scores_hint=slice_scores_hint,
+            ),
+        )
 
 
 def build_trainer_capabilities(directory, configuration):

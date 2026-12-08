@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Slow admission/storage must not erase the independent termination check."""
 
@@ -43,9 +42,7 @@ def test_slow_persistence_preserves_two_real_empty_observations(monkeypatch, tmp
     monkeypatch.setattr(
         execution,
         "confirm_empty",
-        lambda groups, **kwargs: original(
-            groups, probe=SimpleNamespace(backend="test", observe=observe), **kwargs
-        ),
+        lambda groups, **kwargs: original(groups, probe=SimpleNamespace(backend="test", observe=observe), **kwargs),
     )
     worker = SimpleNamespace(pid=123, wait=lambda timeout: calls.append(("wait", timeout)))
     proof = execution._close_process_scope(worker, dict(start="owned"), tmp_path)
@@ -75,9 +72,7 @@ def test_admission_failure_never_signals_or_confirms(monkeypatch, tmp_path):
 
     monkeypatch.setattr(execution, "close_admission", fail)
     monkeypatch.setattr(execution, "_kill_group", lambda *args: pytest.fail("must not signal"))
-    monkeypatch.setattr(
-        execution, "confirm_empty", lambda *args, **kwargs: pytest.fail("must not confirm")
-    )
+    monkeypatch.setattr(execution, "confirm_empty", lambda *args, **kwargs: pytest.fail("must not confirm"))
     with pytest.raises(execution.ExecutionUncertain, match="registration unresolved"):
         execution._close_process_scope(SimpleNamespace(pid=123), {}, tmp_path)
 

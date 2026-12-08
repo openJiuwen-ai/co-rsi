@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Trusted YAML declarations and candidate resource boundaries."""
 
@@ -99,9 +98,7 @@ def test_yaml_component_file_can_narrow_registered_paths(tmp_path):
     config = load_experiment(EXPERIMENT)["config"]
     config["agent"].pop("components")
     config["agent"]["components_file"] = "components.yaml"
-    config["evolution"].update(
-        editable_components=["code"], readonly_components=["skill"], modules={}
-    )
+    config["evolution"].update(editable_components=["code"], readonly_components=["skill"], modules={})
     path = tmp_path / "experiment.yaml"
     path.write_text(yaml.safe_dump(config))
     value = load_experiment(path)["config"]

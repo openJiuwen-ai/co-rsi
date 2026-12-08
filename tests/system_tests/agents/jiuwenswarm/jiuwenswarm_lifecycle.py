@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Shared test components for jiuwenswarm output."""
 
@@ -39,11 +38,7 @@ def candidate(tmp_path):
 
 def records(steps, event_type=None):
     selected = [step["record"] for step in steps if step.get("type") == "upstream_record"]
-    return (
-        selected
-        if event_type is None
-        else [row for row in selected if row.get("event_type") == event_type]
-    )
+    return selected if event_type is None else [row for row in selected if row.get("event_type") == event_type]
 
 
 def checked_lifecycle(steps):
@@ -94,12 +89,10 @@ def sse_provider(script, *, pause=False, completion_tokens=2):
                 )
                 if usage is not None:
                     value["usage"] = usage
-                self.wfile.write(
-                    b"data: " + json.dumps(value, ensure_ascii=False).encode("utf-8") + b"\n\n"
-                )
+                self.wfile.write(b"data: " + json.dumps(value, ensure_ascii=False).encode("utf-8") + b"\n\n")
 
             try:
-                if not (request["stream"] is True):
+                if request["stream"] is not True:
                     raise AssertionError
                 send(dict(role="assistant"))
                 finish = "stop"
@@ -130,9 +123,7 @@ def sse_provider(script, *, pause=False, completion_tokens=2):
                 failures.append(f"{type(error).__name__}: {str(error)[:500]}")
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    thread = threading.Thread(
-        target=server.serve_forever, kwargs=dict(poll_interval=0.01), daemon=True
-    )
+    thread = threading.Thread(target=server.serve_forever, kwargs=dict(poll_interval=0.01), daemon=True)
     thread.start()
     config = dict(
         api_key="local-projection-key",

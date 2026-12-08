@@ -12,8 +12,8 @@ from adapters.benchmarks.paper.evidence import EvidenceIndex
 from corsi.contracts.models import FileChange, SurfaceView
 from examples.paper_refinement import _paper_latex as latex
 from examples.paper_refinement import checks
-from tests.unit_tests.examples.paper_refinement.seed_files import case_files as load
 from tests.support.paths import PROJECT
+from tests.unit_tests.examples.paper_refinement.seed_files import case_files as load
 
 SCENARIO = PROJECT / "examples" / "paper_refinement"
 
@@ -46,11 +46,7 @@ def fixed(files):
     intro = out["sections/introduction.tex"].decode()
     intro = intro[: intro.index("Recent work has also")].rstrip() + "\n"
     out["sections/introduction.tex"] = intro.encode()
-    concl = (
-        out["sections/conclusion.tex"]
-        .decode()
-        .replace("$1.3\\times$ speedup", "$1.8\\times$ speedup")
-    )
+    concl = out["sections/conclusion.tex"].decode().replace("$1.3\\times$ speedup", "$1.8\\times$ speedup")
     out["sections/conclusion.tex"] = concl.encode()
     return out
 
@@ -73,14 +69,10 @@ def test_l0_sees_only_the_undefined_citation():
 def test_fix_passes_l0_and_new_number_is_rejected():
     parent, cand = load(), fixed(load())
     diff = tuple(FileChange(p, "modified") for p in cand if cand[p] != parent[p])
-    d = checks.check_artifact(
-        SurfaceView("p", parent), SurfaceView("c", cand), diff, None, None, compile_latex=False
-    )
+    d = checks.check_artifact(SurfaceView("p", parent), SurfaceView("c", cand), diff, None, None, compile_latex=False)
     assert d.accepted, d.reason
     assert json.loads(d.reason)["diff_ratio"] < 0.05
-    bad = dict(
-        cand, **{"sections/conclusion.tex": cand["sections/conclusion.tex"].replace(b"1.8", b"2.1")}
-    )
+    bad = dict(cand, **{"sections/conclusion.tex": cand["sections/conclusion.tex"].replace(b"1.8", b"2.1")})
     d = checks.check_artifact(
         SurfaceView("p", parent),
         SurfaceView("c", bad),
@@ -98,10 +90,13 @@ def _image_ready():
     docker = shutil.which("docker")
     if docker is None:
         return False
-    return subprocess.run(
-        [str(Path(docker).absolute()), "image", "inspect", "paper-tex:min"],
-        capture_output=True,
-    ).returncode == 0
+    return (
+        subprocess.run(
+            [str(Path(docker).absolute()), "image", "inspect", "paper-tex:min"],
+            capture_output=True,
+        ).returncode
+        == 0
+    )
 
 
 def _write(files, root):

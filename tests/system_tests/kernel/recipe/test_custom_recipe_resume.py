@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Saved runs use resolved references, independent of the original registry."""
 
@@ -10,9 +9,9 @@ import yaml
 from corsi.kernel.assembly import RunConflict, create_run, resume_run
 from corsi.kernel.recipe import load_recipe, normalize_recipe
 from corsi.kernel.registry import builtin_registry
+from library.common.operators.rollout.full_or_random_sampler import FullOrRandomSampler
 from tests.support.recipe import journal
 from tests.unit_tests.cli.commands import contents
-from library.common.operators.rollout.full_or_random_sampler import FullOrRandomSampler
 
 
 @pytest.mark.usefixtures("local_component_checks")
@@ -55,9 +54,7 @@ def test_custom_yaml_pipeline_resume_and_changed_mapping(recipe_config, tmp_path
         module=__name__,
         implementation="AlternateSampler",
     )
-    changed = normalize_recipe(
-        copy.deepcopy(recipe_config), base_dir=tmp_path, registry=changed_registry
-    )
+    changed = normalize_recipe(copy.deepcopy(recipe_config), base_dir=tmp_path, registry=changed_registry)
     before = contents(directory)
     with pytest.raises(RunConflict, match="operators.rollout"):
         with resume_run(directory, recipe=changed):

@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Bounded regular-file transport shared by sandbox clients and the Broker."""
 
@@ -128,6 +127,4 @@ def validate_call_budget(max_turns, max_calls, cap):
         if field == "max_turns" and requested is None:
             continue  # Codex exposes a physical limit only.
         if type(requested) is not int or not 0 < requested <= cap:
-            raise TaskCallBudgetError(
-                f"Task {field} requested {requested}; Broker allows 1 through {cap}"
-            )
+            raise TaskCallBudgetError(f"Task {field} requested {requested}; Broker allows 1 through {cap}")

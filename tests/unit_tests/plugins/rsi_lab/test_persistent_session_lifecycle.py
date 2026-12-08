@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Native desktop resource creation and the framework-owned preparation boundary."""
 
@@ -24,9 +23,7 @@ def test_sdk_creates_visible_persistent_resources_and_reuses_them(tmp_path):
     api = module("rsi_lab_api")
     core = api.load_core()
     bridge = module("rsi_lab_native")
-    core.write_managed_json(
-        tmp_path / "status.json", dict(id="sdk-test", kind="experiment-assistant")
-    )
+    core.write_managed_json(tmp_path / "status.json", dict(id="sdk-test", kind="experiment-assistant"))
     calls = []
 
     class Client:
@@ -45,9 +42,7 @@ def test_sdk_creates_visible_persistent_resources_and_reuses_them(tmp_path):
             {"value": Client()},
             asyncio.get_running_loop(),
             "alice",
-            envelope=lambda method, params, owner: SimpleNamespace(
-                method=method, params=params, owner=owner
-            ),
+            envelope=lambda method, params, owner: SimpleNamespace(method=method, params=params, owner=owner),
         )
         first = await native.ensure_session(tmp_path)
         assert await native.ensure_session(tmp_path) == first
@@ -57,9 +52,7 @@ def test_sdk_creates_visible_persistent_resources_and_reuses_them(tmp_path):
         assert calls[1].params["project_id"] == "native-project"
         assert calls[1].params["create_token"] == "sdk-test"
         launched = []
-        launch = native.launcher(
-            lambda directory, port, **kwargs: launched.append(kwargs["action"]) or 0
-        )
+        launch = native.launcher(lambda directory, port, **kwargs: launched.append(kwargs["action"]) or 0)
         assert await asyncio.to_thread(launch, tmp_path, 19000, action="revise") == 0
         assert launched == ["revise"] and len(calls) == 2
 
@@ -71,9 +64,7 @@ def test_sdk_creates_visible_persistent_resources_and_reuses_them(tmp_path):
 def test_sdk_failure_retains_project_receipt_and_retry_creates_only_session(tmp_path):
     api, bridge = module("rsi_lab_api"), module("rsi_lab_native")
     core = api.load_core()
-    core.write_managed_json(
-        tmp_path / "status.json", dict(id="sdk-test", kind="experiment-assistant")
-    )
+    core.write_managed_json(tmp_path / "status.json", dict(id="sdk-test", kind="experiment-assistant"))
     calls = []
 
     class Client:
@@ -133,10 +124,7 @@ def test_pipeline_never_rewrites_framework_prepared_recipe(tmp_path, monkeypatch
     core._pipeline_steps(
         root,
         "gepa",
-        [
-            dict(step=step, argv=["offline"], log=str(run / f"logs/{step}.log"))
-            for step in ("prepare", "run")
-        ],
+        [dict(step=step, argv=["offline"], log=str(run / f"logs/{step}.log")) for step in ("prepare", "run")],
     )
     assert recipe.read_bytes() == original
     assert core.read_jobs(root)["jobs"]["gepa"]["status"] == "completed"

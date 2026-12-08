@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """One model response, ordered UTF-8 file operations, substrate-owned commit."""
 
@@ -6,6 +5,7 @@ import json
 
 from corsi.contracts.interfaces import OptimizeOperator
 from corsi.orchestration.worker_capability import invoke_worker
+from library.common.operators._shared.evidence import bounded_evidence
 from library.common.operators._shared.file_operations import (
     FileOperationError as FileOperationError,
 )
@@ -14,7 +14,6 @@ from library.common.operators._shared.file_operations import (
     parse_operations,
     unique_fields,
 )
-from library.common.operators._shared.evidence import bounded_evidence
 
 # Preserve the alias imported by direct_llm_patch.
 _pairs = unique_fields
@@ -71,9 +70,7 @@ def feedback_input(text, limit):
                 for key, item in value.items()
             }
         if isinstance(value, list):
-            return [
-                shorten(item, (*path, str(index)), evidence) for index, item in enumerate(value)
-            ]
+            return [shorten(item, (*path, str(index)), evidence) for index, item in enumerate(value)]
         inline_evidence = evidence or not path
         if isinstance(value, str) and inline_evidence and len(value) > limit:
             # A diagnosis may embed JSON as a string. A second plain slice here
@@ -84,12 +81,11 @@ def feedback_input(text, limit):
                 parsed = None
             if isinstance(parsed, (dict, list)):
                 shortened = bounded_evidence(
-                    parsed, max(1, limit),
+                    parsed,
+                    max(1, limit),
                     marker="[inline content omitted; full diagnostic artifact retained]",
                 )
-                omissions.append(
-                    dict(path=list(path), omitted_characters=len(value) - len(shortened))
-                )
+                omissions.append(dict(path=list(path), omitted_characters=len(value) - len(shortened)))
                 return shortened
             omissions.append(dict(path=list(path), omitted_characters=len(value) - limit))
             return value[:limit] + "\n[inline content omitted; full diagnostic artifact retained]"
@@ -166,9 +162,7 @@ class LLMPatchMutator(OptimizeOperator):
             dict(role="user", content=json.dumps(data, ensure_ascii=False)),
         ]
         ctx.record("mutation-input", dict(messages=messages, omissions=omissions))
-        text, _ = invoke_worker(
-            ctx, "mutation-response", messages=messages, error_artifact="mutation-error"
-        )
+        text, _ = invoke_worker(ctx, "mutation-response", messages=messages, error_artifact="mutation-error")
         try:
             operations = parse_operations(text)
             self.validate_operations(candidate, operations)

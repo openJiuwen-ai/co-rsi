@@ -41,9 +41,7 @@ def test_local_causal_target_gateway_capture_and_verl_adapter_bridge(tmp_path: P
         inference_protocol="openai_chat",
         lineage_op="seed",
     )
-    seed_snap = snap_store.save(
-        build_snapshot({"model/checkpoint_ref.json": FileState(seed_ref.to_bytes())})
-    )
+    seed_snap = snap_store.save(build_snapshot({"model/checkpoint_ref.json": FileState(seed_ref.to_bytes())}))
 
     target = LocalCausalChatTarget.from_runtime(
         dict(
@@ -96,7 +94,8 @@ def test_local_causal_target_gateway_capture_and_verl_adapter_bridge(tmp_path: P
                 "assert all(r['prompt_token_ids'] and r['completion_token_ids'] for r in rows)",
                 "out = Path(job['output_dir'])",
                 "(out / 'adapter_model.safetensors').write_bytes(b'lora-weights')",
-                "(out / 'train_metrics.json').write_text(json.dumps({'completed_steps': 2, 'train_loss': 0.125, 'peak_vram_mb': 1024.0}))",
+                "(out / 'train_metrics.json').write_text(json.dumps("
+                "{'completed_steps': 2, 'train_loss': 0.125, 'peak_vram_mb': 1024.0}))",
             ]
         ),
         encoding="utf-8",
@@ -125,6 +124,7 @@ def test_local_causal_target_gateway_capture_and_verl_adapter_bridge(tmp_path: P
     assert result.completed_steps == 2
     assert result.train_loss == pytest.approx(0.125)
     assert result.compute_usage.peak_vram_mb == pytest.approx(1024.0)
+
 
 def test_gateway_tracks_each_session_prefix_and_verl_rejects_prefix_drift(tmp_path: Path):
     turn_counter = {"n": 0}
@@ -187,9 +187,7 @@ def test_gateway_tracks_each_session_prefix_and_verl_rejects_prefix_drift(tmp_pa
                 thread.join()
 
     trajs = json.loads(audit_file.read_text(encoding="utf-8"))["rl_trajectories"]
-    assert [
-        (row["session_id"], row["turn_index"], row["prefix_continuity_valid"]) for row in trajs
-    ] == [
+    assert [(row["session_id"], row["turn_index"], row["prefix_continuity_valid"]) for row in trajs] == [
         ("sess-alpha", 0, True),
         ("sess-alpha", 1, True),
         ("sess-alpha", 2, False),
@@ -204,4 +202,3 @@ def test_gateway_tracks_each_session_prefix_and_verl_rejects_prefix_drift(tmp_pa
 
     with pytest.raises(ValueError, match="tok_prefix continuity"):
         prepare_prefix_faithful_rollout_groups([dict(trajs[2], task_id="q1", reward=1.0)])
-

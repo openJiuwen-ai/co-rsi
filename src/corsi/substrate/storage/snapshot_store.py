@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Complete, content-addressed snapshots and candidate assembly (S_02).
 
@@ -52,9 +51,7 @@ class ScopeViolation(SnapshotError):
         reasons = []
         for item in violations:
             matches = ", ".join(f"{rule.access}: {rule.pattern}" for rule in item.matched_rules)
-            reasons.append(
-                f"{item.path} ({item.kind}, {item.access}; {matches or 'unauthorized: no matching rule'})"
-            )
+            reasons.append(f"{item.path} ({item.kind}, {item.access}; {matches or 'unauthorized: no matching rule'})")
         reasons.extend(f"{path} (outside managed scope)" for path in unmanaged_paths)
         detail = "; ".join(reasons) if reasons else ", ".join(self.paths)
         super().__init__(f"Candidate contains unauthorized changes: {detail}")
@@ -96,9 +93,7 @@ class CandidateResult:
 
 
 def _canonical(data: dict) -> bytes:
-    return json.dumps(data, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode(
-        "utf-8"
-    )
+    return json.dumps(data, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
 
 
 def _file_records(files: Mapping[str, FileState]) -> dict:
@@ -260,9 +255,7 @@ def _scan(root: Path, rules: FileRules | None = None) -> dict[str, FileState]:
     return files
 
 
-def actual_diff(
-    before: Mapping[str, FileState], after: Mapping[str, FileState]
-) -> tuple[FileChange, ...]:
+def actual_diff(before: Mapping[str, FileState], after: Mapping[str, FileState]) -> tuple[FileChange, ...]:
     changes = []
     for path in sorted(before.keys() | after.keys()):
         if path not in before:
@@ -394,9 +387,7 @@ class SnapshotStore:
         }
         temporary = None
         try:
-            with tempfile.NamedTemporaryFile(
-                dir=self.directory, prefix=".snapshot-", delete=False
-            ) as stream:
+            with tempfile.NamedTemporaryFile(dir=self.directory, prefix=".snapshot-", delete=False) as stream:
                 temporary = Path(stream.name)
                 stream.write(_canonical(record))
                 stream.flush()
@@ -407,9 +398,7 @@ class SnapshotStore:
             except FileExistsError:
                 existing = self.load(snapshot.snapshot_id)
                 if existing != snapshot:
-                    raise SnapshotError(
-                        f"Existing snapshot differs: {snapshot.snapshot_id}"
-                    ) from None
+                    raise SnapshotError(f"Existing snapshot differs: {snapshot.snapshot_id}") from None
             return snapshot
         except OSError as exc:
             raise SnapshotError(f"Cannot save snapshot {snapshot.snapshot_id}: {exc}") from exc
@@ -424,9 +413,7 @@ class SnapshotStore:
         except OSError as exc:
             raise SnapshotError(f"Cannot load snapshot {snapshot_id}: {exc}") from exc
         if snapshot.snapshot_id != snapshot_id:
-            raise SnapshotError(
-                f"Stored snapshot identifier does not match filename: {snapshot_id}"
-            )
+            raise SnapshotError(f"Stored snapshot identifier does not match filename: {snapshot_id}")
         return snapshot
 
     @contextmanager
@@ -437,6 +424,7 @@ class SnapshotStore:
         noncanonical or oversized records fail before exposing a workspace.
         """
         from corsi.substrate.storage.snapshot_projection import read_selected
+
         _check_id(snapshot_id)
         path = _file_path(self.directory, f"{snapshot_id}.json")
         before = path.lstat()
@@ -475,9 +463,7 @@ class SnapshotStore:
     def _check_exclusions(self, snapshot: Snapshot) -> None:
         conflicts = [path for path in snapshot.files if self._rules.excludes(path)]
         if conflicts:
-            raise SnapshotError(
-                f"Exclusion rules conflict with existing snapshot files: {conflicts}"
-            )
+            raise SnapshotError(f"Exclusion rules conflict with existing snapshot files: {conflicts}")
 
     @staticmethod
     def view(snapshot: Snapshot, scope: ScopeGuard) -> ScopeView:
@@ -506,9 +492,7 @@ class SnapshotStore:
             yield root
 
     @contextmanager
-    def materialize(
-        self, snapshot: Snapshot, *, workspace_parent: Path | None = None
-    ) -> Iterator[Path]:
+    def materialize(self, snapshot: Snapshot, *, workspace_parent: Path | None = None) -> Iterator[Path]:
         """Own a complete temporary runtime directory for the duration of the context."""
         _validate_snapshot(snapshot)
         with self._materialize(snapshot.files, set(), workspace_parent) as root:
@@ -529,9 +513,7 @@ class SnapshotStore:
         with self._materialize(visible, readonly, workspace_parent) as root:
             yield CandidateDirectory(root, parent.snapshot_id, scope)
 
-    def create_candidate(
-        self, parent: Snapshot, workspace: CandidateDirectory, *, validate=None
-    ) -> CandidateResult:
+    def create_candidate(self, parent: Snapshot, workspace: CandidateDirectory, *, validate=None) -> CandidateResult:
         """Validate all actual changes before assembling or publishing a candidate."""
         _validate_snapshot(parent)
         if workspace.parent_id != parent.snapshot_id:
@@ -545,9 +527,7 @@ class SnapshotStore:
         diff = actual_diff(visible, after)
         violations = workspace.scope.violations(diff)
         unmanaged = tuple(
-            change.path
-            for change in diff
-            if change.kind == "added" and not self._rules.managed(change.path)
+            change.path for change in diff if change.kind == "added" and not self._rules.managed(change.path)
         )
         if violations or unmanaged:
             raise ScopeViolation(

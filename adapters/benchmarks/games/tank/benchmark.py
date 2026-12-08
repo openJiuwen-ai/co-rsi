@@ -19,8 +19,12 @@ def _metrics():
     for role in ROLES:
         for key, description, direction, failure_score in METRIC_SPECS:
             metrics[f"{role}.{key}"] = metric(
-                f"{role} {key}", description, unit=key, direction=direction,
-                format="number", failure_score=failure_score,
+                f"{role} {key}",
+                description,
+                unit=key,
+                direction=direction,
+                format="number",
+                failure_score=failure_score,
             )
     return metrics
 
@@ -56,7 +60,8 @@ class Benchmark(GameBenchmark):
             raise AdapterError("Cannot grade incomplete or incompatible match")
         scores = {
             f"{role}.{key}": float(payload["standings"][role][key])
-            for role in ROLES for key in ("rank", "score", "faults")
+            for role in ROLES
+            for key in ("rank", "score", "faults")
         }
         if any(not math.isfinite(value) or value < 0 for value in scores.values()) or any(
             not 1 <= scores[f"{role}.rank"] <= 4 for role in ROLES

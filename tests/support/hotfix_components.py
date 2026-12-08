@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Persistent state probes whose counters are independent of the configuration archive."""
 
@@ -26,8 +25,18 @@ class Remembering:
         count = int(state.read_text()) + 1 if state.exists() else 1
         state.write_text(str(count))
         with self.log.open("a") as stream:
-            stream.write(json.dumps(dict(call=ctx.call_id, count=count, label=self.label,
-                                         implementation=type(self).__name__, directory=str(state.parent))) + "\n")
+            stream.write(
+                json.dumps(
+                    dict(
+                        call=ctx.call_id,
+                        count=count,
+                        label=self.label,
+                        implementation=type(self).__name__,
+                        directory=str(state.parent),
+                    )
+                )
+                + "\n"
+            )
         return count
 
 

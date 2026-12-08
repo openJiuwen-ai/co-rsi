@@ -23,7 +23,10 @@ def _cli(expected, env, timeout):
         raise ValueError("Claude Code Task release differs from frozen control-plane identity")
     cli = bundled_cli(expected)
     reported = subprocess.check_output(
-        [str(cli), "--version"], env=env, timeout=min(timeout, 15), text=True,
+        [str(cli), "--version"],
+        env=env,
+        timeout=min(timeout, 15),
+        text=True,
         stderr=subprocess.PIPE,
     ).split()
     if not reported or reported[0] != expected["cli_version"]:
@@ -35,9 +38,7 @@ def _stage(source):
     if source is None:
         return "", {}
     skills = validate_resources(source)
-    return (source / "AGENTS.md").read_text(), {
-        source / "plugins" / plugin: names for plugin, names in skills.items()
-    }
+    return (source / "AGENTS.md").read_text(), {source / "plugins" / plugin: names for plugin, names in skills.items()}
 
 
 async def _query(model, question, working, instructions, plugins, tools_enabled, cli, steps):
@@ -46,10 +47,15 @@ async def _query(model, question, working, instructions, plugins, tools_enabled,
     skills = sorted(name for names in plugins.values() for name in names)
     tools = ["Read", "Edit", "Write", "Bash"] if tools_enabled else []
     options = ClaudeAgentOptions(
-        cli_path=cli, cwd=working, model=model,
+        cli_path=cli,
+        cwd=working,
+        model=model,
         system_prompt=instructions or "Complete the CO-RSI task.",
-        setting_sources=[], strict_mcp_config=True, permission_mode="dontAsk",
-        tools=tools + (["Skill"] if skills else []), allowed_tools=tools,
+        setting_sources=[],
+        strict_mcp_config=True,
+        permission_mode="dontAsk",
+        tools=tools + (["Skill"] if skills else []),
+        allowed_tools=tools,
         skills=skills or None,
         plugins=[dict(type="local", path=str(path)) for path in sorted(plugins)],
         extra_args={"no-session-persistence": None},
@@ -64,12 +70,14 @@ async def _query(model, question, working, instructions, plugins, tools_enabled,
         await client.query("CO-RSI task instruction follows.\n\n" + question)
         async for event in client.receive_response():
             if is_dataclass(event):
-                steps.append(dict(type="runtime_event", agent_id="claude",
-                                  record=dict(type=type(event).__name__, **asdict(event))))
+                steps.append(
+                    dict(
+                        type="runtime_event", agent_id="claude", record=dict(type=type(event).__name__, **asdict(event))
+                    )
+                )
             if isinstance(event, ResultMessage):
                 if event.is_error or event.subtype != "success" or event.result is None:
-                    raise RuntimeError("Claude Code task failed: " + (event.result
-                        or event.subtype))
+                    raise RuntimeError("Claude Code task failed: " + (event.result or event.subtype))
                 return event.result
     raise RuntimeError("Claude Code SDK stream ended without a terminal result")
 
@@ -80,7 +88,9 @@ async def run_task(question, source, working, private, *, llm, expected, timeout
         config_dir = private / "state"
         config_dir.mkdir()
         env = {
-            "HOME": str(private), "CLAUDE_CONFIG_DIR": str(config_dir), "PATH": "/usr/bin:/bin",
+            "HOME": str(private),
+            "CLAUDE_CONFIG_DIR": str(config_dir),
+            "PATH": "/usr/bin:/bin",
             "ANTHROPIC_API_KEY": llm["api_key"],
             "ANTHROPIC_BASE_URL": llm["base_url"].removesuffix("/v1"),
             "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
@@ -92,12 +102,11 @@ async def run_task(question, source, working, private, *, llm, expected, timeout
         # The SDK merges options.env into its parent environment.
         os.environ.clear()
         os.environ.update(env)
-        steps.append(dict(type="runtime_identity", agent_id="claude", release=expected,
-                          cli_sha256=sha256_file(cli)))
+        steps.append(dict(type="runtime_identity", agent_id="claude", release=expected, cli_sha256=sha256_file(cli)))
         async with asyncio.timeout(timeout):
-            answer = await _query(llm["model_name"], question, working, instructions, plugins,
-                tools_enabled, cli, steps)
+            answer = await _query(
+                llm["model_name"], question, working, instructions, plugins, tools_enabled, cli, steps
+            )
     except Exception as failure:
         error = str(failure) or type(failure).__name__
-    return dict(output=answer, steps=steps, usage=asdict(UsageStats(usage_unknown=True)),
-        error=error)
+    return dict(output=answer, steps=steps, usage=asdict(UsageStats(usage_unknown=True)), error=error)

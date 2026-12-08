@@ -106,10 +106,7 @@ def test_composite_orchestrator_alternates_harness_and_model_phases(tmp_path: Pa
         phases = []
         for index in range(2):
             record = prepared._kernel.archive.get(f"attempt-{index}:diagnose:artifacts:0")
-            ref = next(
-                ref for ref in record["event"]["artifacts"]
-                if Path(ref["path"]).name == "scheduled-phase.json"
-            )
+            ref = next(ref for ref in record["event"]["artifacts"] if Path(ref["path"]).name == "scheduled-phase.json")
             phases.append(artifact(run_dir, ref)["phase"])
         assert phases == ["harness", "model"]
 
@@ -132,10 +129,7 @@ def test_resume_reuses_training_completed_before_candidate_commit(tmp_path: Path
             run.run()
         assert run._kernel.journal.get("attempt-0:optimize") is None
 
-    receipts = {
-        path: path.read_bytes()
-        for path in run_dir.glob("executions/*/artifacts/trainer-receipt-*.json")
-    }
+    receipts = {path: path.read_bytes() for path in run_dir.glob("executions/*/artifacts/trainer-receipt-*.json")}
     assert len(receipts) == 1
     with resume_run(run_dir) as run:
         result = run.run()
@@ -143,6 +137,5 @@ def test_resume_reuses_training_completed_before_candidate_commit(tmp_path: Path
         receipt = json.loads(next(iter(receipts.values())))
         assert result["usage"]["training_steps"] == receipt["compute_usage"]["train_steps"]
     assert {
-        path: path.read_bytes()
-        for path in run_dir.glob("executions/*/artifacts/trainer-receipt-*.json")
+        path: path.read_bytes() for path in run_dir.glob("executions/*/artifacts/trainer-receipt-*.json")
     } == receipts

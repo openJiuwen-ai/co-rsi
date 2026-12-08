@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Actual CLI subprocess delivery and Scope enforcement, without paid model calls."""
 
@@ -58,12 +57,12 @@ if backend=='pi': print(json.dumps({'type':'error' if mode=='protocol_error' els
 def test_custom_command_can_receive_prompt_on_stdin(tmp_path):
     script = tmp_path / "stdin_agent.py"
     script.write_text(
-        ("import sys; from pathlib import Path; p=sys.stdin.read(); assert 'DIAGNOSIS:' in p; "
-            "Path('main.py').write_text('def solve():\\n    return 2\\n')")
+        "import sys; from pathlib import Path; p=sys.stdin.read(); assert 'DIAGNOSIS:' in p; "
+        "Path('main.py').write_text('def solve():\\n    return 2\\n')"
     )
     store, parent, guard, scope = candidate(tmp_path)
     with store.edit(parent, guard) as view:
-        AgenticMutator(
-            agent=dict(backend="command", command=sys.executable, args=[str(script)], stdin=True)
-        ).optimize(view, DiagnosisReport(parent.snapshot_id, "fix"), context(scope, {}))
+        AgenticMutator(agent=dict(backend="command", command=sys.executable, args=[str(script)], stdin=True)).optimize(
+            view, DiagnosisReport(parent.snapshot_id, "fix"), context(scope, {})
+        )
         assert b"return 2" in view.read_bytes("main.py")

@@ -1,6 +1,11 @@
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Built-in execution backends; independent of the evolution kernel."""
 
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from corsi.agents.liteagent import LiteAgent
+
 DEFAULT_AGENT = "liteagent"
 
 __all__ = ["LiteAgent", "DEFAULT_AGENT"]

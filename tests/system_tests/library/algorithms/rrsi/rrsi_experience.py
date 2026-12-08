@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Shared test components for rrsi experience fixtures."""
 
@@ -18,7 +17,6 @@ def configured(tmp_path, *, stall_window=None, **worker_options):
 
 def proposals(tmp_path):
     payloads = [
-        json.loads(json.loads(line)[1]["content"])
-        for line in (tmp_path / "worker.jsonl").read_text().splitlines()
+        json.loads(json.loads(line)[1]["content"]) for line in (tmp_path / "worker.jsonl").read_text().splitlines()
     ]
     return [payload for payload in payloads if "evolution" in payload]

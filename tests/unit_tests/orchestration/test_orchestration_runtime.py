@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Managed call identity and batch results through real execution."""
 
@@ -8,9 +7,7 @@ from corsi.contracts.models import DiagnosisReport, OperatorContext, TrainTask
 from corsi.kernel.execution.supervisor import ExecutionFailed, decode
 from corsi.kernel.state.candidates import CandidateTree
 from corsi.orchestration.runtime import OrchestrationRuntime
-from tests.unit_tests.kernel.runtime_scenarios import make_kernel
-from corsi.contracts.models import DiagnosisReport
-from tests.unit_tests.kernel.runtime_scenarios import Operators
+from tests.unit_tests.kernel.runtime_scenarios import Operators, make_kernel
 
 
 def test_mutation_batch_isolates_workspaces_and_reuses_partial_results(tmp_path):
@@ -50,7 +47,10 @@ def test_mutation_batch_isolates_workspaces_and_reuses_partial_results(tmp_path)
     assert node["call_schema_version"] == 1
     assert [call["step_id"] for call in node["calls"]] == keys
     assert [call["status"] for call in node["calls"]] == [
-        "completed", "failed", "completed", "completed",
+        "completed",
+        "failed",
+        "completed",
+        "completed",
     ]
     assert [call["snapshot_id"] for call in node["calls"] if "snapshot_id" in call] == [
         results[index].value["snapshot_id"] for index in (0, 2, 3)

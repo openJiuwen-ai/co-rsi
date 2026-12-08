@@ -49,7 +49,6 @@ def _make_rollout_item(
     }
 
 
-
 def test_trace_bridge_cost_aware_rewards_anti_cheat_and_counterfactual() -> None:
     rollout = {
         "snapshot_id": "snap-p2a",
@@ -96,4 +95,3 @@ def test_trace_bridge_cost_aware_rewards_anti_cheat_and_counterfactual() -> None
     # Hard failure with tiny tokens -> strict anti-cheating rule keeps gold_idx=1 reward=1.0, other=0.0
     r_hard = by_task["t_hard"]["candidate_rewards"]
     assert r_hard == [0.0, 1.0]
-

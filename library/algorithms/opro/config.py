@@ -3,7 +3,6 @@
 
 from corsi.substrate.configuration import fields, integer
 
-
 TEXT_PLAN = "corsi.opro.text-history.v1"
 
 

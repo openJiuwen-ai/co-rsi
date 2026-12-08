@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """YAML scopes and actual native resource selection, independent of Skill names."""
 
@@ -72,7 +71,8 @@ def test_named_skill_accepts_native_frontmatter_newlines(skill_data, newline):
     }
     source = SimpleNamespace(files=files)
     ctx = FilterContext(
-        call_id="filter", scope=ScopeSpec(("skills/**",)),
+        call_id="filter",
+        scope=ScopeSpec(("skills/**",)),
         inputs=dict(candidate_values=files, reference_values=[]),
     )
     assert ResourceGuard(backend="jiuwenswarm").check(source, source, [], None, ctx).accepted
@@ -92,13 +92,12 @@ def test_invalid_native_resources_do_not_reach_task(skill_data, failure):
     if failure == "unsafe_config":
         files["agent.yaml"] = b"mode: agent.work.normal\ntools: []\nskills: []\nmodels: {}\n"
     ctx = FilterContext(
-        call_id="filter", scope=ScopeSpec(("skills/**", "agent.yaml")),
+        call_id="filter",
+        scope=ScopeSpec(("skills/**", "agent.yaml")),
         inputs=dict(candidate_values=files, reference_values=[], declared_paths=[]),
     )
     guard = AHEManifestFilter if failure == "ahe_manifest" else ResourceGuard
-    verdict = guard(backend="jiuwenswarm").check(
-        parent, SimpleNamespace(files=files), [change], None, ctx
-    )
+    verdict = guard(backend="jiuwenswarm").check(parent, SimpleNamespace(files=files), [change], None, ctx)
     expected = {
         "name": "Invalid native Skill metadata or body",
         "empty": "Invalid native Skill metadata or body",

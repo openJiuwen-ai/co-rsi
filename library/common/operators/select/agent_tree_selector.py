@@ -1,6 +1,6 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Agent selection of a diverse frontier using substrate-owned tree evidence."""
+
 import dataclasses
 import json
 
@@ -18,6 +18,7 @@ class AgentTreeSelector(TaskAgentIsolation, AgenticMutator, SelectOperator):
     @classmethod
     def normalize_config(cls, config, *, base_dir):
         from corsi.substrate.configuration import integer
+
         config = dict(config)
         count = config.pop("count", 4)
         integer(count, "count", 1)
@@ -63,17 +64,22 @@ class AgentTreeSelector(TaskAgentIsolation, AgenticMutator, SelectOperator):
             "Do not implement, build, test, access verification hosts or change any input. "
             "Write only .diagnosis/REPORT.md as strict JSON: "
             '{"parents":[{"snapshot_id":"eligible ID","reason":"evidence-based potential"}]}. '
-            f"Return exactly {self.count} ordered entries, then exit.\n\n")
+            f"Return exactly {self.count} ordered entries, then exit.\n\n"
+        )
 
     def select(self, versions, history, ctx):
         if not versions or "evolution_tree" not in ctx.inputs:
-            raise InvalidOperatorOutput(
-                "Tree selection requires eligible versions and the public evolution tree"
-            )
-        evidence = dict(versions=[dataclasses.asdict(v) for v in versions],
-                        direction=ctx.config.get("direction"), **dict(ctx.inputs))
-        parent = type("SelectionInput", (), {"files": {
-            "context/evolution-tree.json": json.dumps(evidence, ensure_ascii=False).encode()}})()
+            raise InvalidOperatorOutput("Tree selection requires eligible versions and the public evolution tree")
+        evidence = dict(
+            versions=[dataclasses.asdict(v) for v in versions],
+            direction=ctx.config.get("direction"),
+            **dict(ctx.inputs),
+        )
+        parent = type(
+            "SelectionInput",
+            (),
+            {"files": {"context/evolution-tree.json": json.dumps(evidence, ensure_ascii=False).encode()}},
+        )()
         workspace = _DiagnosisWorkspace(parent)
         diagnosis = DiagnosisReport(
             versions[0].snapshot_id, "Select a diverse frontier; do not diagnose implementations."
@@ -81,17 +87,16 @@ class AgentTreeSelector(TaskAgentIsolation, AgenticMutator, SelectOperator):
         AgenticMutator.optimize(self, workspace, diagnosis, ctx)
         try:
             raw = json.loads(workspace.files[workspace.report_path].decode("utf-8"))
-            if set(raw) != {"parents"} or any(
-                set(r) != {"snapshot_id", "reason"} for r in raw["parents"]
-            ):
+            if set(raw) != {"parents"} or any(set(r) != {"snapshot_id", "reason"} for r in raw["parents"]):
                 raise ValueError("Unexpected selection fields")
-            result = ParentSelection(tuple(r["snapshot_id"] for r in raw["parents"]),
-                                     tuple(r["reason"] for r in raw["parents"]))
+            result = ParentSelection(
+                tuple(r["snapshot_id"] for r in raw["parents"]), tuple(r["reason"] for r in raw["parents"])
+            )
         except (ValueError, TypeError, KeyError) as exc:
-            raise InvalidOperatorOutput(
-                "Selection Agent must deliver the declared JSON schema"
-            ) from exc
+            raise InvalidOperatorOutput("Selection Agent must deliver the declared JSON schema") from exc
         validate_selection(result, versions, count=self.count)
-        ctx.record("parent-selection", dict(tree_revision=ctx.inputs["evolution_tree"]["revision"],
-                                            selection=dataclasses.asdict(result)))
+        ctx.record(
+            "parent-selection",
+            dict(tree_revision=ctx.inputs["evolution_tree"]["revision"], selection=dataclasses.asdict(result)),
+        )
         return result

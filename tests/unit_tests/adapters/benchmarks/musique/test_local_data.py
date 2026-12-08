@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Prepare and reload supplied MuSiQue JSONL without a model call."""
 
@@ -15,8 +14,11 @@ from adapters.benchmarks.musique.data import (
 def test_jsonl_encodings_freeze_the_same_musique_tasks(tmp_path):
     records = [
         dict(
-            id=task_id, question=f"What is the answer for {task_id}?",
-            answer="PRIVATE_ANSWER", answer_aliases=["42"], answerable=True,
+            id=task_id,
+            question=f"What is the answer for {task_id}?",
+            answer="PRIVATE_ANSWER",
+            answer_aliases=["42"],
+            answerable=True,
             paragraphs=[dict(title="Places", paragraph_text="A\u2028B")],
             question_decomposition=[dict(question="PRIVATE_DECOMPOSITION")],
         )

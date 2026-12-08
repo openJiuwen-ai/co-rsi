@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Unit tests for read-only evidence projection; no evolution or evaluation runs."""
 
@@ -41,10 +40,7 @@ def history(tmp_path):
             parent=before,
         )
     )
-    events = [
-        dict(kind="snapshot_recorded", snapshot=dict(snapshot_id=s.snapshot_id))
-        for s in (before, after)
-    ]
+    events = [dict(kind="snapshot_recorded", snapshot=dict(snapshot_id=s.snapshot_id)) for s in (before, after)]
     for split in ("train", "val", "test"):
         measured = report(before.snapshot_id, split=split)
         measured["evaluation_id"] = split
@@ -106,15 +102,9 @@ def test_visible_sources_diffs_and_experience(history):
     assert "private decision" not in json.dumps(catalogue)
     files = json.loads(service.query(dict(kind="files", snapshot_id=after))["content"])
     assert files == ["main.py", "new.py"]
-    assert (
-        service.query(dict(kind="artifact", snapshot_id=before, path="main.py"))["content"]
-        == "return 1\n"
-    )
+    assert service.query(dict(kind="artifact", snapshot_id=before, path="main.py"))["content"] == "return 1\n"
     for path, expected in (("main.py", "+return 2"), ("removed.py", "-old"), ("new.py", "+new")):
-        assert (
-            expected
-            in service.query(dict(kind="diff", before=before, after=after, path=path))["content"]
-        )
+        assert expected in service.query(dict(kind="diff", before=before, after=after, path=path))["content"]
     experience = service.query(dict(kind="experience", attempt_id="a0"))["content"]
     assert "Earlier change regressed" in experience and "internal/path" not in experience
 
@@ -136,8 +126,7 @@ def test_proposal_threshold_and_sampled_leader_evidence(history, monkeypatch):
     service, before, after, _ = history
     service.kernel.config = dict(primary_metric="score")
     service.kernel.tasks = [
-        SimpleNamespace(task_id=f"t{i}", split="train", public_input=dict(question=f"q{i}"))
-        for i in range(2)
+        SimpleNamespace(task_id=f"t{i}", split="train", public_input=dict(question=f"q{i}")) for i in range(2)
     ]
     low = report(before, scores=(0, 1))
     high = report(after, scores=(1, 1))
@@ -145,9 +134,7 @@ def test_proposal_threshold_and_sampled_leader_evidence(history, monkeypatch):
         for item in measured["items"]:
             item["calls"][0]["result"] = dict(output="actual target answer")
     service.evaluations["candidate"] = dict(purpose="train", snapshot=dict(snapshot_id=after))
-    monkeypatch.setattr(
-        service, "_report", lambda e: high if e["snapshot"]["snapshot_id"] == after else low
-    )
+    monkeypatch.setattr(service, "_report", lambda e: high if e["snapshot"]["snapshot_id"] == after else low)
     monkeypatch.setattr(
         service,
         "_candidates",
@@ -198,9 +185,7 @@ def test_rejects_hidden_paths_unknown_ids_and_invalid_queries(history, query):
 def test_pagination_budget_and_frozen_catalogue(history):
     service, before, _, events = history
     one = service.query(dict(kind="artifact", snapshot_id=before, path="main.py", limit=4))
-    two = service.query(
-        dict(kind="artifact", snapshot_id=before, path="main.py", offset=one["next_offset"])
-    )
+    two = service.query(dict(kind="artifact", snapshot_id=before, path="main.py", offset=one["next_offset"]))
     assert one["content"] + two["content"] == "return 1\n"
     assert two["next_offset"] is None
     events.append(dict(kind="snapshot_recorded", snapshot=dict(snapshot_id="later")))
@@ -234,9 +219,7 @@ def test_public_experience_detail_uses_stage_visibility_and_pagination(history):
             dict(evaluation_id="val", split="val"),
         ],
     )
-    events.append(
-        dict(kind="experience_recorded", attempt_id="manual", metadata=dict(invocation="manual"))
-    )
+    events.append(dict(kind="experience_recorded", attempt_id="manual", metadata=dict(invocation="manual")))
     service = HistoryService(
         service.kernel,
         experiences=(summary, dict(attempt_id="manual")),
@@ -246,12 +229,10 @@ def test_public_experience_detail_uses_stage_visibility_and_pagination(history):
         dict(attempt_id="a0", status="rejected_gate")
     ]
     assert "error" in service.query(dict(kind="experience_list", limit=12001))
-    assert json.loads(
-        service.query(dict(kind="experience_list", status="rejected_gate"))["content"]
-    ) == [dict(attempt_id="a0", status="rejected_gate")]
-    assert (
-        json.loads(service.query(dict(kind="experience_list", status="promoted"))["content"]) == []
-    )
+    assert json.loads(service.query(dict(kind="experience_list", status="rejected_gate"))["content"]) == [
+        dict(attempt_id="a0", status="rejected_gate")
+    ]
+    assert json.loads(service.query(dict(kind="experience_list", status="promoted"))["content"]) == []
     assert "error" in service.query(dict(kind="experience_detail", attempt_id="manual"))
     assert "error" in service.query(dict(kind="experience_detail", attempt_id="../../private"))
     request = dict(kind="experience_detail", attempt_id="a0")

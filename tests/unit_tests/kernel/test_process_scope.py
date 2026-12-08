@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Termination proofs fail closed and distinguish pending from new admission."""
 
@@ -38,11 +37,7 @@ def test_procfs_exit_during_stat_read_keeps_other_members_and_two_empty_proofs(m
     original_list, original_read = Path.iterdir, Path.read_text
 
     def listdir(path):
-        return (
-            iter([Path("/proc/111"), Path("/proc/222")])
-            if path == Path("/proc")
-            else original_list(path)
-        )
+        return iter([Path("/proc/111"), Path("/proc/222")]) if path == Path("/proc") else original_list(path)
 
     def read(path, *args, **kwargs):
         if path == Path("/proc/111/stat"):
@@ -80,9 +75,7 @@ def test_procfs_permission_error_still_blocks_closure(monkeypatch):
 
 def test_two_complete_empty_observations_required():
     empty = dict(complete=True, members=[])
-    evidence = confirm_empty(
-        {123}, deadline=time.monotonic() + 1, probe=SequenceProbe([empty, empty])
-    )
+    evidence = confirm_empty({123}, deadline=time.monotonic() + 1, probe=SequenceProbe([empty, empty]))
     assert evidence["observations"] == evidence["empty_observations"] == 2
     with pytest.raises(ExecutionUncertain, match="Incomplete"):
         confirm_empty(
@@ -110,9 +103,7 @@ def test_closed_scope_rejects_new_launch_and_pending_blocks_success(tmp_path):
 
 
 def test_native_observation_and_termination(tmp_path):
-    process = subprocess.Popen(
-        [sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=True
-    )
+    process = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=True)
     try:
         with admission(tmp_path):
             register(tmp_path, process.pid, source="test")

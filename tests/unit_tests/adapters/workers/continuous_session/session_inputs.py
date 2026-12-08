@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Shared test components for continuous session mutator fixtures."""
 
@@ -20,9 +19,7 @@ def config(tmp_path, mode="edit", **session_overrides):
         backend="offline-test",
         model="offline-no-model",
         input_fingerprint="a" * 64,
-        adapter=dict(
-            module="tests.fixtures.continuous_session_driver", name="OfflineSessionDriver"
-        ),
+        adapter=dict(module="tests.fixtures.continuous_session_driver", name="OfflineSessionDriver"),
         driver=dict(mode=mode, env_names=["PYTHONPATH"]),
     )
     session.update(session_overrides)
@@ -46,9 +43,7 @@ def fixture_import_path(monkeypatch):
 
 def recipe_with_continuous_session(recipe_config, tmp_path):
     fragment = yaml.safe_load((PROJECT / "examples/jiuwenswarm_harness/continuous_session.yaml").read_text())
-    recipe_config["orchestrator"]["operators"]["optimize"] = fragment["orchestrator"]["operators"][
-        "optimize"
-    ]
+    recipe_config["orchestrator"]["operators"]["optimize"] = fragment["orchestrator"]["operators"]["optimize"]
     recipe_config["loop"].update(fragment["loop"])
     recipe_config["worker"] = None
     recipe_config["orchestrator"]["operators"]["optimize"]["config"]["session"].update(

@@ -22,9 +22,7 @@ def verify_origins():
                 origins = list(getattr(module, "__path__", ()))
                 if getattr(module, "__file__", None):
                     origins.append(module.__file__)
-                if not origins or any(
-                    not Path(origin).resolve().is_relative_to(root) for origin in origins
-                ):
+                if not origins or any(not Path(origin).resolve().is_relative_to(root) for origin in origins):
                     raise RuntimeError("Unexpected upstream module origin: " + name)
 
 
@@ -48,15 +46,13 @@ def main():
         from jiuwenswarm.channels.process_cli.protocol.jsonl import encode_jsonl_record
         from jiuwenswarm.runtime.events import RuntimeEvent
 
-        projecting_writer = importlib.import_module(".output", __package__
-            or "runtime").projecting_writer
+        projecting_writer = importlib.import_module(".output", __package__ or "runtime").projecting_writer
     verify_origins()
     manifest = os.environ.get("CORSI_JIUWEN_PROMPT_PROFILE_MANIFEST")
     if manifest:
         # This independent SDK guard is required even if the native optional
         # UserRail loader logs a profile-loading failure and continues.
-        install_guard = importlib.import_module(".prompt_guard", __package__
-            or "runtime").install_guard
+        install_guard = importlib.import_module(".prompt_guard", __package__ or "runtime").install_guard
 
         install_guard(manifest, os.environ.get("CORSI_JIUWEN_PROMPT_PROFILE_AUDIT"))
         verify_origins()

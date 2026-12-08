@@ -21,20 +21,25 @@ ARTIFACT = Path("/opt/corsi-source/pi-runtime.tar.gz")
 
 def load_environment(directory):
     return load_build_environment(
-        directory, release=release_identity(), script=SCRIPT, label="Pi",
+        directory,
+        release=release_identity(),
+        script=SCRIPT,
+        label="Pi",
     )
 
 
 def normalize_options(config, *, base_dir=None):
     config = dict(config)
-    source = source_options(config, base_dir, backend="pi-source",
-        load_environment=load_environment)
+    source = source_options(config, base_dir, backend="pi-source", load_environment=load_environment)
     return dict(normalize_fixed(config, base_dir=base_dir), **source)
 
 
 def execution_options(config):
-    return dict(fixed_execution_options(config), source_environment=config["source_environment"],
-                source_build_identity=config["source_build_identity"])
+    return dict(
+        fixed_execution_options(config),
+        source_environment=config["source_environment"],
+        source_build_identity=config["source_build_identity"],
+    )
 
 
 def materialize_benchmark(destination, *, source_environment):
@@ -55,8 +60,7 @@ def validate_candidate(files, config):
     project = project_files(files, "pi")
     source_prefix = snapshot_source_root(files, "pi") + "/"
     if project:
-        peripherals = {name: state for name, state in files.items()
-            if not name.startswith(source_prefix)}
+        peripherals = {name: state for name, state in files.items() if not name.startswith(source_prefix)}
     else:
         if CORE_FILE not in files:
             raise ValueError("Pi source snapshot must contain the declared kernel event loop")
@@ -69,7 +73,10 @@ def validate_candidate(files, config):
 
 def task_mounts(descriptor):
     return artifact_mounts(
-        descriptor, environment="CORSI_PI_SOURCE_ARTIFACTS", target=ARTIFACT, label="Pi",
+        descriptor,
+        environment="CORSI_PI_SOURCE_ARTIFACTS",
+        target=ARTIFACT,
+        label="Pi",
     )
 
 

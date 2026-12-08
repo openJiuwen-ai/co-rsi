@@ -94,9 +94,7 @@ class JevHookLiveGuard(FilterOperator):
             except (UnicodeDecodeError, SyntaxError) as exc:
                 return Decision(False, f"Invalid syntax in {gate_path}: {exc}")
             defined_funcs = {
-                node.name
-                for node in tree.body
-                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+                node.name for node in tree.body if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
             }
             if not (defined_funcs & _VALID_HOOK_NAMES):
                 return Decision(
@@ -114,17 +112,13 @@ class JevHookLiveGuard(FilterOperator):
 
         if "middleware/jev_gate_config.yaml" in candidate.files:
             try:
-                gate_cfg = yaml.safe_load(
-                    candidate.files["middleware/jev_gate_config.yaml"].decode("utf-8")
-                )
+                gate_cfg = yaml.safe_load(candidate.files["middleware/jev_gate_config.yaml"].decode("utf-8"))
             except yaml.YAMLError as exc:
                 return Decision(False, f"Invalid middleware/jev_gate_config.yaml: {exc}")
             if not isinstance(gate_cfg, dict):
                 return Decision(False, "middleware/jev_gate_config.yaml must be a mapping")
             thresh = gate_cfg.get("confidence_threshold")
-            if thresh is not None and (
-                not isinstance(thresh, (int, float)) or not (0.0 < float(thresh) <= 1.0)
-            ):
+            if thresh is not None and (not isinstance(thresh, (int, float)) or not (0.0 < float(thresh) <= 1.0)):
                 return Decision(False, "confidence_threshold must be in (0.0, 1.0]")
             if self.require_all_hooks_enabled:
                 if gate_cfg.get("enable_tool_gate") is not True:
@@ -159,20 +153,14 @@ class JevHookLiveGuard(FilterOperator):
                     telemetry_rows.append(out["jev_telemetry"])
 
         if telemetry_rows:
-            invalid = sum(
-                1 for row in telemetry_rows if float(row.get("interface_valid", 1.0)) < 0.999
-            )
+            invalid = sum(1 for row in telemetry_rows if float(row.get("interface_valid", 1.0)) < 0.999)
             timr = invalid / len(telemetry_rows)
             if timr > self.max_interface_mismatch_rate:
                 return Decision(
                     False,
                     f"JEV hook TIMR {timr:.3f} exceeds {self.max_interface_mismatch_rate:.3f}",
                 )
-            lats = [
-                float(row["mean_latency_ms"])
-                for row in telemetry_rows
-                if float(row.get("gate_calls", 0)) > 0
-            ]
+            lats = [float(row["mean_latency_ms"]) for row in telemetry_rows if float(row.get("gate_calls", 0)) > 0]
             if lats and (sum(lats) / len(lats)) > self.max_mean_jev_latency_ms:
                 return Decision(
                     False,

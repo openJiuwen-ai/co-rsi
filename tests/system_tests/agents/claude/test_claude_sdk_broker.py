@@ -25,11 +25,19 @@ from tests.support.sandbox_broker import SECRET, assert_worker_runtime_identity,
 
 
 def messages_reply(text=None, *, command=None, skill=None):
-    start = dict(type="message_start", message=dict(
-        id="msg_probe", type="message", role="assistant", model="claude-sonnet-4-6",
-        content=[], stop_reason=None, stop_sequence=None,
-        usage=dict(input_tokens=17, output_tokens=0, cache_read_input_tokens=3),
-    ))
+    start = dict(
+        type="message_start",
+        message=dict(
+            id="msg_probe",
+            type="message",
+            role="assistant",
+            model="claude-sonnet-4-6",
+            content=[],
+            stop_reason=None,
+            stop_sequence=None,
+            usage=dict(input_tokens=17, output_tokens=0, cache_read_input_tokens=3),
+        ),
+    )
     if command is None and skill is None:
         block = dict(type="text", text="")
         delta = dict(type="text_delta", text=text)
@@ -45,14 +53,10 @@ def messages_reply(text=None, *, command=None, skill=None):
         dict(type="content_block_start", index=0, content_block=block),
         dict(type="content_block_delta", index=0, delta=delta),
         dict(type="content_block_stop", index=0),
-        dict(type="message_delta", delta=dict(stop_reason=finish, stop_sequence=None),
-             usage=dict(output_tokens=3)),
+        dict(type="message_delta", delta=dict(stop_reason=finish, stop_sequence=None), usage=dict(output_tokens=3)),
         dict(type="message_stop"),
     )
-    return b"".join(
-        ("event: " + row["type"] + "\ndata: " + json.dumps(row) + "\n\n").encode()
-        for row in values
-    )
+    return b"".join(("event: " + row["type"] + "\ndata: " + json.dumps(row) + "\n\n").encode() for row in values)
 
 
 @pytest.fixture
@@ -68,10 +72,18 @@ def claude(tmp_path, monkeypatch):
     with service(broker) as url:
         monkeypatch.setenv("CORSI_BROKER_URL", url)
         try:
-            yield broker, dict(
-                backend="claude", container_image=image, timeout=90,
-                max_calls=2, max_tokens=256, model_only_network=True,
-                trusted_model_gateway=True, upstream_stream=True,
+            yield (
+                broker,
+                dict(
+                    backend="claude",
+                    container_image=image,
+                    timeout=90,
+                    max_calls=2,
+                    max_tokens=256,
+                    model_only_network=True,
+                    trusted_model_gateway=True,
+                    upstream_stream=True,
+                ),
             )
         finally:
             for path in broker.directory.glob("*.json"):
@@ -81,32 +93,46 @@ def claude(tmp_path, monkeypatch):
 
 def gateway(broker, url):
     host = os.environ.get("CORSI_CLAUDE_MODEL_HOST", "host.docker.internal")
-    llm = dict(model_name="claude-sonnet-4-6", api_key="fixture-upstream-key",
-               base_url=url.replace("127.0.0.1", host), max_tokens=256)
+    llm = dict(
+        model_name="claude-sonnet-4-6",
+        api_key="fixture-upstream-key",
+        base_url=url.replace("127.0.0.1", host),
+        max_tokens=256,
+    )
     broker.gateways[llm["model_name"]] = dict(llm=llm, max_calls=2, timeout=20)
 
 
 def test_claude_worker_ask_edit_and_usage(claude):
     broker, config = claude
     worker = AgentClient(**config)
-    with provider([
-        messages_reply("worker-ready"),
-        messages_reply(command=("test ! -e hidden.txt && ! command -v rustc && printf edited > "
-            "editable.txt && printf TOOL_SEEN")),
-        messages_reply("worker-edited"),
-    ], host="0.0.0.0") as (url, requests):
+    with provider(
+        [
+            messages_reply("worker-ready"),
+            messages_reply(
+                command=(
+                    "test ! -e hidden.txt && ! command -v rustc && printf edited > editable.txt && printf TOOL_SEEN"
+                )
+            ),
+            messages_reply("worker-edited"),
+        ],
+        host="0.0.0.0",
+    ) as (url, requests):
         gateway(broker, url)
         asked = asyncio.run(worker.invoke(instruction="Return worker-ready."))
-        edited = asyncio.run(worker.invoke(
-            operation="edit", instruction="Edit editable.txt.",
-            files={"editable.txt": b"old", "readonly.txt": b"keep"},
-            editable=["editable.txt"],
-            scope={"editable_globs": ["editable.txt"], "readonly_globs": ["readonly.txt"],
-                   "no_access_globs": ["hidden.txt"]},
-        ))
-    assert asked[
-        "output"
-    ] == "worker-ready" and asked["agent_usage"]["complete"], repr(asked["records"])
+        edited = asyncio.run(
+            worker.invoke(
+                operation="edit",
+                instruction="Edit editable.txt.",
+                files={"editable.txt": b"old", "readonly.txt": b"keep"},
+                editable=["editable.txt"],
+                scope={
+                    "editable_globs": ["editable.txt"],
+                    "readonly_globs": ["readonly.txt"],
+                    "no_access_globs": ["hidden.txt"],
+                },
+            )
+        )
+    assert asked["output"] == "worker-ready" and asked["agent_usage"]["complete"], repr(asked["records"])
     assert edited["error"] is None and edited["agent_usage"]["complete"], repr(edited["records"])
     assert edited["files"] == {"editable.txt": b"edited", "readonly.txt": b"keep"}
     assert all(path == "/v1/messages" and body["max_tokens"] == 256 for path, body in requests)
@@ -115,37 +141,49 @@ def test_claude_worker_ask_edit_and_usage(claude):
     assert edited["agent_usage"]["call_count"] == 2
     for result in (asked, edited):
         assert_worker_runtime_identity(
-            broker, config["container_image"], result, "claude", release_identity(), ("cli_sha256",),
+            broker,
+            config["container_image"],
+            result,
+            "claude",
+            release_identity(),
+            ("cli_sha256",),
         )
 
 
 def _target(tmp_path, config, files):
     run = tmp_path / "run"
     store = SnapshotStore(run, FileRules(lambda _: True, "claude-probe"))
-    snapshots = [store.save(build_snapshot({
-        name: FileState(value) for name, value in candidate.items()
-    })) for candidate in files]
+    snapshots = [
+        store.save(build_snapshot({name: FileState(value) for name, value in candidate.items()})) for candidate in files
+    ]
     target = AgentTarget(run, "claude-snapshots", config)
-    task = SimpleNamespace(public_input={"prompt": "Return the selected candidate result."},
-                           task_id="same-task", content_id="same-content", repetition=0)
+    task = SimpleNamespace(
+        public_input={"prompt": "Return the selected candidate result."},
+        task_id="same-task",
+        content_id="same-content",
+        repetition=0,
+    )
     return target, task, snapshots
 
 
 def test_claude_fixed_target_reads_each_snapshot_plugin(tmp_path, claude):
     broker, config = claude
     seed = materialize_benchmark(tmp_path / "seed")
-    files = {path.relative_to(seed).as_posix(): path.read_bytes()
-             for path in seed.rglob("*") if path.is_file()}
+    files = {path.relative_to(seed).as_posix(): path.read_bytes() for path in seed.rglob("*") if path.is_file()}
     skill_path = "plugins/corsi-task/skills/probe/SKILL.md"
-    target, task, snapshots = _target(tmp_path, config, [
-        dict(files, **{"AGENTS.md": b"CLAUDE_AGENT_A",
-                      skill_path: files[skill_path] + b"\nCLAUDE_PLUGIN_A_ONLY"}),
-        dict(files, **{"AGENTS.md": b"CLAUDE_AGENT_B",
-                      skill_path: files[skill_path] + b"\nCLAUDE_PLUGIN_B_ONLY"}),
-    ])
+    target, task, snapshots = _target(
+        tmp_path,
+        config,
+        [
+            dict(files, **{"AGENTS.md": b"CLAUDE_AGENT_A", skill_path: files[skill_path] + b"\nCLAUDE_PLUGIN_A_ONLY"}),
+            dict(files, **{"AGENTS.md": b"CLAUDE_AGENT_B", skill_path: files[skill_path] + b"\nCLAUDE_PLUGIN_B_ONLY"}),
+        ],
+    )
     call_skill = messages_reply(skill="corsi-task:probe")
-    with provider([call_skill, messages_reply("a"), call_skill, messages_reply("b")],
-                  host="0.0.0.0") as (url, requests):
+    with provider([call_skill, messages_reply("a"), call_skill, messages_reply("b")], host="0.0.0.0") as (
+        url,
+        requests,
+    ):
         gateway(broker, url)
         values = [target.execute(snapshot.snapshot_id, task, timeout=90) for snapshot in snapshots]
     assert len(requests) == 4, values
@@ -182,5 +220,5 @@ def test_claude_worker_cancel_while_model_pending(claude):
     rows = [json.loads(path.read_bytes()) for path in broker.directory.glob("*.json")]
     assert len(rows) == 1 and rows[0]["cleanup_confirmed"]
     audit = json.loads(decode_files(rows[0]["interrupted_audit"])["corsi-gateway-audit.json"])
-    record, = audit["records"]
+    (record,) = audit["records"]
     assert record["usage"] is None and record["error"] == "incomplete model request"

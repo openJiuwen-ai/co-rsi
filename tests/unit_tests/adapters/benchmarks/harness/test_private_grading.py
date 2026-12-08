@@ -63,13 +63,9 @@ class FormalAgentComponents(unittest.TestCase):
 
     def benchmark(self):
         scene = PROJECT / "tests/fixtures/harness/tasks"
-        config = ReferenceAnswerBenchmark.resolve_config(
-            dict(train="train.jsonl", gate="val.jsonl"), base_dir=scene
-        )
+        config = ReferenceAnswerBenchmark.resolve_config(dict(train="train.jsonl", gate="val.jsonl"), base_dir=scene)
         prepared = ReferenceAnswerBenchmark.prepare(config, ArtifactSink(self.root))
-        context = ScoringContext(
-            prepared, config, directory=self.root, run_id="run", root_id="root"
-        )
+        context = ScoringContext(prepared, config, directory=self.root, run_id="run", root_id="root")
         return prepared, ReferenceAnswerBenchmark.create(prepared, context)
 
     def test_benchmark_private_answers_and_exact_json_grading(self):
@@ -77,12 +73,13 @@ class FormalAgentComponents(unittest.TestCase):
         self.assertEqual(len(prepared["tasks"]), 4)
         self.assertEqual({task["split"] for task in prepared["tasks"]}, {"train", "val"})
         self.assertTrue(all(set(task["public_input"]) == {"prompt"} for task in prepared["tasks"]))
-        for raw, answer in zip(
-            prepared["tasks"], ("42", "2.5", "false", '{"name": "Lin"}'), strict=True
-        ):
+        for raw, answer in zip(prepared["tasks"], ("42", "2.5", "false", '{"name": "Lin"}'), strict=True):
             task = Task(**raw)
             receipt = dict(
-                status="completed", elapsed=0.0, answer=answer, token_usage=dict(complete=True),
+                status="completed",
+                elapsed=0.0,
+                answer=answer,
+                token_usage=dict(complete=True),
                 output=dict(
                     task_id=task.task_id,
                     content_id=task.content_id,
@@ -92,9 +89,7 @@ class FormalAgentComponents(unittest.TestCase):
             )
             output = _execution_result(receipt, task, "root", SnapshotHarness)
             self.assertEqual(benchmark.grade(task, output, timeout=1)["scores"], dict(correct=1))
-        self.assertEqual(
-            prepared["conditions"]["metrics"]["tokens"]["source"], "observed_execution_tokens"
-        )
+        self.assertEqual(prepared["conditions"]["metrics"]["tokens"]["source"], "observed_execution_tokens")
         output["answer"] = '{"name":"Lin","name":"Lin"}'
         self.assertEqual(benchmark.grade(task, output, timeout=1)["scores"]["correct"], 0)
         receipt["token_usage"]["complete"] = False
@@ -113,23 +108,17 @@ class FormalAgentComponents(unittest.TestCase):
         first, second = self.root / "train.jsonl", self.root / "val.jsonl"
         first.write_text(json.dumps(row))
         second.write_text(json.dumps(dict(row, task_id="two", group="two")))
-        config = ReferenceAnswerBenchmark.resolve_config(
-            dict(train=str(first), gate=str(second)), base_dir=self.root
-        )
+        config = ReferenceAnswerBenchmark.resolve_config(dict(train=str(first), gate=str(second)), base_dir=self.root)
         with self.assertRaisesRegex(ValueError, "Duplicate"):
             ReferenceAnswerBenchmark.prepare(config, ArtifactSink(self.root))
 
     def target_call(self, *, unknown=False, error=None, cancel=False):
         store = SnapshotStore(self.root, FileRules(lambda _: True, "test"))
         parent = store.save(build_snapshot({"prompts/system.md": FileState(b"parent")}))
-        child = store.save(
-            build_snapshot({"prompts/system.md": FileState(b"candidate")}, parent=parent)
-        )
+        child = store.save(build_snapshot({"prompts/system.md": FileState(b"candidate")}, parent=parent))
         target = SnapshotHarness(self.root, "test-run", {})
         task = Task("public-task", "content", "train", dict(prompt="question"))
-        usage = UsageStats(
-            prompt_tokens=3, completion_tokens=2, total_tokens=5, llm_calls=1, usage_unknown=unknown
-        )
+        usage = UsageStats(prompt_tokens=3, completion_tokens=2, total_tokens=5, llm_calls=1, usage_unknown=unknown)
         observed = {}
 
         def run(adapter, resources, prompt, working, ctx=None):

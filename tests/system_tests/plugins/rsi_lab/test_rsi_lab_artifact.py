@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Exercise Artifact through the plugin API and the real Recipe subprocess."""
 
@@ -39,9 +38,7 @@ def test_artifact_recipe_runs_and_exports(artifact_api, tmp_path, paper):
     runtime = tmp_path / "runtime"
     (runtime / "experiments").mkdir(parents=True)
     for folder in ("src", "library", "tests", "config"):
-        shutil.copytree(
-            PROJECT / folder, runtime / folder, ignore=shutil.ignore_patterns("__pycache__")
-        )
+        shutil.copytree(PROJECT / folder, runtime / folder, ignore=shutil.ignore_patterns("__pycache__"))
     scenario = "paper" if paper else "solver"
     scenario_dir = runtime / "examples" / scenario
     scenario_dir.mkdir(parents=True)
@@ -58,18 +55,15 @@ def test_artifact_recipe_runs_and_exports(artifact_api, tmp_path, paper):
         paper_scenario = PROJECT / "examples/paper_refinement"
         shutil.copy2(PROJECT / "examples/__init__.py", runtime / "examples/__init__.py")
         shutil.copytree(
-            paper_scenario, runtime / "examples/paper_refinement",
+            paper_scenario,
+            runtime / "examples/paper_refinement",
             ignore=shutil.ignore_patterns("__pycache__"),
         )
         shutil.copytree(paper_scenario / "seed", scenario_dir / "seed")
         main = scenario_dir / "seed" / "main.tex"
         lines = main.read_text(encoding="utf-8").splitlines()
         main.write_text(
-            "\n".join(
-                line
-                for line in lines
-                if not line.startswith("\\input{") or "sections/conclusion" in line
-            )
+            "\n".join(line for line in lines if not line.startswith("\\input{") or "sections/conclusion" in line)
             + "\n",
             encoding="utf-8",
         )
@@ -79,16 +73,12 @@ def test_artifact_recipe_runs_and_exports(artifact_api, tmp_path, paper):
             "provider": "test",
             "model_name": "offline",
         }
-        recipe["evaluation"]["benchmark"]["config"].update(
-            fake_judge={}, l1_samples=2, judge_backoff_s=0
-        )
+        recipe["evaluation"]["benchmark"]["config"].update(fake_judge={}, l1_samples=2, judge_backoff_s=0)
         recipe["orchestrator"]["operators"]["filter"]["config"]["parameters"]["compile_latex"] = False
         paths.append("evaluation.benchmark.config.paper")
         asset = "refs.bib"
         expected = (scenario_dir / "seed" / asset).read_bytes()
-    (scenario_dir / "recipe.yaml").write_text(
-        yaml.safe_dump(recipe, allow_unicode=True), encoding="utf-8"
-    )
+    (scenario_dir / "recipe.yaml").write_text(yaml.safe_dump(recipe, allow_unicode=True), encoding="utf-8")
     (scenario_dir / "rsi-lab-artifact.yaml").write_text(
         yaml.safe_dump(
             {
@@ -145,9 +135,7 @@ def test_artifact_recipe_runs_and_exports(artifact_api, tmp_path, paper):
     )
     assert job["status"] == "completed", logs[-6000:]
     effective = yaml.safe_load(
-        (runtime / "local_runs" / run["run_name"] / "input" / "recipe.yaml").read_text(
-            encoding="utf-8"
-        )
+        (runtime / "local_runs" / run["run_name"] / "input" / "recipe.yaml").read_text(encoding="utf-8")
     )
     assert effective["orchestrator"]["operators"]["select"] == {"use": "latest_accepted"}
     scope = effective.get("scope", effective.get("surface"))
@@ -162,11 +150,7 @@ def test_artifact_recipe_runs_and_exports(artifact_api, tmp_path, paper):
     assert row["trend"]["metric"] == recipe["evaluation"]["primary_metric"]
     assert row["score"] is not None
     exported = request("POST", "/api/artifact/export", name=run["run_name"])
-    assert (
-        exported["success"] and exported["selected_version"] == detail["result"]["selected_version"]
-    )
+    assert exported["success"] and exported["selected_version"] == detail["result"]["selected_version"]
     with ZipFile(exported["path"]) as archive:
         assert archive.read(asset) == expected
-    assert [command["step"] for command in request("POST", "/api/start", **run)["commands"]] == [
-        "run"
-    ]
+    assert [command["step"] for command in request("POST", "/api/start", **run)["commands"]] == ["run"]

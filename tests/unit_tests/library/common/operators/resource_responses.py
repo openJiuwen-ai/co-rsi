@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Shared test components for resource policy."""
 
@@ -15,9 +14,7 @@ class Model:
 
     async def invoke(self, **kwargs):
         self.requests.append(kwargs)
-        return dict(
-            output=next(self.replies), error=None, records=[], agent_usage=dict(complete=True)
-        )
+        return dict(output=next(self.replies), error=None, records=[], agent_usage=dict(complete=True))
 
 
 def context(model, records):

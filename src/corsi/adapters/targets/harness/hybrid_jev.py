@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import contextlib
 import hmac
-import secrets
 import json
+import secrets
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -48,14 +48,8 @@ def _enrich_jev_telemetry(facts: dict) -> dict:
             decisions.append(rec)
         elif ev_kind == "jev_gate_fallback":
             fallbacks.append(rec)
-    latencies = [
-        float(d["latency_ms"])
-        for d in decisions
-        if isinstance(d.get("latency_ms"), (int, float))
-    ]
-    bad_fallbacks = [
-        fb for fb in fallbacks if fb.get("reason") not in (None, "missing_endpoint")
-    ]
+    latencies = [float(d["latency_ms"]) for d in decisions if isinstance(d.get("latency_ms"), (int, float))]
+    bad_fallbacks = [fb for fb in fallbacks if fb.get("reason") not in (None, "missing_endpoint")]
     hook_counts = {"before_tool": 0, "after_tool": 0, "before_final": 0}
     for d in decisions:
         hk = d.get("hook")
@@ -104,9 +98,7 @@ class HybridJevAgentTarget(AgentTarget):
             jev_cfg["blob_store_dir"] = str(blob_path.resolve())
         if jev_cfg["dtype"] not in ("bfloat16", "float16", "float32"):
             raise ConfigurationError("dtype", "Expected 'bfloat16', 'float16', or 'float32'")
-        if not isinstance(jev_cfg["devices"], list) or any(
-            type(d) is not int for d in jev_cfg["devices"]
-        ):
+        if not isinstance(jev_cfg["devices"], list) or any(type(d) is not int for d in jev_cfg["devices"]):
             raise ConfigurationError("devices", "Expected list of integer device indices")
         if not isinstance(jev_cfg["release_vram_on_exit"], bool):
             raise ConfigurationError("release_vram_on_exit", "Expected boolean")
@@ -159,9 +151,7 @@ class HybridJevAgentTarget(AgentTarget):
             return None
         ref = ModelRef.from_bytes(snap.files["model/checkpoint_ref.json"].content)
         layout_bytes = (
-            snap.files[ref.inference_config_path].content
-            if ref.inference_config_path in snap.files
-            else None
+            snap.files[ref.inference_config_path].content if ref.inference_config_path in snap.files else None
         )
         return ref, _parse_inference_layout(layout_bytes)
 
@@ -185,7 +175,8 @@ class HybridJevAgentTarget(AgentTarget):
 
             def handle_post(self):
                 if self.path != "/predict" or not hmac.compare_digest(
-                    self.headers.get("Authorization", "").encode(), ("Bearer " + token).encode(),
+                    self.headers.get("Authorization", "").encode(),
+                    ("Bearer " + token).encode(),
                 ):
                     self.send_error(403)
                     return
@@ -215,7 +206,9 @@ class HybridJevAgentTarget(AgentTarget):
         # Every evaluation closes its listener before returning. Bound the
         # idle wait so shutdown does not spend up to half a second per split.
         thread = threading.Thread(
-            target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True,
+            target=server.serve_forever,
+            kwargs={"poll_interval": 0.02},
+            daemon=True,
         )
         thread.start()
         try:
@@ -269,12 +262,16 @@ class HybridJevAgentTarget(AgentTarget):
             with self.bind_snapshot(snapshot_id, task.split) as session:
                 if session:
                     target = self.from_runtime(
-                        self.config, dict(directory=self.directory, run_id=self.run_id,
-                                          bound_session=session)
+                        self.config, dict(directory=self.directory, run_id=self.run_id, bound_session=session)
                     )
                     return target.execute_with_recovery(
                         snapshot_id, task, timeout=timeout, previous_failures=previous_failures
                     )
-        return _enrich_jev_telemetry(super().execute_with_recovery(
-            snapshot_id, task, timeout=timeout, previous_failures=previous_failures,
-        ))
+        return _enrich_jev_telemetry(
+            super().execute_with_recovery(
+                snapshot_id,
+                task,
+                timeout=timeout,
+                previous_failures=previous_failures,
+            )
+        )

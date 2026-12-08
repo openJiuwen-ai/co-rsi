@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """External requests must bind and control the actual immutable Docker identity."""
 
@@ -9,7 +8,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 
 from tests.support.paths import PROJECT
-from tests.support.rsi_lab import external
+from tests.support.rsi_lab import external as external
 
 
 def adopt(call, **kwargs):
@@ -32,9 +31,7 @@ def test_adopt_api_list_detail_and_cold_gateway_use_original_id(external):
     assert detail["phase"]["max_attempts"] == 7
     assert detail["container"]["run_dir"] == "/custom/run"
     # Replace the API/core import just as a new Gateway process would.
-    spec = importlib.util.spec_from_file_location(
-        "cold_external", PROJECT / "plugins/rsi-lab/tools/rsi_lab_core.py"
-    )
+    spec = importlib.util.spec_from_file_location("cold_external", PROJECT / "plugins/rsi-lab/tools/rsi_lab_core.py")
     new = importlib.util.module_from_spec(spec)
     sys.modules[new.__name__] = new
     spec.loader.exec_module(new)
@@ -55,16 +52,9 @@ def test_idempotency_conflicts_and_start_cannot_overwrite(external):
     before = core._jobs_path(root).read_bytes()
     assert adopt(call)["adopted"] is False
     assert core._jobs_path(root).read_bytes() == before
-    assert (
-        call(name="other", container="outside-lab", run_dir="/custom/run")["code"] == "RUN_CONFLICT"
-    )
-    assert (
-        call(name="demo", container="outside-lab", run_dir="/different")["code"] == "RUN_CONFLICT"
-    )
-    assert (
-        call("/api/start", name="demo", experiment="examples/anything.yaml")["code"]
-        == "RUN_CONFLICT"
-    )
+    assert call(name="other", container="outside-lab", run_dir="/custom/run")["code"] == "RUN_CONFLICT"
+    assert call(name="demo", container="outside-lab", run_dir="/different")["code"] == "RUN_CONFLICT"
+    assert call("/api/start", name="demo", experiment="examples/anything.yaml")["code"] == "RUN_CONFLICT"
     assert core._jobs_path(root).read_bytes() == before
 
 
@@ -112,14 +102,10 @@ def test_same_name_replacement_is_never_observed_or_controlled(external, monkeyp
     assert replacement["State"]["Running"]
 
 
-def test_sync_failure_does_not_hide_live_execution_and_daemon_error_is_unknown(
-    external, monkeypatch
-):
+def test_sync_failure_does_not_hide_live_execution_and_daemon_error_is_unknown(external, monkeypatch):
     core, _, _, _, _, call = external
     assert adopt(call)["success"]
-    monkeypatch.setattr(
-        core, "_copy_container_run", lambda *args: dict(success=False, error="copy failed")
-    )
+    monkeypatch.setattr(core, "_copy_container_run", lambda *args: dict(success=False, error="copy failed"))
     detail = call("/api/run", "GET", name="demo", refresh=True)
     assert detail["execution"]["status"] == "running" and detail["sync"]["sync_error"]
 
@@ -157,9 +143,7 @@ def test_resume_preserves_adopted_id_and_directory(external, monkeypatch):
     assert adopt(call)["success"]
     monkeypatch.setattr(core, "_inspect_containers", lambda names: [item])
     commands = []
-    monkeypatch.setattr(
-        core, "launch_pipeline", lambda root, name, planned: commands.extend(planned)
-    )
+    monkeypatch.setattr(core, "launch_pipeline", lambda root, name, planned: commands.extend(planned))
     result = call("/api/resume", name="demo", dry_run=False, confirm=True)
     assert result["success"], result
     saved = core.read_jobs(root)["jobs"]["demo"]

@@ -35,14 +35,10 @@ def add_common_args(ap, *, judge_default: str, judge_help: str, temperature: flo
         action="store_true",
         help="strip author block / acknowledgments / venue headers",
     )
-    ap.add_argument(
-        "--max-chars", type=int, help="truncate each blinded document (recorded in conditions)"
-    )
+    ap.add_argument("--max-chars", type=int, help="truncate each blinded document (recorded in conditions)")
     ap.add_argument("--timeout", type=float, default=timeout)
     ap.add_argument("--backoff", type=float, default=2.0)
-    ap.add_argument(
-        "--workers", type=int, default=2, help="E2: 2 concurrent requests per key is stable"
-    )
+    ap.add_argument("--workers", type=int, default=2, help="E2: 2 concurrent requests per key is stable")
 
 
 class JudgeSelectionError(ValueError):
@@ -99,17 +95,13 @@ def calls_summary(meters: list, client) -> dict:
             "total": len(meters),
             "cache_hits": len(meters) - len(billed),
             "billed": len(billed),
-            "status": {
-                st: sum(m["status"] == st for m in meters) for st in ("ok", "invalid", "timeout")
-            },
+            "status": {st: sum(m["status"] == st for m in meters) for st in ("ok", "invalid", "timeout")},
             "retries": sum(m["attempts"] - 1 for m in billed),
             "latency_s_p50": round(statistics.median(lat), 3) if lat else None,
             "latency_s_p95": round(lat[int(0.95 * (len(lat) - 1))], 3) if lat else None,
         },
         "usage_billed": total,
-        "token_usage": token_usage(
-            total, provider=getattr(client, "provider", "unknown"), model=client.model
-        ),
+        "token_usage": token_usage(total, provider=getattr(client, "provider", "unknown"), model=client.model),
     }
 
 
@@ -180,7 +172,5 @@ def balanced_acc_at_median(scores, labels):
     thr = statistics.median(scores)
     pred = [s > thr for s in scores]
     tpr = sum(p and y for p, y in zip(pred, labels, strict=True)) / sum(labels)
-    tnr = sum((not p) and (not y) for p, y in zip(pred, labels, strict=True)) / sum(
-        not y for y in labels
-    )
+    tnr = sum((not p) and (not y) for p, y in zip(pred, labels, strict=True)) / sum(not y for y in labels)
     return round((tpr + tnr) / 2, 4)

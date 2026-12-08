@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Run-scoped SDK loggers with append-only, best-effort diagnostic output."""
 
@@ -107,9 +106,7 @@ def run_log_scope(directory, run_id, *, config=None):
             logger.add_handler(handler)
         except Exception:
             sink.mark_failed()
-        token = _current.set(
-            ((directory, run_id), logger, sink.secrets, getattr(logging, log_level))
-        )
+        token = _current.set(((directory, run_id), logger, sink.secrets, getattr(logging, log_level)))
         emit("run_entered")
         try:
             yield

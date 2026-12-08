@@ -27,8 +27,7 @@ class ScoringContext:
         self.directory, self.run_id, self.root_id = Path(directory), run_id, root_id
         self.config, self.dispatch = json_copy(config), json_copy(evaluation_dispatch)
         self._references = {
-            ref["path"]: ref["sha256"]
-            for ref in prepared["public_artifacts"] + prepared["private_artifacts"]
+            ref["path"]: ref["sha256"] for ref in prepared["public_artifacts"] + prepared["private_artifacts"]
         }
 
     def read_artifact(self, reference):

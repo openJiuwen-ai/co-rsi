@@ -2,11 +2,11 @@
 """GEPA handles empty findings without dispatching a Worker."""
 
 import pytest
+
 from corsi.contracts.interfaces import OptimizeContext
 from corsi.contracts.models import DiagnosisReport
 from library.algorithms.gepa.operators.optimize.gepa_instruction_mutator import GEPAInstructionMutator
 from tests.support.structured_operator_inputs import Model, obj
-
 
 pytestmark = pytest.mark.unit
 

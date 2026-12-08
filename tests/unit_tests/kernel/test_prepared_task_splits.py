@@ -1,12 +1,11 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Benchmark preparation must provide the splits required by the Recipe."""
 
 import pytest
 
 from corsi.kernel.assembly import PreparationCall, RunConflict, _validate_prepared, create_run
-from tests.unit_tests.kernel.prepared_splits import SplitBenchmark, configure
 from tests.support.recipe import resolve
+from tests.unit_tests.kernel.prepared_splits import SplitBenchmark, configure
 
 
 @pytest.mark.parametrize(
@@ -24,8 +23,7 @@ def test_prepared_splits_must_match_search_mode(recipe_config, tmp_path, attempt
     benchmark = config["evaluation"]["benchmark"]
     benchmark["config"] = SplitBenchmark.resolve_config(benchmark["config"], base_dir=tmp_path)
     prepared = PreparationCall.prepare(
-        benchmark, dict(directory=str(tmp_path), run_id="split-check",
-                        execution_id="prepare", deadline=None)
+        benchmark, dict(directory=str(tmp_path), run_id="split-check", execution_id="prepare", deadline=None)
     )
     with pytest.raises(RunConflict, match="required task splits"):
         _validate_prepared(prepared, tmp_path, config)

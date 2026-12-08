@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Coordinator-owned committed event entry and bounded management queries.
 
@@ -76,11 +75,7 @@ class RunEvents:
             return _filter(records, call_id, execution_id), end
         if cursor is None:
             cursor = EventCursor(self.archive.run_id)
-        if (
-            not isinstance(cursor, EventCursor)
-            or cursor.run_id != self.archive.run_id
-            or cursor.stream != "archive"
-        ):
+        if not isinstance(cursor, EventCursor) or cursor.run_id != self.archive.run_id or cursor.stream != "archive":
             raise ValueError("Cursor belongs to a different run or stream")
         records = self.archive.read_after(cursor.sequence, limit=limit)
         for record in records:
@@ -140,9 +135,7 @@ class RunEvents:
 
         from corsi.substrate.storage._archive_storage import encode_json
 
-        value = json.loads(
-            redact_text(encode_json(redact(value, self.secrets)).decode(), self.secrets)
-        )
+        value = json.loads(redact_text(encode_json(redact(value, self.secrets)).decode(), self.secrets))
         accepted = self.observations.add(value)
         if value.get("kind", "").endswith("_started"):
             self.observations.flush()
@@ -189,9 +182,7 @@ class RunEvents:
             if not records:
                 break
         result = list({event["record_id"]: event for event in reversed(result)}.values())
-        return sorted(
-            result, key=lambda e: (e["occurred_at"], e.get("observed_at", e["occurred_at"]))
-        )
+        return sorted(result, key=lambda e: (e["occurred_at"], e.get("observed_at", e["occurred_at"])))
 
 
 def _matches(event, call_id, execution_id):
@@ -274,8 +265,7 @@ def flush_observations():
     service = _current_events.get()
     if (
         service is not None
-        and time.monotonic() - service.observations.last_flush
-        >= service.observations.flush_interval
+        and time.monotonic() - service.observations.last_flush >= service.observations.flush_interval
     ):
         try:
             service.flush()

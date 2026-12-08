@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Explicit container and model probes; never called implicitly by preflight."""
 
@@ -71,9 +70,7 @@ def model_probe(config, reference, cancelled):
     candidates = {path: item for path, item in nodes(config) if item.get("api_key_env")}
     if reference:
         if reference not in candidates:
-            raise ValueError(
-                "Model reference must select a configuration path containing api_key_env"
-            )
+            raise ValueError("Model reference must select a configuration path containing api_key_env")
         selected = candidates[reference]
     elif len(candidates) == 1:
         selected = next(iter(candidates.values()))
@@ -109,9 +106,7 @@ def model_probe(config, reference, cancelled):
         try:
             executor.reconcile()
         except ExecutionUncertain:
-            raise ExecutionUncertain(
-                f"Model probe termination unconfirmed; evidence: {root}"
-            ) from None
+            raise ExecutionUncertain(f"Model probe termination unconfirmed; evidence: {root}") from None
         shutil.rmtree(root)
 
 
@@ -121,9 +116,7 @@ def container_probe(image, cancelled):
     from corsi.substrate.process.command import run_supervised
 
     name = "corsi-doctor-" + uuid.uuid4().hex
-    run_supervised(
-        ["docker", "image", "inspect", image], timeout=PROBE_TIMEOUT, cancelled=cancelled
-    )
+    run_supervised(["docker", "image", "inspect", image], timeout=PROBE_TIMEOUT, cancelled=cancelled)
     from corsi.substrate.evaluation.evaluator import ExecutionUncertain
 
     try:
@@ -161,11 +154,7 @@ def active_probes(config, *, deep, probe_model, image, model_ref, cancelled):
         (probe_model, "model.credentials", lambda: model_probe(config or {}, model_ref, cancelled)),
     ):
         if not enabled:
-            results.append(
-                check(
-                    identifier, "skip", "Active probe not requested", required=False, mode="active"
-                )
-            )
+            results.append(check(identifier, "skip", "Active probe not requested", required=False, mode="active"))
             continue
         try:
             if cancelled():

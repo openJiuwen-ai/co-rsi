@@ -1,11 +1,10 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Deliver usable Worker text while retaining the original receipt."""
 
 import asyncio
-from types import SimpleNamespace
-from copy import deepcopy
 import json
+from copy import deepcopy
+from types import SimpleNamespace
 from uuid import uuid4
 
 from corsi.adapters.workers.response import checked_response
@@ -14,11 +13,7 @@ from corsi.contracts.validation import InvalidOperatorOutput
 
 def _artifact_value(receipt, *, omit_files):
     if isinstance(receipt, dict):
-        return (
-            {key: value for key, value in receipt.items() if key != "files"}
-            if omit_files
-            else receipt
-        )
+        return {key: value for key, value in receipt.items() if key != "files"} if omit_files else receipt
     if hasattr(receipt, "model_dump"):
         return receipt.model_dump(mode="json")
     return {
@@ -77,9 +72,7 @@ async def call_worker(
             content = receipt if isinstance(receipt, str) else getattr(receipt, "content", None)
             finish = getattr(receipt, "finish_reason", None)
         if finish == "length":
-            raise InvalidOperatorOutput(
-                "Structured Worker response truncated (output token limit exhausted)"
-            )
+            raise InvalidOperatorOutput("Structured Worker response truncated (output token limit exhausted)")
         if not isinstance(content, str):
             raise InvalidOperatorOutput("Structured Worker response requires text")
         return content, receipt
@@ -123,23 +116,28 @@ def _diagnosis_request(messages):
         # Native GEPA projects Train to task IDs/evidence and omits split.
         if not isinstance(files, dict) or not isinstance(components, dict) or rollout.get("split", "train") != "train":
             return messages
-        references = dict(paths=sorted(files), components=sorted(components),
-                          task_ids=sorted({item["task_id"] for item in rollout["items"]}))
+        references = dict(
+            paths=sorted(files),
+            components=sorted(components),
+            task_ids=sorted({item["task_id"] for item in rollout["items"]}),
+        )
     except (KeyError, TypeError, ValueError):
         return messages
     result = deepcopy(messages)
     result[0]["content"] += (
-        '\n## Exact final diagnosis contract\n'
+        "\n## Exact final diagnosis contract\n"
         'Return {"summary":"nonempty summary","findings":[{"observation":"nonempty observation",'
         '"hypothesis":"nonempty hypothesis","task_ids":[],"paths":[],"components":[],"insufficient_evidence":""}]}. '
-        'Every finding must include all six keys, including components even when empty. '
-        'Use [] for an unsupported reference, never omit its key. '
-        'Each reference list must contain unique strings only from its corresponding allowlist below. '
-        'paths refers only to visible parent resource files, never execution logs, output artifacts, '
-        'trace paths, historical files or paths mentioned inside file contents. '
-        'Describe other evidence in observation/hypothesis text. An empty findings list is valid. '
-        'This constrains the final diagnosis; existing permitted history queries remain available.\n'
-        + json.dumps(references, ensure_ascii=False) + '\n')
+        "Every finding must include all six keys, including components even when empty. "
+        "Use [] for an unsupported reference, never omit its key. "
+        "Each reference list must contain unique strings only from its corresponding allowlist below. "
+        "paths refers only to visible parent resource files, never execution logs, output artifacts, "
+        "trace paths, historical files or paths mentioned inside file contents. "
+        "Describe other evidence in observation/hypothesis text. An empty findings list is valid. "
+        "This constrains the final diagnosis; existing permitted history queries remain available.\n"
+        + json.dumps(references, ensure_ascii=False)
+        + "\n"
+    )
     return result
 
 
@@ -148,7 +146,5 @@ class WorkerText:
         self.ctx = ctx
 
     async def invoke(self, *, messages):
-        content, _ = await call_worker(
-            self.ctx, "resource-call-" + uuid4().hex, messages=messages, require_native=True
-        )
+        content, _ = await call_worker(self.ctx, "resource-call-" + uuid4().hex, messages=messages, require_native=True)
         return SimpleNamespace(content=content)

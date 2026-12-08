@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Select the experiment preparation flow or the direct Recipe flow."""
 
@@ -21,9 +20,7 @@ def execute(args, cancelled):
                 return _recipe(args, directory / "run", cancelled, experiment_root=directory)
         return _recipe(args, directory, cancelled)
     if args.resume and managed and getattr(args, "recipe", None) is not None:
-        raise RunInputError(
-            "Managed experiments resume from their frozen configuration without --recipe"
-        )
+        raise RunInputError("Managed experiments resume from their frozen configuration without --recipe")
     if config is not None or (args.resume and managed):
         from corsi.run.experiment_run import execute as experiment
 
@@ -50,9 +47,9 @@ def execute(args, cancelled):
 def _recipe(args, directory, cancelled, *, experiment_root=None):
     from functools import partial
 
-    from corsi.run.run_format import create_run, resume_run
     from corsi.kernel.recipe import load_recipe
     from corsi.run.broker_environment import connection
+    from corsi.run.run_format import create_run, resume_run
 
     recipe_path = getattr(args, "recipe", None)
     recipe = None
@@ -61,10 +58,16 @@ def _recipe(args, directory, cancelled, *, experiment_root=None):
             recipe = load_recipe(recipe_path, components=False, cancelled=cancelled)
         except OSError as exc:
             raise RecipeError([dict(path="recipe", reason=str(exc))]) from exc
-    environment = None if args.command == "prepare" else partial(
-        connection, root=experiment_root or directory.resolve(),
-        path="reports/local-broker.json" if experiment_root else "runtime/local-broker.json",
-        offline=args.offline, cancelled=cancelled,
+    environment = (
+        None
+        if args.command == "prepare"
+        else partial(
+            connection,
+            root=experiment_root or directory.resolve(),
+            path="reports/local-broker.json" if experiment_root else "runtime/local-broker.json",
+            offline=args.offline,
+            cancelled=cancelled,
+        )
     )
     context = (
         create_run(recipe, run_dir=directory, cancelled=cancelled, execution_environment=environment)
@@ -98,26 +101,24 @@ def _recipe(args, directory, cancelled, *, experiment_root=None):
         result = run.run()
         from corsi.run.native_methods import completed as evolution_completed
 
-        completed = evolution_completed(
-            result, recipe={"orchestrator": {"use": run.orchestrator_use}}
-        )
-        from corsi.run.game_finish import selected_game, showcase as game_showcase
+        completed = evolution_completed(result, recipe={"orchestrator": {"use": run.orchestrator_use}})
+        from corsi.run.game_finish import selected_game
+        from corsi.run.game_finish import showcase as game_showcase
+
         game_selected = selected_game(directory, result)
         if not args.audit_final and not game_selected:
             return result, 0 if completed else 1
         if not completed or not result.get("selected_version"):
-            return dict(
-                result, final_audit=dict(status="not_started", reason="evolution_incomplete")
-            ), 1
+            return dict(result, final_audit=dict(status="not_started", reason="evolution_incomplete")), 1
         audit = run.audit(result["selected_version"])
         showcase = None
-        if audit.get('complete'):
+        if audit.get("complete"):
             if game_selected:
-                showcase = game_showcase(directory, result['selected_version'])
+                showcase = game_showcase(directory, result["selected_version"])
         from corsi.views.reporting import read_report
 
         # Audit usage is committed separately from the immutable evolution result.
         payload = dict(result, final_audit=audit, usage=read_report(run.directory)["usage"])
         if showcase is not None:
-            payload['game_showcase'] = showcase
+            payload["game_showcase"] = showcase
         return payload, 0 if audit.get("complete") else 1

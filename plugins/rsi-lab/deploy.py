@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Install the CO-RSI workbench into the Gateway application plugin directory."""
 
@@ -12,7 +11,7 @@ import shutil
 import sys
 import tempfile
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 PACKAGE_ID = "rsi-lab"
@@ -67,7 +66,6 @@ REQUIRED_FILES = (
     "frontend/dist/games/werewolf.html",
     "frontend/dist/games/werewolf.js",
     "frontend/dist/games/werewolf.css",
-
     "frontend/dist/experiment-assistant.js",
     "frontend/dist/experiment-assistant.css",
     "frontend/dist/bee-static.png",
@@ -145,7 +143,7 @@ def install(
         if package_files(staged) != incoming:
             raise ValueError("源包在部署过程中变化，请重新运行部署。")
         if destination.exists():
-            timestamp = datetime.now(timezone.utc).astimezone()
+            timestamp = datetime.now(UTC).astimezone()
             backup = backup_dir / f"{PACKAGE_ID}-{timestamp:%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:8]}"
             destination.replace(backup)
         try:
@@ -173,9 +171,7 @@ def main(*, source: Path = SOURCE, output=None) -> None:
     parser.add_argument("--backup-dir", type=Path, help="备份目录，默认放在安装目录旁")
     args = parser.parse_args()
     try:
-        result = install(
-            args.destination, source=source, upgrade=args.upgrade, backup_dir=args.backup_dir
-        )
+        result = install(args.destination, source=source, upgrade=args.upgrade, backup_dir=args.backup_dir)
     except (ValueError, OSError) as error:
         parser.exit(1, f"部署失败：{error}\n")
     if output is None:

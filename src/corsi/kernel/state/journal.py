@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Runtime facts use the archive as the sole committed progress index."""
 
@@ -34,9 +33,7 @@ class Journal:
                     f"reconciled:{key}",
                     "recovery_recorded",
                     action="reconciled",
-                    artifacts=[
-                        dict(path=path, sha256=artifact_digest(self.archive.directory, path))
-                    ],
+                    artifacts=[dict(path=path, sha256=artifact_digest(self.archive.directory, path))],
                     metadata=dict(key=key),
                 )
             self._commit(key, path)
@@ -91,9 +88,7 @@ class Journal:
     def event(self, record_id, kind, **fields):
         existing = self.archive.get(record_id)
         if existing is not None:
-            if existing["event"]["kind"] != kind or any(
-                existing["event"].get(k) != v for k, v in fields.items()
-            ):
+            if existing["event"]["kind"] != kind or any(existing["event"].get(k) != v for k, v in fields.items()):
                 raise ValueError(f"Event identity conflict: {record_id}")
             return existing
         from corsi.substrate.storage.run_events import event_context

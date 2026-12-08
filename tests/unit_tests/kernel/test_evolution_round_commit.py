@@ -1,6 +1,6 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Round transaction boundary tested directly, without executing any operators."""
+
 import copy
 from types import SimpleNamespace
 
@@ -19,15 +19,24 @@ def runtime():
         attempt, candidate = f"attempt-0-branch-{i}", f"child{i}"
         parent_report, child_report = report("root", split="val"), report(candidate, split="val")
         decision = Decision(True, "correct")
-        rows.append(dict(attempt=attempt, parent="root", candidate=candidate, decision=decision,
-            reports=(parent_report, child_report)))
+        rows.append(
+            dict(
+                attempt=attempt,
+                parent="root",
+                candidate=candidate,
+                decision=decision,
+                reports=(parent_report, child_report),
+            )
+        )
         facts[f"{attempt}:gate"] = dict(value=encode(decision))
-        facts[f"call:{attempt}:gate:identity"] = dict(stage="gate", role="gate",
-            input=encode(dict(parent_report=parent_report, child_report=child_report)))
+        facts[f"call:{attempt}:gate:identity"] = dict(
+            stage="gate", role="gate", input=encode(dict(parent_report=parent_report, child_report=child_report))
+        )
         facts[f"{attempt}:optimize"] = dict(value=encode({"snapshot_id": candidate}))
         facts[f"{attempt}:filter"] = dict(value=encode(Decision(True, "valid")))
-        facts[f"call:{attempt}:filter:identity"] = dict(input=encode(dict(parent="root",
-            mutation={"snapshot_id": candidate})))
+        facts[f"call:{attempt}:filter:identity"] = dict(
+            input=encode(dict(parent="root", mutation={"snapshot_id": candidate}))
+        )
         starts[f"{attempt}:start"] = {"event": {"metadata": {"evolution_round": "r0"}}}
 
     def terminal(attempt, status, reason, **fields):
@@ -72,6 +81,7 @@ def runtime():
     def recorded(value):
         if value not in known:
             raise ValueError("unrecorded report")
+
     rt.require_recorded_report = recorded
     return rt, kernel, rows, facts, records, calls
 
@@ -101,6 +111,7 @@ def test_invalid_second_branch_never_publishes_first(fault):
     if fault == "unfinished":
         rows = rows[:1]
     if fault == "round":
+
         def conflicting_round(_):
             return {"event": {"metadata": {"evolution_round": "wrong"}}}
 

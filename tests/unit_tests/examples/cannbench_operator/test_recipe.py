@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Example Recipe configuration and component bindings."""
 
@@ -8,8 +7,8 @@ from pathlib import Path
 import pytest
 
 from examples.cannbench_operator.cannbench_product import build_recipe, prepare_seed
-from tests.unit_tests.examples.cannbench_operator.knowledge_files import resources
 from tests.unit_tests.adapters.benchmarks.cannbench.product_inputs import inputs, make_dataset
+from tests.unit_tests.examples.cannbench_operator.knowledge_files import resources
 
 pytestmark = [
     pytest.mark.skipif(os.name != "posix", reason="Component validation requires POSIX"),
@@ -21,11 +20,10 @@ pytestmark = [
 def test_formal_task_uses_only_generic_operators(tmp_path):
     dataset, source, _ = inputs(tmp_path)
     bundle = resources(tmp_path / "bundle")
-    seed = prepare_seed(
-        source, tmp_path / "seed", dataset_root=dataset, operator="level1/exp", knowledge_dir=bundle
-    )
-    config = build_recipe(dataset, seed, operator="level1/exp", agent_uid=10001,
-        evaluation=dict(command="unused", timeout=10)).config
+    seed = prepare_seed(source, tmp_path / "seed", dataset_root=dataset, operator="level1/exp", knowledge_dir=bundle)
+    config = build_recipe(
+        dataset, seed, operator="level1/exp", agent_uid=10001, evaluation=dict(command="unused", timeout=10)
+    ).config
     stages = config["orchestrator"]["operators"]
     assert stages["diagnose"]["name"] == "ArtifactAgentDiagnoser"
     assert stages["optimize"]["name"] == "ArtifactAgent"
@@ -37,9 +35,7 @@ def test_formal_task_uses_only_generic_operators(tmp_path):
     assert stages["diagnose"]["config"]["benchmark_tools"] == ["profile"]
     assert stages["optimize"]["config"]["benchmark_tools"] == ["profile", "compare_sources"]
     assert stages["filter"]["config"]["parameters"] == {"validation": "ablation"}
-    assert all(
-        stages[stage]["config"].get("session_service") is None for stage in ("diagnose", "optimize")
-    )
+    assert all(stages[stage]["config"].get("session_service") is None for stage in ("diagnose", "optimize"))
     assert all(".cannbench" not in ref["module"] for ref in stages.values())
 
 

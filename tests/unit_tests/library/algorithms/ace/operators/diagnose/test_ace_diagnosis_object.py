@@ -2,6 +2,7 @@
 """ACE requires a valid visible playbook object."""
 
 import pytest
+
 from corsi.contracts.interfaces import DiagnoseContext
 from corsi.contracts.models import ScopeView
 from corsi.contracts.validation import InvalidOperatorOutput
@@ -11,12 +12,11 @@ from library.algorithms.ace.operators.optimize.ace_playbook_mutator import ACEPl
 from tests.support.rollout_report import report
 from tests.support.structured_operator_inputs import Model, obj
 
-
 pytestmark = pytest.mark.unit
 
 
 def test_invalid_diagnosis_object_fails_before_model():
-    dc, mc, kind, marker = (ACEReflectionDiagnoser, ACEPlaybookMutator, "playbook", "ACE")
+    dc, mc, kind = ACEReflectionDiagnoser, ACEPlaybookMutator, "playbook"
     model = Model()
     with pytest.raises(InvalidOperatorOutput):
         dc({"instructions": ["main.py"]}, obj(kind)).diagnose(

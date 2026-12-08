@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Paper L0 checks through TaskFunctionFilter, with a replaceable LaTeX process."""
 
@@ -31,12 +30,10 @@ BIB = "@article{smith2020, title={A}}\n@article{other2019, title={B}}\n"
 pytestmark = pytest.mark.unit
 
 FILTER = dict(
-    module="examples.paper_refinement.checks", name="check_artifact",
+    module="examples.paper_refinement.checks",
+    name="check_artifact",
     normalize_parameters="normalize_parameters",
 )
-
-
-
 
 
 def files(**over):
@@ -44,9 +41,7 @@ def files(**over):
         "main.tex": MAIN,
         "sections/intro.tex": INTRO,
         "refs.bib": BIB,
-        "evidence/numbers.json": json.dumps(
-            {"numbers": [{"id": "acc", "value": "91.2"}], "allow_integers_upto": 10}
-        ),
+        "evidence/numbers.json": json.dumps({"numbers": [{"id": "acc", "value": "91.2"}], "allow_integers_upto": 10}),
         "evidence/citations.json": json.dumps(["smith2020"]),
         "private/notes.txt": "secret",
     }
@@ -59,12 +54,8 @@ class Builder:
         self.calls, self.result = [], result
 
     def __call__(self, root, *, image, timeout, cache_dir, main):
-        self.calls.append(
-            sorted(p.relative_to(root).as_posix() for p in Path(root).rglob("*") if p.is_file())
-        )
-        return latex.BuildResult(
-            **{"ok": True, "key": "k", "log_tail": "", "pages": 4, **self.result}
-        )
+        self.calls.append(sorted(p.relative_to(root).as_posix() for p in Path(root).rglob("*") if p.is_file()))
+        return latex.BuildResult(**{"ok": True, "key": "k", "log_tail": "", "pages": 4, **self.result})
 
 
 def check(cand, parent=None, builder=None, **cfg):
@@ -83,9 +74,7 @@ def check(cand, parent=None, builder=None, **cfg):
 
 
 def test_legal_edit_passes_and_compiles_without_private_files():
-    ok, rep, b = check(
-        files(**{"sections/intro.tex": INTRO.replace("improves", "clearly improves")})
-    )
+    ok, rep, b = check(files(**{"sections/intro.tex": INTRO.replace("improves", "clearly improves")}))
     assert ok and rep["stage"] == "passed" and rep["build"]["pages"] == 4 and rep["diff_ratio"] > 0
     assert len(b.calls) == 1 and not any(p.startswith("private/") for p in b.calls[0])
     assert "main.tex" in b.calls[0] and "evidence/numbers.json" in b.calls[0]
@@ -104,9 +93,7 @@ def test_missing_main_rejected():
 
 
 def test_new_unlisted_number_rejected_without_compile():  # PAPER-V03
-    ok, rep, b = check(
-        files(**{"sections/intro.tex": INTRO.replace("datasets", "datasets (95.7\\% F1)")})
-    )
+    ok, rep, b = check(files(**{"sections/intro.tex": INTRO.replace("datasets", "datasets (95.7\\% F1)")}))
     assert not ok and rep["stage"] == "numbers" and b.calls == []
     assert rep["failures"] == ["number: number '95.7' at sections/intro.tex:2"]
 
@@ -126,19 +113,11 @@ def test_inherited_defects_do_not_block_unrelated_edits():
     bad = INTRO + "Prior work \\cite{ghost2021} got 77.7 and Fig.~\\ref{fig:none}.\n"
     parent = files(**{"sections/intro.tex": bad})
     b = Builder(undefined_citations=["ghost2021"], undefined_refs=["fig:none"])
-    ok, rep, _ = check(
-        files(**{"sections/intro.tex": bad.replace("improves", "lifts")}), parent=parent, builder=b
-    )
+    ok, rep, _ = check(files(**{"sections/intro.tex": bad.replace("improves", "lifts")}), parent=parent, builder=b)
     assert ok, rep
     b2 = Builder(undefined_citations=["ghost2021", "fresh"])
-    ok, rep, _ = check(
-        files(**{"sections/intro.tex": bad.replace("improves", "lifts")}), parent=parent, builder=b2
-    )
-    assert (
-        not ok
-        and rep["stage"] == "compile"
-        and rep["failures"] == ["compile: undefined citation fresh"]
-    )
+    ok, rep, _ = check(files(**{"sections/intro.tex": bad.replace("improves", "lifts")}), parent=parent, builder=b2)
+    assert not ok and rep["stage"] == "compile" and rep["failures"] == ["compile: undefined citation fresh"]
 
 
 @pytest.mark.parametrize(
@@ -203,14 +182,12 @@ def test_compile_failures():
 
 def test_normalize_config(tmp_path):
     def normalize(parameters):
-        return TaskFunctionFilter.normalize_config(
-            dict(function=FILTER, parameters=parameters), base_dir=tmp_path
-        )["parameters"]
+        return TaskFunctionFilter.normalize_config(dict(function=FILTER, parameters=parameters), base_dir=tmp_path)[
+            "parameters"
+        ]
 
     r = normalize({})
-    assert (
-        r["cache_dir"] == str((tmp_path / ".paper_cache").resolve()) and r["max_diff_ratio"] == 0.3
-    )
+    assert r["cache_dir"] == str((tmp_path / ".paper_cache").resolve()) and r["max_diff_ratio"] == 0.3
     old = normalize({"compile": False})
     new = normalize({"compile_latex": False})
     assert old == new and old["compile_latex"] is False

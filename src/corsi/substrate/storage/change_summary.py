@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Deterministic summaries of Scope-visible changes for scoped novelty checks."""
 
@@ -35,11 +34,6 @@ def summarize_change(parent, candidate, diff, conditions):
         )
         for line in lines:
             if line.startswith(("+ ", "- ")):
-                tokens.update(
-                    f"{change.path}:{line[0]}:{token}"
-                    for token in re.findall(r"\w+|[^\w\s]", line[2:])
-                )
+                tokens.update(f"{change.path}:{line[0]}:{token}" for token in re.findall(r"\w+|[^\w\s]", line[2:]))
     fingerprint = hashlib.sha256(json.dumps(content, sort_keys=True).encode()).hexdigest()
-    return ChangeSummary(
-        parent.snapshot_id, conditions_id(conditions), fingerprint, tuple(sorted(tokens))
-    )
+    return ChangeSummary(parent.snapshot_id, conditions_id(conditions), fingerprint, tuple(sorted(tokens)))

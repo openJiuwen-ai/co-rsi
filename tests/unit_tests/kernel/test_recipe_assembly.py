@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Recipe initialization and reopening contracts."""
 
@@ -8,7 +7,6 @@ import sys
 from contextlib import contextmanager
 
 import pytest
-import yaml
 
 from corsi.kernel import assembly
 from corsi.kernel.assembly import RunConflict, create_run, open_preflighted_run, resume_run
@@ -18,7 +16,9 @@ from tests.support.recipe import journal, resolve
 
 @pytest.mark.usefixtures("local_component_checks")
 def test_execution_environment_wraps_reconciliation_on_preflighted_resume(
-    recipe_config, tmp_path, monkeypatch,
+    recipe_config,
+    tmp_path,
+    monkeypatch,
 ):
     recipe = resolve(recipe_config, tmp_path)
     directory = tmp_path / "run"
@@ -47,7 +47,10 @@ def test_execution_environment_wraps_reconciliation_on_preflighted_resume(
 
     calls.clear()
     with open_preflighted_run(
-        directory, checked_recipe=recipe, resume=True, execution_environment=execution_environment,
+        directory,
+        checked_recipe=recipe,
+        resume=True,
+        execution_environment=execution_environment,
     ) as restored:
         assert restored.run_id == run_id
         assert calls[0] == "enter"
@@ -62,8 +65,10 @@ def test_new_runs_and_semantic_conflict(recipe_config, tmp_path):
         first = a.run_id
     with create_run(recipe, run_dir=tmp_path / "b") as b:
         assert b.run_id != first
-        code = ("from corsi.kernel.assembly import resume_run,RunBusy\ntry:\n with "
-            "resume_run(__import__('sys').argv[1]): pass\nexcept RunBusy: raise SystemExit(23)")
+        code = (
+            "from corsi.kernel.assembly import resume_run,RunBusy\ntry:\n with "
+            "resume_run(__import__('sys').argv[1]): pass\nexcept RunBusy: raise SystemExit(23)"
+        )
         result = subprocess.run([sys.executable, "-c", code, str(b.directory)], timeout=20)
         assert result.returncode == 23
         assert journal(b.directory, b.run_id).get("run") is None
@@ -101,10 +106,7 @@ def test_private_resources_cannot_become_public_tasks(recipe_config, tmp_path):
     with pytest.raises(RunConflict, match="Benchmark refers to an undeclared resource"):
         with create_run(resolve(recipe_config, tmp_path), run_dir=tmp_path / "run"):
             pass
-    records = [
-        json.loads(line)["event"]
-        for line in (tmp_path / "run/archive.jsonl").read_text().splitlines()
-    ]
+    records = [json.loads(line)["event"] for line in (tmp_path / "run/archive.jsonl").read_text().splitlines()]
     assert not any(e.get("metadata", {}).get("key") == "recipe:benchmark" for e in records)
 
 
@@ -136,18 +138,14 @@ def test_source_only_change_after_loading_preserves_binding(recipe_config, tmp_p
     monkeypatch.syspath_prepend(str(tmp_path))
     recipe_config["target"]["adapter"]["module"] = "recipe_component"
     recipe = resolve(recipe_config, tmp_path)
-    module.write_text(
-        "from tests.support.recipe_components import Target\n# changed implementation\n"
-    )
+    module.write_text("from tests.support.recipe_components import Target\n# changed implementation\n")
     with create_run(recipe, run_dir=tmp_path / "run") as run:
         assert run.root_id
     assert (tmp_path / "run/archive.jsonl").is_file()
 
 
 @pytest.mark.usefixtures("local_component_checks")
-def test_resume_may_change_observation_options_but_keeps_execution_identity(
-    recipe_config, tmp_path
-):
+def test_resume_may_change_observation_options_but_keeps_execution_identity(recipe_config, tmp_path):
     recipe_config["observability"] = dict(batch_size=1, log_level="INFO")
     directory = tmp_path / "observation-options"
     with create_run(resolve(recipe_config, tmp_path), run_dir=directory) as run:

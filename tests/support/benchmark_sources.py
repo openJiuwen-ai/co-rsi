@@ -10,18 +10,13 @@ def searchqa_source(tmp_path, monkeypatch):
 
     root = tmp_path / "raw"
     root.mkdir()
-    source = dict(
-        benchmark="SearchQA", cache_key="fixture", counts=dict(train=4, dev=4, test=5), files={}
-    )
+    source = dict(benchmark="SearchQA", cache_key="fixture", counts=dict(train=4, dev=4, test=5), files={})
     upstream = dict(metadata={})
     for split, count in source["counts"].items():
         rows = [
             dict(
                 id=f"{split}-{i}",
-                input=data.PREFIX
-                + f"Context fact {i} remains unchanged."
-                + data.SEPARATOR
-                + f"{split} question {i}?",
+                input=data.PREFIX + f"Context fact {i} remains unchanged." + data.SEPARATOR + f"{split} question {i}?",
                 answers=[f"alias {i}", f"another {i}"],
                 grader="qa",
                 metadata=dict(task_type="searchqa"),

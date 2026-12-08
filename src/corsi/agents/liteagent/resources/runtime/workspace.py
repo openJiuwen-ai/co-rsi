@@ -96,8 +96,7 @@ def parse_role(text, name):
     metadata = read_yaml("".join(lines[1:end]))
     prompt = "".join(lines[end + 1:]).strip()
     invalid = f"{path} requires matching name, description, tools, positive max_turns and a prompt"
-    if not isinstance(metadata, dict) or set(metadata) != {"name", "description", "tools",
-        "max_turns"}:
+    if not isinstance(metadata, dict) or set(metadata) != {"name", "description", "tools", "max_turns"}:
         raise ValueError(invalid)
     description, tools, turns = metadata["description"], metadata["tools"], metadata["max_turns"]
     if metadata["name"] != name or not isinstance(description, str) or not description.strip():
@@ -125,7 +124,7 @@ def _tool_schemas(source, path):
                 if isinstance(target, ast.Name) and target.id == "TOOLS":
                     declarations.append(node.value)
                     break
-        schemas, = [ast.literal_eval(node) for node in declarations]
+        (schemas,) = [ast.literal_eval(node) for node in declarations]
     except (SyntaxError, ValueError, TypeError) as exc:
         raise ValueError(f"{path} must declare one literal TOOLS list") from exc
     if not isinstance(schemas, list) or not schemas:
@@ -156,8 +155,7 @@ def selected_tools(read, paths, names, *, complete=True):
             name = schema["name"]
             if path == "tools/files.py" and name not in FILE_TOOL_NAMES:
                 raise ValueError(f"{path} is reserved for task file tools")
-            if name in RESERVED_TOOL_NAMES and not (path == "tools/files.py" and name
-                in FILE_TOOL_NAMES):
+            if name in RESERVED_TOOL_NAMES and not (path == "tools/files.py" and name in FILE_TOOL_NAMES):
                 raise ValueError(f"Reserved LiteAgent tool: {name}")
             if name in definitions:
                 raise ValueError(f"Duplicate LiteAgent tool: {name}")
@@ -193,7 +191,9 @@ def load(workspace_dir):
     tool_dir = resource_path(root, "tools")
     paths = [path.relative_to(root).as_posix() for path in tool_dir.glob("*.py")]
     selected = selected_tools(
-        lambda path: resource_path(root, path).read_bytes(), paths, config.get("tools", []),
+        lambda path: resource_path(root, path).read_bytes(),
+        paths,
+        config.get("tools", []),
     )
     modules = {}
     for path, schema in selected:

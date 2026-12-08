@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Operation-scoped native copies; public readers still validate every fact.
 
@@ -33,9 +32,7 @@ class _Source:
         key = "/".join(parts)
         if key not in self.fds:
             parent = self.directory(parts[:-1])
-            descriptor = os.open(
-                parts[-1], os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent
-            )
+            descriptor = os.open(parts[-1], os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
             try:
                 if len(self.fds) >= 128:
                     old = next(k for k in self.fds if k)

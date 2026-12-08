@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """AHE layered public evidence and optional per-task debugger."""
 
@@ -8,8 +7,8 @@ from corsi.contracts.interfaces import DiagnoseOperator
 from corsi.contracts.models import DiagnosisReport
 from corsi.kernel.evaluation.facts import task_scores
 from corsi.substrate.configuration import fields
-from library.common.operators._shared.structured_prompt import invoke
 from library.common.operators._shared.evidence import bounded_evidence
+from library.common.operators._shared.structured_prompt import invoke
 
 
 class AHEDebugger(DiagnoseOperator):
@@ -69,8 +68,7 @@ class AHEDebugger(DiagnoseOperator):
                 evidence["agent_debugger_overview"] = invoke(
                     ctx,
                     "ahe-overview",
-                    "[AHE: debug overview] Synthesize task reports into prioritized general "
-                    "harness fixes.",
+                    "[AHE: debug overview] Synthesize task reports into prioritized general harness fixes.",
                     dict(evidence=bounded_evidence(reports, limit)),
                 )
         ctx.record("ahe-evidence", evidence)

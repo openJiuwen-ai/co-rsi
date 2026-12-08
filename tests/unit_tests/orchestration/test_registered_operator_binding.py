@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Resource contracts, actual prompts and candidate edits for bundled methods."""
 
@@ -23,8 +22,8 @@ pytestmark = pytest.mark.unit
 def test_registered_classes_construct_through_public_metadata(name, stage, kind):
     entry = builtin_registry().resolve(stage, name)
     config = dict(optimization_object=obj(kind))
-    config.update(
-        components={"instructions": ["main.py"]}
-    ) if stage == "diagnose" else config.update(objective="Improve")
+    config.update(components={"instructions": ["main.py"]}) if stage == "diagnose" else config.update(
+        objective="Improve"
+    )
     instance = construct(dict(module=entry.module, name=entry.implementation, config=config))
     assert instance.optimization_object == obj(kind)

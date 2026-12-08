@@ -52,9 +52,7 @@ def test_short_and_explicit_yaml_and_python_are_equivalent(recipe_config, tmp_pa
         ({"module": "", "name": "GreedyBest"}, "module"),
     ],
 )
-def test_bad_references_fail_before_component_execution(
-    recipe_config, tmp_path, monkeypatch, reference, path
-):
+def test_bad_references_fail_before_component_execution(recipe_config, tmp_path, monkeypatch, reference, path):
     def unexpected_executor(*args, **kwargs):
         raise AssertionError("Invalid references must fail before component checks")
 
@@ -62,9 +60,7 @@ def test_bad_references_fail_before_component_execution(
     recipe_config["orchestrator"]["operators"]["select"] = reference
     with pytest.raises(RecipeError) as raised:
         normalize_recipe(recipe_config, base_dir=tmp_path)
-    assert [error["path"] for error in raised.value.errors] == [
-        f"orchestrator.operators.select.{path}"
-    ]
+    assert [error["path"] for error in raised.value.errors] == [f"orchestrator.operators.select.{path}"]
     assert sorted(p.name for p in tmp_path.iterdir()) == ["seed"]
 
 
@@ -134,7 +130,6 @@ def test_registration_does_not_bypass_component_checks(
     assert any(e["path"].startswith(f"orchestrator.operators.{stage}") for e in raised.value.errors)
     assert not (tmp_path / "prepare.log").exists()
     assert not (tmp_path / "model.jsonl").exists()
-
 
 
 @pytest.mark.usefixtures("configuration_checks")

@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Shared test components for codex provider."""
 
@@ -51,9 +50,7 @@ def wire_events(*values):
 @contextmanager
 def serve(handler_type, host="127.0.0.1"):
     server = ThreadingHTTPServer((host, 0), handler_type)
-    thread = threading.Thread(
-        target=server.serve_forever, kwargs=dict(poll_interval=0.01), daemon=True
-    )
+    thread = threading.Thread(target=server.serve_forever, kwargs=dict(poll_interval=0.01), daemon=True)
     thread.start()
     try:
         yield f"http://127.0.0.1:{server.server_port}/v1"
@@ -72,9 +69,7 @@ def provider(replies, *, host="127.0.0.1"):
             pass
 
         def do_POST(self):  # noqa: N802
-            requests.append(
-                (self.path, json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
-            )
+            requests.append((self.path, json.loads(self.rfile.read(int(self.headers["Content-Length"])))))
             raw = replies.pop(0) if replies else events("unexpected")
             if callable(raw):
                 raw(self)

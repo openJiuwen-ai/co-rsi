@@ -61,11 +61,7 @@ def _compile(template, selected, declarations):
         template["evolution"] = None
         template["orchestrator"] = flow = dict(use="evaluation", config={}, operators={})
         method = None
-    defaults = (
-        configure(template)
-        if method in METHOD_FLOWS and flow.get("use") != METHOD_FLOWS[method]
-        else None
-    )
+    defaults = configure(template) if method in METHOD_FLOWS and flow.get("use") != METHOD_FLOWS[method] else None
     scope, operators = compile_policy(
         template,
         selected.no_access,
@@ -100,8 +96,11 @@ def _selected_method(template, selected, declarations, policy, preset):
     active_loop = dict(template["loop"], max_attempts=template["loop"].get("max_attempts") or 1)
     active_loop.update(deepcopy(preset.get("loop", {})))
     active = dict(
-        template, evolution=policy, loop=active_loop,
-        orchestrator=deepcopy(preset.get("orchestrator", {})), training=None,
+        template,
+        evolution=policy,
+        loop=active_loop,
+        orchestrator=deepcopy(preset.get("orchestrator", {})),
+        training=None,
     )
     active.pop("recipe", None)
     compiled = _compile(active, selected, declarations)
@@ -109,16 +108,18 @@ def _selected_method(template, selected, declarations, policy, preset):
         worker = dict(template["agent"].get("worker") or {})
         if worker.get("backend", template["agent"]["backend"]) != "liteagent":
             for key in (
-                "execution", "environment", "container_image", "runtime_identity",
-                "model_only_network", "trusted_model_gateway",
+                "execution",
+                "environment",
+                "container_image",
+                "runtime_identity",
+                "model_only_network",
+                "trusted_model_gateway",
             ):
                 worker.pop(key, None)
             worker["model_api"] = harness("liteagent").wire_api
         worker["backend"] = "liteagent"
         worker["operations"] = ["ask", "edit"]
-        compiled["worker"] = worker_selection(
-            dict(template["agent"], worker=worker), compiled["operators"]
-        )
+        compiled["worker"] = worker_selection(dict(template["agent"], worker=worker), compiled["operators"])
     return compiled
 
 
@@ -133,9 +134,7 @@ def frozen_evaluation_reason(template):
     return None
 
 
-def _method_scope(
-    template, selected, declarations, scope, rules, preset, *, expand, picked, frozen_reason
-):
+def _method_scope(template, selected, declarations, scope, rules, preset, *, expand, picked, frozen_reason):
     if frozen_reason:
         raise ValueError("该模板只评估冻结资源")
     method = preset["evolution"]["strategy"]
@@ -163,9 +162,7 @@ def _method_scope(
         return dict(available=True, kind="instruction", rules=entries, policy=policy, **compiled)
 
     if not any(
-        entry["component"]
-        and guard.resolve(entry["path"]) == "editable"
-        and ahe_path_allowed(template, entry["path"])
+        entry["component"] and guard.resolve(entry["path"]) == "editable" and ahe_path_allowed(template, entry["path"])
         for entry in rules
     ):
         raise ValueError("模板没有向 AHE 开放可编辑文件规则，配置和代码资源需要可信模型网关")
@@ -173,11 +170,7 @@ def _method_scope(
         return dict(available=True, kind="files", rules=rules)
     paths = resolve(selected.resource_inventory)(resource_profile)
     editable = sorted(
-        {
-            path
-            for path in paths
-            if guard.resolve(path) == "editable" and ahe_path_allowed(template, path)
-        }
+        {path for path in paths if guard.resolve(path) == "editable" and ahe_path_allowed(template, path)}
     )
     entries = _entries(editable, declarations, modules)
     if not entries:
@@ -185,11 +178,7 @@ def _method_scope(
     available = {entry["path"]: entry for entry in entries}
     chosen = entries
     if picked is not None:
-        if (
-            not isinstance(picked, list)
-            or not picked
-            or any(not isinstance(path, str) for path in picked)
-        ):
+        if not isinstance(picked, list) or not picked or any(not isinstance(path, str) for path in picked):
             raise ValueError("请至少选择一个可编辑文件")
         outside = [path for path in picked if path not in available]
         if outside:
@@ -200,9 +189,7 @@ def _method_scope(
     return dict(available=True, kind="files", rules=rules, files=entries, policy=policy, **compiled)
 
 
-def query_experiment_scope(
-    template, method_policies, *, base_dir=None, method="", expand=False, editable_paths=None
-):
+def query_experiment_scope(template, method_policies, *, base_dir=None, method="", expand=False, editable_paths=None):
     """Return compiler-derived rules and method availability for a resolved template.
 
     A catalog can omit expansion. File-level choices are resolved against this

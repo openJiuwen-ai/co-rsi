@@ -55,9 +55,7 @@ def test_delivery_is_validated_before_any_candidate_write(case, tmp_path):
         history=("GATE_PRIVATE_SENTINEL",),
         config=dict(scope=json.dumps(dict(editable_globs=editable))),
     )
-    op = AHELiteAgentMutator(
-        objective="Improve from Train", optimization_object=dict(kind="harness")
-    )
+    op = AHELiteAgentMutator(objective="Improve from Train", optimization_object=dict(kind="harness"))
     if case in ("readonly", "new_file", "filtered"):
         with pytest.raises((ValueError, RuntimeError)):
             op.optimize(candidate, DiagnosisReport("root", "Train evidence"), ctx)

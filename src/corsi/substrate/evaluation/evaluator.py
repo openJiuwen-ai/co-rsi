@@ -78,9 +78,12 @@ def _identity(value):
 
 def _artifact_references(value):
     return isinstance(value, list) and all(
-        isinstance(ref, dict) and ref.keys() == {"path", "sha256"}
-        and isinstance(ref["path"], str) and bool(ref["path"])
-        and isinstance(ref["sha256"], str) and len(ref["sha256"]) == 64
+        isinstance(ref, dict)
+        and ref.keys() == {"path", "sha256"}
+        and isinstance(ref["path"], str)
+        and bool(ref["path"])
+        and isinstance(ref["sha256"], str)
+        and len(ref["sha256"]) == 64
         and all(char in "0123456789abcdef" for char in ref["sha256"])
         for ref in value
     )
@@ -105,9 +108,13 @@ def _billing_receipt(value):
         "granularity": lambda field: field in ("aggregate", "detail"),
         "call_count": lambda field: field is None or (type(field) is int and field >= 0),
         "usage": lambda field: field is None or isinstance(field, dict),
-        "normalization": lambda field: field is None or (
-            isinstance(field, dict) and set(field) <= normalization_fields
-            and all(option is True or option is False for option in field.values())
+        "normalization": lambda field: (
+            field is None
+            or (
+                isinstance(field, dict)
+                and set(field) <= normalization_fields
+                and all(option is True or option is False for option in field.values())
+            )
         ),
     }
     valid = True
@@ -122,7 +129,10 @@ def _billing_receipt(value):
     if isinstance(usage, dict):
         counters = usage.copy()
         for key in (
-            "input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens",
+            "input_tokens",
+            "output_tokens",
+            "cache_read_tokens",
+            "cache_write_tokens",
             "reasoning_tokens",
         ):
             count = counters.get(key)
@@ -136,49 +146,50 @@ def _billing_receipt(value):
 
 
 def _execution_result(result, task, snapshot_id, target):
-    if (
-        not isinstance(result, dict)
-        or "output" not in result
-        or result.get("status") not in ("completed", "failed")
-    ):
-        raise ValueError(
-            "Target requires output, execution status, finite elapsed and artifact references"
-        )
+    if not isinstance(result, dict) or "output" not in result or result.get("status") not in ("completed", "failed"):
+        raise ValueError("Target requires output, execution status, finite elapsed and artifact references")
     if (
         not _finite(result.get("elapsed"))
         or result["elapsed"] < 0
         or not _artifact_references(result.get("artifacts", []))
     ):
-        raise ValueError(
-            "Target requires output, execution status, finite elapsed and artifact references"
-        )
+        raise ValueError("Target requires output, execution status, finite elapsed and artifact references")
     usage = result.get("usage", {})
     if not isinstance(usage, dict) or any(not _finite(v) or v < 0 for v in usage.values()):
         raise ValueError("Target requires finite nonnegative usage")
     payload = result["output"]
-    identity = dict(snapshot_id=snapshot_id, task_id=task.task_id,
-                    content_id=task.content_id, repetition=task.repetition)
+    identity = dict(
+        snapshot_id=snapshot_id, task_id=task.task_id, content_id=task.content_id, repetition=task.repetition
+    )
     for candidate in (result, payload):
         if isinstance(candidate, dict) and any(
             type(candidate[key]) is not type(value) or candidate[key] != value
-            for key, value in identity.items() if key in candidate
+            for key, value in identity.items()
+            if key in candidate
         ):
             raise AdapterError(
-                "Target output identity does not match its execution", fatal=True, facts=result,
+                "Target output identity does not match its execution",
+                fatal=True,
+                facts=result,
             )
     if getattr(target, "requires_usage", False):
         usage_fact, _ = _billing_receipt(result.get("token_usage"))
         complete = usage_fact.get("complete") is True
         recovered = getattr(target, "allows_incomplete_usage", None)
         if not complete and not (
-            recovered is not None and result["status"] == "completed"
-            and isinstance(payload, dict) and recovered(payload)
+            recovered is not None
+            and result["status"] == "completed"
+            and isinstance(payload, dict)
+            and recovered(payload)
         ):
-            raise AdapterError(
-                "Required external Agent usage is incomplete", fatal=True, facts=result
-            )
-    scoring = dict(identity, status=result["status"], elapsed=result["elapsed"],
-                   payload=payload, artifacts=result.get("artifacts", []))
+            raise AdapterError("Required external Agent usage is incomplete", fatal=True, facts=result)
+    scoring = dict(
+        identity,
+        status=result["status"],
+        elapsed=result["elapsed"],
+        payload=payload,
+        artifacts=result.get("artifacts", []),
+    )
     if "answer" in result:
         if not isinstance(result["answer"], str):
             raise AdapterError("Target answer must be text", fatal=True, facts=result)
@@ -243,14 +254,10 @@ def validation_feedback(report):
     result = operator_feedback(report)
     result["conditions"] = copy.deepcopy(report["conditions"])
     conditions = report["conditions"]
-    default_complete = not (
-        conditions.get("require_all_attempted") or conditions.get("require_all_graded")
-    )
+    default_complete = not (conditions.get("require_all_attempted") or conditions.get("require_all_graded"))
     executes = (call for item in report["items"] for call in item["calls"])
     usage = (
-        _billing_receipt((call.get("result") or call.get("failure_facts", {})).get("token_usage"))[
-            0
-        ]
+        _billing_receipt((call.get("result") or call.get("failure_facts", {})).get("token_usage"))[0]
         for call in executes
         if call["stage"] == "execute"
     )
@@ -296,8 +303,7 @@ class Evaluator:
     ):
         ids = [task.task_id for task in tasks]
         if len(ids) != len(set(ids)) or any(
-            not task.task_id or not task.content_id or task.split not in ("train", "val", "test")
-            for task in tasks
+            not task.task_id or not task.content_id or task.split not in ("train", "val", "test") for task in tasks
         ):
             raise ValueError("Invalid or overlapping dataset membership")
         self.usage_meter = usage_meter
@@ -330,24 +336,24 @@ class Evaluator:
                 factories = next(steps)
             except StopIteration as completed:
                 return completed.value
-            items = self.parallel_runner(factories, limit=options.get('parallelism', 1))
+            items = self.parallel_runner(factories, limit=options.get("parallelism", 1))
             try:
                 steps.send(items)
             except StopIteration as completed:
                 return completed.value
-            raise RuntimeError('Evaluation yielded more than one item batch')
+            raise RuntimeError("Evaluation yielded more than one item batch")
         finally:
             steps.close()
 
     def _failure_scores(self):
-        return {
-            name: metric["failure_score"] for name, metric in self.declaration["metrics"].items()
-        }
+        return {name: metric["failure_score"] for name, metric in self.declaration["metrics"].items()}
 
     def _scores(self, scores, *, declaration=None):
         required = self.declaration["metrics"] if declaration is None else declaration
-        if not isinstance(scores, dict) or scores.keys() != required.keys() or not all(
-            _finite(value) for value in scores.values()
+        if (
+            not isinstance(scores, dict)
+            or scores.keys() != required.keys()
+            or not all(_finite(value) for value in scores.values())
         ):
             raise ValueError("Invalid required metrics")
 
@@ -359,8 +365,7 @@ class Evaluator:
             return end.value
         finally:
             steps.close()
-        raise RuntimeError('Cooperative evaluation requires the managed scheduler')
-
+        raise RuntimeError("Cooperative evaluation requires the managed scheduler")
 
     def _conditions_tasks(self, split, task_ids):
         tasks = [task for task in self.tasks if task.split == split]
@@ -377,8 +382,15 @@ class Evaluator:
         return tasks
 
     def conditions(
-        self, split, *, task_ids=None, repetitions=1, seed=None,
-        execution_timeout=None, grading_timeout=None, include_execution_inputs=False,
+        self,
+        split,
+        *,
+        task_ids=None,
+        repetitions=1,
+        seed=None,
+        execution_timeout=None,
+        grading_timeout=None,
+        include_execution_inputs=False,
     ):
         """Return the conditions used by evaluation without dispatching a call."""
         tasks = self._conditions_tasks(split, task_ids)
@@ -404,9 +416,7 @@ class Evaluator:
             )
         )
         if include_execution_inputs:
-            conditions["execution_inputs"] = [
-                [task.task_id, _identity(task.public_input)] for task in tasks
-            ]
+            conditions["execution_inputs"] = [[task.task_id, _identity(task.public_input)] for task in tasks]
         if getattr(self.target, "allow_failure_scores", False):
             conditions["require_all_attempted"] = True
         elif getattr(self.target, "requires_usage", False):
@@ -443,22 +453,17 @@ class Evaluator:
         cancelled=lambda: False,
     ):
         from corsi.compatibility import SPLITS
+
         split = SPLITS.get(split, split)
         recovery = recovery if recovery is not None else Recovery()
         if type(parallelism) is not int or parallelism < 1:
-            raise ValueError('Evaluation parallelism must be a positive integer')
-        if parallelism > 1 and (
-            self.parallel_runner is None or not hasattr(self.call_runner, "iterate")
-        ):
-            raise ValueError('Parallel evaluation requires a managed cooperative runner')
+            raise ValueError("Evaluation parallelism must be a positive integer")
+        if parallelism > 1 and (self.parallel_runner is None or not hasattr(self.call_runner, "iterate")):
+            raise ValueError("Parallel evaluation requires a managed cooperative runner")
         self._parallel_mode = parallelism > 1
         tasks = self._conditions_tasks(split, task_ids)
-        execution_timeout = (
-            self.target.execution_timeout if execution_timeout is None else execution_timeout
-        )
-        grading_timeout = (
-            self.grading_timeout if grading_timeout is None else grading_timeout
-        )
+        execution_timeout = self.target.execution_timeout if execution_timeout is None else execution_timeout
+        grading_timeout = self.grading_timeout if grading_timeout is None else grading_timeout
         limits_error = "Invalid evaluation limits"
         if type(repetitions) is not int or repetitions < 1:
             raise ValueError(limits_error)
@@ -481,8 +486,12 @@ class Evaluator:
             run_deadline if run_deadline is not None else math.inf,
         )
         conditions = self.conditions(
-            split, task_ids=task_ids, repetitions=repetitions, seed=seed,
-            execution_timeout=execution_timeout, grading_timeout=grading_timeout,
+            split,
+            task_ids=task_ids,
+            repetitions=repetitions,
+            seed=seed,
+            execution_timeout=execution_timeout,
+            grading_timeout=grading_timeout,
             include_execution_inputs=include_execution_inputs,
         )
         if split == "val":
@@ -502,7 +511,7 @@ class Evaluator:
             run_deadline=run_deadline,
         )
         if parallelism > 1:
-            plan['parallelism'] = parallelism
+            plan["parallelism"] = parallelism
         saved = self.recorder.load(evaluation_id) if hasattr(self.recorder, "load") else []
         if saved:
             original = saved[0]
@@ -524,11 +533,7 @@ class Evaluator:
                 deadline_epoch=deadline_epoch if math.isfinite(deadline_epoch) else None,
             )
             self.save(dict(kind="plan", **plan))
-        deadline = (
-            start + max(0, deadline_epoch - self.wall_clock())
-            if deadline_epoch is not None
-            else math.inf
-        )
+        deadline = start + max(0, deadline_epoch - self.wall_clock()) if deadline_epoch is not None else math.inf
 
         failure_scores = conditions["failure_scores"]
         items = []
@@ -540,19 +545,20 @@ class Evaluator:
         )
         binder = None
         if needs_execution:
-            binder = getattr(self.call_runner, "bind_snapshot", None) or getattr(
-                self.target, "bind_snapshot", None
-            )
-        session_ctx = (
-            binder(snapshot_id, split) if callable(binder) else contextlib.nullcontext()
-        )
+            binder = getattr(self.call_runner, "bind_snapshot", None) or getattr(self.target, "bind_snapshot", None)
+        session_ctx = binder(snapshot_id, split) if callable(binder) else contextlib.nullcontext()
         with session_ctx:
             if self._parallel_mode:
                 parallel_stopped = [False]
 
                 def item_steps(task, repetition):
-                    item = dict(task_id=task.task_id, repetition=repetition, snapshot_id=snapshot_id,
-                                calls=[], status='not_started')
+                    item = dict(
+                        task_id=task.task_id,
+                        repetition=repetition,
+                        snapshot_id=snapshot_id,
+                        calls=[],
+                        status="not_started",
+                    )
                     prior = _prior_item_facts(saved, task.task_id, repetition)
                     terminal = _latest_terminal_item(prior)
                     if terminal is not None:
@@ -563,18 +569,26 @@ class Evaluator:
 
                     try:
                         if prior or (not cancelled_item() and self.clock() < deadline):
-                            halt = yield from self._item_steps(replace(task, repetition=repetition, seed=seed),
-                                item, plan, recovery, deadline, execution_timeout, grading_timeout,
-                                cancelled_item, prior)
+                            halt = yield from self._item_steps(
+                                replace(task, repetition=repetition, seed=seed),
+                                item,
+                                plan,
+                                recovery,
+                                deadline,
+                                execution_timeout,
+                                grading_timeout,
+                                cancelled_item,
+                                prior,
+                            )
                             parallel_stopped[0] = parallel_stopped[0] or halt
                             if halt and self.halt_callback is not None:
                                 self.halt_callback()
-                        if item['status'] == 'graded':
-                            item['score_source'] = 'graded'
+                        if item["status"] == "graded":
+                            item["score_source"] = "graded"
                         else:
-                            item.update(scores=copy.deepcopy(failure_scores), score_source='failure')
-                            item.setdefault('reason', 'Evaluation stopped before this item started')
-                        self.save(dict(kind='item', **plan, item=_json(item)))
+                            item.update(scores=copy.deepcopy(failure_scores), score_source="failure")
+                            item.setdefault("reason", "Evaluation stopped before this item started")
+                        self.save(dict(kind="item", **plan, item=_json(item)))
                         return item
                     except BaseException:
                         parallel_stopped[0] = True
@@ -582,10 +596,13 @@ class Evaluator:
                             self.halt_callback()
                         raise
 
-                factories = [lambda task=task, repetition=repetition: item_steps(task, repetition)
-                             for task in tasks for repetition in range(repetitions)]
+                factories = [
+                    lambda task=task, repetition=repetition: item_steps(task, repetition)
+                    for task in tasks
+                    for repetition in range(repetitions)
+                ]
                 items = list((yield factories))
-            for task in (() if self._parallel_mode else tasks):
+            for task in () if self._parallel_mode else tasks:
                 for repetition in range(repetitions):
                     item = dict(
                         task_id=task.task_id,
@@ -656,7 +673,6 @@ class Evaluator:
         self.save(dict(kind="report", report=_json(report)))
         return report
 
-
     def _item_steps(
         self,
         task,
@@ -673,9 +689,7 @@ class Evaluator:
         retries = 0
         previous_calls = {f["call"]["ordinal"]: f["call"] for f in prior if f["kind"] == "call"}
         previous_starts = {f["ordinal"]: f for f in prior if f["kind"] == "call_started"}
-        previous_recoveries = {
-            f["after_call"]: f for f in prior if f["kind"] == "recovery" and "after_call" in f
-        }
+        previous_recoveries = {f["after_call"]: f for f in prior if f["kind"] == "recovery" and "after_call" in f}
         while True:
             ordinal = len(item["calls"])
             replay = previous_calls.get(ordinal)
@@ -692,9 +706,7 @@ class Evaluator:
                     item.update(status="cancelled", reason="budget_exhausted", retries=retries)
                     return True
             started = self.clock()
-            timeout = min(
-                execution_timeout if stage == "execute" else grading_timeout, deadline - started
-            )
+            timeout = min(execution_timeout if stage == "execute" else grading_timeout, deadline - started)
             failure = None
             execution_id = "evaluation:" + _identity(
                 [plan["run_id"], plan["evaluation_id"], task.task_id, task.repetition, ordinal]
@@ -730,9 +742,7 @@ class Evaluator:
                     result = copy.deepcopy(replay["result"])
                 elif pending is not None:
                     if self.call_runner is None:
-                        raise ExecutionUncertain(
-                            "Old evaluation call requires execution ownership verification"
-                        )
+                        raise ExecutionUncertain("Old evaluation call requires execution ownership verification")
                     result = self.call_runner.recover(execution_id)
                 elif self.call_runner is not None:
                     retry_options = (
@@ -746,13 +756,17 @@ class Evaluator:
                         if (stage == "execute" and hasattr(self.target, "execute_with_recovery"))
                         else {}
                     )
-                    arguments = (stage, copy.deepcopy(task), copy.deepcopy(output),
-                                 plan['snapshot_id'], timeout, execution_id)
-                    options = dict(deadline=plan['deadline_epoch'], **retry_options)
+                    arguments = (
+                        stage,
+                        copy.deepcopy(task),
+                        copy.deepcopy(output),
+                        plan["snapshot_id"],
+                        timeout,
+                        execution_id,
+                    )
+                    options = dict(deadline=plan["deadline_epoch"], **retry_options)
                     if self._parallel_mode:
-                        result = yield from self.call_runner.iterate(
-                            *arguments, **options, cancelled=cancelled
-                        )
+                        result = yield from self.call_runner.iterate(*arguments, **options, cancelled=cancelled)
                     else:
                         result = self.call_runner.run(*arguments, **options)
                 elif stage == "execute":
@@ -768,26 +782,16 @@ class Evaluator:
                             ],
                         )
                     else:
-                        result = self.target.execute(
-                            plan["snapshot_id"], copy.deepcopy(task), timeout=timeout
-                        )
+                        result = self.target.execute(plan["snapshot_id"], copy.deepcopy(task), timeout=timeout)
                 else:
-                    result = self.benchmark.grade(
-                        copy.deepcopy(task), copy.deepcopy(output), timeout=timeout
-                    )
+                    result = self.benchmark.grade(copy.deepcopy(task), copy.deepcopy(output), timeout=timeout)
                 if stage == "execute":
                     result = _json(result)
-                    scoring_input = _execution_result(
-                        result, task, plan["snapshot_id"], self.target
-                    )
+                    scoring_input = _execution_result(result, task, plan["snapshot_id"], self.target)
                     if replay is not None and result.get("scoring_input") != scoring_input:
-                        raise ExecutionUncertain(
-                            "Saved execution scoring input disagrees with its receipt"
-                        )
+                        raise ExecutionUncertain("Saved execution scoring input disagrees with its receipt")
                     try:
-                        _validate_execution_artifacts(
-                            self.artifact_directory, scoring_input["artifacts"]
-                        )
+                        _validate_execution_artifacts(self.artifact_directory, scoring_input["artifacts"])
                     except (OSError, ValueError) as exc:
                         if replay is not None:
                             raise ExecutionUncertain("Saved Target evidence is invalid") from exc
@@ -801,31 +805,33 @@ class Evaluator:
                         or result.keys() - {"scores", "artifacts", "public_feedback", "token_usage"}
                         or not _artifact_references(result.get("artifacts"))
                     ):
-                        raise ValueError(
-                            "Grading requires a TaskScore with scores and artifact references"
-                        )
-                    if "public_feedback" in result and not isinstance(
-                        result["public_feedback"], dict
-                    ):
+                        raise ValueError("Grading requires a TaskScore with scores and artifact references")
+                    if "public_feedback" in result and not isinstance(result["public_feedback"], dict):
                         raise ValueError("Public grading feedback must be an explicit object")
                     if "token_usage" in result:
                         billing, valid_billing = _billing_receipt(result["token_usage"])
                         if not valid_billing or not isinstance(result["token_usage"], dict):
                             billing["complete"] = False
                             raise AdapterError(
-                                "Invalid grade usage receipt", facts={"token_usage": billing},
+                                "Invalid grade usage receipt",
+                                facts={"token_usage": billing},
                             )
-                    self._scores(result.get("scores"), declaration={
-                        name: definition for name, definition in conditions["metrics"].items()
-                        if definition["source"] == "benchmark"
-                    })
+                    self._scores(
+                        result.get("scores"),
+                        declaration={
+                            name: definition
+                            for name, definition in conditions["metrics"].items()
+                            if definition["source"] == "benchmark"
+                        },
+                    )
             except BudgetExhausted:
                 item.update(status="cancelled", reason="budget_exhausted", retries=retries)
                 return True
             except (ValueError, TypeError) as exc:
                 facts = (
                     {"token_usage": result["token_usage"]}
-                    if isinstance(result, dict) and "token_usage" in result else {}
+                    if isinstance(result, dict) and "token_usage" in result
+                    else {}
                 )
                 failure = AdapterError(f"Invalid {stage} result: {exc}", facts=facts)
                 result = None
@@ -852,11 +858,16 @@ class Evaluator:
                 if execution is not None:
                     call["execution"] = execution
             call = copy.deepcopy(replay) if replay is not None else call
-            emit("evaluation_call_reused" if replay is not None else "evaluation_call_completed",
-                 evaluation_id=plan["evaluation_id"],
-                 task_id=task.task_id, stage=stage, execution_id=execution_id,
-                 ordinal=ordinal, error=call["error"],
-                 **({"attempt_id": plan["attempt_id"]} if plan["attempt_id"] is not None else {}))
+            emit(
+                "evaluation_call_reused" if replay is not None else "evaluation_call_completed",
+                evaluation_id=plan["evaluation_id"],
+                task_id=task.task_id,
+                stage=stage,
+                execution_id=execution_id,
+                ordinal=ordinal,
+                error=call["error"],
+                **({"attempt_id": plan["attempt_id"]} if plan["attempt_id"] is not None else {}),
+            )
             item["calls"].append(call)
             if replay is None:
                 self.save(
@@ -872,7 +883,8 @@ class Evaluator:
             if self.usage_meter is not None:
                 component = self.target if stage == "execute" else self.benchmark
                 metering = (
-                    getattr(component, "metering", "none") if stage == "execute"
+                    getattr(component, "metering", "none")
+                    if stage == "execute"
                     else conditions["grading_metering"]["mode"]
                 )
                 report_usage, _ = _billing_receipt(usage_source.get("token_usage"))
@@ -905,7 +917,8 @@ class Evaluator:
                 for name, definition in conditions["metrics"].items():
                     if definition["source"] == "observed_execution_tokens":
                         scores[name] = _observed_tokens(
-                            item["calls"], all_attempts=conditions["execution_tokens_all_attempts"],
+                            item["calls"],
+                            all_attempts=conditions["execution_tokens_all_attempts"],
                         )
                 item.update(status="graded", scores=scores, retries=retries)
                 if isinstance(result.get("public_feedback"), dict):
@@ -921,9 +934,7 @@ class Evaluator:
                     failure_kind="facility"
                     if failure.fatal
                     else (
-                        "cancelled"
-                        if failure.cancelled
-                        else ("retry_exhausted" if failure.retryable else "permanent")
+                        "cancelled" if failure.cancelled else ("retry_exhausted" if failure.retryable else "permanent")
                     ),
                     failed_stage=stage,
                     retries=retries,
@@ -942,9 +953,7 @@ class Evaluator:
                 continue
             wait = max(
                 failure.wait,
-                self.jitter(
-                    0, min(recovery.max_delay, recovery.initial_delay * 2 ** min(retries, 1023))
-                ),
+                self.jitter(0, min(recovery.max_delay, recovery.initial_delay * 2 ** min(retries, 1023))),
             )
             if not _finite(wait) or wait < 0:
                 raise ValueError("Invalid adapter retry delay")

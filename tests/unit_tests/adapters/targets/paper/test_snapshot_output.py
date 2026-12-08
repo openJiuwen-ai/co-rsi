@@ -10,9 +10,7 @@ from corsi.substrate.storage.snapshot_store import FileRules, SnapshotStore, bui
 from tests.unit_tests.adapters.benchmarks.paper.prepared_run import make_paper_run
 from tests.unit_tests.examples.paper_refinement.seed_files import case_files
 
-SECTIONS = [
-    f"sections/{n}.tex" for n in ("introduction", "related", "method", "experiments", "conclusion")
-]
+SECTIONS = [f"sections/{n}.tex" for n in ("introduction", "related", "method", "experiments", "conclusion")]
 
 
 pytestmark = pytest.mark.unit

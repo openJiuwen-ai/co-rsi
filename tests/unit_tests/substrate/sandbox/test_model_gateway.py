@@ -32,8 +32,7 @@ def test_chat_gateway_preserves_upstream_path_prefix(tmp_path):
         )
         status, _ = gateway.invoke(dict(messages=[]))
 
-    assert status == 200 and [path for path, _ in requests] == ["/tenant/openai/v1"
-    "/chat/completions"]
+    assert status == 200 and [path for path, _ in requests] == ["/tenant/openai/v1/chat/completions"]
 
 
 @pytest.mark.parametrize(
@@ -45,9 +44,7 @@ def test_chat_gateway_preserves_upstream_path_prefix(tmp_path):
         ("partial", "http_protocol", "response_body"),
     ],
 )
-def test_transport_diagnostics_are_safe_and_usage_remains_unknown(
-    tmp_path, monkeypatch, fault, kind, stage
-):
+def test_transport_diagnostics_are_safe_and_usage_remains_unknown(tmp_path, monkeypatch, fault, kind, stage):
     secret = "gateway-diagnostic-secret"
 
     class Response:
@@ -94,9 +91,7 @@ def test_transport_diagnostics_are_safe_and_usage_remains_unknown(
     status, response = gateway.invoke(body())
     record = gateway.audit["records"][0]
     assert status == 502 and gateway.audit["stopped"]
-    assert (
-        record["usage"] is None and record["error_kind"] == kind and record["error_stage"] == stage
-    )
+    assert record["usage"] is None and record["error_kind"] == kind and record["error_stage"] == stage
     assert record["elapsed_ms"] >= 0
     if fault in ("json", "partial"):
         assert record["status_code"] == 200
@@ -116,9 +111,7 @@ def test_gateway_forces_model_options_meters_and_caps_requests(tmp_path):
             call(url, body())
         assert error.value.code == 403 and len(requests) == 1
         audit = json.loads((tmp_path / "audit.json").read_bytes())
-        assert audit["records"][0]["usage"] == dict(
-            prompt_tokens=4, completion_tokens=2, total_tokens=6
-        )
+        assert audit["records"][0]["usage"] == dict(prompt_tokens=4, completion_tokens=2, total_tokens=6)
         assert audit["violations"] and audit["stopped"]
         assert llm["api_key"] not in json.dumps(audit)
 
@@ -129,9 +122,7 @@ def test_provider_failure_stops_even_if_candidate_ignores_it(tmp_path, fault):
         if fault == "unknown":
             response.pop("usage")
         else:
-            response["choices"][0]["finish_reason"] = (
-                "content_filter" if fault == "filter" else "length"
-            )
+            response["choices"][0]["finish_reason"] = "content_filter" if fault == "filter" else "length"
 
     with (
         provider(transform=transform) as (llm, requests),
@@ -166,9 +157,7 @@ def test_gateway_rejects_invalid_terminal_with_unknown_usage(tmp_path, reason, e
     assert record["terminal_usage"] is False
 
 
-@pytest.mark.parametrize(
-    "data", [body(stream=True), body(n=2), body(base_url="http://outside"), body(user="routing")]
-)
+@pytest.mark.parametrize("data", [body(stream=True), body(n=2), body(base_url="http://outside"), body(user="routing")])
 def test_unmetered_paths_and_request_modes_denied(tmp_path, data):
     with provider() as (llm, requests), server(tmp_path, llm) as (gateway, url):
         with pytest.raises(urllib.error.HTTPError):

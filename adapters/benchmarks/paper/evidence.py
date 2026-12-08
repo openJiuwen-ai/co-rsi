@@ -77,18 +77,12 @@ class EvidenceIndex:
                     allowed.add(v)
         for v in numbers.get("allow", []) if isinstance(numbers, dict) else []:
             allowed.add(normalize_number(str(v)))
-        self.allow_integers_upto = (
-            numbers.get("allow_integers_upto", 0) if isinstance(numbers, dict) else 0
-        )
+        self.allow_integers_upto = numbers.get("allow_integers_upto", 0) if isinstance(numbers, dict) else 0
         self.allowed_numbers = frozenset(a for a in allowed if a is not None)
         cites = citations.get("citations", []) if isinstance(citations, dict) else (citations or [])
         self.citations = [c if isinstance(c, dict) else {"key": c} for c in cites]
         self.citation_keys = frozenset(c["key"] for c in self.citations)
-        self.claims = (
-            list((claims or {}).get("claims", []))
-            if isinstance(claims, dict)
-            else list(claims or [])
-        )
+        self.claims = list((claims or {}).get("claims", [])) if isinstance(claims, dict) else list(claims or [])
 
     @classmethod
     def from_files(cls, files, prefix: str = EVIDENCE_DIR):
@@ -108,8 +102,7 @@ class EvidenceIndex:
     def summary(self, max_chars: int = 12000) -> str:
         lines = ["Allowed numbers (id: value [aliases] - source):"]
         lines += [
-            f"- {n.get('id', '?')}: {n['value']} {n.get('aliases', [])} - {n.get('source', '')}"
-            for n in self.numbers
+            f"- {n.get('id', '?')}: {n['value']} {n.get('aliases', [])} - {n.get('source', '')}" for n in self.numbers
         ]
         lines.append("Allowed citations:")
         lines += [f"- {c['key']}: {c.get('supports', '')}" for c in self.citations]

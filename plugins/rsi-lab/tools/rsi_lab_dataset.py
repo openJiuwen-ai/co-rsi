@@ -19,9 +19,7 @@ from functools import partial
 from pathlib import Path
 from urllib.parse import urlsplit
 
-_INPUTS = (
-    "src", "examples", "experiments", "library", "adapters", "config", "tools", "tests"
-)
+_INPUTS = ("src", "examples", "experiments", "library", "adapters", "config", "tools", "tests")
 _CUSTOM_REFERENCES = (
     "adapters/benchmarks/registry.py",
     "adapters/benchmarks/searchqa/data.py",
@@ -132,8 +130,7 @@ def _structured_module():
 
 def _link(path):
     return path.is_symlink() or bool(
-        getattr(path.stat(follow_symlinks=False), "st_file_attributes", 0)
-        & stat.FILE_ATTRIBUTE_REPARSE_POINT
+        getattr(path.stat(follow_symlinks=False), "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
     )
 
 
@@ -218,8 +215,7 @@ def inspect_source(source):
     if path.is_dir():
         sample = None
         for item in path.iterdir():
-            if item.is_file() and not _link(item) and item.suffix.lower() in (".jsonl", ".csv",
-                ".tsv"):
+            if item.is_file() and not _link(item) and item.suffix.lower() in (".jsonl", ".csv", ".tsv"):
                 sample = item
                 break
     if sample is None:
@@ -231,13 +227,9 @@ def inspect_source(source):
         if sample.suffix.lower() == ".jsonl":
             row = json.loads(first)
             if isinstance(row, dict):
-                fields = {
-                    str(key)[:80]: type(value).__name__ for key, value in list(row.items())[:16]
-                }
+                fields = {str(key)[:80]: type(value).__name__ for key, value in list(row.items())[:16]}
         elif sample.suffix.lower() in (".csv", ".tsv"):
-            keys = next(
-                csv.reader([first], delimiter="\t" if sample.suffix.lower() == ".tsv" else ","), []
-            )
+            keys = next(csv.reader([first], delimiter="\t" if sample.suffix.lower() == ".tsv" else ","), [])
             fields = {key[:80]: "列" for key in keys[:16]}
     except (OSError, ValueError, csv.Error):
         fields = {}
@@ -280,15 +272,9 @@ def _review_diff(root, staged, changed):
         if source.stat().st_size > 100_000:
             continue
         target = root / path
-        before = (
-            target.read_text(encoding="utf-8", errors="replace").splitlines()
-            if target.is_file()
-            else []
-        )
+        before = target.read_text(encoding="utf-8", errors="replace").splitlines() if target.is_file() else []
         after = source.read_text(encoding="utf-8", errors="replace").splitlines()
-        diff = "\n".join(
-            difflib.unified_diff(before, after, fromfile=path, tofile=path, lineterm="")
-        )
+        diff = "\n".join(difflib.unified_diff(before, after, fromfile=path, tofile=path, lineterm=""))
         chunks.append(diff)
         size += len(diff)
         if size >= 14_000:
@@ -394,9 +380,7 @@ def launch_native_chat(job_root: Path, gateway_port: int, *, action: str = "run"
 def _candidate_changes(core, staged, baseline, relative, slug):
     dataset = _dataset_dir(core, slug)
     after = _safe_files(staged, dataset)
-    changed = sorted(
-        path for path in baseline.keys() | after.keys() if baseline.get(path) != after.get(path)
-    )
+    changed = sorted(path for path in baseline.keys() | after.keys() if baseline.get(path) != after.get(path))
     if not changed or not (staged / relative).is_file():
         raise ValueError("WorkSwarm 没有生成可用的 baseline.yaml")
     rejected = [path for path in changed if path not in after or not _allowed(path, slug, dataset)]
@@ -418,9 +402,7 @@ def _validate_candidate(core, staged, job_root, relative, local, attempt):
         "OPENAI_API_KEY=offline-validation\nOPENAI_BASE_URL=http://127.0.0.1:1\nMODEL_NAME=offline-validation\n",
         encoding="utf-8",
     )
-    (command,) = core.build_pipeline(
-        staged, smoke, relative, core.DEFAULT_IMAGE, offline_env, ("prepare",)
-    )
+    (command,) = core.build_pipeline(staged, smoke, relative, core.DEFAULT_IMAGE, offline_env, ("prepare",))
     (core.local_runs_dir(staged) / smoke).mkdir(parents=True, exist_ok=True)
     argv = command["argv"]
     if local:
@@ -490,9 +472,7 @@ def _agent_and_validate(
         _check_cancelled(job_root)
         if code:
             raise ValueError("WorkSwarm 原生任务未正常结束，请查看桌面会话或任务目录中的日志")
-        error = _review_candidate(
-            core, root, staged, job_root, baseline, relative, slug, local, attempt
-        )
+        error = _review_candidate(core, root, staged, job_root, baseline, relative, slug, local, attempt)
         if error is None:
             return
         if previous_error or not error.startswith("corsi:"):
@@ -609,9 +589,7 @@ def _run(core, root, job_root, skills, slug, source, local, notes, gateway_port,
             return
         if outcome == "mapped":
             structured.build(core, root, staged, dataset, slug, source, local, mapping)
-            error = _review_candidate(
-                core, root, staged, job_root, baseline, relative, slug, True, 0
-            )
+            error = _review_candidate(core, root, staged, job_root, baseline, relative, slug, True, 0)
             if error:
                 raise ValueError(f"Experiment 预检或准备失败：{error}")
             return
@@ -636,9 +614,7 @@ def _run(core, root, job_root, skills, slug, source, local, notes, gateway_port,
     except (ValueError, OSError, subprocess.SubprocessError, RuntimeError) as error:
         _update(core, job_root, status="failed", error=str(error), log_dir=str(job_root))
     except Exception as error:
-        _update(
-            core, job_root, status="failed", error=f"接入任务异常：{error}", log_dir=str(job_root)
-        )
+        _update(core, job_root, status="failed", error=f"接入任务异常：{error}", log_dir=str(job_root))
     finally:
         _CANCELLED.discard(job_root.name)
 
@@ -666,9 +642,7 @@ def apply(core, root, job_id):
                 raise ValueError(f"接入目标路径无效：{relative}")
             if _digest(target) != baseline.get(relative) or staged_files.get(relative) != digest:
                 raise ValueError(f"核对后文件已变化，请重新接入：{relative}")
-            targets.append(
-                (target, staged / relative, target.read_bytes() if target.exists() else None)
-            )
+            targets.append((target, staged / relative, target.read_bytes() if target.exists() else None))
         committed = []
         try:
             for target, source, old in targets:

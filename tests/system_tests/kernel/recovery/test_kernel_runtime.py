@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Persistent six-stage execution and recovery after real process crashes."""
 
@@ -156,7 +155,7 @@ def test_actual_process_death_resumes_evaluation(tmp_path):
         stdout, stderr = process.communicate(timeout=10)
         assert process.returncode == 78, (boundary, stdout, stderr)
         current = facts()
-        assert current[:len(saved)] == saved
+        assert current[: len(saved)] == saved
         assert json.loads(current[-1])["kind"] == boundary
         assert log.read_text().splitlines() == target_calls
         kernel, _ = make_kernel(tmp_path)
@@ -209,7 +208,7 @@ def test_stage_index_write_failure_resumes_without_reexecution(tmp_path, monkeyp
         kernel, root = make_kernel(tmp_path)
         append = kernel.archive.append
 
-        def fail(event):
+        def fail(event, *, committed=committed, append=append):
             if event["kind"] == "stage_result" and event["stage"] == "optimize":
                 if committed:
                     append(event)

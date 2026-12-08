@@ -12,9 +12,20 @@ from examples.werewolf_arena.game import LANES
 def test_full_preview_batch_and_paired_score(tmp_path, monkeypatch, capsys):
     output = tmp_path / "preview"
     monkeypatch.delenv("CORSI_MODEL_ENV", raising=False)
-    monkeypatch.setattr(sys, "argv", [
-        "werewolf", "evaluate", "--output", str(output), "--seed", "42", "--games", "6",
-    ])
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "werewolf",
+            "evaluate",
+            "--output",
+            str(output),
+            "--seed",
+            "42",
+            "--games",
+            "6",
+        ],
+    )
     main()
     scores = json.loads(capsys.readouterr().out)
     replays = sorted(output.glob("game-*/replay.json"))

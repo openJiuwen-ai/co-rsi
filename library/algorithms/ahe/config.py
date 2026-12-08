@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """AHE configuration validation."""
 
@@ -22,9 +21,7 @@ def normalize_ahe(config):
         integer(result[key], key, 1)
     if not isinstance(result["use_debugger"], bool):
         raise ConfigurationError("use_debugger", "Expected a boolean")
-    if type(result["target_score"]) not in (int, float) or not math.isfinite(
-        result["target_score"]
-    ):
+    if type(result["target_score"]) not in (int, float) or not math.isfinite(result["target_score"]):
         raise ConfigurationError("target_score", "Expected a finite score")
     return result
 
@@ -36,10 +33,7 @@ def prepare(config, *, operators, tasks, model, **requirements):
         raise ValueError("AHE requires nonempty unique Train tasks")
     if config["use_debugger"] and model is None:
         raise ValueError("AHE use_debugger requires a worker model")
-    if (
-        operators["optimize"].get("config", {}).get("optimization_object", {}).get("kind")
-        != "harness"
-    ):
+    if operators["optimize"].get("config", {}).get("optimization_object", {}).get("kind") != "harness":
         raise ValueError("AHE requires an explicit harness optimization object")
     return config, {"ahe": config}, False
 

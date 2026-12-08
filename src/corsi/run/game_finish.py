@@ -3,19 +3,21 @@
 
 def selected_game(directory, result):
     from corsi.substrate.storage.snapshot_store import FileRules, SnapshotStore
-    selected = result.get('selected_version')
+
+    selected = result.get("selected_version")
     if not selected:
         return False
-    store = SnapshotStore(directory, FileRules(lambda _: True, 'final-game-policy'), create=False)
-    return 'context/game.json' in store.load(selected).files
+    store = SnapshotStore(directory, FileRules(lambda _: True, "final-game-policy"), create=False)
+    return "context/game.json" in store.load(selected).files
 
 
 def showcase(directory, snapshot):
     from corsi.run.game_showcase import create
     from corsi.substrate.evaluation.evaluator import ExecutionUncertain
+
     try:
         return create(directory, snapshot, reuse=True)
     except ExecutionUncertain:
         raise
     except (OSError, ValueError, RuntimeError) as exc:
-        return dict(status='failed', reason=str(exc))
+        return dict(status="failed", reason=str(exc))

@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Shared test components for durable concurrency."""
 
@@ -25,9 +24,7 @@ def items(runtime, root, directory, count=3):
             dict(
                 attempt=attempt,
                 versions=(VersionSummary(root.snapshot_id),),
-                ctx=OperatorContext(
-                    call_id=attempt, config=dict(directory=str(directory), slot=slot)
-                ),
+                ctx=OperatorContext(call_id=attempt, config=dict(directory=str(directory), slot=slot)),
             )
         )
     return result

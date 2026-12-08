@@ -49,8 +49,7 @@ def test_prepare_and_resume_use_frozen_flat_config_without_original_yaml(tmp_pat
     assert yaml.safe_load((output / "reports/experiment.yaml").read_text())["schema_version"] == 3
     recipe = (output / "input/recipe.yaml").read_bytes()
     members = {
-        split: (output / "input/dataset" / (split + ".jsonl")).read_bytes()
-        for split in ("train", "val", "test")
+        split: (output / "input/dataset" / (split + ".jsonl")).read_bytes() for split in ("train", "val", "test")
     }
     standalone.unlink()
     restored, code = execute(output, resume=True, prepare_only=True, offline=True)
@@ -58,8 +57,7 @@ def test_prepare_and_resume_use_frozen_flat_config_without_original_yaml(tmp_pat
     assert (output / "input/recipe.yaml").read_bytes() == recipe
     assert json.loads((output / "reports/experiment.json").read_text()) == metadata
     assert all(
-        (output / "input/dataset" / (split + ".jsonl")).read_bytes() == value
-        for split, value in members.items()
+        (output / "input/dataset" / (split + ".jsonl")).read_bytes() == value for split, value in members.items()
     )
     assert not (output / "logs/run.log").exists()
     text = (output / "README.md").read_text()

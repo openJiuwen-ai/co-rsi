@@ -14,8 +14,14 @@ def normalize_options(config, *, base_dir=None):
     if not isinstance(config, dict):
         fields(config, {})
     optional_fields = (
-        "reasoning_effort", "llm_max_retries", "container_image", "enable_file_tools",
-        "model_only_network", "trusted_model_gateway", "upstream_stream", "max_calls",
+        "reasoning_effort",
+        "llm_max_retries",
+        "container_image",
+        "enable_file_tools",
+        "model_only_network",
+        "trusted_model_gateway",
+        "upstream_stream",
+        "max_calls",
     )
     optional = {key: config[key] for key in optional_fields if key in config}
     result = fields(
@@ -209,8 +215,10 @@ HARNESSES = {
         normalize="corsi.agents.codex:normalize_options",
         execution_options="corsi.agents.codex:execution_options",
         container_entry="adapters.targets.harness.codex:run_pinned_task",
-        archived_container_entries=("corsi.agents.codex"
-        ".runner:run_pinned_task", "corsi.agents.codex.container_entry:run_pinned_task"),
+        archived_container_entries=(
+            "corsi.agents.codex.runner:run_pinned_task",
+            "corsi.agents.codex.container_entry:run_pinned_task",
+        ),
         container_validate="corsi.agents.codex:validate_resources",
         wire_api="responses",
         broker_worker=True,
@@ -232,8 +240,10 @@ HARNESSES = {
         normalize="corsi.agents.dsh:normalize_options",
         execution_options="corsi.agents.dsh:execution_options",
         container_entry="adapters.targets.harness.dsh:run_pinned_task",
-        archived_container_entries=("corsi.agents.dsh"
-        ".runner:run_pinned_task", "corsi.agents.dsh.container_entry:run_pinned_task"),
+        archived_container_entries=(
+            "corsi.agents.dsh.runner:run_pinned_task",
+            "corsi.agents.dsh.container_entry:run_pinned_task",
+        ),
         container_validate="corsi.agents.dsh:validate_resources",
         wire_api="messages",
         broker_worker=True,
@@ -253,8 +263,10 @@ HARNESSES = {
         normalize="corsi.agents.claude:normalize_options",
         execution_options="corsi.agents.claude:execution_options",
         container_entry="adapters.targets.harness.claude:run_pinned_task",
-        archived_container_entries=("corsi.agents.claude"
-        ".runner:run_pinned_task", "corsi.agents.claude.container_entry:run_pinned_task"),
+        archived_container_entries=(
+            "corsi.agents.claude.runner:run_pinned_task",
+            "corsi.agents.claude.container_entry:run_pinned_task",
+        ),
         container_validate="corsi.agents.claude:validate_resources",
         wire_api="messages",
         broker_worker=True,
@@ -274,8 +286,10 @@ HARNESSES = {
         execution_options="corsi.agents.dsh.source:execution_options",
         environment_setup="corsi.agents.dsh.source.build:setup_environment",
         container_entry="adapters.targets.harness.dsh:run_source_task",
-        archived_container_entries=("corsi.agents.dsh"
-        ".runner:run_source_task", "corsi.agents.dsh.source:run_source_task"),
+        archived_container_entries=(
+            "corsi.agents.dsh.runner:run_source_task",
+            "corsi.agents.dsh.source:run_source_task",
+        ),
         container_validate="corsi.agents.dsh:validate_resources",
         artifact_mounts="corsi.agents.dsh.source:task_mounts",
         instruction_file="AGENTS.md",
@@ -297,8 +311,10 @@ HARNESSES = {
         normalize="corsi.agents.pi:normalize_options",
         execution_options="corsi.agents.pi:execution_options",
         container_entry="adapters.targets.harness.pi:run_pinned_task",
-        archived_container_entries=("corsi.agents.pi.runner"
-        ":run_pinned_task", "corsi.agents.pi.container_entry:run_pinned_task"),
+        archived_container_entries=(
+            "corsi.agents.pi.runner:run_pinned_task",
+            "corsi.agents.pi.container_entry:run_pinned_task",
+        ),
         container_validate="corsi.agents.pi:validate_resources",
         chat_sse_capability="pi_chat_sse",
         uses_max_turns=False,
@@ -318,8 +334,7 @@ HARNESSES = {
         execution_options="corsi.agents.pi.source:execution_options",
         environment_setup="corsi.agents.pi.source.build:setup_environment",
         container_entry="adapters.targets.harness.pi:run_source_task",
-        archived_container_entries=("corsi.agents.pi.runner"
-        ":run_source_task", "corsi.agents.pi.source:run_source_task"),
+        archived_container_entries=("corsi.agents.pi.runner:run_source_task", "corsi.agents.pi.source:run_source_task"),
         container_validate="corsi.agents.pi:validate_resources",
         artifact_mounts="corsi.agents.pi.source:task_mounts",
         instruction_file="AGENTS.md",
@@ -334,8 +349,10 @@ HARNESSES = {
         scoped_resource_check="corsi.agents.jiuwenswarm.scoped_resources:validate_scoped_resources",
         chat_sse_capability="jiuwenswarm_sse",
         container_entry="adapters.targets.harness.jiuwenswarm:main",
-        archived_container_entries=("corsi.agents"
-        ".jiuwenswarm.runner:main", "corsi.agents.jiuwenswarm.container_entry:main"),
+        archived_container_entries=(
+            "corsi.agents.jiuwenswarm.runner:main",
+            "corsi.agents.jiuwenswarm.container_entry:main",
+        ),
         container_validate="corsi.agents.jiuwenswarm:validate_container_resources",
         instruction_file="prompts/system.md",
         evolution_paths=("prompts/system.md",),
@@ -373,8 +390,10 @@ HARNESSES = {
         environment_setup="corsi.agents.jiuwenswarm.source.build:setup_environment",
         source_environment_check="corsi.agents.jiuwenswarm.source:load_environment",
         container_entry="adapters.targets.harness.jiuwenswarm:run_source_task",
-        archived_container_entries=("corsi.agents.jiuwenswarm"
-        ".runner:run_source_task", "corsi.agents.jiuwenswarm.source:run_source_task"),
+        archived_container_entries=(
+            "corsi.agents.jiuwenswarm.runner:run_source_task",
+            "corsi.agents.jiuwenswarm.source:run_source_task",
+        ),
         container_validate="corsi.agents.jiuwenswarm.source:validate_container_resources",
         artifact_mounts="corsi.agents.jiuwenswarm.source:task_mounts",
         chat_sse_capability="jiuwenswarm_sse",
@@ -396,8 +415,10 @@ HARNESSES = {
         execution_options="corsi.agents.codex.source:execution_options",
         environment_setup="corsi.agents.codex.source.build:setup_environment",
         container_entry="adapters.targets.harness.codex:run_source_task",
-        archived_container_entries=("corsi.agents.codex"
-        ".runner:run_source_task", "corsi.agents.codex.container_entry:run_source_task"),
+        archived_container_entries=(
+            "corsi.agents.codex.runner:run_source_task",
+            "corsi.agents.codex.container_entry:run_source_task",
+        ),
         artifact_mounts="corsi.agents.codex.source.transport:task_mounts",
         container_validate="corsi.agents.codex:validate_resources",
         instruction_file="AGENTS.md",
@@ -446,9 +467,7 @@ def normalize_resource_validator(reference=None, *, legacy_backend=None):
         raise ValueError("Conflicting resource validator and resource backend")
     if reference is None:
         reference = harness(legacy_backend or "liteagent").resource_validator
-    if not isinstance(reference, str) or not any(
-        item.resource_validator == reference for item in HARNESSES.values()
-    ):
+    if not isinstance(reference, str) or not any(item.resource_validator == reference for item in HARNESSES.values()):
         raise ValueError("Unknown Harness resource validator")
     return reference
 

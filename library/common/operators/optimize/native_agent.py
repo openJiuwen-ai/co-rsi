@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Use native Worker feedback to improve the current instruction."""
 
@@ -21,6 +20,5 @@ class NativeOptimize(OptimizeOperator):
             candidate,
             CapabilityWorker(ctx),
             "Improve only the existing system prompt using this Train diagnosis. "
-            "Use native file tools to read, edit and verify; do not hardcode benchmark answers.\n"
-            + diagnosis.summary,
+            "Use native file tools to read, edit and verify; do not hardcode benchmark answers.\n" + diagnosis.summary,
         )

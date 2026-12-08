@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Shared structured operators consume complete text without hiding usage failures."""
 
@@ -41,9 +40,8 @@ def test_structured_diagnosis_reads_supported_response_shapes(shape):
     )
     assert result.findings[0].hypothesis == finding["hypothesis"]
     assert result.findings[0].insufficient_evidence == "No causal trace"
-    effective, = [
-        value["messages"] for key, value in artifacts.items()
-        if key.startswith("diagnosis-effective-input-")
+    (effective,) = [
+        value["messages"] for key, value in artifacts.items() if key.startswith("diagnosis-effective-input-")
     ]
     original = artifacts["diagnosis-input"]["messages"]
     assert effective == model.calls[0]["messages"]
@@ -106,9 +104,7 @@ def test_provider_failure_preserves_error_and_original_exception():
     assert error.get("kind") == "RuntimeError"
 
 
-@pytest.mark.parametrize(
-    "fault", ["success", "top_failure", "child_failure", "incomplete", "truncated"]
-)
+@pytest.mark.parametrize("fault", ["success", "top_failure", "child_failure", "incomplete", "truncated"])
 def test_worker_receipt_decision_and_artifacts_agree_between_operator_paths(fault):
     import asyncio
 

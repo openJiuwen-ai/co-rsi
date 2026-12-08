@@ -22,10 +22,12 @@ from tests.support.codex_provider import provider
 
 def test_chat_gateway_routes_and_settles_on_sigterm(tmp_path):
     endpoint = "chat/completions"
-    reply = json.dumps(dict(
-        choices=[dict(finish_reason="stop", message=dict(role="assistant", content="answer"))],
-        usage=dict(prompt_tokens=4, completion_tokens=2, total_tokens=6),
-    )).encode()
+    reply = json.dumps(
+        dict(
+            choices=[dict(finish_reason="stop", message=dict(role="assistant", content="answer"))],
+            usage=dict(prompt_tokens=4, completion_tokens=2, total_tokens=6),
+        )
+    ).encode()
     payload = dict(messages=[])
     child = """\
 import sys
@@ -52,14 +54,18 @@ gateway.serve(gateway.Gateway(json.loads(os.environ["CORSI_GATEWAY_CONFIG"]), sy
 
     with provider([reply, stall]) as (url, requests), ThreadPoolExecutor(max_workers=1) as workers:
         config = dict(
-            llm=dict(model_name="fixture", api_key="fixture",
-                     base_url=url, max_tokens=128),
-            max_calls=2, timeout=8, role="primary", request_path="/v1/chat/completions",
+            llm=dict(model_name="fixture", api_key="fixture", base_url=url, max_tokens=128),
+            max_calls=2,
+            timeout=8,
+            role="primary",
+            request_path="/v1/chat/completions",
         )
         with subprocess.Popen(
             [sys.executable, "-c", child, str(audit_path)],
             env=dict(os.environ, CORSI_GATEWAY_CONFIG=json.dumps(config)),
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
         ) as process:
             try:
                 assert select.select([process.stdout], [], [], 5)[0]
@@ -68,7 +74,8 @@ gateway.serve(gateway.Gateway(json.loads(os.environ["CORSI_GATEWAY_CONFIG"]), sy
                 def request():
                     with httpx.Client(timeout=5, trust_env=False) as client:
                         return client.post(
-                            f"http://127.0.0.1:{port}/v1/{endpoint}", json=payload,
+                            f"http://127.0.0.1:{port}/v1/{endpoint}",
+                            json=payload,
                             headers={"Authorization": "Bearer task-local-placeholder"},
                         )
 
@@ -116,11 +123,7 @@ def test_candidate_cannot_forge_usage_or_receive_provider_key(tmp_path, monkeypa
             raw = json.dumps(value).encode()
             logs = b"\x01\x00\x00\x00" + len(raw).to_bytes(4, "big") + raw
             audit = dict(
-                records=[
-                    dict(
-                        usage=dict(prompt_tokens=4, completion_tokens=2, total_tokens=6), error=None
-                    )
-                ],
+                records=[dict(usage=dict(prompt_tokens=4, completion_tokens=2, total_tokens=6), error=None)],
                 violations=[],
             )
             return dict(
@@ -132,20 +135,15 @@ def test_candidate_cannot_forge_usage_or_receive_provider_key(tmp_path, monkeypa
                     exit_code=0,
                     timed_out=False,
                     logs=base64.b64encode(logs).decode(),
-                    audit={
-                        "corsi-gateway-audit.json": base64.b64encode(
-                            json.dumps(audit).encode()
-                        ).decode()
-                    },
+                    audit={"corsi-gateway-audit.json": base64.b64encode(json.dumps(audit).encode()).decode()},
                 ),
             )
 
     monkeypatch.setattr("corsi.adapters.shared.broker_task.client_from_environment", Client)
     adapter = SimpleNamespace(
-        timeout=10, upstream_stream=False,
-        llm_config=dict(
-            api_key="real-secret", base_url="https://real.invalid", model_name="fixture"
-        ),
+        timeout=10,
+        upstream_stream=False,
+        llm_config=dict(api_key="real-secret", base_url="https://real.invalid", model_name="fixture"),
         max_turns=2,
         enable_file_tools=False,
         container_image="local:test",

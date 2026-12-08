@@ -1,9 +1,9 @@
 """Offline native-session transport for the real tank group Recipe test."""
 
-from pathlib import Path
 import re
+from pathlib import Path
 
-from corsi.adapters.workers.continuous_session.manager import read_json, write_json
+from corsi.adapters.workers.continuous_session.manager import write_json
 from corsi.substrate.configuration import fields
 from tests.fixtures.continuous_session_driver import OfflineSessionDriver
 
@@ -26,8 +26,14 @@ class Driver(OfflineSessionDriver):
         trace.mkdir(parents=True, exist_ok=True)
         write_json(trace / (role + ".json"), dict(sequence=turn["sequence"], role=role))
         receipt = {key: turn[key] for key in ("schema", "scope_id", "binding", "backend", "attempt_id", "sequence")}
-        receipt.update(status="completed", dispatched=True, safe_to_resume=True,
-                       native_session_id="tank-offline-" + role, resumed=False,
-                       history_evidence=dict(prior_turns=0), lifecycle=dict(process_exited=True))
+        receipt.update(
+            status="completed",
+            dispatched=True,
+            safe_to_resume=True,
+            native_session_id="tank-offline-" + role,
+            resumed=False,
+            history_evidence=dict(prior_turns=0),
+            lifecycle=dict(process_exited=True),
+        )
         write_json(Path(turn["receipt_path"]), receipt)
         return dict(status="completed", native_session_id=receipt["native_session_id"])

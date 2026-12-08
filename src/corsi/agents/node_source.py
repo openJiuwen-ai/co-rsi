@@ -48,9 +48,8 @@ def _command(argv, *, cancelled=lambda: False):
 
 
 def _verify_source(directory, release, label):
-    if (
-        _command(["git", "-C", directory, "rev-parse", "HEAD"]) != release["commit"]
-        or _command(["git", "-C", directory, "status", "--porcelain", "--untracked-files=all"])
+    if _command(["git", "-C", directory, "rev-parse", "HEAD"]) != release["commit"] or _command(
+        ["git", "-C", directory, "status", "--porcelain", "--untracked-files=all"]
     ):
         raise ValueError(f"{label} source checkout differs from the pinned official commit")
 
@@ -61,8 +60,7 @@ def _publish(path, value):
     temporary.replace(path)
 
 
-async def _build(recipe, image, source, store, product, *, prepare, timeout, cancelled,
-    project=False):
+async def _build(recipe, image, source, store, product, *, prepare, timeout, cancelled, project=False):
     if timeout <= 0:
         raise TimeoutError(f"{recipe.label} build deadline expired before launch")
     docker = shutil.which("docker")
@@ -70,22 +68,50 @@ async def _build(recipe, image, source, store, product, *, prepare, timeout, can
         raise RuntimeError(f"{recipe.label} source builds require Docker")
     name = f"corsi-{recipe.name}-build-{uuid.uuid4().hex}"
     argv = [
-        docker, "run", "--rm", "--pull=never", "--name", name, "--cpus", str(JOBS),
-        "--memory", "12g", "--cap-drop=ALL", "--security-opt=no-new-privileges",
-        "--pids-limit=512", "--user", f"{os.getuid()}:{os.getgid()}", "-w", "/source",
-        "-e", "HOME=/tmp", "-e", "CI=1", "-e", "XDG_CACHE_HOME=/store/cache",
-        "-e", "NODE_OPTIONS=--max-old-space-size=8192",
-        "--mount", f"type=bind,source={source},target=/source",
-        "--mount", f"type=bind,source={store},target=/store",
-        "--mount", f"type=bind,source={product},target=/product",
-        "--mount", f"type=bind,source={recipe.script},target=/build.sh,readonly",
+        docker,
+        "run",
+        "--rm",
+        "--pull=never",
+        "--name",
+        name,
+        "--cpus",
+        str(JOBS),
+        "--memory",
+        "12g",
+        "--cap-drop=ALL",
+        "--security-opt=no-new-privileges",
+        "--pids-limit=512",
+        "--user",
+        f"{os.getuid()}:{os.getgid()}",
+        "-w",
+        "/source",
+        "-e",
+        "HOME=/tmp",
+        "-e",
+        "CI=1",
+        "-e",
+        "XDG_CACHE_HOME=/store/cache",
+        "-e",
+        "NODE_OPTIONS=--max-old-space-size=8192",
+        "--mount",
+        f"type=bind,source={source},target=/source",
+        "--mount",
+        f"type=bind,source={store},target=/store",
+        "--mount",
+        f"type=bind,source={product},target=/product",
+        "--mount",
+        f"type=bind,source={recipe.script},target=/build.sh,readonly",
     ]
     for key in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "FTP_PROXY", "NO_PROXY"):
         argv.extend(("-e", key + "=", "-e", key.lower() + "="))
     if not prepare:
         argv += [
-            "--network", "none", "-e", "npm_config_verify_deps_before_run=false",
-            "-e", "npm_config_offline=true",
+            "--network",
+            "none",
+            "-e",
+            "npm_config_verify_deps_before_run=false",
+            "-e",
+            "npm_config_offline=true",
         ]
     argv += [image, "timeout", "--kill-after=10", str(max(1, int(timeout)))]
     if project:
@@ -101,10 +127,16 @@ async def _build(recipe, image, source, store, product, *, prepare, timeout, can
     process = ProcessRun()
     started = time.monotonic()
     free = minimum = _disk(source, recipe.label)
-    task = asyncio.create_task(process.execute(
-        argv, b"", cwd=product, env=os.environ.copy(), timeout=timeout,
-        output_limit=2 * 1024 * 1024,
-    ))
+    task = asyncio.create_task(
+        process.execute(
+            argv,
+            b"",
+            cwd=product,
+            env=os.environ.copy(),
+            timeout=timeout,
+            output_limit=2 * 1024 * 1024,
+        )
+    )
     try:
         while not task.done():
             if cancelled():
@@ -116,14 +148,21 @@ async def _build(recipe, image, source, store, product, *, prepare, timeout, can
         if process.process.returncode or process.cleanup_error:
             summary = (stdout[-2500:] + stderr[-1500:]).decode(errors="replace")
             raise RuntimeError(f"{recipe.label} source build failed: " + summary)
-        return dict(elapsed_seconds=round(time.monotonic() - started, 3), jobs=JOBS,
-                    observed_peak_disk_delta_bytes=free - minimum)
+        return dict(
+            elapsed_seconds=round(time.monotonic() - started, 3),
+            jobs=JOBS,
+            observed_peak_disk_delta_bytes=free - minimum,
+        )
     finally:
         if not task.done():
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
         cleanup = await asyncio.create_subprocess_exec(
-            docker, "rm", "-f", name, stdout=asyncio.subprocess.PIPE,
+            docker,
+            "rm",
+            "-f",
+            name,
+            stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
         try:
@@ -131,15 +170,12 @@ async def _build(recipe, image, source, store, product, *, prepare, timeout, can
         except TimeoutError as exc:
             cleanup.kill()
             await cleanup.wait()
-            raise ExecutionUncertain(f"{recipe.label} source builder"
-            f" cleanup could not be confirmed") from exc
+            raise ExecutionUncertain(f"{recipe.label} source builder cleanup could not be confirmed") from exc
         if cleanup.returncode and b"No such container" not in error:
-            raise ExecutionUncertain(f"{recipe.label} source builder"
-            f" cleanup could not be confirmed")
+            raise ExecutionUncertain(f"{recipe.label} source builder cleanup could not be confirmed")
 
 
-def setup_environment(recipe, directory, *, source_cache=None, offline=False,
-    cancelled=lambda: False):
+def setup_environment(recipe, directory, *, source_cache=None, offline=False, cancelled=lambda: False):
     """Explicitly prepare the selected official upstream baseline."""
     directory = Path(directory).resolve()
     for parent in (directory, *directory.parents):
@@ -160,18 +196,15 @@ def setup_environment(recipe, directory, *, source_cache=None, offline=False,
         if (directory / "environment.json").is_file():
             identity = recipe.load_environment(directory)
             if sha256_file(directory / "baseline.tar.gz") != identity["baseline_sha256"]:
-                raise ValueError(f"Prepared {recipe.label} source"
-                f" baseline artifact differs from receipt")
+                raise ValueError(f"Prepared {recipe.label} source baseline artifact differs from receipt")
             return dict(identity, directory=str(directory))
         if offline:
-            raise ValueError(f"Offline setup requires an already prepared"
-            f" {recipe.label} source environment")
+            raise ValueError(f"Offline setup requires an already prepared {recipe.label} source environment")
         image_data = json.loads(_command(["docker", "image", "inspect", recipe.builder]))[0]
         arch = _command(["docker", "info", "--format", "{{.Architecture}}"])
         architecture = {"aarch64": "arm64", "x86_64": "amd64"}.get(arch)
         if image_data["Os"] != "linux" or image_data["Architecture"] != architecture:
-            raise ValueError(f"{recipe.label} source builder must"
-            f" match the native Docker architecture")
+            raise ValueError(f"{recipe.label} source builder must match the native Docker architecture")
         release = recipe.release_identity()
         source = directory / "upstream"
         if not source.exists():
@@ -180,8 +213,19 @@ def setup_environment(recipe, directory, *, source_cache=None, offline=False,
                 checkout = stage / "checkout"
                 if source_cache is None:
                     _command(["git", "init", "-q", checkout])
-                    _command(["git", "-C", checkout, "fetch", "--depth", "1", release["repository"],
-                              f"refs/tags/{release['tag']}"], cancelled=cancelled)
+                    _command(
+                        [
+                            "git",
+                            "-C",
+                            checkout,
+                            "fetch",
+                            "--depth",
+                            "1",
+                            release["repository"],
+                            f"refs/tags/{release['tag']}",
+                        ],
+                        cancelled=cancelled,
+                    )
                     _command(["git", "-C", checkout, "checkout", "--detach", "FETCH_HEAD"])
                 else:
                     cache = Path(source_cache).resolve() / "upstream"
@@ -199,23 +243,25 @@ def setup_environment(recipe, directory, *, source_cache=None, offline=False,
         try:
             prepared, store, product = (stage / name for name in ("prepared", "store", "product"))
             _command(["git", "clone", "--no-hardlinks", source, prepared], cancelled=cancelled)
-            cached_store = Path(
-                source_cache
-            ).resolve() / "store" if source_cache is not None else None
+            cached_store = Path(source_cache).resolve() / "store" if source_cache is not None else None
             if cached_store is not None and cached_store.is_dir():
-                _command(["cp", "-pRP", cached_store.resolve(strict=True), store],
-                    cancelled=cancelled)
+                _command(["cp", "-pRP", cached_store.resolve(strict=True), store], cancelled=cancelled)
             else:
                 store.mkdir()
             product.mkdir()
-            metrics = asyncio.run(_build(recipe, image_data["Id"], prepared, store, product,
-                prepare=True,
-                                         timeout=3600, cancelled=cancelled))
+            metrics = asyncio.run(
+                _build(
+                    recipe, image_data["Id"], prepared, store, product, prepare=True, timeout=3600, cancelled=cancelled
+                )
+            )
             artifact = product / "runtime.tar.gz"
-            identity = dict(release=release, builder=image_data["Id"],
+            identity = dict(
+                release=release,
+                builder=image_data["Id"],
                 platform=f"linux/{architecture}",
-                            build_script=sha256_file(recipe.script),
-                            baseline_sha256=sha256_file(artifact))
+                build_script=sha256_file(recipe.script),
+                baseline_sha256=sha256_file(artifact),
+            )
             (directory / "artifacts").mkdir(exist_ok=True)
             artifact.replace(directory / "baseline.tar.gz")
             prepared.rename(directory / "prepared")
@@ -260,7 +306,11 @@ def _published(identity_path, receipt, artifact, key, label):
 async def _stage_candidate(recipe, stage, deadline, argv):
     copy = ProcessRun()
     _, stderr = await copy.execute(
-        argv, b"", cwd=stage, env=os.environ.copy(), timeout=deadline - time.monotonic(),
+        argv,
+        b"",
+        cwd=stage,
+        env=os.environ.copy(),
+        timeout=deadline - time.monotonic(),
         output_limit=65536,
     )
     if copy.process.returncode or copy.cleanup_error:
@@ -274,8 +324,7 @@ async def candidate_artifact(recipe, directory, identity, content, timeout):
     if project:
         inputs = dict(build=identity, project_tree=file_identity(content), project_recipe=1)
     else:
-        inputs = dict(build=identity, path=recipe.core_file,
-                      source_sha256=hashlib.sha256(content).hexdigest())
+        inputs = dict(build=identity, path=recipe.core_file, source_sha256=hashlib.sha256(content).hexdigest())
     key = hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
     root = directory / "artifacts"
     receipt, artifact = root / (key + ".json"), root / (key + ".tar.gz")
@@ -313,42 +362,61 @@ async def candidate_artifact(recipe, directory, identity, content, timeout):
             if unchanged:
                 origin = directory / "baseline.tar.gz"
                 if sha256_file(origin) != identity["baseline_sha256"]:
-                    raise ValueError(f"Prepared {recipe.label} baseline"
-                    f" artifact differs from receipt")
+                    raise ValueError(f"Prepared {recipe.label} baseline artifact differs from receipt")
                 metrics = None
             else:
                 source, store, product = (stage / name for name in ("source", "store", "product"))
                 if project:
                     await _stage_candidate(
-                        recipe, stage, deadline,
+                        recipe,
+                        stage,
+                        deadline,
                         ["git", "clone", "--no-hardlinks", str(upstream), str(source)],
                     )
                     if recipe.name == "pi":
                         hydrated = source / "packages/ai/src/providers/data"
                         hydrated.parent.mkdir(parents=True, exist_ok=True)
                         await _stage_candidate(
-                            recipe, stage, deadline, ["cp", "-pRP", str(
-                                directory / "prepared/packages/ai/src/providers/data"
-                            ), str(hydrated)],
+                            recipe,
+                            stage,
+                            deadline,
+                            ["cp", "-pRP", str(directory / "prepared/packages/ai/src/providers/data"), str(hydrated)],
                         )
                     await _stage_candidate(
-                        recipe, stage, deadline, ["cp", "-pRP", str(directory / "store"),
-                            str(stage)],
+                        recipe,
+                        stage,
+                        deadline,
+                        ["cp", "-pRP", str(directory / "store"), str(stage)],
                     )
                     apply_project_delta(source, removed, changed)
                 else:
-                    await _stage_candidate(recipe, stage, deadline, [
-                        "cp", "-pRP", str(directory / "prepared"), str(directory / "store"),
-                        str(stage),
-                    ])
+                    await _stage_candidate(
+                        recipe,
+                        stage,
+                        deadline,
+                        [
+                            "cp",
+                            "-pRP",
+                            str(directory / "prepared"),
+                            str(directory / "store"),
+                            str(stage),
+                        ],
+                    )
                     (stage / "prepared").rename(source)
                     (source / recipe.core_file).write_bytes(content)
                 product.mkdir()
                 build_options = {"project": True} if project else {}
-                metrics = await _build(recipe, identity["builder"], source, store, product,
+                metrics = await _build(
+                    recipe,
+                    identity["builder"],
+                    source,
+                    store,
+                    product,
                     prepare=False,
-                                       timeout=deadline - time.monotonic(), cancelled=lambda: False,
-                                       **build_options)
+                    timeout=deadline - time.monotonic(),
+                    cancelled=lambda: False,
+                    **build_options,
+                )
                 origin = product / "runtime.tar.gz"
                 (product / "build.log").replace(root / (key + ".build.log"))
             descriptor = dict(key=key, sha256=sha256_file(origin))
@@ -360,8 +428,7 @@ async def candidate_artifact(recipe, directory, identity, content, timeout):
             write_json_atomic(identity_path, descriptor)
             staged.replace(artifact)
             _publish(receipt, descriptor)
-            _publish(root / (key + ".metrics.json"), dict(build=metrics,
-                bytes=artifact.stat().st_size))
+            _publish(root / (key + ".metrics.json"), dict(build=metrics, bytes=artifact.stat().st_size))
             return descriptor
         except ExecutionUncertain as error:
             uncertain.write_text(str(error))

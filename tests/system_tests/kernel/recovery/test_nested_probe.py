@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Managed Train probe metering and recovery without a population search."""
 
@@ -30,7 +29,8 @@ def candidate_id(kernel):
 
 def saved_probe(kernel, candidate, deadline, *, budget_stopped=False):
     (row,) = [
-        row for row in kernel.archive.query(kind="evaluation_recorded")
+        row
+        for row in kernel.archive.query(kind="evaluation_recorded")
         if row["event"]["evaluation_id"].startswith("attempt-0:probe:")
     ]
     event = row["event"]
@@ -64,8 +64,11 @@ def test_nested_probe_stop_preserves_usage_without_formal_gate(tmp_path, stop):
             cancelled = True
 
     kernel, root = make_kernel(
-        tmp_path, probe=True, token_limit=12 if stop == "budget_exhausted" else 100,
-        cancelled=lambda: cancelled, checkpoint=checkpoint,
+        tmp_path,
+        probe=True,
+        token_limit=12 if stop == "budget_exhausted" else 100,
+        cancelled=lambda: cancelled,
+        checkpoint=checkpoint,
     )
     result = kernel.run(root)
     assert result["reason"] == stop
@@ -73,9 +76,7 @@ def test_nested_probe_stop_preserves_usage_without_formal_gate(tmp_path, stop):
     assert result["usage"]["known_tokens"] == 15
     assert kernel.meter.summary(purpose="target_usage")["known_tokens"] == 15
     candidate = candidate_id(kernel)
-    assert kernel.meter.summary(
-        purpose="target_usage", snapshot_id=candidate
-    )["known_tokens"] == 5
+    assert kernel.meter.summary(purpose="target_usage", snapshot_id=candidate)["known_tokens"] == 5
     timing = kernel.journal.get("attempt-0:filter:deadline")
     saved_probe(kernel, candidate, timing["deadline"], budget_stopped=stop == "budget_exhausted")
     assert kernel.archive.get("attempt-0:terminal") is None
@@ -102,8 +103,7 @@ def test_nested_probe_cannot_refresh_filter_deadline_on_resume(tmp_path, monkeyp
     assert kernel.journal.get("attempt-0:filter:start:1") is None
     assert kernel.journal.get("attempt-0:filter") is None
     assert (tmp_path / "eval.log").read_bytes() == calls
-    assert all(":probe:" not in r["event"]["evaluation_id"]
-               for r in kernel.archive.query(kind="evaluation_recorded"))
+    assert all(":probe:" not in r["event"]["evaluation_id"] for r in kernel.archive.query(kind="evaluation_recorded"))
 
 
 def test_recover_managed_filter_windows(tmp_path):
@@ -145,15 +145,15 @@ def recover_window(kernel, root, tmp_path, before, after, new_target_calls, opti
         assert all(":probe:" not in row["event"]["evaluation_id"] for row in evaluations)
     else:
         probe = saved_probe(kernel, candidate, timing["deadline"])
-    keys = [
-        f"call:{prefix}{stage}:identity" for stage in ("select", "rollout", "diagnose", "optimize")
-    ] + [prefix + "optimize", prefix + "optimize:start:0", prefix + "optimize:execution:0"]
+    keys = [f"call:{prefix}{stage}:identity" for stage in ("select", "rollout", "diagnose", "optimize")] + [
+        prefix + "optimize",
+        prefix + "optimize:start:0",
+        prefix + "optimize:execution:0",
+    ]
     if timing is not None:
-        keys.extend([prefix + "filter:deadline", "call:attempt-0:filter:identity",
-                     prefix + "filter:start:0"])
+        keys.extend([prefix + "filter:deadline", "call:attempt-0:filter:identity", prefix + "filter:start:0"])
     if gate_done:
-        keys.extend(["call:attempt-0:gate:identity", prefix + "gate:start:0",
-                     prefix + "gate:execution:0"])
+        keys.extend(["call:attempt-0:gate:identity", prefix + "gate:start:0", prefix + "gate:execution:0"])
     saved = {key: journal.get(key) for key in keys}
     assert all(value is not None for value in saved.values())
     log = tmp_path / "eval.log"
@@ -178,13 +178,12 @@ def recover_window(kernel, root, tmp_path, before, after, new_target_calls, opti
     assert (tmp_path / "ops.log").read_text().splitlines() == operators + new_operators[before]
     assert log.read_text().splitlines() == calls + new_target_calls
     new_evaluations = kernel.archive.query(kind="evaluation_recorded")
-    assert new_evaluations[:len(evaluations)] == evaluations
-    added = [row["event"] for row in new_evaluations[len(evaluations):]]
+    assert new_evaluations[: len(evaluations)] == evaluations
+    added = [row["event"] for row in new_evaluations[len(evaluations) :]]
     if before == "optimize:saved":
         assert added == [recovered[0]["event"]]
     elif before == "filter:committed":
-        assert [(event["evaluation_id"], event["purpose"], event["snapshot"]["snapshot_id"])
-                for event in added] == [
+        assert [(event["evaluation_id"], event["purpose"], event["snapshot"]["snapshot_id"]) for event in added] == [
             ("attempt-0:parent-val", "val", root.snapshot_id),
             ("attempt-0:candidate-val", "val", candidate),
         ]

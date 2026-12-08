@@ -31,17 +31,12 @@ def read_catalog(root, reports, monkeypatch):
         initial = store.save(build_snapshot({"prompts/system.md": FileState(source)}))
         selected = initial
         if report["selected_version"] != report["root_id"]:
-            selected = store.save(
-                build_snapshot({"prompts/system.md": FileState(b"edited")}, parent=initial)
-            )
+            selected = store.save(build_snapshot({"prompts/system.md": FileState(b"edited")}, parent=initial))
         by_run[run] = dict(
             report,
             root_id=initial.snapshot_id,
             selected_version=selected.snapshot_id,
-            evaluations=[
-                dict(evaluation, snapshot_id=selected.snapshot_id)
-                for evaluation in report["evaluations"]
-            ],
+            evaluations=[dict(evaluation, snapshot_id=selected.snapshot_id) for evaluation in report["evaluations"]],
         )
     monkeypatch.setattr(publication, "read_report", by_run.__getitem__)
     result = catalog.catalog_index(root)
@@ -87,9 +82,7 @@ def test_conditions_do_not_merge_distinct_execution_inputs(tmp_path, monkeypatch
         recipe = yaml.safe_load((candidate / "input/recipe.yaml").read_text())
         recipe["target"]["adapter"]["config"]["max_tokens"] = 7
         (candidate / "input/recipe.yaml").write_text(yaml.safe_dump(recipe))
-        assert catalog.pair_condition(baseline, left, a) != catalog.pair_condition(
-            candidate, right, b
-        )
+        assert catalog.pair_condition(baseline, left, a) != catalog.pair_condition(candidate, right, b)
         result = catalog.compare(baseline, candidate, {baseline: a, candidate: b})
         assert not result["passed"] and "delta_percentage_points" not in result
         return
@@ -102,10 +95,7 @@ def test_test_only_comparison_uses_members_from_archive(tmp_path):
         prepared(tmp_path / "baseline", left),
         prepared(tmp_path / "candidate", right),
     )
-    assert (
-        comparison.check_inputs(baseline, candidate)[1]
-        == comparison.check_inputs(baseline, candidate)[2]
-    )
+    assert comparison.check_inputs(baseline, candidate)[1] == comparison.check_inputs(baseline, candidate)[2]
     (candidate / "input/dataset").mkdir()
     (candidate / "input/dataset/train.jsonl").write_bytes(b"uncommitted")
     comparison.check_inputs(baseline, candidate)
@@ -114,9 +104,7 @@ def test_test_only_comparison_uses_members_from_archive(tmp_path):
 def test_frozen_transfer_groups_with_audited_source_initial_resources(tmp_path, monkeypatch):
     from corsi.reports import verify_experiment_pair
 
-    baseline, candidate, left, right, source_report, provenance = transfer_fixture(
-        tmp_path, monkeypatch
-    )
+    baseline, candidate, left, right, source_report, provenance = transfer_fixture(tmp_path, monkeypatch)
     from corsi.substrate import reporting
 
     def read_transfer(path):
@@ -137,9 +125,7 @@ def test_frozen_transfer_groups_with_audited_source_initial_resources(tmp_path, 
     assert len(proofs) == 1 and proofs[0]["passed"] and proofs[0]["mode"] == "frozen_transfer"
 
 
-@pytest.mark.parametrize(
-    "change", ["source_model", "provenance", "source_unavailable", "incomplete", "val"]
-)
+@pytest.mark.parametrize("change", ["source_model", "provenance", "source_unavailable", "incomplete", "val"])
 def test_frozen_transfer_without_fresh_complete_evidence_has_no_gain(tmp_path, monkeypatch, change):
     baseline, candidate, left, right, source_report, proof = transfer_fixture(tmp_path, monkeypatch)
     a, b = finished(frozen=True), finished(0.75, frozen=True)
@@ -168,8 +154,10 @@ def test_pair_checks_members_and_private_hashes_without_materialized_dataset(tmp
     identities(monkeypatch)
     baseline = prepared(tmp_path / "baseline", config())
     for changed, diagnostic in (
-        ("members", "task members"), ("public_input", "task members"),
-        ("private", "private scoring"), ("scoring", "scoring or execution"),
+        ("members", "task members"),
+        ("public_input", "task members"),
+        ("private", "private scoring"),
+        ("scoring", "scoring or execution"),
     ):
         candidate = prepared(tmp_path / changed, config(attempts=1), change=changed)
         with pytest.raises(ValueError, match=diagnostic):
@@ -186,7 +174,7 @@ def test_catalog_compares_non_percentage_primary_and_retains_direction(tmp_path,
     }
     text, proofs = read_catalog(tmp_path, reports, monkeypatch)
     assert "Elapsed=5 s" in text and "Elapsed=3 s" in text
-    proof, = proofs
+    (proof,) = proofs
     assert proof["passed"] and proof["delta"] == -2 and proof["unit"] == "s"
     assert proof["direction"] == "minimize" and proof["primary_metric"] == "elapsed"
     assert "差值 -2 s" in proof["message"] and "delta_percentage_points" not in proof
@@ -203,7 +191,7 @@ def test_ace_train_artifact_does_not_prevent_pairing_under_same_scoring(tmp_path
         unrelated: finished(frozen=True, runtime="different-run"),
     }
     _, proofs = read_catalog(tmp_path, reports, monkeypatch)
-    proof, = proofs
+    (proof,) = proofs
     assert proof["passed"] and proof["baseline"] == baseline.name
     reports[candidate]["evaluations"][0]["conditions"]["runtime"] = "unrelated"
     result = catalog.compare(baseline, candidate, reports)
@@ -211,9 +199,7 @@ def test_ace_train_artifact_does_not_prevent_pairing_under_same_scoring(tmp_path
 
 
 @pytest.mark.parametrize("name,allowed", [("AgentTarget", True), ("OtherTarget", False)])
-@pytest.mark.parametrize(
-    "module", ["corsi.adapters.targets.harness.agent", "corsi.adapters.targets.agent_target"]
-)
+@pytest.mark.parametrize("module", ["corsi.adapters.targets.harness.agent", "corsi.adapters.targets.agent_target"])
 def test_saved_target_alias_pairs_without_rewriting_inputs(tmp_path, name, allowed, module):
     baseline = prepared(tmp_path / "baseline", config())
     candidate = prepared(tmp_path / "candidate", config(attempts=1))
@@ -239,9 +225,7 @@ def test_frozen_transfer_accepts_only_the_registered_legacy_target_alias(tmp_pat
     _, candidate, _, transfer_config, _, proof = transfer_fixture(tmp_path, monkeypatch)
     path = candidate / "input/recipe.yaml"
     recipe = yaml.safe_load(path.read_text())
-    recipe["target"]["adapter"].update(
-        module="corsi.adapters.targets.harness.agent", name="AgentTarget"
-    )
+    recipe["target"]["adapter"].update(module="corsi.adapters.targets.harness.agent", name="AgentTarget")
     path.write_text(yaml.safe_dump(recipe))
     before = path.read_bytes()
     provenance_before = (candidate / "input/transfer-provenance.json").read_bytes()

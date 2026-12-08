@@ -14,9 +14,9 @@ from corsi.kernel.assembly import create_run, resume_run
 from corsi.kernel.recipe import load_recipe
 from corsi.run.experiment import prepare_experiment
 from corsi.substrate.reporting import read_report
-from tests.unit_tests.run.experiment_profiles import write_experiment_profile
 from tests.support.liteagent_http import provider
 from tests.support.paths import PROJECT
+from tests.unit_tests.run.experiment_profiles import write_experiment_profile
 
 
 def _local_profile(path, benchmark):
@@ -92,19 +92,12 @@ def test_private_qa_worker_and_frozen_transfer(tmp_path, monkeypatch):
         workers = []
         for request in requests:
             diagnosis = "Analyze Train feedback" in str(request["messages"])
-            if diagnosis or any(tool["function"]["name"] == "write_file" for tool
-                in request.get("tools", [])):
+            if diagnosis or any(tool["function"]["name"] == "write_file" for tool in request.get("tools", [])):
                 workers.append(request)
         assert workers
         for split in ("val", "test"):
-            rows = [
-                json.loads(line)
-                for line in (source.parent / f"dataset/{split}.jsonl").read_text().splitlines()
-            ]
-            assert all(
-                row["task_id"] not in str(workers) and row["prompt"] not in str(workers)
-                for row in rows
-            )
+            rows = [json.loads(line) for line in (source.parent / f"dataset/{split}.jsonl").read_text().splitlines()]
+            assert all(row["task_id"] not in str(workers) and row["prompt"] not in str(workers) for row in rows)
         config = tmp_path / "transfer.yaml"
         document = _local_profile(config, "musique")
         document["transfer_from"] = str(tmp_path / "source-run")
@@ -128,8 +121,7 @@ def test_private_qa_worker_and_frozen_transfer(tmp_path, monkeypatch):
         assert "musique Question val-0?" in str(validation["messages"])
         assert "musique Question test-0?" in str(sealed_test["messages"])
         assert all(
-            not request.get("tools") and marker in str(request["messages"])
-            for request in (validation, sealed_test)
+            not request.get("tools") and marker in str(request["messages"]) for request in (validation, sealed_test)
         )
         usage = read_report(tmp_path / "target-run")["usage"]
         assert usage["known_calls"] == len(requests) - before

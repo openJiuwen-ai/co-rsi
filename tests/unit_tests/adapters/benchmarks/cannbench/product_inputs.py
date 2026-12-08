@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Shared test components for cannbench product."""
 
@@ -43,8 +42,7 @@ def make_dataset(root):
             directory = root / "tasks" / f"level{level}" / name
             directory.mkdir(parents=True)
             (directory / "proto.yaml").write_text(
-                f"operator:\n  name: {name.capitalize()}\n  category: math\n"
-                f"  difficulty: L{level}\n",
+                f"operator:\n  name: {name.capitalize()}\n  category: math\n  difficulty: L{level}\n",
                 encoding="utf-8",
             )
             for file, content in SPECS.items():

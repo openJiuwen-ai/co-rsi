@@ -87,9 +87,7 @@ class AgentCoreClient:
                     type(status) is int and (status in (408, 429) or 500 <= status < 600)
                 )
                 if transient:
-                    failure = AdapterError(
-                        f"Transient model failure: {type(cause).__name__}", retryable=True
-                    )
+                    failure = AdapterError(f"Transient model failure: {type(cause).__name__}", retryable=True)
                     failure.usage_metadata = getattr(exc, "usage_metadata", None)
                     failure.response_model = getattr(exc, "response_model", None)
                     raise failure from exc

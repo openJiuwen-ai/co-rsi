@@ -14,19 +14,16 @@ from tests.support.recipe_components import OfflineModel as BaseModel
 from tests.support.recipe_components import Target as BaseTarget
 from tests.support.recipe_components import Usage
 
+
 def ace_recipe(recipe_config, tmp_path, mode):
     config = recipe_config
     overlay = yaml.safe_load((PROJECT / "library/algorithms/ace/recipe.yaml").read_text())
     config["orchestrator"] = overlay["orchestrator"]
-    config["orchestrator"]["config"] = dict(
-        overlay["orchestrator"]["config"], mode=mode, eval_steps=1
-    )
+    config["orchestrator"]["config"] = dict(overlay["orchestrator"]["config"], mode=mode, eval_steps=1)
     path = "prompts/system.md"
     seed = tmp_path / "seed" / path
     seed.parent.mkdir(parents=True)
-    original = (
-        "Keep native behavior" + MARKER + "[prob-00001] helpful=0 harmful=0 :: Check inputs\n"
-    )
+    original = "Keep native behavior" + MARKER + "[prob-00001] helpful=0 harmful=0 :: Check inputs\n"
     seed.write_text(original)
     config["target"]["include"] = [path]
     config["scope"]["editable"] = [path]
@@ -34,7 +31,6 @@ def ace_recipe(recipe_config, tmp_path, mode):
     config["evaluation"]["benchmark"]["module"] = "tests.system_tests.library.algorithms.ahe.two_train_tasks"
     config["worker"]["client"] = dict(module=__name__, name="Model")
     return config
-
 
 
 class Target(BaseTarget):
@@ -51,11 +47,8 @@ class Target(BaseTarget):
         else:
             score = int("lesson-" not in text)
         with (directory / "target-calls.jsonl").open("a") as stream:
-            stream.write(
-                json.dumps(dict(snapshot=snapshot_id, split=task.split, score=score)) + "\n"
-            )
+            stream.write(json.dumps(dict(snapshot=snapshot_id, split=task.split, score=score)) + "\n")
         return dict(status="completed", output=score, elapsed=0.01)
-
 
 
 class Model(BaseModel):
@@ -78,6 +71,4 @@ class Model(BaseModel):
             )
         with self.log.open("a") as stream:
             stream.write(json.dumps(messages) + "\n")
-        return SimpleNamespace(
-            content=json.dumps(value), usage_metadata=Usage(), response_model="offline"
-        )
+        return SimpleNamespace(content=json.dumps(value), usage_metadata=Usage(), response_model="offline")

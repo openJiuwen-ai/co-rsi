@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """One role's optimization; group scheduling, evaluation and promotion live upstream."""
 
@@ -111,9 +110,7 @@ class ArtifactSingleAgent(_AgentRole, ArtifactAgent):
         return result
 
     def __init__(self, role_agents=None, **config):
-        self.role_agents = {
-            key: normalize_agent(agent) for key, agent in (role_agents or {}).items()
-        }
+        self.role_agents = {key: normalize_agent(agent) for key, agent in (role_agents or {}).items()}
         super().__init__(**config)
 
 

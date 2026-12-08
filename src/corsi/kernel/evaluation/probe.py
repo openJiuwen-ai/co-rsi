@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Worker mailbox and scheduler-owned service for synchronous Train probes."""
 
@@ -75,9 +74,7 @@ class ProbeService:
                     tuple(request["task_ids"]),
                     deadline=self.deadline,
                 )
-                saved = self.kernel.journal.put(
-                    key, dict(status="completed", report=operator_feedback(report))
-                )
+                saved = self.kernel.journal.put(key, dict(status="completed", report=operator_feedback(report)))
                 self.kernel.checkpoint("probe:saved")
             publish(response, saved)
 
@@ -91,7 +88,5 @@ class ProbeService:
             request["snapshot_id"],
             tuple(request["task_ids"]),
             allowed_snapshot_ids=(self.parent_id, self.candidate_id),
-            train_task_ids=tuple(
-                task.task_id for task in self.kernel.tasks if task.split == "train"
-            ),
+            train_task_ids=tuple(task.task_id for task in self.kernel.tasks if task.split == "train"),
         )

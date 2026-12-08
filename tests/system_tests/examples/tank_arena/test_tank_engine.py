@@ -1,17 +1,15 @@
 """Exercise the policy controller and its actual isolated Node host."""
 
-from pathlib import Path
-from types import SimpleNamespace
-
 import runpy
 import shutil
 import sys
+from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from adapters.benchmarks.games.tank.context import engine
 from tests.support.paths import PROJECT
-
 
 requires_node = pytest.mark.skipif(shutil.which("node") is None, reason="Game execution requires Node.js")
 
@@ -21,9 +19,11 @@ def test_isolated_policy_hosts_timeout_imports_and_no_host_objects(monkeypatch):
     monkeypatch.setitem(sys.modules, "engine", engine)
     source_path = PROJECT / "adapters/benchmarks/games/tank/context/match.py"
     Controller = runpy.run_path(str(source_path))["Controller"]
-    for source in ("function act(o){while(true){}}",
-                   "function act(o){return process.env}",
-                   "function act(o){return this.constructor.constructor('return process')()}"):
+    for source in (
+        "function act(o){while(true){}}",
+        "function act(o){return process.env}",
+        "function act(o){return this.constructor.constructor('return process')()}",
+    ):
         host = Controller()
         try:
             assert host.call(dict(source=source, seed=1))["ready"]
@@ -35,8 +35,8 @@ def test_isolated_policy_hosts_timeout_imports_and_no_host_objects(monkeypatch):
     try:
         source = "let n=0; function act(o){return {speech:[String(++n)],commands:[]}}"
         assert host.call(dict(source=source, seed=1))["ready"]
-        assert host.call(dict(observation={ }))["action"]["speech"] == ["1"]
-        assert host.call(dict(observation={ }))["action"]["speech"] == ["2"]
+        assert host.call(dict(observation={}))["action"]["speech"] == ["1"]
+        assert host.call(dict(observation={}))["action"]["speech"] == ["2"]
     finally:
         host.close()
 
@@ -70,26 +70,42 @@ def test_practice_native_and_python_share_frozen_role_and_budget(tmp_path, monke
     workspace.mkdir()
     state.mkdir()
     records = {}
-    context = SimpleNamespace(config=dict(agent_id=role, forbidden_practice_seeds="[401,503]"),
-                              call_id="round-0", record=records.__setitem__)
-    service = cls(workspace, state, SimpleNamespace(supervisor_files=files), context,
-                  dict(history_directory=tmp_path / "history", max_calls=3),
-                  timeout=40, max_bytes=4 * 1024 * 1024, uid=None)
+    context = SimpleNamespace(
+        config=dict(agent_id=role, forbidden_practice_seeds="[401,503]"), call_id="round-0", record=records.__setitem__
+    )
+    service = cls(
+        workspace,
+        state,
+        SimpleNamespace(supervisor_files=files),
+        context,
+        dict(history_directory=tmp_path / "history", max_calls=3),
+        timeout=40,
+        max_bytes=4 * 1024 * 1024,
+        uid=None,
+    )
     monkeypatch.setenv("CORSI_GAME_PROBE_MAILBOX", str(service.mailbox))
     source = files[f"agents/{role}/{cls.policy_name}"].decode()
     arguments = dict(source=source, seed=17, seat=0, max_ticks=300)
-    tool_context = ToolContext(context.call_id, workspace, service.deadline, context.record,
-                               None, {}, tmp_path, 4 * 1024 * 1024, {"session_service": service})
+    tool_context = ToolContext(
+        context.call_id,
+        workspace,
+        service.deadline,
+        context.record,
+        None,
+        {},
+        tmp_path,
+        4 * 1024 * 1024,
+        {"session_service": service},
+    )
     available = benchmark.stage_tools({})
     native = ToolSession(available, ["practice"], tool_context)
 
     def call(session, **overrides):
-        return session.dispatch(dict(method="tools/call", params=dict(
-            name="benchmark_practice", arguments=dict(arguments, **overrides))))
+        return session.dispatch(
+            dict(method="tools/call", params=dict(name="benchmark_practice", arguments=dict(arguments, **overrides)))
+        )
 
-    assert [tool["name"] for tool in native.dispatch({"method": "tools/list"})["tools"]] == [
-        "benchmark_practice"
-    ]
+    assert [tool["name"] for tool in native.dispatch({"method": "tools/list"})["tools"]] == ["benchmark_practice"]
     with pytest.raises(ValueError, match="not authorized"):
         call(ToolSession(available, [], tool_context))
     assert call(native, seed=401)["isError"]
@@ -127,6 +143,4 @@ def test_practice_native_and_python_share_frozen_role_and_budget(tmp_path, monke
     assert service.calls == 3
     assert len(list(service.history.glob("*.json"))) == 3
     assert not list(tmp_path.rglob("manifest.json"))
-    assert (
-        service.invoke(arguments, deadline=time.monotonic())["error"] == "private_practice_deadline"
-    )
+    assert service.invoke(arguments, deadline=time.monotonic())["error"] == "private_practice_deadline"

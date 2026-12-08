@@ -14,9 +14,7 @@ from tests.unit_tests.run.experiment_configurations import write_config
 
 def managed(root, resolved):
     (root / "reports").mkdir(parents=True)
-    (root / "reports/experiment.yaml").write_text(
-        yaml.safe_dump(resolved["config"]), encoding="utf8"
-    )
+    (root / "reports/experiment.yaml").write_text(yaml.safe_dump(resolved["config"]), encoding="utf8")
     (root / "reports/experiment.json").write_text(
         json.dumps(dict(schema_version=1, layout="corsi.experiment.v1", experiment=resolved)),
         encoding="utf8",
@@ -25,8 +23,7 @@ def managed(root, resolved):
 
 def frozen(config):
     payload = json.dumps(config, sort_keys=True, ensure_ascii=False, allow_nan=False).encode()
-    return dict(schema_version=3, config=config, sha256=hashlib.sha256(payload).hexdigest(),
-        sources=[])
+    return dict(schema_version=3, config=config, sha256=hashlib.sha256(payload).hexdigest(), sources=[])
 
 
 @pytest.mark.parametrize("location", ["metadata", "yaml"])
@@ -40,9 +37,7 @@ def test_frozen_v3_rejects_tampering_before_resume(tmp_path, location):
     if location == "metadata":
         (tmp_path / "reports/experiment.yaml").write_text(yaml.safe_dump(config))
     else:
-        (tmp_path / "reports/experiment.yaml").write_text(
-            yaml.safe_dump(dict(config, name="changed"))
-        )
+        (tmp_path / "reports/experiment.yaml").write_text(yaml.safe_dump(dict(config, name="changed")))
     reports = {path: path.read_bytes() for path in (tmp_path / "reports").iterdir()}
     with pytest.raises(ValueError, match="Frozen"):
         experiment_run.execute(tmp_path, resume=True, prepare_only=True, offline=True)

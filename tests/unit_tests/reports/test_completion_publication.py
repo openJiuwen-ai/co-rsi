@@ -1,8 +1,8 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """C YAML adapters reuse existing methods without changing A/B."""
 
 import pytest
+
 
 @pytest.mark.parametrize(
     "method,reason",
@@ -39,7 +39,5 @@ def test_deadline_publishes_completed_selected_test_report():
     from corsi.reports.publication import _final
 
     deadline = dict(reason="deadline", selected_version="selected", complete_read=True)
-    deadline["evaluations"] = [
-        dict(split="test", snapshot_id="selected", complete=True, coverage=1)
-    ]
+    deadline["evaluations"] = [dict(split="test", snapshot_id="selected", complete=True, coverage=1)]
     assert _final(deadline) == deadline["evaluations"][0]

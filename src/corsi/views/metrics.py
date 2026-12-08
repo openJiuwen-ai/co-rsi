@@ -5,11 +5,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 def declaration(conditions):
     conditions = conditions or {}
-    return {
-        key: conditions[key]
-        for key in ("primary_metric", "metrics", "grading_metering")
-        if key in conditions
-    }
+    return {key: conditions[key] for key in ("primary_metric", "metrics", "grading_metering") if key in conditions}
 
 
 def format_value(value, definition, *, delta=False):
@@ -40,9 +36,7 @@ def formatted_scores(evaluation, *, details=False):
     scores = evaluation.get("metrics") or {}
     ordered = sorted(definitions, key=lambda key: (key != primary, key))
     return {
-        key: dict(
-            label=definitions[key]["label"], value=format_value(scores.get(key), definitions[key])
-        )
+        key: dict(label=definitions[key]["label"], value=format_value(scores.get(key), definitions[key]))
         for key in ordered
         if (details or key == primary or definitions[key].get("visibility", "summary") == "summary")
     }

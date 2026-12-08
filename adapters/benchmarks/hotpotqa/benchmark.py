@@ -28,9 +28,8 @@ def _answer_metrics(prediction, answers):
         p, r = predicted.split(), reference.split()
         overlap = sum((Counter(p) & Counter(r)).values())
         if (
-            (predicted in {"yes", "no", "noanswer"} or reference in {"yes", "no", "noanswer"})
-            and predicted != reference
-        ):
+            predicted in {"yes", "no", "noanswer"} or reference in {"yes", "no", "noanswer"}
+        ) and predicted != reference:
             f1.append(0.0)
         else:
             f1.append(2 * overlap / (len(p) + len(r)) if overlap else 0.0)
@@ -47,7 +46,11 @@ def _split_tasks(splits, grading_modes):
             raise ValueError("Benchmark splits must not be empty")
         for row in rows:
             if not isinstance(row, dict) or set(row) - {
-                "task_id", "group", "prompt", "expected", "grading",
+                "task_id",
+                "group",
+                "prompt",
+                "expected",
+                "grading",
             }:
                 raise ValueError("Invalid Harness task fields")
             for key in ("task_id", "group", "prompt"):
@@ -64,15 +67,20 @@ def _split_tasks(splits, grading_modes):
             task = Task(row["task_id"], content_id, split, public)
             tasks.append(asdict(task))
             references[task.task_id] = dict(
-                content_id=content_id, split=split, expected=row["expected"], grading=grading,
+                content_id=content_id,
+                split=split,
+                expected=row["expected"],
+                grading=grading,
             )
     return tasks, references
 
 
 def _answer_aliases(expected):
     aliases = load_json_strict(expected)
-    if not isinstance(aliases, list) or not aliases or any(
-        not isinstance(alias, str) or not alias.strip() for alias in aliases
+    if (
+        not isinstance(aliases, list)
+        or not aliases
+        or any(not isinstance(alias, str) or not alias.strip() for alias in aliases)
     ):
         raise ValueError("Invalid private QA aliases")
     return aliases
@@ -90,23 +98,26 @@ class HotpotQA:
     grader_id = "hotpotqa:context-answer-em-f1:36358534:v1"
     metrics = {
         "correct": dict(
-            metric("Correct", "Correctness according to the selected answer protocol.",
-                   failure_score=0),
+            metric("Correct", "Correctness according to the selected answer protocol.", failure_score=0),
             zero_is_failure=True,
         ),
         "exact_match": dict(
-            metric("Exact match", "Exact match after answer normalization.",
-                   failure_score=0, visibility="detail"),
+            metric("Exact match", "Exact match after answer normalization.", failure_score=0, visibility="detail"),
             zero_is_failure=True,
         ),
         "f1": dict(
-            metric("F1", "Best token overlap F1 against a reference answer.",
-                   failure_score=0),
+            metric("F1", "Best token overlap F1 against a reference answer.", failure_score=0),
             zero_is_failure=True,
         ),
-        "tokens": metric("Tokens", "Known tokens observed during candidate execution.",
-                         failure_score=0, unit="token", direction="minimize",
-                         source="observed_execution_tokens", format="integer"),
+        "tokens": metric(
+            "Tokens",
+            "Known tokens observed during candidate execution.",
+            failure_score=0,
+            unit="token",
+            direction="minimize",
+            source="observed_execution_tokens",
+            format="integer",
+        ),
     }
 
     @classmethod
@@ -120,7 +131,6 @@ class HotpotQA:
         path = Path(result["manifest"])
         result["manifest"] = str((path if path.is_absolute() else Path(base_dir) / path).resolve())
         return result
-
 
     @staticmethod
     def input_resources(config):
@@ -144,15 +154,9 @@ class HotpotQA:
         try:
             references = load_json_strict(self.context.read_artifact(self.answers))
         except (OSError, ValueError) as exc:
-            raise AdapterError(
-                f"Private grading artifact changed or is invalid: {exc}", fatal=True
-            ) from exc
+            raise AdapterError(f"Private grading artifact changed or is invalid: {exc}", fatal=True) from exc
         reference = references.get(task.task_id)
-        if (
-            reference is None
-            or reference["content_id"] != task.content_id
-            or reference["split"] != task.split
-        ):
+        if reference is None or reference["content_id"] != task.content_id or reference["split"] != task.split:
             raise AdapterError("Grading task identity mismatch", fatal=True)
         answer = result.get("answer")
         if result["status"] != "completed" or not isinstance(answer, str):
@@ -167,9 +171,7 @@ class HotpotQA:
         private = context.write_json("private/harness-answers.json", answers)
         runtime_id = digest(encode(dict(tasks=tasks, answers_sha256=private["sha256"])))
         provenance = context.write_json(f"private/{cls.dataset}-provenance.json", manifest)
-        runtime_id = digest(
-            encode(dict(prepared=runtime_id, provenance_sha256=provenance["sha256"]))
-        )
+        runtime_id = digest(encode(dict(prepared=runtime_id, provenance_sha256=provenance["sha256"])))
         private_artifacts = [private, provenance]
         return prepared_benchmark(
             tasks=tasks,

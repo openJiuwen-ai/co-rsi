@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """ACE task stream, reflection rounds and online/offline version selection."""
 
@@ -43,9 +42,7 @@ def _update(runtime, attempt, parent, diagnosis, reflection, rollout, ctx, phase
             stage_input=dict(common, mutation=mutation, report=rollout, history=()),
         )
         if not decision.accepted:
-            runtime.finish_attempt(
-                attempt, "rejected_filter", decision.reason, parent=parent, candidate=candidate
-            )
+            runtime.finish_attempt(attempt, "rejected_filter", decision.reason, parent=parent, candidate=candidate)
             return parent
         runtime.retain_update(attempt, parent, candidate, f"ACE {phase}")
         runtime.activate(candidate, key=f"{attempt}:activate")
@@ -80,20 +77,14 @@ def _step(runtime, config, step, current):
         config=dict(step=step, seed=config["seed"] + step, ace=json.dumps(config, sort_keys=True)),
     )
     ops = runtime.operators
-    tasks = tuple(
-        TrainTask(t.task_id, json.dumps(t.public_input))
-        for t in runtime.tasks
-        if t.split == "train"
-    )
+    tasks = tuple(TrainTask(t.task_id, json.dumps(t.public_input)) for t in runtime.tasks if t.split == "train")
     first_attempt = f"attempt-{step}-reflection-0"
     runtime.start(first_attempt, parent=current)
     try:
         first_report = runtime.call(
             ops.rollout,
             key=f"{first_attempt}:rollout",
-            stage_input=dict(
-                attempt=first_attempt, parent=current, tasks=tasks, cached=(), ctx=ctx
-            ),
+            stage_input=dict(attempt=first_attempt, parent=current, tasks=tasks, cached=(), ctx=ctx),
         )
     except FAILURES as exc:
         runtime.fail(first_attempt, str(exc))
@@ -112,14 +103,10 @@ def _step(runtime, config, step, current):
             report = (
                 first_report
                 if not round_index
-                else runtime.evaluate(
-                    f"{attempt}:train", current, "train", attempt, task_ids, tasks_override=override
-                )
+                else runtime.evaluate(f"{attempt}:train", current, "train", attempt, task_ids, tasks_override=override)
             )
             if not round_index:
-                originals = [
-                    item["scores"][runtime.config["primary_metric"]] for item in report["items"]
-                ]
+                originals = [item["scores"][runtime.config["primary_metric"]] for item in report["items"]]
                 runtime.record(f"ace:original:{step}", dict(scores=originals))
             train_inputs = {
                 t.task_id: t.public_input
@@ -144,15 +131,12 @@ def _step(runtime, config, step, current):
             diagnosis = None
             break
         if all(
-            i["status"] == "graded"
-            and i["scores"][runtime.config["primary_metric"]] >= config["success_threshold"]
+            i["status"] == "graded" and i["scores"][runtime.config["primary_metric"]] >= config["success_threshold"]
             for i in report["items"]
         ):
             break
     if diagnosis is not None:
-        current = _update(
-            runtime, tally_attempt, current, diagnosis, evidence, report, ctx, "tally"
-        )
+        current = _update(runtime, tally_attempt, current, diagnosis, evidence, report, ctx, "tally")
         if (step + 1) % config["curator_frequency"] == 0:
             current = _update(
                 runtime,
@@ -190,8 +174,11 @@ class ACEOrchestrator:
         current, streamed = root, []
         if state:
             current, best, best_score, validated, streamed = (
-                state["current"], state["best"], state["best_score"],
-                state["validated"], state["streamed"],
+                state["current"],
+                state["best"],
+                state["best_score"],
+                state["validated"],
+                state["streamed"],
             )
         inherited_scores = list(streamed)
         steps = config["num_epochs"] * ((count + config["batch_size"] - 1) // config["batch_size"])

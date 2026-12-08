@@ -9,8 +9,8 @@ import yaml
 from corsi.kernel.assembly import create_run
 from corsi.kernel.recipe import load_recipe
 from corsi.substrate.reporting import read_report
-from tests.system_tests.substrate.evaluation.evaluation_recovery_recipe import environment, recipe
 from tests.support.liteagent_http import provider
+from tests.system_tests.substrate.evaluation.evaluation_recovery_recipe import environment, recipe
 
 
 @pytest.mark.usefixtures("direct_evaluation")
@@ -45,9 +45,7 @@ def test_evolution_rejects_failed_gate_and_still_audits(tmp_path, monkeypatch):
                             type="function",
                             function=dict(
                                 name="write_file",
-                                arguments=json.dumps(
-                                    dict(path="prompts/system.md", content=candidate_prompt)
-                                ),
+                                arguments=json.dumps(dict(path="prompts/system.md", content=candidate_prompt)),
                             ),
                         )
                     ],
@@ -73,7 +71,5 @@ def test_evolution_rejects_failed_gate_and_still_audits(tmp_path, monkeypatch):
         event = report["attempts"][0]["terminal"]["event"]
         assert event["status"] == "rejected_gate" and "failed tasks" in event["reason"]
         assert result["selected_version"] == report["root_id"]
-        child = next(
-            e for e in report["evaluations"] if e["evaluation_id"] == "attempt-0:candidate-val"
-        )
+        child = next(e for e in report["evaluations"] if e["evaluation_id"] == "attempt-0:candidate-val")
         assert child["complete"] and child["failure_scored"] == child["planned"] == 1

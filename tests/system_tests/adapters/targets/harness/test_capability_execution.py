@@ -32,7 +32,8 @@ def test_worker_edits_prompt_that_target_uses_from_candidate_snapshot(tmp_path, 
         choice = response["choices"][0]
         if worker_done:
             choice.update(
-                message=dict(role="assistant", content="42"), finish_reason="stop",
+                message=dict(role="assistant", content="42"),
+                finish_reason="stop",
             )
         else:
             for tool in choice["message"].get("tool_calls", []):

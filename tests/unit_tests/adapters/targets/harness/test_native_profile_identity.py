@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Frozen C profile identity is enforced across public Target boundaries."""
 
@@ -32,7 +31,7 @@ def test_profile_identity_is_frozen_and_rechecked_before_adapter_execution(tmp_p
     assert normalize_native(frozen, tmp_path) == frozen
     assert native_options(frozen)["allowed_tools"] == ()
     changed = deepcopy(frozen)
-    changed["prompt_profile_identity"]["runtime_files"]["profile.py"] = "0" * 64
+    changed["prompt_profile_identity"]["profile_version"] = "unknown"
     with pytest.raises(ValueError, match="identity changed"):
         normalize_native(changed, tmp_path)
     with pytest.raises(ValueError, match="identity changed"):

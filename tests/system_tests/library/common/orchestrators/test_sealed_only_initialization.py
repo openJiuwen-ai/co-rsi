@@ -1,12 +1,11 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Only zero-search frozen evaluation may initialize without a Gate split."""
 
 import pytest
 
 from corsi.kernel.assembly import create_run, resume_run
-from tests.unit_tests.kernel.prepared_splits import configure
 from tests.support.recipe import resolve
+from tests.unit_tests.kernel.prepared_splits import configure
 
 pytestmark = pytest.mark.usefixtures("local_component_checks")
 

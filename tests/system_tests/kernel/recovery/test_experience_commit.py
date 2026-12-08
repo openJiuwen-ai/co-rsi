@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Experience must survive rejection/recovery and actually reach the next mutator."""
 
@@ -26,9 +25,7 @@ def test_rejected_round_is_visible_next_round_and_survives_resume(tmp_path, mode
     assert len(records) == 2
     text = (kernel.archive.directory / "experience/HISTORY.md").read_text()
     assert "attempt-0" in text and "attempt-1" in text
-    evidence = json.loads(
-        (kernel.archive.directory / "experience/attempt-0-input.json").read_text()
-    )
+    evidence = json.loads((kernel.archive.directory / "experience/attempt-0-input.json").read_text())
     assert "not visible" not in json.dumps(evidence)
     assert all(e["split"] != "test" for e in evidence["evaluations"])
     assert all("items" not in e and "calls" not in e for e in evidence["evaluations"])

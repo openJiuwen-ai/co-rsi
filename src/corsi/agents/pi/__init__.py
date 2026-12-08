@@ -23,12 +23,14 @@ def normalize_options(config, *, base_dir=None):
     if config.get("model_api", "chat_completions") != "chat_completions":
         raise ValueError("Pi uses the trusted Chat Completions route")
     if "max_turns" in config or "llm_max_retries" in config or "enable_file_tools" in config:
-        raise ValueError("Pi uses native tools and turns; bound"
-        " execution with max_calls and timeout")
+        raise ValueError("Pi uses native tools and turns; bound execution with max_calls and timeout")
     config.setdefault("provider", "pi-chat")
     options = shared(dict(config, model_api="chat_completions"), base_dir=base_dir)
     required = (
-        "container_image", "model_only_network", "trusted_model_gateway", "upstream_stream",
+        "container_image",
+        "model_only_network",
+        "trusted_model_gateway",
+        "upstream_stream",
     )
     if not all(options.get(key) for key in required):
         raise ValueError("Pi requires the trusted streaming Chat Completions gateway")
@@ -39,7 +41,11 @@ def normalize_options(config, *, base_dir=None):
 
 def execution_options(config):
     fields = (
-        "timeout", "container_image", "upstream_stream", "max_calls", "runtime_identity",
+        "timeout",
+        "container_image",
+        "upstream_stream",
+        "max_calls",
+        "runtime_identity",
     )
     return {key: config[key] for key in fields}
 
@@ -57,8 +63,7 @@ def benchmark_files():
 def validate_layout(names):
     names = set(names)
     if "AGENTS.md" not in names or any(
-        name not in {"AGENTS.md", "components.yaml"}
-        and not re.fullmatch(r"extensions/[a-z0-9][a-z0-9_-]*\.mjs", name)
+        name not in {"AGENTS.md", "components.yaml"} and not re.fullmatch(r"extensions/[a-z0-9][a-z0-9_-]*\.mjs", name)
         for name in names
     ):
         raise ValueError("Pi snapshots require AGENTS.md and may contain local extensions/*.mjs")

@@ -20,67 +20,69 @@ def test_builtin_discovery_without_imports(monkeypatch):
         registry = builtin_registry()
         entries = registry.list()
         selected = registry.resolve("select", "greedy_best")
-    assert [(e.stage, e.name) for e in entries] == sorted([
-        ("diagnose", "jev_slice_diagnoser"),
-        ("optimize", "model_recipe_optimizer"),
-        ("filter", "jev_prob_guard"),
-        ("filter", "jev_hook_live_guard"),
-        ("diagnose", "ace_playbook_reflector"),
-        ("diagnose", "ace_reflection"),
-        ("diagnose", "ahe_debugger"),
-        ("diagnose", "artifact_diagnoser"),
-        ("diagnose", "artifact_agent_diagnoser"),
-        ("diagnose", "artifact_joint_agent_diagnoser"),
-        ("diagnose", "gepa_reflection"),
-        ("diagnose", "opro_history"),
-        ("diagnose", "raw_passthrough"),
-        ("diagnose", "structured_rca_diagnoser"),
-        ("experience", "facts_only"),
-        ("experience", "model_summary"),
-        ("gate", "ahe_attribution_gate"),
-        ("gate", "population_admission_gate"),
-        ("gate", "retention_cost_gate"),
-        ("gate", "model_rsi_retention_cost_gate"),
-        ("gate", "rrsi_gate"),
-        ("gate", "simple_hillclimb_gate"),
-        ("gate", "task_function_gate"),
-        ("filter", "ace_playbook_guard"),
-        ("filter", "ahe_manifest_filter"),
-        ("filter", "resource_guard"),
-        ("filter", "gepa_minibatch_guard"),
-        ("filter", "novelty_and_minibatch_guard"),
-        ("filter", "rrsi_critic"),
-        ("filter", "task_function_filter"),
-        ("optimize", "ace_playbook"),
-        ("optimize", "ace_playbook_updater"),
-        ("optimize", "agentic_mutator"),
-        ("optimize", "ahe_agentic_mutator"),
-        ("optimize", "ahe_liteagent_mutator"),
-        ("optimize", "artifact_patch"),
-        ("optimize", "artifact_agent"),
-        ("optimize", "artifact_single_patch"),
-        ("optimize", "artifact_single_agent"),
-        ("optimize", "artifact_single_session"),
-        ("gate", "group_lexicographic"),
-        ("optimize", "direct_llm_patch"),
-        ("optimize", "gepa_instruction"),
-        ("optimize", "meta_prompt_repair"),
-        ("optimize", "opro_text"),
-        ("optimize", "rrsi_patch"),
-        ("optimize", "targeted_component_mutator"),
-        ("rollout", "ace_task_stream_sampler"),
-        ("rollout", "cached_failure_sampler"),
-        ("rollout", "full_or_random_sampler"),
-        ("rollout", "gepa_minibatch_sampler"),
-        ("select", "ace_current_selector"),
-        ("select", "agent_tree_selector"),
-        ("select", "ahe_current_selector"),
-        ("select", "batch_function_selector"),
-        ("select", "gepa_pareto_selector"),
-        ("select", "greedy_best"),
-        ("select", "latest_accepted"),
-        ("select", "pareto_selector"),
-    ])
+    assert [(e.stage, e.name) for e in entries] == sorted(
+        [
+            ("diagnose", "jev_slice_diagnoser"),
+            ("optimize", "model_recipe_optimizer"),
+            ("filter", "jev_prob_guard"),
+            ("filter", "jev_hook_live_guard"),
+            ("diagnose", "ace_playbook_reflector"),
+            ("diagnose", "ace_reflection"),
+            ("diagnose", "ahe_debugger"),
+            ("diagnose", "artifact_diagnoser"),
+            ("diagnose", "artifact_agent_diagnoser"),
+            ("diagnose", "artifact_joint_agent_diagnoser"),
+            ("diagnose", "gepa_reflection"),
+            ("diagnose", "opro_history"),
+            ("diagnose", "raw_passthrough"),
+            ("diagnose", "structured_rca_diagnoser"),
+            ("experience", "facts_only"),
+            ("experience", "model_summary"),
+            ("gate", "ahe_attribution_gate"),
+            ("gate", "population_admission_gate"),
+            ("gate", "retention_cost_gate"),
+            ("gate", "model_rsi_retention_cost_gate"),
+            ("gate", "rrsi_gate"),
+            ("gate", "simple_hillclimb_gate"),
+            ("gate", "task_function_gate"),
+            ("filter", "ace_playbook_guard"),
+            ("filter", "ahe_manifest_filter"),
+            ("filter", "resource_guard"),
+            ("filter", "gepa_minibatch_guard"),
+            ("filter", "novelty_and_minibatch_guard"),
+            ("filter", "rrsi_critic"),
+            ("filter", "task_function_filter"),
+            ("optimize", "ace_playbook"),
+            ("optimize", "ace_playbook_updater"),
+            ("optimize", "agentic_mutator"),
+            ("optimize", "ahe_agentic_mutator"),
+            ("optimize", "ahe_liteagent_mutator"),
+            ("optimize", "artifact_patch"),
+            ("optimize", "artifact_agent"),
+            ("optimize", "artifact_single_patch"),
+            ("optimize", "artifact_single_agent"),
+            ("optimize", "artifact_single_session"),
+            ("gate", "group_lexicographic"),
+            ("optimize", "direct_llm_patch"),
+            ("optimize", "gepa_instruction"),
+            ("optimize", "meta_prompt_repair"),
+            ("optimize", "opro_text"),
+            ("optimize", "rrsi_patch"),
+            ("optimize", "targeted_component_mutator"),
+            ("rollout", "ace_task_stream_sampler"),
+            ("rollout", "cached_failure_sampler"),
+            ("rollout", "full_or_random_sampler"),
+            ("rollout", "gepa_minibatch_sampler"),
+            ("select", "ace_current_selector"),
+            ("select", "agent_tree_selector"),
+            ("select", "ahe_current_selector"),
+            ("select", "batch_function_selector"),
+            ("select", "gepa_pareto_selector"),
+            ("select", "greedy_best"),
+            ("select", "latest_accepted"),
+            ("select", "pareto_selector"),
+        ]
+    )
     assert selected.module == "library.common.operators.select.greedy_best"
     assert selected.implementation == "GreedyBest"
     assert selected in registry.list("select")
@@ -107,9 +109,7 @@ def test_custom_registration_conflicts_and_instance_ownership():
 
 def test_invalid_registration_scope_is_rejected():
     with pytest.raises(RegistryError):
-        OperatorRegistry().register(
-            "optimize", "bad", module="plugin", implementation="Agent", scope="other"
-        )
+        OperatorRegistry().register("optimize", "bad", module="plugin", implementation="Agent", scope="other")
 
 
 @pytest.mark.parametrize("stage", ["target", "Select", "", None, []])
@@ -144,4 +144,3 @@ def test_invalid_implementation_reference_is_not_registered(field, value):
     with pytest.raises(RegistryError, match=field):
         registry.register("select", "custom", **reference)
     assert registry.list() == ()
-

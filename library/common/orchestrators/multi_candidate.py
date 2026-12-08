@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Evaluate several independent candidates from one round input."""
 
@@ -48,9 +47,7 @@ class MultiCandidateOrchestrator:
                         Stage(event["stage"]) if "stage" in event else None,
                     )
                 )
-            runtime.commit_round(
-                "multi_candidate", index, dict(versions=versions, history=history), versions
-            )
+            runtime.commit_round("multi_candidate", index, dict(versions=versions, history=history), versions)
         return finish(runtime.stop_reason() or "attempt_limit")
 
     @staticmethod
@@ -90,9 +87,7 @@ class MultiCandidateOrchestrator:
                 key=f"{first}:diagnose",
                 stage_input=dict(attempt=first, parent=parent, ctx=ctx, report=rollout),
             )
-            plan = runtime.record(
-                f"{round_id}:optimize-plan", dict(candidate_count=config["candidate_count"])
-            )
+            plan = runtime.record(f"{round_id}:optimize-plan", dict(candidate_count=config["candidate_count"]))
         except FAILURES as exc:
             runtime.fail(first, str(exc))
             runtime.record(f"{round_id}:finished", dict(attempts=[first]))
@@ -130,9 +125,11 @@ class MultiCandidateOrchestrator:
         for attempt in attempts:
             if runtime.terminal(attempt) is not None:
                 # A completed earlier slot still contributes its original verdict on resume.
-                if compare and runtime.load_record(f"{attempt}:filter") and runtime.result(
-                    f"{attempt}:filter"
-                ).accepted:
+                if (
+                    compare
+                    and runtime.load_record(f"{attempt}:filter")
+                    and runtime.result(f"{attempt}:filter").accepted
+                ):
                     screened.append(runtime.result(f"{attempt}:optimize")["snapshot_id"])
                 continue
             mutation = runtime.result(f"{attempt}:optimize")
@@ -159,9 +156,7 @@ class MultiCandidateOrchestrator:
                     valid.append(attempt)
                     screened.append(candidate)
                 else:
-                    runtime.finish_attempt(
-                        attempt, "rejected_filter", check.reason, parent=parent, candidate=candidate
-                    )
+                    runtime.finish_attempt(attempt, "rejected_filter", check.reason, parent=parent, candidate=candidate)
             except FAILURES as exc:
                 runtime.fail(attempt, str(exc))
         for attempt in valid:

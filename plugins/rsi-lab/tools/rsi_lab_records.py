@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Load the shared run projection in a checkout or standalone installation."""
 
@@ -11,14 +10,11 @@ _checkout_paths = (parent / "src/corsi/views/records.py" for parent in _relative
 _checkout = next((path for path in _checkout_paths if path.is_file()), None)
 
 _mounted = Path("/rsi-lab-view-records.py") if _relative.parent == Path("/rsi-lab") else None
-_source = next((path for path in (_bundled, _checkout, _mounted)
-                if path is not None and path.is_file()), None)
+_source = next((path for path in (_bundled, _checkout, _mounted) if path is not None and path.is_file()), None)
 if _source is None:
     from corsi.views import records as _records
 else:
-    _spec = importlib.util.spec_from_file_location(
-        "_corsi_view_records", _source
-    )
+    _spec = importlib.util.spec_from_file_location("_corsi_view_records", _source)
     _records = importlib.util.module_from_spec(_spec)
     _spec.loader.exec_module(_records)
 

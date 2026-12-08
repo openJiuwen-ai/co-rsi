@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Values shared by operators and the trusted kernel/substrate boundary.
 
@@ -103,11 +102,7 @@ class FileAccess(StrEnum):
 
     @classmethod
     def _missing_(cls, value):
-        return (
-            {"observable": cls.READONLY, "protected": cls.NO_ACCESS}.get(value)
-            if isinstance(value, str)
-            else None
-        )
+        return {"observable": cls.READONLY, "protected": cls.NO_ACCESS}.get(value) if isinstance(value, str) else None
 
 
 @dataclass(frozen=True)
@@ -143,8 +138,10 @@ def validate_relative_path(path: str) -> None:
     if not isinstance(path, str) or not path:
         raise ValueError(f"Invalid relative file path: {path!r}")
     forbidden_character = any(character in path for character in ("\\", ":", "\x00"))
-    if forbidden_character or PurePosixPath(path).is_absolute() or any(
-        part in ("", ".", "..") for part in path.split("/")
+    if (
+        forbidden_character
+        or PurePosixPath(path).is_absolute()
+        or any(part in ("", ".", "..") for part in path.split("/"))
     ):
         raise ValueError(f"Invalid relative file path: {path!r}")
 
@@ -271,11 +268,7 @@ class ArtifactRef:
     name: str
 
     def __post_init__(self):
-        if (
-            not isinstance(self.call_key, str)
-            or not self.call_key
-            or self.call_key.startswith("runtime:")
-        ):
+        if not isinstance(self.call_key, str) or not self.call_key or self.call_key.startswith("runtime:"):
             raise ValueError("Artifact reference requires a logical call key")
         if (
             not isinstance(self.name, str)

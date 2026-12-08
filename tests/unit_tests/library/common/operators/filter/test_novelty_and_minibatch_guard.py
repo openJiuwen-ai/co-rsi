@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 import dataclasses
 
@@ -46,9 +45,7 @@ def test_same_parent_and_conditions_dedup_before_probe():
         dataclasses.replace(history, conditions_id="other"),
     ):
         probe.calls.clear()
-        assert guard.check(
-            PARENT, CHILD, DIFF, rollout, dataclasses.replace(ctx, history=(changed,))
-        ).accepted
+        assert guard.check(PARENT, CHILD, DIFF, rollout, dataclasses.replace(ctx, history=(changed,))).accepted
         assert probe.calls == [("parent", ("t0", "t1")), ("child", ("t0", "t1"))]
 
 
@@ -57,11 +54,7 @@ def test_similarity_and_probe_facility_failures_are_distinct():
     old = summarize_change(PARENT, CHILD, DIFF, rollout["conditions"])
     history = dataclasses.replace(old, fingerprint="different")
     ctx = FilterContext(call_id="a", config=CONFIG, history=(history,), probe=Probe())
-    assert (
-        not NoveltyAndMinibatchGuard(0.8, 2, 0, False)
-        .check(PARENT, CHILD, DIFF, rollout, ctx)
-        .accepted
-    )
+    assert not NoveltyAndMinibatchGuard(0.8, 2, 0, False).check(PARENT, CHILD, DIFF, rollout, ctx).accepted
     with pytest.raises((ValueError, InvalidEvaluationResult)):
         NoveltyAndMinibatchGuard(1, 2, 0, False).check(
             PARENT,

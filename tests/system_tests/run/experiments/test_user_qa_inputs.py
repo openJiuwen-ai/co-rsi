@@ -6,9 +6,9 @@ import json
 import pytest
 import yaml
 
+from tests.support.liteagent_http import provider
 from tests.unit_tests.run.experiment_cli import cli
 from tests.unit_tests.run.user_qa_fixtures import configure_provider, make_config
-from tests.support.liteagent_http import provider
 
 
 @pytest.mark.usefixtures("local_component_checks")
@@ -19,15 +19,22 @@ def test_musique_test_uses_user_order_and_private_aliases(tmp_path, monkeypatch)
     }
     rows = [
         dict(
-            id=task_id, question=f"Which number is requested by {task_id}?",
-            answer="PRIVATE_ANSWER", answer_aliases=["42"], answerable=True,
+            id=task_id,
+            question=f"Which number is requested by {task_id}?",
+            answer="PRIVATE_ANSWER",
+            answer_aliases=["42"],
+            answerable=True,
             paragraphs=[dict(title="Places", paragraph_text=contexts[task_id])],
             question_decomposition=[dict(question="PRIVATE_DECOMPOSITION")],
         )
         for task_id in ("z-last", "a-first")
     ]
     config = make_config(
-        tmp_path, "musique", "musique_answer_em_f1", dict(test=rows), ensure_ascii=False,
+        tmp_path,
+        "musique",
+        "musique_answer_em_f1",
+        dict(test=rows),
+        ensure_ascii=False,
     )
     output = tmp_path / "output"
     # The HTTP fixture always answers 42. The first alias is deliberately different.
@@ -39,9 +46,7 @@ def test_musique_test_uses_user_order_and_private_aliases(tmp_path, monkeypatch)
         result = cli("evaluate", "--resume", "--output", output, "--offline")
         assert result["final_complete"]
         prompts = [
-            "\n".join(message["content"] for message in call["messages"] if message["role"]
-                == "user")
-            for call in calls
+            "\n".join(message["content"] for message in call["messages"] if message["role"] == "user") for call in calls
         ]
         assert len(prompts) == 2
         assert contexts["z-last"] in prompts[0]
@@ -67,16 +72,15 @@ def test_musique_test_uses_user_order_and_private_aliases(tmp_path, monkeypatch)
 
 @pytest.mark.usefixtures("local_component_checks")
 def test_searchqa_train_executes_with_skillopt_scoring(tmp_path, monkeypatch):
-    prompt_prefix = (
-        "Answer the question using the supplied context. Return only the short answer.\n"
-        "\nContext:\n"
-    )
+    prompt_prefix = "Answer the question using the supplied context. Return only the short answer.\n\nContext:\n"
     rows = {
-        split: [dict(
-            id=f"{split}-id", input=prompt_prefix + f"{split} context.\n\nQuestion"
-            f":\nWhat is {split}?",
-            answers=["PRIVATE_" + split, "42"],
-        )]
+        split: [
+            dict(
+                id=f"{split}-id",
+                input=prompt_prefix + f"{split} context.\n\nQuestion:\nWhat is {split}?",
+                answers=["PRIVATE_" + split, "42"],
+            )
+        ]
         for split in ("train", "val", "test")
     }
     config = make_config(tmp_path, "searchqa", "skillopt_hard_f1", rows)
@@ -88,8 +92,15 @@ def test_searchqa_train_executes_with_skillopt_scoring(tmp_path, monkeypatch):
         assert result["final_complete"]
         report = json.loads((output / "reports/report.json").read_text())
         cli(
-            "evaluate", "--output", output / "run", "--snapshot", report["selected_version"],
-            "--split", "train", "--evaluation-id", "train-check",
+            "evaluate",
+            "--output",
+            output / "run",
+            "--snapshot",
+            report["selected_version"],
+            "--split",
+            "train",
+            "--evaluation-id",
+            "train-check",
         )
     assert len(calls) == 2
     assert "test context." in str(calls[0]["messages"])
@@ -120,8 +131,14 @@ def test_opro_uses_local_train_and_test_without_validation(tmp_path, monkeypatch
     )
     monkeypatch.setattr("corsi.run.broker_environment.connection", lambda *_, **__: nullcontext())
     rows = {
-        split: [dict(qid=f"{split}-id", question=f"What is the {split} answer?",
-                     context=f"Public {split} context.", answers=["42"])]
+        split: [
+            dict(
+                qid=f"{split}-id",
+                question=f"What is the {split} answer?",
+                context=f"Public {split} context.",
+                answers=["42"],
+            )
+        ]
         for split in ("train", "test")
     }
     path = make_config(tmp_path, "nq", "text_em_f1", rows)
@@ -129,13 +146,19 @@ def test_opro_uses_local_train_and_test_without_validation(tmp_path, monkeypatch
     config["mode"] = "evolution"
     config["agent"]["resources"] = "benchmark-evolution"
     config["agent"]["target"].update(
-        container_image="corsi-corsi:latest", enable_file_tools=True, model_only_network=True,
+        container_image="corsi-corsi:latest",
+        enable_file_tools=True,
+        model_only_network=True,
     )
     config["agent"]["worker"].update(execution="process", container_image=None, max_turns=1)
     config["evolution"] = dict(
-        strategy="opro", objective="Improve the reusable answer format.", edit_budget=1,
-        max_evidence_chars=12000, modules={"instruction": ["prompts/system.md"]},
-        editable_components=["prompt"], readonly_components=[],
+        strategy="opro",
+        objective="Improve the reusable answer format.",
+        edit_budget=1,
+        max_evidence_chars=12000,
+        modules={"instruction": ["prompts/system.md"]},
+        editable_components=["prompt"],
+        readonly_components=[],
     )
     config["orchestrator"] = method_recipe("opro")["orchestrator"]
     config["orchestrator"]["config"]["candidate_count"] = 1

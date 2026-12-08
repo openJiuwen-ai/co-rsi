@@ -80,11 +80,7 @@ def test_iclr_accepted_loses_identity():
 
 
 def test_iclr_accepted_and_rejected_heads_look_alike():
-    a = (
-        blind(ICLR_ACCEPTED, redact=(), iclr=True)
-        .split("1 INTRODUCTION")[0]
-        .replace("## CONTINUED\n", "")
-    )
+    a = blind(ICLR_ACCEPTED, redact=(), iclr=True).split("1 INTRODUCTION")[0].replace("## CONTINUED\n", "")
     assert a.strip() == blind(ICLR_REJECTED, redact=(), iclr=True).strip()
 
 
@@ -319,10 +315,7 @@ def test_v05_clear_improvement_is_candidate_win_for_any_assignment():
     seen = set()
     for seed in (0, 3):
         seen.add(assign("t|p|c", seed)["X"])
-        assert (
-            _run(FakePairwiseJudge("longer"), "short", "much longer text", seed)["outcome"]
-            == "candidate_win"
-        )
+        assert _run(FakePairwiseJudge("longer"), "short", "much longer text", seed)["outcome"] == "candidate_win"
     assert seen == {"parent", "candidate"}
 
 
@@ -352,7 +345,11 @@ def test_direction_keeps_default_attempts_and_applies_retry_policy():
 
     judge = CapturingJudge("timeout")
     inputs = PairwiseCalls(
-        "t", {"X": "a", "Y": "bb"}, pairwise_conditions(judge), JudgeCache(None), RUBRIC_V1,
+        "t",
+        {"X": "a", "Y": "bb"},
+        pairwise_conditions(judge),
+        JudgeCache(None),
+        RUBRIC_V1,
         JudgeCallPolicy(timeout=0.5, backoff_s=0.25, sleep=pauses.append),
     )
     call = run_call(judge, inputs, role="judge.pairwise_forward", order={"A": "X", "B": "Y"})

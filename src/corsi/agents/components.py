@@ -52,8 +52,7 @@ def rules(value=None):
             raise ValueError(invalid_component)
         for path in paths:
             validate_relative_path(path)
-            if "*" in path and path not in ("skills/*/SKILL.md",
-                "codex-rs/core/src/session/**/*.rs"):
+            if "*" in path and path not in ("skills/*/SKILL.md", "codex-rs/core/src/session/**/*.rs"):
                 if not path.endswith("/**") or "*" in path[:-3]:
                     raise ValueError(f"Unsupported resource path: {path}")
             if path == "components.yaml":
@@ -129,8 +128,7 @@ def backend_rules(selected, explicit=None):
         for path in paths:
             if not any(_covers(allowed, path) for allowed in allowed_paths):
                 raise ValueError(
-                    f"Resource {name}: {path} is outside the"
-                    f" registered Harness declaration for this category"
+                    f"Resource {name}: {path} is outside the registered Harness declaration for this category"
                 )
     return declared
 
@@ -163,9 +161,7 @@ def validate_agent(content):
         "rails",
         "sub_agents",
     }:
-        raise ValueError(
-            "agent.yaml permits resource selections only; model and execution controls are trusted"
-        )
+        raise ValueError("agent.yaml permits resource selections only; model and execution controls are trusted")
     prompts = config.get("prompts", {})
     if not isinstance(prompts, dict) or set(prompts) - {"system"}:
         raise ValueError("Invalid Agent prompt selections")
@@ -177,10 +173,7 @@ def validate_agent(content):
         names = config.get(key, [])
         if (
             not isinstance(names, list)
-            or any(
-                not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", name)
-                for name in names
-            )
+            or any(not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", name) for name in names)
             or len(names) != len(set(names))
         ):
             raise ValueError("Agent resource selections must be distinct simple names")
@@ -190,8 +183,7 @@ def validate_agent(content):
 def component_names(value, label, *, allow_empty=False, declarations=None):
     supported = rules(declarations)
     error = label + " must contain distinct declared resources: " + ", ".join(supported)
-    if not isinstance(value, list) or any(not isinstance(item, str) or item not in supported
-        for item in value):
+    if not isinstance(value, list) or any(not isinstance(item, str) or item not in supported for item in value):
         raise ValueError(error)
     if len(set(value)) != len(value) or (not value and not allow_empty):
         raise ValueError(error)
@@ -201,9 +193,7 @@ def component_names(value, label, *, allow_empty=False, declarations=None):
 def validate_evolution_resources(policy, declarations=None, *, allow_subtrees=False):
     """Check selected categories and module paths against the declared resource limit."""
     declared = rules(declarations)
-    editable = component_names(
-        policy["editable_components"], "editable_components", declarations=declared
-    )
+    editable = component_names(policy["editable_components"], "editable_components", declarations=declared)
     readonly = component_names(
         policy["readonly_components"],
         "readonly_components",

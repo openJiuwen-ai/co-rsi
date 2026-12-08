@@ -20,9 +20,12 @@ def test_managed_error_transport_preserves_recovery_facts(tmp_path, retryable, f
             name="FailingTarget",
             config=dict(retryable=retryable, fatal=fatal),
         ),
-        dict(module="tests.support.evaluation", name="Benchmark",
-             prepared=evaluation_prepared(Benchmark, ()),
-             runtime=dict(directory=str(tmp_path), run_id="run", root_id="snapshot")),
+        dict(
+            module="tests.support.evaluation",
+            name="Benchmark",
+            prepared=evaluation_prepared(Benchmark, ()),
+            runtime=dict(directory=str(tmp_path), run_id="run", root_id="snapshot"),
+        ),
     )
     with pytest.raises(AdapterError, match="controlled failure") as raised:
         runner.run("execute", Task("task", "content", "test", {}), None, "snapshot", 10, "failure")

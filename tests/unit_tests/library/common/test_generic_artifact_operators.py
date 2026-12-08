@@ -19,8 +19,8 @@ from library.common.operators.optimize.artifact_single import (
     ArtifactSinglePatch,
     ArtifactSingleSession,
 )
-from tests.unit_tests.adapters.workers.continuous_session.session_inputs import config as session_config
 from tests.support.paths import PROJECT
+from tests.unit_tests.adapters.workers.continuous_session.session_inputs import config as session_config
 
 
 class Candidate:
@@ -89,20 +89,13 @@ def test_diagnosis_and_patch_use_task_owned_context(path, knowledge):
     )
     assert candidate.files[path] == b"improved"
     assert len(seen) == 2
-    assert all(
-        data["knowledge"] == knowledge and data["task"]["objective"] == "Improve this task"
-        for data in seen
-    )
+    assert all(data["knowledge"] == knowledge and data["task"]["objective"] == "Improve this task" for data in seen)
 
 
 def test_agent_count_mismatch_is_rejected_before_model_execution():
     from library.common.operators._artifact_task import roles
 
-    task = {
-        "agents": [
-            {"id": name, "objective": name, "editable": [name + ".py"]} for name in ("a", "b")
-        ]
-    }
+    task = {"agents": [{"id": name, "objective": name, "editable": [name + ".py"]} for name in ("a", "b")]}
     with pytest.raises(ValueError, match="num_agents must match"):
         roles({"context/task.json": json.dumps(task).encode()}, num_agents=4)
 
@@ -126,23 +119,23 @@ def test_tetris_resolves_six_directions_and_parent_policy_paths():
         policy = f"agents/{lane}/policy.mjs"
         assert source["directions"][lane] in role["objective"]
         assert role["editable"] == [f"agents/{lane}/**"]
-        assert not any(p.startswith(f"agents/{other}/") for other in expected - {lane}
-                       for p in role["editable"])
+        assert not any(p.startswith(f"agents/{other}/") for other in expected - {lane} for p in role["editable"])
         assert files[policy].decode("utf-8").strip()
 
 
 def role_candidate(*, main_only=False):
     entries = [
-        dict(id=role, objective=f"Objective for {role}",
-             editable=["main.py" if main_only else f"{role}.py"])
+        dict(id=role, objective=f"Objective for {role}", editable=["main.py" if main_only else f"{role}.py"])
         for role in ("alpha", "beta")
     ]
-    return Candidate({
-        "context/task.json": json.dumps({"agents": entries}).encode(),
-        "alpha.py": b"alpha",
-        "beta.py": b"beta",
-        "main.py": b"original\n",
-    })
+    return Candidate(
+        {
+            "context/task.json": json.dumps({"agents": entries}).encode(),
+            "alpha.py": b"alpha",
+            "beta.py": b"beta",
+            "main.py": b"original\n",
+        }
+    )
 
 
 def test_single_patch_shares_runtime_hooks_but_binds_each_role_objective():
@@ -169,9 +162,13 @@ def test_single_patch_shares_runtime_hooks_but_binds_each_role_objective():
     def optimize(role):
         candidate = role_candidate()
         patch.optimize(
-            candidate, DiagnosisReport(candidate.parent_id, "Review"),
+            candidate,
+            DiagnosisReport(candidate.parent_id, "Review"),
             OptimizeContext(
-                call_id=role, config={"agent_id": role}, model=Model(), record=lambda *_: None,
+                call_id=role,
+                config={"agent_id": role},
+                model=Model(),
+                record=lambda *_: None,
             ),
         )
         return candidate.read_bytes(f"{role}.py")
@@ -198,7 +195,8 @@ assert f"USER OBJECTIVE:\\nObjective for {role}\\n" in Path(prompt).read_text()
 
     def worker(role, marker):
         return dict(
-            backend="command", command=sys.executable,
+            backend="command",
+            command=sys.executable,
             args=[str(script), role, marker, "{prompt_file}", "{workspace}"],
         )
 
@@ -221,7 +219,8 @@ assert f"USER OBJECTIVE:\\nObjective for {role}\\n" in Path(prompt).read_text()
     def optimize(role):
         candidate = role_candidate()
         agent.optimize(
-            candidate, DiagnosisReport(candidate.parent_id, "Review"),
+            candidate,
+            DiagnosisReport(candidate.parent_id, "Review"),
             OptimizeContext(call_id=role, config={"agent_id": role}, record=lambda *_: None),
         )
         return candidate.read_bytes(f"{role}.py")
@@ -254,7 +253,8 @@ def test_single_session_isolates_concurrent_roles_and_reuses_their_turns(tmp_pat
         candidate = role_candidate(main_only=True)
         records = {}
         session.optimize(
-            candidate, DiagnosisReport(candidate.parent_id, "Review"),
+            candidate,
+            DiagnosisReport(candidate.parent_id, "Review"),
             OptimizeContext(
                 call_id=f"attempt-{turn}-agent-{role}",
                 config={"agent_id": role, "run_id": "run"},
@@ -336,24 +336,16 @@ def test_diagnosis_report_is_writable_with_existing_file_only_tools():
         bundle = WorkspaceBundle(directory, "")
         attach(bundle, directory, editable_paths=[workspace.report_path])
         with pytest.raises(ValueError, match="existing file in the edit list"):
-            asyncio.run(
-                bundle.tools["write_file"].call(dict(path="main.tex", content="forbidden"), None)
-            )
+            asyncio.run(bundle.tools["write_file"].call(dict(path="main.tex", content="forbidden"), None))
         asyncio.run(
-            bundle.tools["write_file"].call(
-                dict(path=workspace.report_path, content="Located diagnosis"), None
-            )
+            bundle.tools["write_file"].call(dict(path=workspace.report_path, content="Located diagnosis"), None)
         )
-        workspace.write_bytes(
-            workspace.report_path, (directory / workspace.report_path).read_bytes()
-        )
+        workspace.write_bytes(workspace.report_path, (directory / workspace.report_path).read_bytes())
         assert (directory / "main.tex").read_bytes() == b"unchanged"
     assert (
-        AgenticDiagnoser()
-        .parse_report(workspace.read_bytes(workspace.report_path).decode(), parent, {}, None)
-        .summary
+        AgenticDiagnoser().parse_report(workspace.read_bytes(workspace.report_path).decode(), parent, {}, None).summary
         == "Located diagnosis"
     )
     assert parent.files == {"main.tex": b"unchanged"}
-    with pytest.raises(InvalidOperatorOutput, match='did not deliver'):
-        AgenticDiagnoser().parse_report('', parent, {}, None)
+    with pytest.raises(InvalidOperatorOutput, match="did not deliver"):
+        AgenticDiagnoser().parse_report("", parent, {}, None)

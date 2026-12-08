@@ -72,8 +72,7 @@ def _source_files(source, rules, *, prefix=""):
     for directory, directories, names in os.walk(source, followlinks=False):
         relative = Path(directory).relative_to(source)
         directories[:] = [
-            name for name in directories
-            if not rules.excludes(prefix + (relative / name).as_posix(), directory=True)
+            name for name in directories if not rules.excludes(prefix + (relative / name).as_posix(), directory=True)
         ]
         for name in [*names, *(d for d in directories if (Path(directory) / d).is_symlink())]:
             local = (relative / name).as_posix()
@@ -95,15 +94,12 @@ def _source_snapshot(target, scope=None):
         files = _source_files(context, rules, prefix="context/")
         shared_paths = contents.keys() & files.keys()
         all_paths = contents.keys() | files.keys()
-        if shared_paths or any(
-            parent.as_posix() in all_paths for path in all_paths for parent in Path(path).parents
-        ):
+        if shared_paths or any(parent.as_posix() in all_paths for path in all_paths for parent in Path(path).parents):
             raise RunConflict("target.source overlaps the reserved context namespace")
         if not files:
             raise RunConflict("target.include selects no context files")
         guard = ScopeGuard(ScopeSpec(scope["editable"], scope["readonly"], scope["no_access"]))
-        if any(guard.resolve(path) != FileAccess.READONLY for path in all_paths
-               if path.startswith("context/")):
+        if any(guard.resolve(path) != FileAccess.READONLY for path in all_paths if path.startswith("context/")):
             raise RunConflict("Every captured target.context file requires readonly Scope")
         contents.update(files)
     if not contents:
@@ -130,7 +126,8 @@ class PreparationCall:
         if isinstance(prepared, dict) and isinstance(prepared.get("conditions"), dict):
             mode = reference["metering"]
             prepared["conditions"]["grading_metering"] = dict(
-                mode=mode, no_model=mode == "none" and getattr(cls, "no_model", False),
+                mode=mode,
+                no_model=mode == "none" and getattr(cls, "no_model", False),
             )
         return prepared
 
@@ -177,17 +174,9 @@ def _validate_prepared(value, directory, config):
         task = Task(**raw)
         if not task.task_id or not isinstance(task.task_id, str) or task.task_id in ids:
             raise RunConflict("Prepared task IDs must be unique nonempty strings")
-        if (
-            not isinstance(task.content_id, str)
-            or not task.content_id
-            or task.split not in ("train", "val", "test")
-        ):
+        if not isinstance(task.content_id, str) or not task.content_id or task.split not in ("train", "val", "test"):
             raise RunConflict("Invalid task content identity or split")
-        if (
-            type(task.repetition) is not int
-            or task.repetition != 0
-            or not isinstance(task.public_input, dict)
-        ):
+        if type(task.repetition) is not int or task.repetition != 0 or not isinstance(task.public_input, dict):
             raise RunConflict("Invalid initial task input or repetition")
         if task.seed is not None and type(task.seed) is not int:
             raise RunConflict("Invalid task seed")
@@ -240,15 +229,9 @@ def _validate_prepared(value, directory, config):
     if selected is not None and selected not in conditions["metrics"]:
         raise RunConflict("evaluation.primary_metric is not declared by Benchmark")
     metering = conditions["grading_metering"]
-    if (
-        not isinstance(metering, dict)
-        or metering.keys() != {"mode", "no_model"}
-    ):
+    if not isinstance(metering, dict) or metering.keys() != {"mode", "no_model"}:
         raise RunConflict("Prepared Benchmark grading metering disagrees with the binding")
-    if (
-        metering["mode"] != config["evaluation"]["benchmark"]["metering"]
-        or not _is_bool(metering["no_model"])
-    ):
+    if metering["mode"] != config["evaluation"]["benchmark"]["metering"] or not _is_bool(metering["no_model"]):
         raise RunConflict("Prepared Benchmark grading metering disagrees with the binding")
     if metering["mode"] != "none" and metering["no_model"]:
         raise RunConflict("Prepared Benchmark grading metering disagrees with the binding")
@@ -320,10 +303,7 @@ def _invoke(
         if not retry_safe or not retryable or ordinal == loop["max_retries"]:
             raise ExecutionFailed(result)
         recovery_key = f"{key}:recovery:{ordinal}"
-        if (
-            journal.get(recovery_key) is None
-            and journal.get(f"{key}:execution:{ordinal + 1}") is None
-        ):
+        if journal.get(recovery_key) is None and journal.get(f"{key}:execution:{ordinal + 1}") is None:
             journal.put(
                 recovery_key,
                 dict(
@@ -401,15 +381,14 @@ class PreparedRun:
         flow = self._identity["config"]["orchestrator"]
         from corsi.orchestration.assembly import required_training_splits
 
-        train_only = "val" not in required_training_splits(flow["use"]) or flow["use"] == "ahe" or (
-            flow["use"] == "ace" and flow["config"]["mode"] == "online"
+        train_only = (
+            "val" not in required_training_splits(flow["use"])
+            or flow["use"] == "ahe"
+            or (flow["use"] == "ace" and flow["config"]["mode"] == "online")
         )
         required_split = "train" if train_only else "val"
         if not any(task.split == required_split for task in self._kernel.tasks):
-            raise ValueError(
-                f"Evolution requires {required_split} tasks;"
-                f" Test-only runs require evaluate_frozen()"
-            )
+            raise ValueError(f"Evolution requires {required_split} tasks; Test-only runs require evaluate_frozen()")
         return self._kernel.run_owned(self._root, initialization=self._identity)
 
     def evaluate_frozen(self):
@@ -456,14 +435,17 @@ class PreparedRun:
 
 
 def _assemble(
-    directory, recipe, *, resume, cancelled=lambda: False, log_stack, validated=None,
+    directory,
+    recipe,
+    *,
+    resume,
+    cancelled=lambda: False,
+    log_stack,
+    validated=None,
     execution_environment=None,
 ):
     identity_file = directory / recipe_identity_path()
-    identity = (
-        json.loads(read_regular(directory, recipe_identity_path())) if identity_file.exists()
-        else None
-    )
+    identity = json.loads(read_regular(directory, recipe_identity_path())) if identity_file.exists() else None
     from corsi.compatibility import record as canonical
 
     if identity is not None:
@@ -473,37 +455,23 @@ def _assemble(
     if identity is None:
         if recipe is None:
             raise RunConflict("Recipe is required to complete initial identity capture")
-        if any(
-            p.name not in ("run.lock", "runtime", "run-format.json") for p in directory.iterdir()
-        ):
+        if any(p.name not in ("run.lock", "runtime", "run-format.json") for p in directory.iterdir()):
             raise RunConflict("Directory contains content without a Recipe run identity")
         pending = directory / "runtime"
-        if pending.exists() and any(
-            not p.name.startswith(".archive-") or not p.is_file() for p in pending.iterdir()
-        ):
+        if pending.exists() and any(not p.name.startswith(".archive-") or not p.is_file() for p in pending.iterdir()):
             raise RunConflict("Unrecognized initialization artifacts")
         config = json.loads(json.dumps(recipe.config, sort_keys=True))
-        current = (
-            validated
-            if validated is not None
-            else normalize_recipe(config, base_dir=directory, frozen=True)
-        )
-        differences = _differences(
-            recipe.implementations, current.implementations, "implementations"
-        )
+        current = validated if validated is not None else normalize_recipe(config, base_dir=directory, frozen=True)
+        differences = _differences(recipe.implementations, current.implementations, "implementations")
         if differences:
-            raise RunConflict(
-                "Selected implementation changed since loading: " + ", ".join(differences)
-            )
+            raise RunConflict("Selected implementation changed since loading: " + ", ".join(differences))
         started = time.time()
         identity = dict(
             run_id=f"corsi-{uuid.uuid4().hex}",
             config=config,
             implementations=recipe.implementations,
             started_at=started,
-            deadline=started + config["loop"]["total_timeout"]
-            if config["loop"]["total_timeout"]
-            else None,
+            deadline=started + config["loop"]["total_timeout"] if config["loop"]["total_timeout"] else None,
             expected_root=_source_snapshot(config["target"], config["scope"]).snapshot_id,
         )
         from corsi.orchestration.assembly import operator_slots
@@ -520,19 +488,11 @@ def _assemble(
                 config["observability"] = recipe.config["observability"]
             else:
                 config.pop("observability", None)
-        current = (
-            validated
-            if validated is not None
-            else normalize_recipe(config, base_dir=directory, frozen=True)
-        )
-        differences = _differences(
-            identity["implementations"], current.implementations, "implementations"
-        )
+        current = validated if validated is not None else normalize_recipe(config, base_dir=directory, frozen=True)
+        differences = _differences(identity["implementations"], current.implementations, "implementations")
         if recipe is not None:
             differences.extend(_differences(_behavior(config), _behavior(recipe.config)))
-            differences.extend(
-                _differences(identity["implementations"], recipe.implementations, "implementations")
-            )
+            differences.extend(_differences(identity["implementations"], recipe.implementations, "implementations"))
         if differences:
             raise RunConflict("Run identity changed: " + ", ".join(sorted(set(differences))))
     if resume and execution_environment is not None:
@@ -604,8 +564,7 @@ def _assemble(
 
     from corsi.kernel.evaluation.managed import construct, recipe_bindings
 
-    target, grader = recipe_bindings(config, benchmark, directory, identity["run_id"],
-        root.snapshot_id)
+    target, grader = recipe_bindings(config, benchmark, directory, identity["run_id"], root.snapshot_id)
     target["retry_safe"] = identity["implementations"]["target.adapter"]["retry_safe"]
     grader["retry_safe"] = identity["implementations"]["evaluation.benchmark"]["retry_safe"]
     target_instance = construct(target)
@@ -627,9 +586,7 @@ def _assemble(
                     ngram_hashes=sorted(guard.ngram_hashes),
                 )
             )
-            decontam = journal.put(
-                "recipe:decontamination", archive.write_artifact(decontam_rel, guard_bytes)
-            )
+            decontam = journal.put("recipe:decontamination", archive.write_artifact(decontam_rel, guard_bytes))
         _check_artifacts(directory, [decontam])
         trainer_runtime = dict(
             target["runtime"],
@@ -681,13 +638,8 @@ def _assemble(
     if archive.get("runtime:branch:state"):
         from corsi.checkpoint.state import validate_imported_reports
 
-        validate_imported_reports(archive, tasks, target_instance, benchmark_instance,
-            config["evaluation"], benchmark)
-    evaluation = {
-        k: v
-        for k, v in config["evaluation"].items()
-        if k not in ("benchmark", "primary_metric", "pairwise")
-    }
+        validate_imported_reports(archive, tasks, target_instance, benchmark_instance, config["evaluation"], benchmark)
+    evaluation = {k: v for k, v in config["evaluation"].items() if k not in ("benchmark", "primary_metric", "pairwise")}
     pairwise = None
     if config["evaluation"].get("pairwise"):
         # The pairwise evaluator shares the benchmark's runtime and sees its (normalized) config.
@@ -720,12 +672,9 @@ def _assemble(
         target,
         grader,
         tasks,
-        scope=ScopeSpec(
-            config["scope"]["editable"], config["scope"]["readonly"], config["scope"]["no_access"]
-        ),
+        scope=ScopeSpec(config["scope"]["editable"], config["scope"]["readonly"], config["scope"]["no_access"]),
         implementation_id="recipe-v1",
-        primary_metric=config["evaluation"].get("primary_metric")
-        or benchmark["conditions"]["primary_metric"],
+        primary_metric=config["evaluation"].get("primary_metric") or benchmark["conditions"]["primary_metric"],
         evaluation_options=evaluation,
         meter=meter,
         model=config["worker"],
@@ -756,4 +705,3 @@ def _assemble(
         snapshot=dict(run_id=identity["run_id"], snapshot_id=root.snapshot_id),
     )
     return PreparedRun(kernel, root, identity)
-

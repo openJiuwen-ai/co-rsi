@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Authenticated, finite HTTP control scope for a containerized Broker."""
 
@@ -48,9 +47,7 @@ def handler(broker):
                 if not isinstance(request, dict):
                     raise ValueError("Expected Broker request object")
                 run_id, execution_id = request.get("run_id"), request.get("execution_id")
-                if any(
-                    not isinstance(v, str) or not v or len(v) > 512 for v in (run_id, execution_id)
-                ):
+                if any(not isinstance(v, str) or not v or len(v) > 512 for v in (run_id, execution_id)):
                     raise ValueError("Invalid Broker scope")
                 expected = "Bearer " + scope_token(broker.secret, run_id, execution_id)
                 if not hmac.compare_digest(self.headers.get("Authorization", ""), expected):
@@ -97,8 +94,7 @@ def expire(broker, stopped):
     while not stopped.wait(0.2):
         now = time.monotonic()
         last_warning = {
-            path: warned_at for path, warned_at in last_warning.items()
-            if now - warned_at < _EXPIRY_WARNING_INTERVAL
+            path: warned_at for path, warned_at in last_warning.items() if now - warned_at < _EXPIRY_WARNING_INTERVAL
         }
         for path in broker.directory.glob("*.json"):
             try:
@@ -152,9 +148,7 @@ def main():
     watcher = threading.Thread(target=expire, args=(broker, stopped), daemon=True)
     watcher.start()
     try:
-        with ThreadingHTTPServer(
-            (os.environ.get("CORSI_BROKER_BIND", "127.0.0.1"), 8081), handler(broker)
-        ) as server:
+        with ThreadingHTTPServer((os.environ.get("CORSI_BROKER_BIND", "127.0.0.1"), 8081), handler(broker)) as server:
             server.serve_forever()
     finally:
         stopped.set()

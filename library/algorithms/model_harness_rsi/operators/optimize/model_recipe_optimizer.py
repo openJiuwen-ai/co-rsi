@@ -13,6 +13,7 @@ import yaml
 
 from corsi.contracts.interfaces import CandidateWorkspace, OptimizeContext, OptimizeOperator
 from corsi.contracts.model_rsi import ModelRef, TrainRecipeConfig
+from corsi.contracts.models import DiagnosisReport
 from corsi.contracts.validation import InvalidOperatorOutput
 from corsi.substrate.configuration import fields, integer, number
 from library.algorithms.model_harness_rsi.operators._shared.model_data import TraceToJevDatasetBridge
@@ -71,12 +72,7 @@ def _compile_weighted_dataset(
 
     # Small pool fast path (preserves full pool + repeat semantics for unit/integration suites).
     estimated_total = sum(
-        len(rows)
-        * (
-            max(1, min(5, int(round(_effective_weight(cat)))))
-            if _effective_weight(cat) >= 0.5
-            else 1
-        )
+        len(rows) * (max(1, min(5, int(round(_effective_weight(cat))))) if _effective_weight(cat) >= 0.5 else 1)
         for cat, rows in buckets.items()
     )
     if estimated_total <= max_samples:
@@ -174,9 +170,7 @@ def _synthesize_or_mine_hard_samples(
         return [], dict(mode="skipped", requested=0, added=0)
 
     target_slices = [
-        str(req.get("slice_key") or "").removeprefix("category:")
-        for req in synthesis_requests
-        if req.get("slice_key")
+        str(req.get("slice_key") or "").removeprefix("category:") for req in synthesis_requests if req.get("slice_key")
     ]
     target_slices = [s for s in target_slices if s]
     if not target_slices:
@@ -219,11 +213,7 @@ def _synthesize_or_mine_hard_samples(
                     ]
                 )
             )
-            content = (
-                response.get("content")
-                if isinstance(response, dict)
-                else getattr(response, "content", "")
-            )
+            content = response.get("content") if isinstance(response, dict) else getattr(response, "content", "")
             parsed = _extract_json_array(str(content or ""))
             valid_items: list[dict] = []
             for idx, item in enumerate(parsed):
@@ -266,7 +256,7 @@ def _synthesize_or_mine_hard_samples(
         fallback_reason = "no_worker_model_bound"
 
     # Path B: Reservoir hard-slice mining fallback (prioritize soft-calibrated / non-Tier-1 examples).
-    seed_int = int.from_bytes(hashlib.sha256(f"{ctx.call_id}:mine".encode("utf-8")).digest()[:8], "big")
+    seed_int = int.from_bytes(hashlib.sha256(f"{ctx.call_id}:mine".encode()).digest()[:8], "big")
     rng = random.Random(seed_int)
     slice_pools: dict[str, list[dict]] = {s: [] for s in target_slices}
     for row in pool_records:
@@ -371,10 +361,7 @@ class ModelRecipeOptimizer(OptimizeOperator):
 
         stage_cfg_raw: dict = {}
         if "recipe/train_stage.yaml" in visible:
-            stage_cfg_raw = (
-                yaml.safe_load(candidate.read_bytes("recipe/train_stage.yaml").decode("utf-8"))
-                or {}
-            )
+            stage_cfg_raw = yaml.safe_load(candidate.read_bytes("recipe/train_stage.yaml").decode("utf-8")) or {}
 
         action = str(plan.get("action", "train"))
         method = str(plan.get("method") or stage_cfg_raw.get("method") or "jev_ce_sft")
@@ -410,23 +397,16 @@ class ModelRecipeOptimizer(OptimizeOperator):
             )
 
         if action == "merge" and ctx.model_catalog is not None and plan.get("merge_sources"):
+
             def _resolvable(ref: ModelRef) -> bool:
-                return ref.blob_sha256 is not None or (
-                    bool(ref.base_model) and Path(ref.base_model).is_dir()
-                )
+                return ref.blob_sha256 is not None or (bool(ref.base_model) and Path(ref.base_model).is_dir())
 
             merge_pairs: list[tuple[str, float]] = []
             resolved_parents: list[ModelRef] = []
             base_id = plan.get("merge_base_model_id")
-            base_entry = (
-                ctx.model_catalog.get(str(base_id))
-                if isinstance(base_id, str) and base_id
-                else None
-            )
+            base_entry = ctx.model_catalog.get(str(base_id)) if isinstance(base_id, str) and base_id else None
             if base_entry is None:
-                all_resolvable = [
-                    e for e in ctx.model_catalog.list_entries() if _resolvable(e.model_ref)
-                ]
+                all_resolvable = [e for e in ctx.model_catalog.list_entries() if _resolvable(e.model_ref)]
                 base_entry = all_resolvable[0] if all_resolvable else None
             if base_entry is not None and _resolvable(base_entry.model_ref):
                 resolved_parents.append(base_entry.model_ref)
@@ -489,9 +469,7 @@ class ModelRecipeOptimizer(OptimizeOperator):
 
         synthesis_requests = list(plan.get("synthesis_requests") or [])
         priority_slices = {
-            str(req.get("slice_key") or "").removeprefix("category:"): int(
-                req.get("never_solved_count", 1)
-            )
+            str(req.get("slice_key") or "").removeprefix("category:"): int(req.get("never_solved_count", 1))
             for req in synthesis_requests
             if req.get("slice_key")
         }
@@ -530,16 +508,11 @@ class ModelRecipeOptimizer(OptimizeOperator):
 
         merged_stage = dict(stage_cfg_raw)
         merged_stage["method"] = (
-            method
-            if method not in ("linear_merge", "ties_merge")
-            else str(stage_cfg_raw.get("method", "jev_ce_sft"))
+            method if method not in ("linear_merge", "ties_merge") else str(stage_cfg_raw.get("method", "jev_ce_sft"))
         )
         if merged_stage.get("finetune_type") == "merge_only":
             merged_stage["finetune_type"] = (
-                "lora"
-                if parent_ref.format == "peft_lora"
-                or int(merged_stage.get("lora_rank", 0) or 0) > 0
-                else "full"
+                "lora" if parent_ref.format == "peft_lora" or int(merged_stage.get("lora_rank", 0) or 0) > 0 else "full"
             )
         merged_stage.pop("merge_sources", None)
         recipe_cfg = TrainRecipeConfig.from_dict(merged_stage)

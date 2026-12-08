@@ -20,14 +20,14 @@ def measure_pair(benchmark, sources, expected_cases, *, timeout):
     grading.config["profiling"] = dict(benchmark.config["profiling"], automatic=False)
     if evaluation.get("device_selection"):
         from adapters.benchmarks.cannbench.device_selection import selected_config
+
         _, assignment = selected_config(benchmark, timeout=timeout)
         grading.evaluation_dispatch = assignment
     job = uuid.uuid4().hex
     workdir = evaluation["remote_workdir"] or "/tmp/corsi-grading/{run_id}/{nonce}"
     # A and B share the same job root, with independent project and report directories.
     workdir = workdir.replace("{nonce}", job)
-    task = Task(**next(item for item in grading.prepare(grading.config, None)["tasks"]
-                       if item["split"] == "val"))
+    task = Task(**next(item for item in grading.prepare(grading.config, None)["tasks"] if item["split"] == "val"))
     arms = {}
     for label, files in sources.items():
         path = grading.directory / "ablation-inputs" / job / label
@@ -41,17 +41,14 @@ def measure_pair(benchmark, sources, expected_cases, *, timeout):
         ref = dict(path=artifact.relative_to(grading.directory).as_posix(), sha256=digest(bundle))
         grading.config["eval"] = dict(evaluation, remote_workdir=f"{workdir}/{label}/{{nonce}}")
         left = deadline - time.monotonic()
-        value = dict(build_status="unknown", correctness_status="unknown", score=None,
-                     project_sha256=ref["sha256"])
+        value = dict(build_status="unknown", correctness_status="unknown", score=None, project_sha256=ref["sha256"])
         arms[label] = value
         if left <= 0:
             value["reason"] = "probe_timeout"
             continue
         scores = {}
         try:
-            graded = grading.grade_official_project(
-                task, bundle, ref, timeout=left / (2 if label == "A" else 1)
-            )
+            graded = grading.grade_official_project(task, bundle, ref, timeout=left / (2 if label == "A" else 1))
             feedback = graded.get("public_feedback", {})
             scores = graded.get("scores", {})
         except AdapterError as exc:
@@ -59,8 +56,12 @@ def measure_pair(benchmark, sources, expected_cases, *, timeout):
                 raise
             feedback = (exc.facts or {}).get("public_feedback", {})
             if not feedback.get("failure_log"):
-                feedback = dict(feedback, failure_log=failure_log(redact_text(
-                    type(exc).__name__ + ": " + str(exc), secrets_from(evaluation)), "platform"))
+                feedback = dict(
+                    feedback,
+                    failure_log=failure_log(
+                        redact_text(type(exc).__name__ + ": " + str(exc), secrets_from(evaluation)), "platform"
+                    ),
+                )
             value["reason"] = "official_grading_failed"
         except (OSError, ValueError, RuntimeError) as exc:
             feedback = dict(
@@ -72,19 +73,20 @@ def measure_pair(benchmark, sources, expected_cases, *, timeout):
             value["reason"] = "official_grading_unavailable"
         cases = feedback.get("cases", [])
         evaluation_feedback = feedback.get("evaluation", {})
-        complete = bool(expected_cases) and len(cases) == len(expected_cases) and {
-            row["case_id"] for row in cases
-        } == expected_cases
+        complete = (
+            bool(expected_cases)
+            and len(cases) == len(expected_cases)
+            and {row["case_id"] for row in cases} == expected_cases
+        )
         correct = complete and scores.get("correct") == 1
-        failed = (scores.get("correct", 1) < 1 or any(
-            row.get("accuracy", {}).get("passed") is False or row.get("failure_type") in
-            ("accuracy", "precision", "runtime") for row in cases
-        ))
+        failed = scores.get("correct", 1) < 1 or any(
+            row.get("accuracy", {}).get("passed") is False
+            or row.get("failure_type") in ("accuracy", "precision", "runtime")
+            for row in cases
+        )
         score = scores.get("score")
         value.update(
-            build_status="passed"
-            if correct
-            else evaluation_feedback.get("build_status", "unknown"),
+            build_status="passed" if correct else evaluation_feedback.get("build_status", "unknown"),
             correctness_status="passed" if correct else "failed" if failed else "unknown",
             score=score if type(score) in (int, float) and math.isfinite(score) else None,
             cases=cases,
@@ -105,9 +107,13 @@ def measure_pair(benchmark, sources, expected_cases, *, timeout):
     score_b = measured_scores.get("B")
     all_measured = len(measured_scores) == len(arms) and None not in measured_scores.values()
     passed = all_measured and score_a is not None and score_b is not None
-    result = dict(available=passed, verdict="PASS" if passed else "NO_VERDICT",
-                  build_status="passed" if passed else "unknown", arms=arms,
-                  measurement_device=evaluation["device"])
+    result = dict(
+        available=passed,
+        verdict="PASS" if passed else "NO_VERDICT",
+        build_status="passed" if passed else "unknown",
+        arms=arms,
+        measurement_device=evaluation["device"],
+    )
     if passed:
         result["score_delta"] = score_b - score_a
     elif any(arm["build_status"] == "failed" for arm in arms.values()):

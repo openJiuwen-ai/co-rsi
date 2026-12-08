@@ -50,8 +50,10 @@ def _post_jev_predict(url: str, payload: dict, timeout_s: float) -> dict:
     req = urllib.request.Request(
         url,
         data=body,
-        headers={"Content-Type": "application/json",
-                 "Authorization": "Bearer " + os.environ.get("CORSI_JEV_TOKEN", "")},
+        headers={
+            "Content-Type": "application/json",
+            "Authorization": "Bearer " + os.environ.get("CORSI_JEV_TOKEN", ""),
+        },
         method="POST",
     )
     with urllib.request.urlopen(req, timeout=max(0.05, timeout_s)) as resp:
@@ -82,9 +84,7 @@ async def _query_jev(
     }
     t0 = time.perf_counter()
     try:
-        result = await asyncio.to_thread(
-            _post_jev_predict, endpoint, payload, float(cfg.get("timeout_s", 5.0))
-        )
+        result = await asyncio.to_thread(_post_jev_predict, endpoint, payload, float(cfg.get("timeout_s", 5.0)))
     except (OSError, ValueError) as exc:
         ctx.trace.event(
             "jev_gate_fallback",
@@ -102,8 +102,12 @@ async def _query_jev(
     pred_idx = max(0, min(len(candidates) - 1, pred_idx))
     confidence = probs[pred_idx]
     latency_ms = float(result.get("latency_ms", (time.perf_counter() - t0) * 1000.0))
-    return pred_idx, confidence, probs, latency_ms, str(
-        result.get("model_id", os.environ.get("CORSI_JEV_MODEL_ID", ""))
+    return (
+        pred_idx,
+        confidence,
+        probs,
+        latency_ms,
+        str(result.get("model_id", os.environ.get("CORSI_JEV_MODEL_ID", ""))),
     )
 
 

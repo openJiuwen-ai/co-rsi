@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Portable deterministic experience formatting; no Kernel or model dependency."""
 
@@ -6,12 +5,8 @@ import json
 
 
 def fact_summary(evidence):
-    scores = [
-        {"evaluation_id": e["evaluation_id"], "metrics": e["metrics"]} for e in evidence.evaluations
-    ]
-    return (f"{evidence.attempt_id}: {evidence.status}. " + json.dumps(scores, ensure_ascii=False))[
-        :1000
-    ]
+    scores = [{"evaluation_id": e["evaluation_id"], "metrics": e["metrics"]} for e in evidence.evaluations]
+    return (f"{evidence.attempt_id}: {evidence.status}. " + json.dumps(scores, ensure_ascii=False))[:1000]
 
 
 def render_history(records):

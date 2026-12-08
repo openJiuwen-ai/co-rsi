@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Nonexecuting syntax checks and required entry validation."""
 
@@ -23,9 +22,7 @@ pytestmark = pytest.mark.unit
 )
 def test_syntax_compile_is_nonexecuting(source, accepted):
     parent, child = ScopeView("p", {}), ScopeView("c", {"x.py": source})
-    result = ResourceGuard().check(
-        parent, child, (FileChange("x.py", "added"),), {}, guard_context(child)
-    )
+    result = ResourceGuard().check(parent, child, (FileChange("x.py", "added"),), {}, guard_context(child))
     assert result.accepted is accepted
     if not accepted:
         assert "x.py" in result.reason
@@ -33,7 +30,8 @@ def test_syntax_compile_is_nonexecuting(source, accepted):
 
 def guard_context(candidate, scope=None):
     return FilterContext(
-        call_id="a", scope=scope or ScopeSpec(("**",)),
+        call_id="a",
+        scope=scope or ScopeSpec(("**",)),
         inputs=dict(candidate_values=dict(candidate.files), reference_values=[]),
     )
 
@@ -44,9 +42,7 @@ def test_required_entries_and_no_python_changes():
     ctx = guard_context(child)
     assert not ResourceGuard({"x.py": True}).check(parent, child, (), {}, ctx).accepted
     assert not ResourceGuard({"missing.py": False}).check(parent, child, (), {}, ctx).accepted
-    assert (
-        "checked_files=0" in ResourceGuard({"x.py": False}).check(parent, child, (), {}, ctx).reason
-    )
+    assert "checked_files=0" in ResourceGuard({"x.py": False}).check(parent, child, (), {}, ctx).reason
 
 
 @pytest.mark.parametrize(
@@ -65,9 +61,7 @@ def test_actual_changes_follow_resolved_scope_without_backend(kind, path, access
     before = {} if kind == "added" else {path: b"before"}
     after = {} if kind == "deleted" else {path: b"after"}
     parent, candidate = ScopeView("p", before), ScopeView("c", after)
-    verdict = ResourceGuard().check(
-        parent, candidate, (FileChange(path, kind),), {}, guard_context(candidate, scope)
-    )
+    verdict = ResourceGuard().check(parent, candidate, (FileChange(path, kind),), {}, guard_context(candidate, scope))
     assert verdict.accepted is (access is None)
     if access is not None:
         assert verdict.reason == f"Scope forbids {kind} of {path}: {access}"

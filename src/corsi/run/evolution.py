@@ -74,16 +74,10 @@ def compile_policy(
                 validate_components,
             )
 
-            selected_profile = profile.get(
-                "resources", profile.get("agent", {}).get("resources", "text")
-            )
+            selected_profile = profile.get("resources", profile.get("agent", {}).get("resources", "text"))
             skill_profile = selected_profile == SKILL_PROFILE
-            trusted = validate_components(
-                declarations or resource_components(selected_profile), selected_profile
-            )
-            evolution_paths = (
-                None if skill_profile else tuple(p for values in trusted.values() for p in values)
-            )
+            trusted = validate_components(declarations or resource_components(selected_profile), selected_profile)
+            evolution_paths = None if skill_profile else tuple(p for values in trusted.values() for p in values)
             if not skill_profile:
                 no_access = list(dict.fromkeys([*no_access, "agent.yaml"]))
         else:
@@ -96,12 +90,8 @@ def compile_policy(
         if skill_profile or (backend and backend.endswith("-source")):
             fixed = list(dict.fromkeys([*no_access, *fixed]))
         if evolution_paths is not None:
-            if (readonly and not skill_profile) or any(
-                path not in evolution_paths for path in [*editable, *readonly]
-            ):
-                raise ValueError(
-                    "Harness permits only its trusted prompt paths and no Observable resources"
-                )
+            if (readonly and not skill_profile) or any(path not in evolution_paths for path in [*editable, *readonly]):
+                raise ValueError("Harness permits only its trusted prompt paths and no Observable resources")
             fixed = list(dict.fromkeys([*no_access, *fixed]))
         return dict(editable=editable, readonly=readonly, no_access=fixed)
 
@@ -126,9 +116,7 @@ def compile_policy(
                 [p for values in declarations.values() for p in values], [], list(no_access)
             ), bind_resource_validator(operators)
         if evolution_paths is not None:
-            return scope(list(evolution_paths), [], list(no_access)), bind_resource_validator(
-                operators
-            )
+            return scope(list(evolution_paths), [], list(no_access)), bind_resource_validator(operators)
         declarations = rules(declarations)
         from corsi.agents.components import component_for
 
@@ -137,9 +125,7 @@ def compile_policy(
         if not declared and profile["loop"]["max_attempts"]:
             raise ValueError(f"Default Prompt is outside the declared resources: {instruction}")
         editable = [instruction] if declared else []
-        return dict(
-            editable=editable, readonly=declarations.get("skill", []), no_access=list(no_access)
-        ), operators
+        return dict(editable=editable, readonly=declarations.get("skill", []), no_access=list(no_access)), operators
     declarations = rules(declarations)
     policy = normalize(policy, declarations)
     from corsi.run.native_methods import METHODS, harness_adaptations, is_liteagent_editor
@@ -155,12 +141,8 @@ def compile_policy(
             if "*" in instruction_file or component_for(instruction_file, declarations) != "prompt":
                 raise ValueError("Target instruction_file must belong to the prompt component")
             if paths != [instruction_file]:
-                raise ValueError(
-                    "Instruction methods require only the Target instruction_file editable"
-                )
-        if policy["strategy"] == "ahe" and any(
-            not ahe_path_allowed(profile, path) for path in paths
-        ):
+                raise ValueError("Instruction methods require only the Target instruction_file editable")
+        if policy["strategy"] == "ahe" and any(not ahe_path_allowed(profile, path) for path in paths):
             raise ValueError("Executable/config resources require trusted_model_gateway")
         compiled = scope(
             paths,
@@ -206,9 +188,7 @@ def compile_policy(
                 entry.implementation,
             )
 
-        visible = ScopeGuard(
-            ScopeSpec(compiled["editable"], compiled["readonly"], compiled["no_access"])
-        )
+        visible = ScopeGuard(ScopeSpec(compiled["editable"], compiled["readonly"], compiled["no_access"]))
 
         remaining = dict(operators)
         for stage, binding in adapted.items():
@@ -221,9 +201,7 @@ def compile_policy(
                 continue
             remaining.pop(stage, None)
             same_editor = (
-                method != "ahe"
-                or stage != "optimize"
-                or is_liteagent_editor(selected) == is_liteagent_editor(original)
+                method != "ahe" or stage != "optimize" or is_liteagent_editor(selected) == is_liteagent_editor(original)
             )
             inherited = original if uses_standard(stage, original) and same_editor else {}
             if stage in ("diagnose", "optimize"):
@@ -278,9 +256,7 @@ def compile_policy(
                     max_operations=policy["edit_budget"],
                     resource_validator=registered.resource_validator,
                 )
-                workspace_options = _merge(
-                    inherited.get("workspace", {}), supplied.get("workspace", {})
-                )
+                workspace_options = _merge(inherited.get("workspace", {}), supplied.get("workspace", {}))
                 if (
                     workspace_options.get("resource_validator", registered.resource_validator)
                     != registered.resource_validator
@@ -327,12 +303,8 @@ def compile_policy(
                 continue
             original, supplied = concrete(stage, original), concrete(stage, supplied)
             has_selector = supplied.keys() & {"module", "name"}
-            same_implementation = all(
-                original.get(key) == supplied.get(key) for key in ("module", "name")
-            )
-            defaults[stage] = (
-                supplied if has_selector and not same_implementation else _merge(original, supplied)
-            )
+            same_implementation = all(original.get(key) == supplied.get(key) for key in ("module", "name"))
+            defaults[stage] = supplied if has_selector and not same_implementation else _merge(original, supplied)
         return compiled, _merge(defaults, remaining, ("orchestrator", "operators"))
     readonly_paths = [path for name in policy["readonly_components"] for path in declarations[name]]
     paths = [path for name in policy["editable_components"] for path in declarations[name]]
@@ -340,20 +312,17 @@ def compile_policy(
         paths = sorted({path for values in policy["modules"].values() for path in values})
     expanded = any(not path.startswith(("prompts/", "skills/")) for path in paths)
     if expanded:
-        if not profile.get("target", profile.get("agent", {}).get("target", {})).get(
-            "trusted_model_gateway"
-        ):
+        if not profile.get("target", profile.get("agent", {}).get("target", {})).get("trusted_model_gateway"):
             raise ValueError("Executable/config resources require trusted_model_gateway")
     compiled = scope(paths, readonly_paths, ["components.yaml"])
     if explicit_bindings:
         return compiled, operators
     operators.update(bindings(policy, declarations))
-    visible = ScopeGuard(
-        ScopeSpec(compiled["editable"], compiled["readonly"], compiled["no_access"])
-    )
+    visible = ScopeGuard(ScopeSpec(compiled["editable"], compiled["readonly"], compiled["no_access"]))
     filter_binding = operators.get("filter", {})
     is_resource_guard = filter_binding.get("use") == "resource_guard" or (
-        filter_binding.get("module"), filter_binding.get("name")
+        filter_binding.get("module"),
+        filter_binding.get("name"),
     ) == ("library.common.operators.filter.resource_guard", "ResourceGuard")
     if is_resource_guard:
         config = filter_binding.setdefault("config", {})

@@ -19,16 +19,26 @@ def test_trainer_receipt_replays_before_candidate_without_running_backend(tmp_pa
 
     adapter = MockTrainerAdapter(blob_store_dir=str(tmp_path / "weights"))
     catalog = ModelCatalog(tmp_path / "catalog.json", adapter.blob_store)
-    context = CallContext(run_id="run", purpose="training_compute", stage="optimize",
-                          attempt_id="attempt-0", scope_id="run:attempt-0:optimize")
+    context = CallContext(
+        run_id="run",
+        purpose="training_compute",
+        stage="optimize",
+        attempt_id="attempt-0",
+        scope_id="run:attempt-0:optimize",
+    )
     facts = []
     meter = UsageMeter("run", facts.append)
 
     def bind(attempt):
         return BoundTrainer(
-            directory=tmp_path / attempt, adapter=adapter, catalog=catalog,
-            guard=DecontaminationGuard.from_tasks([]), sealed_task_id_hashes=frozenset(),
-            meter=meter, context=context, receipt_root=tmp_path / "receipts",
+            directory=tmp_path / attempt,
+            adapter=adapter,
+            catalog=catalog,
+            guard=DecontaminationGuard.from_tasks([]),
+            sealed_task_id_hashes=frozenset(),
+            meter=meter,
+            context=context,
+            receipt_root=tmp_path / "receipts",
         )
 
     inputs = dict(
@@ -64,4 +74,3 @@ def test_trainer_receipt_replays_before_candidate_without_running_backend(tmp_pa
             bind("retry").train(**inputs)
         assert not facts
         assert not catalog.read_view().list_entries()
-

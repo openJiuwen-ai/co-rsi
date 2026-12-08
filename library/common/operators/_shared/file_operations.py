@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Strict, ordered UTF-8 edits used by method and single-call patch policies."""
 
@@ -26,11 +25,7 @@ def parse_operations(response):
         value = json.loads(response, object_pairs_hook=unique_fields)
     except (ValueError, TypeError) as exc:
         raise InvalidOperatorOutput(f"Invalid operations JSON: {exc}") from exc
-    if (
-        not isinstance(value, dict)
-        or set(value) != {"operations"}
-        or not isinstance(value["operations"], list)
-    ):
+    if not isinstance(value, dict) or set(value) != {"operations"} or not isinstance(value["operations"], list):
         raise InvalidOperatorOutput("Expected a JSON object containing only an operations list")
     fields = {
         "replace": {"op", "path", "old_text", "new_text"},

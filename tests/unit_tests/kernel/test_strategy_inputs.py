@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 import copy
 from types import SimpleNamespace
@@ -15,24 +14,18 @@ from tests.support.rollout_report import report
 pytestmark = pytest.mark.unit
 
 
-@pytest.mark.parametrize(
-    "change", ["content", "seed", "runtime", "grader", "repetitions", "manual"]
-)
+@pytest.mark.parametrize("change", ["content", "seed", "runtime", "grader", "repetitions", "manual"])
 def test_cache_must_match_content_and_evaluation_conditions(monkeypatch, change):
     cached = report()
     baseline = report(split="val")
     baseline["conditions"]["tasks"] = [["gate", "private-content"]]
-    event = dict(
-        snapshot=dict(snapshot_id="parent"), metadata=dict(complete=True), evaluation_id="cached"
-    )
+    event = dict(snapshot=dict(snapshot_id="parent"), metadata=dict(complete=True), evaluation_id="cached")
     archive = SimpleNamespace(query=lambda **kwargs: [dict(event=event)])
     recorder = SimpleNamespace(load=lambda identity: [dict(report=cached)])
     monkeypatch.setattr("corsi.kernel.runtime.EvaluationRecorder", lambda _: recorder)
     kernel = object.__new__(Kernel)
     kernel.archive = archive
-    kernel.tasks = [
-        SimpleNamespace(task_id=f"t{i}", content_id="content", split="train") for i in range(2)
-    ]
+    kernel.tasks = [SimpleNamespace(task_id=f"t{i}", content_id="content", split="train") for i in range(2)]
     assert len(kernel.cached_rollouts("parent", baseline)) == 1
     if change == "manual":
         event["metadata"]["invocation"] = "manual"
@@ -45,9 +38,7 @@ def test_cache_must_match_content_and_evaluation_conditions(monkeypatch, change)
 
 def test_gate_projection_does_not_publish_private_outputs():
     value = report(split="val")
-    value["items"][0].update(
-        output="private-answer", reason="private-grader-detail", artifacts=["secret"]
-    )
+    value["items"][0].update(output="private-answer", reason="private-grader-detail", artifacts=["secret"])
     value["artifacts"] = ["private"]
     original = copy.deepcopy(value)
     projected = validation_feedback(value)
@@ -66,9 +57,7 @@ def test_diagnosis_boundary_rechecks_evidence_and_wire_roundtrip():
         (DiagnosticFinding("observed", "hypothesis", ("t0",), ("main.py",), ("solver",), ""),),
     )
     assert decode(encode(valid)) == valid
-    assert (
-        validate_diagnosis(valid, parent_id="parent", task_ids=("t0",), paths=("main.py",)) is valid
-    )
+    assert validate_diagnosis(valid, parent_id="parent", task_ids=("t0",), paths=("main.py",)) is valid
     with pytest.raises(InvalidOperatorOutput, match="evidence"):
         validate_diagnosis(valid, parent_id="parent", task_ids=("different",), paths=("main.py",))
     # Existing persisted plain diagnoses decode with empty structured findings.

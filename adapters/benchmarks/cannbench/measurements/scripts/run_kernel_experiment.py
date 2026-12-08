@@ -11,6 +11,7 @@ import json
 import math
 import os
 import re
+import shutil
 import statistics
 import subprocess
 import sys
@@ -87,13 +88,12 @@ def execute(project, output, device):
     project, output = Path(project), Path(output)
     manifest = validate_manifest(json.loads((project / "experiment.json").read_text()))
     # Only fixed entry names. No caller-provided shell command, host paths or env.
-    build = subprocess.run(["bash", "build.sh"], cwd=project, check=False)
+    bash = shutil.which("bash")
+    if bash is None:
+        raise FileNotFoundError("bash executable not found")
+    build = subprocess.run([Path(bash).absolute(), "build.sh"], cwd=project, check=False)
     if build.returncode:
-        output.write_text(
-            json.dumps(
-                dict(available=False, reason="experiment_build_failed", verdict="NO_VERDICT")
-            )
-        )
+        output.write_text(json.dumps(dict(available=False, reason="experiment_build_failed", verdict="NO_VERDICT")))
         return
     os.chdir(project)
     # Project-local helpers are a fallback after the runner's existing imports.

@@ -18,9 +18,7 @@ def test_llamafactory_rejects_unsupported_recipe_before_training(tmp_path: Path)
     with pytest.raises(UnsupportedTrainingKnobError, match="does not support method"):
         lf_trainer.validate_recipe_capabilities(TrainRecipeConfig(method="jev_candidate_rl"))
     with pytest.raises(UnsupportedTrainingKnobError, match="rl_group_size"):
-        lf_trainer.validate_recipe_capabilities(
-            TrainRecipeConfig(method="causal_sft", rl_group_size=16)
-        )
+        lf_trainer.validate_recipe_capabilities(TrainRecipeConfig(method="causal_sft", rl_group_size=16))
     with pytest.raises(UnsupportedTrainingKnobError, match="extra_knobs"):
         lf_trainer.validate_recipe_capabilities(
             TrainRecipeConfig(method="causal_sft", extra_knobs={"silent_tinker_knob": 123})
@@ -63,4 +61,3 @@ def test_mock_trainer_resumes_at_last_committed_checkpoint(tmp_path: Path):
     assert resumed.resumed_from_step == 2
     assert resumed.completed_steps == 6
     assert resumed.compute_usage.train_steps == 4
-

@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """C output publication stays cheap while the main journal validates references."""
 
@@ -57,18 +56,14 @@ def test_publication_does_not_replay_or_repair_main_history(tmp_path):
     journal = tmp_path / "archive.jsonl"
     # Damage in the middle must fail; a final partial line may be read as a tail.
     journal.write_bytes(b"invalid history\n{}\n")
-    artifact = _TaskArtifacts(tmp_path, "run").write_json_artifact(
-        "agent-outputs/uncommitted.json", dict(answer="42")
-    )
+    artifact = _TaskArtifacts(tmp_path, "run").write_json_artifact("agent-outputs/uncommitted.json", dict(answer="42"))
     assert (tmp_path / artifact["path"]).is_file()
     assert journal.read_bytes() == b"invalid history\n{}\n"
     with pytest.raises(ArchiveError):
         Archive(tmp_path, "run", read_only=True).history()
 
 
-@pytest.mark.parametrize(
-    "path", ["outside.json", "agent-outputs/../outside.json", "agent-outputs/archive.jsonl"]
-)
+@pytest.mark.parametrize("path", ["outside.json", "agent-outputs/../outside.json", "agent-outputs/archive.jsonl"])
 def test_output_publisher_rejects_escape_and_journal_overwrite(tmp_path, path):
     with pytest.raises((ArchiveError, ValueError)):
         _TaskArtifacts(tmp_path, "run").write_json_artifact(path, {})

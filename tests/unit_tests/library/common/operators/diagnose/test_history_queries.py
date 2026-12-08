@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 import json
 from types import SimpleNamespace
@@ -37,9 +36,7 @@ def test_disabled_preserves_single_call_without_history():
 
 
 def test_query_results_reach_model_and_final_output_is_validated():
-    model = Model(
-        [dict(history_queries=[dict(kind="list")]), dict(summary="Use prior evidence", findings=[])]
-    )
+    model = Model([dict(history_queries=[dict(kind="list")]), dict(summary="Use prior evidence", findings=[])])
     records = []
     ctx = DiagnoseContext(
         call_id="test",

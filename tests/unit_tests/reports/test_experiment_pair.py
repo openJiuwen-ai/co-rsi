@@ -3,10 +3,10 @@
 
 import pytest
 
+from corsi.reports.verify_experiment_pair import verify
 from corsi.views.publication import metadata
 from tests.unit_tests.reports.pair_archive import pair as pair_fixture
 from tests.unit_tests.reports.pair_conditions import commit_preparation, config, prepared
-from corsi.reports.verify_experiment_pair import verify
 
 __all__ = ["pair_fixture"]
 
@@ -22,9 +22,7 @@ pytestmark = pytest.mark.unit
         ("cancelled", False),
     ],
 )
-def test_pair_completion_accepts_public_frozen_evaluation_only(
-    tmp_path, monkeypatch, reason, allowed
-):
+def test_pair_completion_accepts_public_frozen_evaluation_only(tmp_path, monkeypatch, reason, allowed):
     import corsi.reports.verify_experiment_pair as tool
 
     (tmp_path / "run").mkdir()
@@ -60,7 +58,9 @@ def test_common_baseline_pairs_with_every_method(tmp_path, method):
     frozen["loop"]["max_attempts"] = 1
     frozen["evolution"] = {"strategy": method}
     candidate = prepared(
-        tmp_path / method, frozen, resources=resources,
+        tmp_path / method,
+        frozen,
+        resources=resources,
         change="ace" if method == "ace" else None,
     )
     proof = verify(baseline, candidate)

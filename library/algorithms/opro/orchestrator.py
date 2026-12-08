@@ -31,25 +31,15 @@ class OPROOrchestrator:
     def run(self, ctx):
         runtime, root = ctx.runtime, ctx.root
         view = runtime.view(root)
-        paths = tuple(
-            path for path in sorted(view.files) if runtime.file_access(path) == "editable"
-        )
+        paths = tuple(path for path in sorted(view.files) if runtime.file_access(path) == "editable")
         if not paths:
-            raise InvalidOperatorOutput(
-                "OPRO Scope must resolve to at least one editable UTF-8 file"
-            )
+            raise InvalidOperatorOutput("OPRO Scope must resolve to at least one editable UTF-8 file")
         baseline_texts = _texts(view, paths)
-        public_inputs = {
-            task.task_id: task.public_input for task in runtime.tasks if task.split == "train"
-        }
+        public_inputs = {task.task_id: task.public_input for task in runtime.tasks if task.split == "train"}
         if not public_inputs:
             raise InvalidEvaluationResult("OPRO requires a nonempty Train split")
-        plan = runtime.record(
-            "opro:plan", dict(root=root, texts=baseline_texts, task_ids=list(public_inputs))
-        )
-        baseline = runtime.evaluate(
-            INITIAL_EVALUATION, root, "train", task_ids=tuple(plan["task_ids"])
-        )
+        plan = runtime.record("opro:plan", dict(root=root, texts=baseline_texts, task_ids=list(public_inputs)))
+        baseline = runtime.evaluate(INITIAL_EVALUATION, root, "train", task_ids=tuple(plan["task_ids"]))
         if not baseline["complete"]:
             return runtime.finish_selected(runtime.stop_reason() or "baseline_failed", [], None)
         metric = runtime.config["primary_metric"]
@@ -62,10 +52,7 @@ class OPROOrchestrator:
             first = f"attempt-{index}-candidate-0"
             if runtime.stop_reason() and not runtime.started(first):
                 break
-            scored = [
-                self.scored_texts(runtime, evaluation_id, paths, metric)
-                for evaluation_id in evaluations
-            ]
+            scored = [self.scored_texts(runtime, evaluation_id, paths, metric) for evaluation_id in evaluations]
             context = replace(
                 runtime.context(first, baseline=baseline),
                 inputs=dict(
@@ -77,7 +64,8 @@ class OPROOrchestrator:
             runtime.start(first, parent=root, round_number=index + 1)
             try:
                 diagnosis = runtime.call(
-                    runtime.operators.diagnose, key=f"{first}:diagnose",
+                    runtime.operators.diagnose,
+                    key=f"{first}:diagnose",
                     stage_input=dict(attempt=first, parent=root, report=baseline, ctx=context),
                 )
             except BudgetExhausted as exc:
@@ -137,7 +125,8 @@ class OPROOrchestrator:
         candidate = None
         try:
             mutation = runtime.call(
-                ops.optimize, key=f"{attempt}:optimize",
+                ops.optimize,
+                key=f"{attempt}:optimize",
                 stage_input=dict(common, diagnosis=diagnosis, history=()),
             )
             snapshot_id = mutation["snapshot_id"]
@@ -151,22 +140,28 @@ class OPROOrchestrator:
                 raise InvalidOperatorOutput("OPRO candidate changed its scoped text paths")
             _texts(view, paths)
             check = runtime.call(
-                ops.filter, key=f"{attempt}:filter",
+                ops.filter,
+                key=f"{attempt}:filter",
                 stage_input=dict(
-                    common, mutation=mutation, report=baseline, history=(),
-                    comparison_versions=tuple(references), comparison_paths=paths,
+                    common,
+                    mutation=mutation,
+                    report=baseline,
+                    history=(),
+                    comparison_versions=tuple(references),
+                    comparison_paths=paths,
                 ),
             )
             if not check.accepted:
-                runtime.finish_attempt(
-                    attempt, "rejected_filter", check.reason, parent=root, candidate=snapshot_id
-                )
+                runtime.finish_attempt(attempt, "rejected_filter", check.reason, parent=root, candidate=snapshot_id)
                 return None, None
             candidate = snapshot_id
             runtime.record(f"opro:{attempt}:screened", dict(snapshot_id=candidate))
             runtime.checkpoint("opro:filtered")
             report = runtime.evaluate(
-                evaluation_id, candidate, "train", attempt,
+                evaluation_id,
+                candidate,
+                "train",
+                attempt,
                 tuple(task_id for task_id, _ in baseline["conditions"]["tasks"]),
                 accept_completed_on_stop=True,
             )

@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Read branch points from formal archive records."""
 
@@ -6,7 +5,7 @@ import json
 import re
 from pathlib import Path
 
-from corsi.kernel.assembly import recipe_identity_path, _rules
+from corsi.kernel.assembly import _rules, recipe_identity_path
 from corsi.kernel.state.candidates import CandidateTree
 from corsi.run.run_format import validate
 from corsi.substrate.storage._archive_storage import read_regular
@@ -65,7 +64,8 @@ def candidates(archive, method):
     for node in projections:
         node_id = node["node_id"]
         match = re.fullmatch(r"batch-(\d+)", node.get("batch_id", "")) or re.match(
-            r"attempt-(\d+)(?:-|$)", node_id,
+            r"attempt-(\d+)(?:-|$)",
+            node_id,
         )
         round_number = node.get("round")
         if round_number is None:
@@ -73,17 +73,20 @@ def candidates(archive, method):
                 round_number = rounds.get(node_id)
             elif match:
                 round_number = int(match[1]) + 1
-        snapshot = node["snapshot_id"] or (
-            node["parent_snapshot_id"] if node["status"] == "no_change" else None
-        )
+        snapshot = node["snapshot_id"] or (node["parent_snapshot_id"] if node["status"] == "no_change" else None)
         scores = {}
         for evaluation in node["evaluations"]:
             if evaluation["complete"] and evaluation["snapshot_id"] == snapshot:
                 scores[evaluation["purpose"]] = evaluation["metrics"]
         nodes[node_id] = dict(
-            source_run_id=archive.run_id, node_id=node_id, snapshot_id=snapshot,
-            status=node["status"], parent_node_id=node["parent_node_id"],
-            round=round_number, slot=node.get("slot"), scores=scores,
+            source_run_id=archive.run_id,
+            node_id=node_id,
+            snapshot_id=snapshot,
+            status=node["status"],
+            parent_node_id=node["parent_node_id"],
+            round=round_number,
+            slot=node.get("slot"),
+            scores=scores,
         )
     for row in archive.query(kind="snapshot_recorded"):
         event = row["event"]
@@ -92,17 +95,21 @@ def candidates(archive, method):
         ):
             point = event["record_id"]
             nodes[point] = dict(
-                source_run_id=archive.run_id, node_id=point,
-                snapshot_id=event["snapshot"]["snapshot_id"], status="inherited",
-                parent_node_id=None, round=None, slot=None, scores={},
+                source_run_id=archive.run_id,
+                node_id=point,
+                snapshot_id=event["snapshot"]["snapshot_id"],
+                status="inherited",
+                parent_node_id=None,
+                round=None,
+                slot=None,
+                scores={},
             )
     return nodes
 
 
 def checkpoints(archive):
     return {
-        row["event"]["metadata"]["checkpoint_id"]: row["event"]
-        for row in archive.query(kind="checkpoint_committed")
+        row["event"]["metadata"]["checkpoint_id"]: row["event"] for row in archive.query(kind="checkpoint_committed")
     }
 
 
@@ -112,8 +119,7 @@ def history(directory):
         source_run_id=archive.run_id,
         candidates=list(candidates(archive, identity["config"]["orchestrator"]["use"]).values()),
         checkpoints=[
-            dict(source_run_id=archive.run_id, **event["metadata"])
-            for event in checkpoints(archive).values()
+            dict(source_run_id=archive.run_id, **event["metadata"]) for event in checkpoints(archive).values()
         ],
     )
 

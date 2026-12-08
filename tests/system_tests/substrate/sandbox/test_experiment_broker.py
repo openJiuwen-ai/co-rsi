@@ -18,16 +18,13 @@ from corsi.adapters.shared.broker_task import ExperimentClient
 from corsi.substrate.sandbox.docker_api import DockerAPI
 from corsi.substrate.sandbox.experiment_broker import ExperimentBroker
 from corsi.substrate.sandbox.payload import decode_files
-from tests.support.container_resources import address
-from tests.unit_tests.run.experiment_configurations import write_config
 from tests.support.benchmark_sources import searchqa_source as searchqa_source_fixture
+from tests.support.container_resources import address, assert_removed
 from tests.support.liteagent_http import provider
 from tests.support.sandbox_broker import SECRET, service
-from tests.support.container_resources import address, assert_removed
+from tests.unit_tests.run.experiment_configurations import write_config
 
-pytestmark = pytest.mark.skipif(
-    not os.environ.get("CORSI_TASK_IMAGE"), reason="Requires a prepared Docker image"
-)
+pytestmark = pytest.mark.skipif(not os.environ.get("CORSI_TASK_IMAGE"), reason="Requires a prepared Docker image")
 
 __all__ = ["searchqa_source_fixture"]
 
@@ -45,7 +42,10 @@ def gateway(llm):
     [pytest.param("chat-fixture", True, id="sse"), pytest.param("openai/gpt-fixture", False, id="json")],
 )
 def test_liteagent_workers_use_chat_in_process_and_container(
-    tmp_path, monkeypatch, model, upstream_stream,
+    tmp_path,
+    monkeypatch,
+    model,
+    upstream_stream,
 ):
     import asyncio
 
@@ -62,19 +62,22 @@ def test_liteagent_workers_use_chat_in_process_and_container(
             secret = tmp_path / "auth"
             secret.write_text(SECRET)
             for name, value in dict(
-                CORSI_BROKER_URL=url, CORSI_BROKER_SECRET_FILE=str(secret),
-                MODEL_NAME=model, OPENAI_API_KEY=llm["api_key"], OPENAI_BASE_URL=llm["base_url"],
+                CORSI_BROKER_URL=url,
+                CORSI_BROKER_SECRET_FILE=str(secret),
+                MODEL_NAME=model,
+                OPENAI_API_KEY=llm["api_key"],
+                OPENAI_BASE_URL=llm["base_url"],
             ).items():
                 monkeypatch.setenv(name, value)
             config = dict(
                 model_api="chat_completions" if upstream_stream else "auto",
-                max_turns=1, timeout=30, reasoning_effort="high",
+                max_turns=1,
+                timeout=30,
+                reasoning_effort="high",
                 upstream_stream=upstream_stream,
             )
             host = asyncio.run(AgentClient(**config).invoke(instruction="Answer with 42."))
-            container = asyncio.run(AgentClient(
-                **config, container_image=image
-            ).invoke(instruction="Answer with 42."))
+            container = asyncio.run(AgentClient(**config, container_image=image).invoke(instruction="Answer with 42."))
         assert host["error"] is None and container["error"] is None
         assert host["output"].strip() == container["output"].strip() == "42"
         assert [call["_test_path"] for call in calls] == ["/v1/chat/completions"] * 2
@@ -103,8 +106,7 @@ def test_ahe_native_worker_edits_scoped_files_in_real_container(tmp_path, monkey
         pytest.skip("Requires an image containing the current native Worker entry")
     parent = "parent-snapshot"
     with provider(host="0.0.0.0", editing=True) as (llm, calls):
-        broker = ExperimentBroker(tmp_path / "broker", SECRET,
-            {"target-test": gateway(address(llm))}, [image])
+        broker = ExperimentBroker(tmp_path / "broker", SECRET, {"target-test": gateway(address(llm))}, [image])
         with service(broker) as url:
             secret = tmp_path / "auth"
             secret.write_text(SECRET)
@@ -125,14 +127,15 @@ def test_ahe_native_worker_edits_scoped_files_in_real_container(tmp_path, monkey
                 edit_timeout=60,
                 max_turns=1,
             )
-            result = asyncio.run(client.invoke(
-                operation="edit",
-                instruction="Write updated to the editable file.",
-                files={"editable.txt": b"before", "readonly.txt": b"preserved"},
-                editable=["editable.txt"],
-                scope=dict(editable_globs=["editable.txt"], readonly_globs=["readonly.txt"],
-                    no_access_globs=[]),
-            ))
+            result = asyncio.run(
+                client.invoke(
+                    operation="edit",
+                    instruction="Write updated to the editable file.",
+                    files={"editable.txt": b"before", "readonly.txt": b"preserved"},
+                    editable=["editable.txt"],
+                    scope=dict(editable_globs=["editable.txt"], readonly_globs=["readonly.txt"], no_access_globs=[]),
+                )
+            )
         assert result["error"] is None
         assert result["files"] == {"editable.txt": b"updated", "readonly.txt": b"preserved"}
         assert result["sandbox"]["parent"] == parent
@@ -156,15 +159,14 @@ def test_cancelling_one_native_worker_leaves_another_run_live(tmp_path, monkeypa
     if not image:
         pytest.skip("Requires an image containing the current native Worker entry")
     slow_entered, release_slow = threading.Event(), threading.Event()
+
     def reply(response):
         if "SLOW_RUN" in json.dumps(calls[-1]["messages"]):
             slow_entered.set()
             release_slow.wait(10)
 
     async def exercise():
-        client = AgentClient(
-            container_image=image, reasoning_effort="high", max_turns=1, timeout=30
-        )
+        client = AgentClient(container_image=image, reasoning_effort="high", max_turns=1, timeout=30)
         monkeypatch.setenv("CORSI_WORKER_RUN_ID", "slow-worker")
         slow = asyncio.create_task(client.invoke(instruction="SLOW_RUN"))
         try:
@@ -184,8 +186,7 @@ def test_cancelling_one_native_worker_leaves_another_run_live(tmp_path, monkeypa
                 await asyncio.gather(slow, return_exceptions=True)
 
     with provider(host="0.0.0.0", transform=reply) as (llm, calls):
-        broker = ExperimentBroker(tmp_path / "broker", SECRET,
-            {"target-test": gateway(address(llm))}, [image])
+        broker = ExperimentBroker(tmp_path / "broker", SECRET, {"target-test": gateway(address(llm))}, [image])
         with service(broker) as url:
             secret = tmp_path / "auth"
             secret.write_text(SECRET)
@@ -202,23 +203,21 @@ def test_cancelling_one_native_worker_leaves_another_run_live(tmp_path, monkeypa
 
 
 @pytest.mark.parametrize("recovery_point", ["running", "delivery"])
-def test_managed_native_worker_recovery_uses_execution_ownership(
-    tmp_path, monkeypatch, recovery_point
-):
+def test_managed_native_worker_recovery_uses_execution_ownership(tmp_path, monkeypatch, recovery_point):
     from corsi.kernel.execution.supervisor import ProcessExecutor
 
     image = os.environ.get("CORSI_WORKER_TEST_IMAGE")
     if not image:
         pytest.skip("Requires an image containing the current native Worker entry")
     entered, release = threading.Event(), threading.Event()
+
     def delay_first(response):
         if recovery_point == "running" and len(calls) == 1:
             entered.set()
             release.wait(20)
 
     with provider(host="0.0.0.0", transform=delay_first) as (llm, calls):
-        broker = ExperimentBroker(tmp_path / "broker", SECRET,
-            {"target-test": gateway(address(llm))}, [image])
+        broker = ExperimentBroker(tmp_path / "broker", SECRET, {"target-test": gateway(address(llm))}, [image])
         with service(broker) as url:
             secret = tmp_path / "auth"
             secret.write_text(SECRET)
@@ -238,8 +237,7 @@ def test_managed_native_worker_recovery_uses_execution_ownership(
                 return entered.is_set() or marker.is_file()
 
             try:
-                first = executor.execute("first", operator, "run", args, timeout=30,
-                    cancelled=cancelled)
+                first = executor.execute("first", operator, "run", args, timeout=30, cancelled=cancelled)
             finally:
                 release.set()
             recovered = executor.recover("first")
@@ -260,7 +258,7 @@ def test_managed_native_worker_recovery_uses_execution_ownership(
             assert reopened.recover("replacement") == replay
             assert len(calls) == 2
             receipts = [json.loads(path.read_bytes()) for path in (tmp_path / "broker").glob("*.json")]
-            replacement, = [row for row in receipts if row["execution_id"] != old["execution_id"]]
+            (replacement,) = [row for row in receipts if row["execution_id"] != old["execution_id"]]
             assert replacement["cleanup_confirmed"]
             assert_removed(DockerAPI(), replacement["resources"])
 
@@ -274,14 +272,13 @@ def test_native_worker_model_failure_delivers_no_files_and_releases_resources(tm
     if not image:
         pytest.skip("Requires an image containing the current native Worker entry")
     with provider(host="0.0.0.0", failures=1, failure_status=401) as (llm, calls):
-        broker = ExperimentBroker(tmp_path / "broker", SECRET,
-            {"target-test": gateway(address(llm))}, [image])
+        broker = ExperimentBroker(tmp_path / "broker", SECRET, {"target-test": gateway(address(llm))}, [image])
         engine = DockerAPI()
         receipts = set()
 
         def check_new_receipt():
             paths = set((tmp_path / "broker").glob("*.json"))
-            path, = paths - receipts
+            (path,) = paths - receipts
             assert receipts <= paths
             receipts.add(path)
             record = json.loads(path.read_bytes())
@@ -294,13 +291,15 @@ def test_native_worker_model_failure_delivers_no_files_and_releases_resources(tm
             monkeypatch.setenv("CORSI_BROKER_URL", url)
             monkeypatch.setenv("CORSI_BROKER_SECRET_FILE", str(secret))
             monkeypatch.setenv("MODEL_NAME", "target-test")
-            client = AgentClient(
-                container_image=image, reasoning_effort="high", max_turns=1, timeout=30
+            client = AgentClient(container_image=image, reasoning_effort="high", max_turns=1, timeout=30)
+            receipt = asyncio.run(
+                client.invoke(
+                    operation="edit",
+                    instruction="Edit the allowed file.",
+                    files={"editable.txt": b"original"},
+                    editable=["editable.txt"],
+                )
             )
-            receipt = asyncio.run(client.invoke(
-                operation="edit", instruction="Edit the allowed file.",
-                files={"editable.txt": b"original"}, editable=["editable.txt"],
-            ))
             assert receipt["error"] and receipt["files"] == {}
             assert not receipt["agent_usage"]["complete"]
             assert len(calls) == 1
@@ -313,9 +312,7 @@ def test_native_worker_model_failure_delivers_no_files_and_releases_resources(tm
 
 @pytest.mark.parametrize("settle", [True, False])
 @pytest.mark.parametrize("deadline_kill", [False, True])
-def test_real_timeout_keeps_late_usage_but_never_late_answer(
-    tmp_path, monkeypatch, settle, deadline_kill
-):
+def test_real_timeout_keeps_late_usage_but_never_late_answer(tmp_path, monkeypatch, settle, deadline_kill):
     image = os.environ["CORSI_TASK_IMAGE"]
     entered = threading.Event()
     release = threading.Event()
@@ -394,10 +391,9 @@ print("LATE_ANSWER_MUST_NOT_BE_ACCEPTED")
         result = observed["result"]
         assert observed["cleanup_confirmed"] and result["exit_code"] != 0
         assert result["timed_out"] is deadline_kill
-        record_path, = tmp_path.glob("*.json")
+        (record_path,) = tmp_path.glob("*.json")
         record = json.loads(record_path.read_bytes())
-        assert (record["run_id"], record["execution_id"]) == (request["run_id"],
-            request["execution_id"])
+        assert (record["run_id"], record["execution_id"]) == (request["run_id"], request["execution_id"])
         assert record["deadline"] == request["deadline"]
         audit = json.loads(decode_files(result["audit"])["corsi-gateway-audit.json"])
         assert len(calls) == len(audit["records"]) == 1 and calls[0]["stream"]
@@ -425,40 +421,40 @@ def owned_broker_service(broker):
                 assert_removed(broker.engine, record["resources"])
 
 
-def test_public_gepa_baseline_evolution_frozen_transfer_with_real_broker(
-    tmp_path, monkeypatch, searchqa_source
-):
+def test_public_gepa_baseline_evolution_frozen_transfer_with_real_broker(tmp_path, monkeypatch, searchqa_source):
     import re
     import shutil
     import subprocess
     import sys
 
-    from corsi.run.experiment_run import execute
-    from tests.support.synthetic_dataset import install_synthetic_dataset, set_offline_models
     from corsi.reports.verify_experiment_pair import verify
-
     from corsi.substrate.reporting import read_report
 
     dataset = {}
     from adapters.benchmarks.searchqa import data
+
     source = data.definition()
     cache = tmp_path / "cache"
     shutil.copytree(searchqa_source, cache / source["cache_key"])
     fixture = tmp_path / "fixture-runtime"
     fixture.mkdir()
     (fixture / "sitecustomize.py").write_text(
-        "from adapters.benchmarks.searchqa import data\n"
-        f"data.definition = lambda: {source!r}\n"
+        f"from adapters.benchmarks.searchqa import data\ndata.definition = lambda: {source!r}\n"
     )
     monkeypatch.syspath_prepend(str(fixture))
     dataset["dataset_cache"] = cache
 
-
-    def run_experiment(output, *, evaluate_only=False, config=None, resume=False,
-        audit_final=False):
+    def run_experiment(output, *, evaluate_only=False, config=None, resume=False, audit_final=False):
         command = [
-            sys.executable, "-m", "corsi", "evaluate" if evaluate_only else "run",
-            "--output", str(output), "--format", "json", "--offline",
+            sys.executable,
+            "-m",
+            "corsi",
+            "evaluate" if evaluate_only else "run",
+            "--output",
+            str(output),
+            "--format",
+            "json",
+            "--offline",
         ]
         command += ["--resume"] if resume else ["--config", str(config)]
         if audit_final:
@@ -466,11 +462,16 @@ def test_public_gepa_baseline_evolution_frozen_transfer_with_real_broker(
         if not resume:
             command += ["--dataset-cache", str(cache)]
         result = subprocess.run(
-            command, cwd=tmp_path, capture_output=True, text=True, timeout=90,
+            command,
+            cwd=tmp_path,
+            capture_output=True,
+            text=True,
+            timeout=90,
             env=dict(os.environ, PYTHONPATH=os.pathsep.join(filter(None, sys.path))),
         )
         assert result.returncode == 0, result.stderr or result.stdout
         return json.loads(result.stdout), result.returncode
+
     image = os.environ["CORSI_TASK_IMAGE"]
     worker_image = os.environ.get("CORSI_WORKER_TEST_IMAGE")
     if not worker_image:
@@ -521,18 +522,17 @@ def test_public_gepa_baseline_evolution_frozen_transfer_with_real_broker(
     options = dict(
         benchmark=dict(config=dict(counts=dict(train=2, val=1, test=1))),
         agent=dict(
-            target=dict(
-                container_image=image, max_tokens=256, max_turns=1, max_calls=10, timeout=30
-            ),
+            target=dict(container_image=image, max_tokens=256, max_turns=1, max_calls=10, timeout=30),
             worker=dict(
-                container_image=worker_image, max_tokens=4096, model_api="auto",
+                container_image=worker_image,
+                max_tokens=4096,
+                model_api="auto",
                 upstream_stream=False,
             ),
         ),
         evaluation=dict(execution_timeout=60, total_timeout=300),
     )
-    base = write_config(tmp_path / "baseline.yaml", mode="baseline", dataset="sampled",
-        overrides=options)
+    base = write_config(tmp_path / "baseline.yaml", mode="baseline", dataset="sampled", overrides=options)
     evolution = write_config(
         tmp_path / "evolution.yaml",
         method="gepa",
@@ -554,30 +554,27 @@ def test_public_gepa_baseline_evolution_frozen_transfer_with_real_broker(
         gateways = {name: gateway(address(llm)) for name in ("target-test", worker_model)}
         gateways[worker_model]["llm"]["model_name"] = worker_model
         broker = ExperimentBroker(
-            tmp_path / "broker", SECRET, gateways, sorted({image, worker_image}),
+            tmp_path / "broker",
+            SECRET,
+            gateways,
+            sorted({image, worker_image}),
         )
         with owned_broker_service(broker) as url:
             secret = tmp_path / "auth"
             secret.write_text(SECRET)
             monkeypatch.setenv("CORSI_BROKER_URL", url)
             monkeypatch.setenv("CORSI_BROKER_SECRET_FILE", str(secret))
-            baseline, code = run_experiment(
-                tmp_path / "baseline", config=base, evaluate_only=True
-            )
+            baseline, code = run_experiment(tmp_path / "baseline", config=base, evaluate_only=True)
             assert code == 0 and baseline["metrics"]["correct"] == 0
             assert baseline["usage_context"]["incomplete_usage"] == 0
             assert baseline["usage_context"]["unknown_call_counts"] == 0
-            result, code = run_experiment(
-                tmp_path / "evolution", config=evolution, audit_final=True
-            )
+            result, code = run_experiment(tmp_path / "evolution", config=evolution, audit_final=True)
             assert code == 0 and result["metrics"]["correct"] == 1
             assert result["usage_context"]["incomplete_usage"] == 0
             assert result["usage_context"]["unknown_call_counts"] == 0
             assert result["usage_context"]["deterministic_grading_records"] > 0
             assert "用量记录不完整" not in (tmp_path / "evolution/README.md").read_text()
-            assert verify(tmp_path / "baseline", tmp_path / "evolution", require_complete=True)[
-                "passed"
-            ]
+            assert verify(tmp_path / "baseline", tmp_path / "evolution", require_complete=True)["passed"]
             before = len(calls)
             _, code = run_experiment(tmp_path / "evolution", resume=True, audit_final=True)
             assert code == 0 and len(calls) == before
@@ -594,12 +591,8 @@ def test_public_gepa_baseline_evolution_frozen_transfer_with_real_broker(
             transfer_config["orchestrator"] = dict(use="evaluation", config={}, operators={})
             transfer.write_text(yaml.safe_dump(transfer_config), encoding="utf-8")
             worker_calls = len(workers)
-            migrated, code = run_experiment(
-                tmp_path / "transfer", config=transfer, evaluate_only=True
-            )
-            assert (
-                code == 0 and migrated["metrics"]["correct"] == 1 and len(workers) == worker_calls
-            )
+            migrated, code = run_experiment(tmp_path / "transfer", config=transfer, evaluate_only=True)
+            assert code == 0 and migrated["metrics"]["correct"] == 1 and len(workers) == worker_calls
             selected = read_report(tmp_path / "evolution/run")
             transfer_input = tmp_path / "transfer/input"
             imported = json.loads((transfer_input / "transfer-provenance.json").read_bytes())
@@ -610,11 +603,12 @@ def test_public_gepa_baseline_evolution_frozen_transfer_with_real_broker(
             )
         assert workers
         assert all(call["_test_path"] == "/v1/chat/completions" for call in calls)
-        assert all(not call.get("stream", False) and call["reasoning_effort"] == "high"
-                   for call in workers)
-        assert all(call["stream"] and call["max_tokens"] == 256
-                   and call["reasoning_effort"] == "high"
-                   for call in calls if call["model"] == "target-test")
+        assert all(not call.get("stream", False) and call["reasoning_effort"] == "high" for call in workers)
+        assert all(
+            call["stream"] and call["max_tokens"] == 256 and call["reasoning_effort"] == "high"
+            for call in calls
+            if call["model"] == "target-test"
+        )
         docker = DockerAPI()
         worker_image_id = docker.json("GET", f"/images/{quote(worker_image, safe='')}/json")["Id"]
         task_image_id = docker.json("GET", f"/images/{quote(image, safe='')}/json")["Id"]
@@ -643,9 +637,7 @@ class NativeWorkerRecoveryProbe:
 
         from corsi.adapters.workers.client import AgentClient
 
-        worker = AgentClient(
-            container_image=image, reasoning_effort="high", max_turns=1, timeout=30
-        )
+        worker = AgentClient(container_image=image, reasoning_effort="high", max_turns=1, timeout=30)
         result = asyncio.run(worker.invoke(instruction="Answer with 42."))
         if result["error"]:
             raise RuntimeError(result["error"])

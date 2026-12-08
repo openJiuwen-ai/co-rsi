@@ -42,9 +42,7 @@ def runtime(tmp_path, monkeypatch):
     )
     monkeypatch.setenv("TEST_MODEL_KEY", "not-a-real-key")
     monkeypatch.setenv("TEST_MODEL_BASE", "http://unused.invalid/v1")
-    record = SimpleNamespace(
-        calls=[], verifications=[], session=None, fault=None, parent_files=[], deliver=None
-    )
+    record = SimpleNamespace(calls=[], verifications=[], session=None, fault=None, parent_files=[], deliver=None)
 
     async def verify(path, pin, resources, **kwargs):
         record.verifications.append((path, pin))
@@ -75,11 +73,7 @@ def runtime(tmp_path, monkeypatch):
                 sid = request.get("session_id", "persisted-native-session")
                 product = Path(request["workspace"]["project_dir"])
                 record.parent_files.append(
-                    {
-                        p.relative_to(product).as_posix(): p.read_text()
-                        for p in product.rglob("*")
-                        if p.is_file()
-                    }
+                    {p.relative_to(product).as_posix(): p.read_text() for p in product.rglob("*") if p.is_file()}
                 )
                 assert str(product) in request["input"]
                 record.session = dict(
@@ -202,9 +196,7 @@ def managed_run(runtime, sequence=1):
         binding=args[0]["binding"],
         backend=args[0]["backend"],
     )
-    with manager.turn(
-        attempt_id=args[0]["attempt_id"], parent_snapshot=args[0]["parent_snapshot"]
-    ) as lease:
+    with manager.turn(attempt_id=args[0]["attempt_id"], parent_snapshot=args[0]["parent_snapshot"]) as lease:
         args[0].update(lease.turn)
         result = native.JiuwenSwarmSessionDriver().run_turn(*args)
         lease.validate_delivery()
@@ -240,9 +232,7 @@ def test_two_turns_resume_one_id_and_bind_new_parent(runtime):
     assert all(item["scope_closed"] for item in resumed["lifecycle"])
     for path in (runtime.root / "state-2").glob("jiuwen-*-stderr.txt"):
         assert "not-a-real-key" not in path.read_text() and "unused.invalid" not in path.read_text()
-    config = yaml.safe_load(
-        (runtime.root / "conversation/native/data/config/config.yaml").read_text()
-    )
+    config = yaml.safe_load((runtime.root / "conversation/native/data/config/config.yaml").read_text())
     assert config["models"]["defaults"][0]["alias"] == native.MODEL_ID
 
 
@@ -314,9 +304,7 @@ def test_explicit_training_tools_and_native_limits_reach_request(runtime):
     assert request["permissions"]["tools"]["bash"] == "allow"
     assert str(runtime.root / "history") in request["workspace"]["trusted_dirs"]
     assert request["max_turns"] is None and request["agent"]["max_iterations"] is None
-    config = yaml.safe_load(
-        (runtime.root / "conversation/native/data/config/config.yaml").read_text()
-    )
+    config = yaml.safe_load((runtime.root / "conversation/native/data/config/config.yaml").read_text())
     assert config["models"]["defaults"][0]["model_config_obj"].get("max_tokens") is None
     assert config["react"]["max_iterations"] is None
     assert config["progressive_tool_enabled"] is False
@@ -362,9 +350,7 @@ def test_first_turn_preflight_failure_before_claim_can_resume(runtime, monkeypat
 
 
 @pytest.mark.parametrize("fault", ["config", "parent-copy"])
-def test_first_turn_preparation_failure_cleans_owned_storage_and_next_attempt_runs(
-    runtime, monkeypatch, fault
-):
+def test_first_turn_preparation_failure_cleans_owned_storage_and_next_attempt_runs(runtime, monkeypatch, fault):
     directory = runtime.root / "conversation/native"
 
     def fail_config(*args):
@@ -460,9 +446,7 @@ def test_copyback_preserves_full_tree_including_readonly_changes_and_deletions(r
 
     runtime.deliver = deliver
     native.JiuwenSwarmSessionDriver().run_turn(*args)
-    assert {
-        p.relative_to(work).as_posix(): p.read_text() for p in work.rglob("*") if p.is_file()
-    } == {
+    assert {p.relative_to(work).as_posix(): p.read_text() for p in work.rglob("*") if p.is_file()} == {
         "main.py": "candidate delivery\n",
         "stale.txt": "only from the previous candidate\n",
         "reference.txt": "observable changed\n",

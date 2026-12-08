@@ -49,8 +49,11 @@ class PaperPairwiseEvaluator:
     def from_runtime(cls, config, runtime):
         prepared = runtime["prepared"]
         context = ScoringContext(
-            prepared, runtime["benchmark_config"], directory=runtime["directory"],
-            run_id=runtime["run_id"], root_id=runtime["root_id"],
+            prepared,
+            runtime["benchmark_config"],
+            directory=runtime["directory"],
+            run_id=runtime["run_id"],
+            root_id=runtime["root_id"],
         )
         return cls(
             PaperJudgeBenchmark.create(prepared, context),
@@ -58,9 +61,7 @@ class PaperPairwiseEvaluator:
             l1_min_delta=float(config.get("l1_min_delta", 0.0)),
         )
 
-    def __init__(
-        self, benchmark: PaperJudgeBenchmark, *, skip_when_l1_rejects=True, l1_min_delta=0.0
-    ):
+    def __init__(self, benchmark: PaperJudgeBenchmark, *, skip_when_l1_rejects=True, l1_min_delta=0.0):
         self.benchmark = benchmark
         self.skip_when_l1_rejects, self.l1_min_delta = skip_when_l1_rejects, l1_min_delta
 
@@ -69,9 +70,7 @@ class PaperPairwiseEvaluator:
         if not self.skip_when_l1_rejects or not all(isinstance(g, dict) for g in gates):
             return None
         try:
-            return l1_verdict(
-                gates[0]["metrics"], gates[1]["metrics"], l1_min_delta=self.l1_min_delta
-            )
+            return l1_verdict(gates[0]["metrics"], gates[1]["metrics"], l1_min_delta=self.l1_min_delta)
         except (KeyError, TypeError, ValueError):
             return None  # malformed projections: compare and let the Gate raise
 

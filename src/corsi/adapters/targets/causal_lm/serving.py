@@ -73,11 +73,7 @@ class LocalCausalServingSession:
         torch_dtype = (
             torch.bfloat16
             if self.dtype == "bfloat16" and self._device.type == "cuda"
-            else (
-                torch.float16
-                if self.dtype == "float16" and self._device.type == "cuda"
-                else torch.float32
-            )
+            else (torch.float16 if self.dtype == "float16" and self._device.type == "cuda" else torch.float32)
         )
 
         peft_dir: str | None = None
@@ -133,9 +129,7 @@ class LocalCausalServingSession:
                 **kwargs,
             )
             return _normalize_prompt_ids(encoded)
-        rendered = "\n".join(
-            f"{m.get('role', 'user')}: {m.get('content', '')}" for m in messages
-        ) + "\nassistant: "
+        rendered = "\n".join(f"{m.get('role', 'user')}: {m.get('content', '')}" for m in messages) + "\nassistant: "
         return [int(t) for t in self._tokenizer.encode(rendered, add_special_tokens=True)]
 
     def chat_completion(self, request: dict[str, Any]) -> dict[str, Any]:
@@ -184,7 +178,7 @@ class LocalCausalServingSession:
             comp_ids = [int(t) for t in out.sequences[0, prompt_len:].tolist()]
             comp_logprobs: list[float] = []
             scores = tuple(getattr(out, "scores", None) or ())
-            for tok_id, step_logits in zip(comp_ids, scores):
+            for tok_id, step_logits in zip(comp_ids, scores, strict=False):
                 lp = F.log_softmax(step_logits[0].float(), dim=-1)[tok_id].item()
                 comp_logprobs.append(float(lp) if math.isfinite(lp) else -20.0)
             while len(comp_logprobs) < len(comp_ids):
@@ -261,8 +255,7 @@ class LocalCausalServingSession:
         if want_logprobs:
             choice["logprobs"] = {
                 "content": [
-                    {"token": f"tok_{tid}", "logprob": lp}
-                    for tid, lp in zip(comp_ids, comp_logprobs)
+                    {"token": f"tok_{tid}", "logprob": lp} for tid, lp in zip(comp_ids, comp_logprobs, strict=False)
                 ]
             }
         if return_token_ids:

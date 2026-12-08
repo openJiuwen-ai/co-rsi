@@ -26,16 +26,13 @@ def test_rust_builder_cancellation_removes_docker_container(tmp_path, monkeypatc
     crate = source / "codex-rs"
     (crate / "src").mkdir(parents=True)
     (crate / "Cargo.toml").write_text(
-        '[package]\nname = "codex"\nversion = "0.1.0"\nedition = "2021"\n'
-        '[profile.dev-small]\ninherits = "dev"\n'
+        '[package]\nname = "codex"\nversion = "0.1.0"\nedition = "2021"\n[profile.dev-small]\ninherits = "dev"\n'
     )
-    (crate / "Cargo.lock").write_text(
-        'version = 4\n[[package]]\nname = "codex"\nversion = "0.1.0"\n'
-    )
+    (crate / "Cargo.lock").write_text('version = 4\n[[package]]\nname = "codex"\nversion = "0.1.0"\n')
     (crate / "src" / "main.rs").write_text("fn main() {}")
     (crate / "build.rs").write_text(
         'fn main() { std::fs::write("/target/started", b"started").unwrap();'
-        ' std::thread::sleep(std::time::Duration::from_secs(60)); }'
+        " std::thread::sleep(std::time::Duration::from_secs(60)); }"
     )
     token = uuid.uuid4()
     monkeypatch.setattr(build, "uuid", SimpleNamespace(uuid4=lambda: token))
@@ -46,10 +43,18 @@ def test_rust_builder_cancellation_removes_docker_container(tmp_path, monkeypatc
     ).strip()
 
     async def run():
-        task = asyncio.create_task(build._container(
-            image, platform, source, cargo, target,
-            online=False, timeout=90, cancelled=lambda: False,
-        ))
+        task = asyncio.create_task(
+            build._container(
+                image,
+                platform,
+                source,
+                cargo,
+                target,
+                online=False,
+                timeout=90,
+                cancelled=lambda: False,
+            )
+        )
         try:
             async with asyncio.timeout(30):
                 while not (target / "started").exists():
@@ -62,9 +67,7 @@ def test_rust_builder_cancellation_removes_docker_container(tmp_path, monkeypatc
                 await task
 
     asyncio.run(run())
-    result = subprocess.run(
-        [build._docker(), "container", "inspect", name], capture_output=True
-    )
+    result = subprocess.run([build._docker(), "container", "inspect", name], capture_output=True)
     assert result.returncode and b"No such" in result.stderr
     assert not (target / build.PROFILE / "codex").exists()
 
@@ -91,9 +94,7 @@ def test_native_rust_cold_and_incremental_cache_with_small_crate(
         '[[bin]]\nname = "codex"\npath = "core/src/session/world_state.rs"\n'
         '[profile.dev-small]\ninherits = "dev"\n'
     )
-    (crate / "Cargo.lock").write_text(
-        'version = 4\n[[package]]\nname = "codex"\nversion = "0.1.0"\n'
-    )
+    (crate / "Cargo.lock").write_text('version = 4\n[[package]]\nname = "codex"\nversion = "0.1.0"\n')
     original = b'fn main() { println!("base"); }'
     source_file.write_bytes(original)
     baseline_target = root / "base-target"
@@ -101,28 +102,32 @@ def test_native_rust_cold_and_incremental_cache_with_small_crate(
 
     async def run():
         cold = await build._container(
-            image, identity["platform"], upstream, root / "cargo", baseline_target,
-            online=False, timeout=60, cancelled=lambda: False,
+            image,
+            identity["platform"],
+            upstream,
+            root / "cargo",
+            baseline_target,
+            online=False,
+            timeout=60,
+            cancelled=lambda: False,
         )
-        identity["baseline_binary_sha256"] = build.binary_sha256(
-            baseline_target / build.PROFILE / "codex"
-        )
+        identity["baseline_binary_sha256"] = build.binary_sha256(baseline_target / build.PROFILE / "codex")
         (root / "environment.json").write_text(json.dumps(identity))
         published = [
-            await build.candidate_artifact(
-                root, identity, CORE_FILE, original.replace(b"base", variant), timeout=60
-            )
+            await build.candidate_artifact(root, identity, CORE_FILE, original.replace(b"base", variant), timeout=60)
             for variant in (b"base", b"candidate-one", b"candidate-two")
         ]
-        metrics = [
-            json.loads((root / "artifacts" / (item["key"] + ".metrics.json")).read_text())
-            for item in published
-        ]
-        sys.stdout.write(json.dumps({
-            "cold": cold,
-            "incremental": [item["build"] for item in metrics[1:]],
-            "retained_bytes": sum(item["artifact_bytes"] for item in metrics),
-        }) + "\n")
+        metrics = [json.loads((root / "artifacts" / (item["key"] + ".metrics.json")).read_text()) for item in published]
+        sys.stdout.write(  # noqa: TID251 -- JSON build metrics
+            json.dumps(
+                {
+                    "cold": cold,
+                    "incremental": [item["build"] for item in metrics[1:]],
+                    "retained_bytes": sum(item["artifact_bytes"] for item in metrics),
+                }
+            )
+            + "\n"
+        )
         assert len({item["sha256"] for item in published}) == 3
         assert all(item["build"]["elapsed_seconds"] > 0 for item in metrics[1:])
         assert not list(root.glob("build-*"))

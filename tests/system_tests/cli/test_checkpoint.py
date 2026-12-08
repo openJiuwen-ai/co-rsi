@@ -3,19 +3,19 @@
 
 import json
 import os
-import sys
 
 import pytest
 import yaml
 
 from corsi.substrate.configuration import fields
+from tests.support.recipe_components import Benchmark, Target
 from tests.unit_tests.cli.commands import checked, contents
 from tests.unit_tests.library.algorithms.gepa.gepa_scoring import gepa_config as gepa_config
-from tests.support.recipe_components import Benchmark, Target
 
 
 def run_through_first_selection(run):
     """Stop after the real selector has consumed and committed its branch inputs."""
+
     def stop_after_selection(label):
         if label == "select:committed":
             raise RuntimeError("selection committed")
@@ -34,7 +34,8 @@ def test_multi_candidate_checkpoint_and_candidate_branch(recipe_config, tmp_path
     recipe_config["orchestrator"]["config"] = {"candidate_count": 2}
     # Edit only the candidate used to start the fresh branch. Both slots still run.
     recipe_config["orchestrator"]["operators"]["optimize"] = {
-        "module": __name__, "name": "EditSelectedSlot",
+        "module": __name__,
+        "name": "EditSelectedSlot",
         "config": {"attempt": "attempt-0-candidate-1"},
     }
     recipe = tmp_path / "recipe.yaml"
@@ -70,24 +71,37 @@ def test_multi_candidate_checkpoint_and_candidate_branch(recipe_config, tmp_path
     limits = tmp_path / "candidate-limits.yaml"
     limits.write_text(yaml.safe_dump({"loop": {"max_attempts": 1}}))
     candidate = checked(
-        "checkpoint", "create", *common, "--node-id", root["node_id"],
-        "--snapshot-id", root["snapshot_id"], "--output", fresh, "--override", limits,
+        "checkpoint",
+        "create",
+        *common,
+        "--node-id",
+        root["node_id"],
+        "--snapshot-id",
+        root["snapshot_id"],
+        "--output",
+        fresh,
+        "--override",
+        limits,
     )
     assert candidate["start_round"] == 1
     assert candidate["branched_from"]["snapshot_id"] == root["snapshot_id"]
     assert len({run_id, branch["run_id"], candidate["run_id"]}) == 3
     alternate = checked(
-        "checkpoint", "preview", *common, "--node-id", root["node_id"],
-        "--snapshot-id", "not-the-selected-snapshot", code=2,
+        "checkpoint",
+        "preview",
+        *common,
+        "--node-id",
+        root["node_id"],
+        "--snapshot-id",
+        "not-the-selected-snapshot",
+        code=2,
     )
     assert alternate["checks"][-1]["reason"] == "Selected node does not own the specified snapshot"
     assert contents(source) == before
     source.rename(tmp_path / "moved")
     finished = checked("run", "--resume", "--output", continued, "--format", "json")
     assert finished["run_id"] == branch["run_id"]
-    facts = [
-        json.loads(line)["event"] for line in (continued / "archive.jsonl").read_text().splitlines()
-    ]
+    facts = [json.loads(line)["event"] for line in (continued / "archive.jsonl").read_text().splitlines()]
     started = [fact["attempt_id"] for fact in facts if fact["kind"] == "attempt_started"]
     assert started[0] == "attempt-1-candidate-0"
     assert checked("run", "--resume", "--output", continued, "--format", "json") == finished
@@ -118,7 +132,8 @@ def test_multi_candidate_uses_current_consumer_conditions_after_same_binding_upg
     flow = recipe_config["orchestrator"]
     flow["use"], flow["config"] = "multi_candidate", {"candidate_count": 2}
     flow["operators"]["optimize"] = {
-        "module": "tests.support.workspace_edit", "name": "WorkspaceEdit",
+        "module": "tests.support.workspace_edit",
+        "name": "WorkspaceEdit",
     }
     flow["operators"]["filter"] = {"module": __name__, "name": "AllowRepeatedSnapshots"}
     source = tmp_path / "source"
@@ -157,17 +172,10 @@ def test_multi_candidate_uses_current_consumer_conditions_after_same_binding_upg
             events = [row["event"] for row in run._kernel.archive.query(kind="evaluation_recorded")]
             validation = [event for event in events if event["purpose"] == "val"]
             if changed:
-                assert all(
-                    event["conditions"]["grader_id"].endswith("-new-protocol") == rebuild
-                    for event in events
-                )
+                assert all(event["conditions"]["grader_id"].endswith("-new-protocol") == rebuild for event in events)
                 for event in validation:
-                    report = EvaluationRecorder(run._kernel.archive).load(event["evaluation_id"])[
-                        -1
-                    ]["report"]
-                    assert report["conditions"].get("require_all_attempted", False) == (
-                        revision == "changed-target"
-                    )
+                    report = EvaluationRecorder(run._kernel.archive).load(event["evaluation_id"])[-1]["report"]
+                    assert report["conditions"].get("require_all_attempted", False) == (revision == "changed-target")
                 assert len(validation) == len(preview["reevaluate"]) == 2
                 assert not any(event["metadata"].get("imported_from") for event in events)
             else:
@@ -185,9 +193,7 @@ def test_tree_checkpoint_preserves_frontier_lineage_and_next_round(recipe_config
 
     components = __name__
     recipe_config["target"]["adapter"] = dict(module=components, name="TreeScoreTarget")
-    recipe_config["loop"].update(
-        max_attempts=2, concurrency=dict(max_operator_calls=2, max_active_workers=2)
-    )
+    recipe_config["loop"].update(max_attempts=2, concurrency=dict(max_operator_calls=2, max_active_workers=2))
     flow = recipe_config["orchestrator"]
     flow.update(use="tree_exploration", config=dict(parents_per_round=2, optimization_workers=2))
     flow["operators"].update(
@@ -230,10 +236,7 @@ def test_tree_checkpoint_preserves_frontier_lineage_and_next_round(recipe_config
         journal = run._kernel.journal
         plan = journal.get("round-1:plan")
         parents = decode(journal.get("attempt-1-selection:select")["value"])
-        rollouts = {
-            slot: decode(journal.get(f"attempt-1-branch-{slot}:rollout")["value"])
-            for slot in range(2)
-        }
+        rollouts = {slot: decode(journal.get(f"attempt-1-branch-{slot}:rollout")["value"]) for slot in range(2)}
         root = run.root_id
     best = natural["selected_version"]
     assert plan["versions"] == [root, best]
@@ -245,21 +248,33 @@ def test_tree_checkpoint_preserves_frontier_lineage_and_next_round(recipe_config
     history = checked("checkpoint", "list", "--source", source)
     output = tmp_path / "tree-round-branch"
     created = checked(
-        "checkpoint", "create", "--source", source, "--source-run-id", natural["run_id"],
-        "--checkpoint-id", "round:1", "--output", output,
+        "checkpoint",
+        "create",
+        "--source",
+        source,
+        "--source-run-id",
+        natural["run_id"],
+        "--checkpoint-id",
+        "round:1",
+        "--output",
+        output,
     )
     assert created["start_round"] == 2
     assert set(created["snapshots"]) == {root, best}
     with pytest.raises(ValueError, match="scoring-dependent state"):
         branch.preview(
-            source, selection=dict(source_run_id=natural["run_id"], checkpoint_id="round:1"),
+            source,
+            selection=dict(source_run_id=natural["run_id"], checkpoint_id="round:1"),
             overrides={"evaluation": {"repetitions": 2}},
         )
     candidate = next(item for item in history["candidates"] if item["snapshot_id"] == best)
     single = tmp_path / "tree-candidate-branch"
-    branch.create(source, single, selection={
-        key: candidate[key] for key in ("source_run_id", "node_id", "snapshot_id")
-    }, overrides={"loop": {"max_attempts": 1}})
+    branch.create(
+        source,
+        single,
+        selection={key: candidate[key] for key in ("source_run_id", "node_id", "snapshot_id")},
+        overrides={"loop": {"max_attempts": 1}},
+    )
     source.rename(tmp_path / "offline-tree-source")
     (tmp_path / "seed/solver.py").unlink()
 
@@ -272,9 +287,7 @@ def test_tree_checkpoint_preserves_frontier_lineage_and_next_round(recipe_config
         for slot, rollout in rollouts.items():
             assert decode(journal.get(f"attempt-1-branch-{slot}:rollout")["value"]) == rollout
         attempts = run._kernel.archive.query(kind="attempt_started")
-        assert attempts and all(
-            row["event"]["attempt_id"].startswith("attempt-1-") for row in attempts
-        )
+        assert attempts and all(row["event"]["attempt_id"].startswith("attempt-1-") for row in attempts)
         assert all(
             row["event"]["metadata"].get("imported_from")
             for row in run._kernel.archive.query(kind="evaluation_recorded")
@@ -300,11 +313,8 @@ class AlternateBenchmark(Benchmark):
         return result
 
 
-
-
 class VersionedBenchmark(Benchmark):
     def __init__(self):
-        import os
 
         self.revision = os.environ.get("CORSI_TEST_GRADER_REVISION")
         if self.revision == "changed-conditions":
@@ -329,14 +339,11 @@ class VersionedBenchmark(Benchmark):
         return instance
 
 
-
 class VersionedTarget(Target):
     @property
     def allow_failure_scores(self):
-        import os
 
         return os.environ.get("CORSI_TEST_GRADER_REVISION") == "changed-target"
-
 
 
 class TreeScoreTarget(Target):
@@ -349,7 +356,6 @@ class TreeScoreTarget(Target):
         solver = snapshots.load(snapshot_id).files["solver.py"]
         score = int(re.search(rb"return (\d+)", solver).group(1))
         return dict(status="completed", output=score, elapsed=0.01)
-
 
 
 class TreeJointDiagnosis:
@@ -366,16 +372,21 @@ class TreeJointDiagnosis:
         comparison = "Compare each parent's public Train report"
         directions = [
             dict(
-                branch_slot=row["branch_slot"], parent_snapshot_id=row["parent"],
+                branch_slot=row["branch_slot"],
+                parent_snapshot_id=row["parent"],
                 direction=f"Explore slot {row['branch_slot']}",
-                rationale="Different solver alternatives", verification_plan="Score solver",
+                rationale="Different solver alternatives",
+                verification_plan="Score solver",
             )
             for row in ctx.inputs["joint_branches"]
         ]
-        return DiagnosisReport(parent.snapshot_id, comparison, plan=json.dumps(
-            dict(format="joint-diagnosis-v1", comparison=comparison, directions=directions),
-        ))
-
+        return DiagnosisReport(
+            parent.snapshot_id,
+            comparison,
+            plan=json.dumps(
+                dict(format="joint-diagnosis-v1", comparison=comparison, directions=directions),
+            ),
+        )
 
 
 class EditSelectedSlot:

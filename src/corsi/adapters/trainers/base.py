@@ -139,7 +139,7 @@ def _unflatten_floats(flat: list[float], shape: object, offset: int = 0) -> tupl
         raise AssertionError("A non-scalar tensor shape must be a list")
     out = []
     cursor = offset
-    for length, sub_shape in shape:
+    for _length, sub_shape in shape:
         if sub_shape is None:
             out.append(flat[cursor])
             cursor += 1
@@ -247,8 +247,10 @@ class TrainerAdapter(abc.ABC):
     ) -> None:
         self.runtime = dict(runtime or {})
         self.blob_store = BlobStore(blob_store_dir)
-        ckpt_dir = checkpoint_root or self.runtime.get("checkpoint_root") or str(
-            Path(blob_store_dir).resolve().parent / "trainer_checkpoints"
+        ckpt_dir = (
+            checkpoint_root
+            or self.runtime.get("checkpoint_root")
+            or str(Path(blob_store_dir).resolve().parent / "trainer_checkpoints")
         )
         self.checkpoint_root = Path(ckpt_dir).resolve()
         self.checkpoint_root.mkdir(parents=True, exist_ok=True)
@@ -266,10 +268,7 @@ class TrainerAdapter(abc.ABC):
                 f"{type(self).__name__} does not support method={recipe_config.method!r}; "
                 f"supported: {sorted(self.supported_methods)}"
             )
-        if (
-            self.supported_finetune_types
-            and recipe_config.finetune_type not in self.supported_finetune_types
-        ):
+        if self.supported_finetune_types and recipe_config.finetune_type not in self.supported_finetune_types:
             raise UnsupportedTrainingKnobError(
                 f"{type(self).__name__} does not support finetune_type={recipe_config.finetune_type!r}; "
                 f"supported: {sorted(self.supported_finetune_types)}"
@@ -303,15 +302,11 @@ class TrainerAdapter(abc.ABC):
             recipe_config = TrainRecipeConfig.from_dict(dict(recipe_config))
         self.validate_recipe_capabilities(recipe_config)
         if recipe_config.method in ("linear_merge", "ties_merge"):
-            raise UnsupportedTrainingKnobError(
-                f"Use merge() instead of train() for method={recipe_config.method!r}"
-            )
+            raise UnsupportedTrainingKnobError(f"Use merge() instead of train() for method={recipe_config.method!r}")
         dataset_sha = (
             decontamination_receipt.dataset_sha256
             if decontamination_receipt is not None
-            else hashlib.sha256(
-                json.dumps(records, sort_keys=True, separators=(",", ":")).encode("utf-8")
-            ).hexdigest()
+            else hashlib.sha256(json.dumps(records, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
         )
         parent_key = parent_ref.blob_sha256 or f"{parent_ref.base_model}@{parent_ref.base_revision}"
         fingerprint = recipe_config.job_fingerprint(
@@ -374,9 +369,7 @@ class TrainerAdapter(abc.ABC):
             )
         if not parent_refs:
             raise ValueError("merge() requires at least one parent ModelRef")
-        parent_keys = tuple(
-            ref.blob_sha256 or f"{ref.base_model}@{ref.base_revision}" for ref in parent_refs
-        )
+        parent_keys = tuple(ref.blob_sha256 or f"{ref.base_model}@{ref.base_revision}" for ref in parent_refs)
         fingerprint = recipe_config.job_fingerprint(
             parent_identities=parent_keys,
             dataset_sha256=None,

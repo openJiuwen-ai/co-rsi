@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Pinned Jiuwen Runtime and native file tool through a local SSE model endpoint."""
 
@@ -28,11 +27,7 @@ def large_fragment(index):
 
 def records(steps, event_type=None):
     selected = [step["record"] for step in steps if step.get("type") == "upstream_record"]
-    return (
-        selected
-        if event_type is None
-        else [row for row in selected if row.get("event_type") == event_type]
-    )
+    return selected if event_type is None else [row for row in selected if row.get("event_type") == event_type]
 
 
 def texts(steps, event_type):
@@ -64,13 +59,9 @@ def run(native, candidate, temporary, script, *, completion_tokens=2, allowed_to
     with sse_provider(script, completion_tokens=completion_tokens) as (config, calls, _):
         output, steps, usage, error = JiuwenSwarmAdapter(
             config, **native, allowed_tools=allowed_tools, timeout=120, runs_root=temporary / "runs"
-        ).run_task(
-            candidate, "Return exactly 42, using an available file tool when requested.", working
-        )
+        ).run_task(candidate, "Return exactly 42, using an available file tool when requested.", working)
     assert error is None, error
-    assert calls and all(
-        call["stream"] and call["stream_options"]["include_usage"] for call in calls
-    )
+    assert calls and all(call["stream"] and call["stream_options"]["include_usage"] for call in calls)
     return output, steps, usage, calls
 
 
@@ -82,9 +73,7 @@ def test_native_sse_reasoning_originally_above_four_mib_completes(native, candid
             yield dict(reasoning_content=large_fragment(index))
         yield dict(content="42")
 
-    output, steps, usage, calls = run(
-        native, candidate, tmp_path, script, completion_tokens=LARGE_CHUNKS + 2
-    )
+    output, steps, usage, calls = run(native, candidate, tmp_path, script, completion_tokens=LARGE_CHUNKS + 2)
     assert output == "42" and len(calls) == 1
     assert texts(steps, "chat.reasoning") == expected
     assert len(records(steps, "chat.reasoning")) < 100
@@ -102,9 +91,7 @@ def test_native_sse_reasoning_originally_above_four_mib_completes(native, candid
     assert protocol.stat().st_size < LIMIT
 
 
-def test_small_multibyte_output_has_same_text_usage_and_terminal_with_different_chunks(
-    native, candidate, tmp_path
-):
+def test_small_multibyte_output_has_same_text_usage_and_terminal_with_different_chunks(native, candidate, tmp_path):
     reasoning, answer = "思路😀 e\u0301\n", "42\n中😀"
     observed = []
     for split in (False, True):
@@ -134,9 +121,7 @@ def test_small_multibyte_output_has_same_text_usage_and_terminal_with_different_
     assert observed[0] == observed[1]
 
 
-def test_tool_boundary_keeps_native_preamble_separate_from_final_answer(
-    native, candidate, tmp_path
-):
+def test_tool_boundary_keeps_native_preamble_separate_from_final_answer(native, candidate, tmp_path):
     (candidate / "agent.yaml").write_text(
         yaml.safe_dump(dict(mode="agent.work.normal", tools=["read_file"], skills=[])),
         encoding="utf-8",
@@ -155,22 +140,16 @@ def test_tool_boundary_keeps_native_preamble_separate_from_final_answer(
                         index=0,
                         id="native-output-read",
                         type="function",
-                        function=dict(
-                            name="read_file", arguments=json.dumps(dict(file_path=str(note)))
-                        ),
+                        function=dict(name="read_file", arguments=json.dumps(dict(file_path=str(note)))),
                     )
                 ]
             )
         else:
-            assert ordinal == 2 and any(
-                message["role"] == "tool" for message in request["messages"]
-            )
+            assert ordinal == 2 and any(message["role"] == "tool" for message in request["messages"])
             assert "ACTUAL_NATIVE_READBACK_86d19c" in json.dumps(request["messages"])
             yield dict(content="42")
 
-    output, steps, usage, calls = run(
-        native, candidate, tmp_path / "execution", script, allowed_tools=("read_file",)
-    )
+    output, steps, usage, calls = run(native, candidate, tmp_path / "execution", script, allowed_tools=("read_file",))
     assert output == "42" and len(calls) == 2
     assert texts(steps, "chat.reasoning") == "前😀后😀"
     assert usage.llm_calls == 2 and not usage.usage_unknown and usage.total_tokens == 12
@@ -186,9 +165,7 @@ def test_tool_boundary_keeps_native_preamble_separate_from_final_answer(
 
 
 @pytest.mark.parametrize("case", ["native_timeout", "cancel"])
-def test_partial_projected_stream_cannot_become_a_complete_answer(
-    native, candidate, tmp_path, case
-):
+def test_partial_projected_stream_cannot_become_a_complete_answer(native, candidate, tmp_path, case):
     async def exercise():
         working = tmp_path / "work"
         working.mkdir()
@@ -207,9 +184,7 @@ def test_partial_projected_stream_cannot_become_a_complete_answer(
             )
             task = asyncio.create_task(target.arun_task(candidate, "Return briefly.", working))
             try:
-                assert await asyncio.to_thread(started.wait, 60), (
-                    "Native process did not reach local SSE"
-                )
+                assert await asyncio.to_thread(started.wait, 60), "Native process did not reach local SSE"
                 if case == "cancel":
                     task.cancel()
                     with pytest.raises(asyncio.CancelledError) as error:
@@ -223,9 +198,7 @@ def test_partial_projected_stream_cannot_become_a_complete_answer(
                     projection(steps)
                 assert calls and not output and failure and usage.usage_unknown
                 lifecycle = checked_lifecycle(steps)
-                assert lifecycle["termination_reason"] == (
-                    "cancelled" if case == "cancel" else "exited"
-                )
+                assert lifecycle["termination_reason"] == ("cancelled" if case == "cancel" else "exited")
             finally:
                 if not task.done():
                     task.cancel()

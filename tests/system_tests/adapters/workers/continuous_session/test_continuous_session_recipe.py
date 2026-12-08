@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Explicit Recipe assembly and offline continuous-turn execution."""
 
@@ -12,8 +11,8 @@ from corsi.adapters.workers.continuous_session.drivers.base import DriverCapabil
 from corsi.adapters.workers.continuous_session.manager import read_json, write_json
 from corsi.kernel.assembly import create_run, resume_run
 from corsi.kernel.recipe import load_recipe
-from tests.unit_tests.adapters.workers.continuous_session.session_inputs import recipe_with_continuous_session
 from tests.support.paths import PROJECT
+from tests.unit_tests.adapters.workers.continuous_session.session_inputs import recipe_with_continuous_session
 
 
 class RecipeSessionDriver(SessionDriver):
@@ -45,10 +44,7 @@ class RecipeSessionDriver(SessionDriver):
         )
         source.write_text(source.read_text() + f"# offline candidate {len(history)}\n")
         write_json(checkpoint, dict(session_id=sid, history=history))
-        identity = {
-            key: turn[key]
-            for key in ("schema", "scope_id", "binding", "backend", "attempt_id", "sequence")
-        }
+        identity = {key: turn[key] for key in ("schema", "scope_id", "binding", "backend", "attempt_id", "sequence")}
         write_json(
             Path(turn["receipt_path"]),
             dict(
@@ -66,9 +62,7 @@ class RecipeSessionDriver(SessionDriver):
 
 @pytest.mark.skipif(os.name != "posix", reason="Managed executor requires POSIX")
 @pytest.mark.usefixtures("direct_evaluation")
-def test_formal_recipe_two_turns_keep_session_and_rejected_parent(
-    recipe_config, tmp_path, monkeypatch
-):
+def test_formal_recipe_two_turns_keep_session_and_rejected_parent(recipe_config, tmp_path, monkeypatch):
     monkeypatch.setenv("PYTHONPATH", os.pathsep.join((str(PROJECT / "src"), str(PROJECT))))
     value = recipe_with_continuous_session(recipe_config, tmp_path)
     value["loop"].update(max_attempts=2, stage_timeout=40, total_timeout=180)
@@ -100,9 +94,7 @@ def test_formal_recipe_two_turns_keep_session_and_rejected_parent(
     checkpoint = read_json(tmp_path / "conversation/recipe-native.json")
     assert [row["attempt_id"] for row in checkpoint["history"]] == ["attempt-0", "attempt-1"]
     assert [row["parent_snapshot"] for row in checkpoint["history"]] == [root, root]
-    assert [row["parent"] for row in checkpoint["history"]] == [
-        (tmp_path / "seed/solver.py").read_text()
-    ] * 2
+    assert [row["parent"] for row in checkpoint["history"]] == [(tmp_path / "seed/solver.py").read_text()] * 2
     assert '"status": "rejected_gate"' in checkpoint["history"][1]["prompt"]
     state = read_json(tmp_path / "conversation/session.json")
     assert state["status"] == "ready" and state["sequence"] == 2
@@ -115,15 +107,11 @@ def test_formal_recipe_two_turns_keep_session_and_rejected_parent(
 
 @pytest.mark.skipif(os.name != "posix", reason="Managed executor requires POSIX")
 @pytest.mark.usefixtures("direct_evaluation")
-def test_formal_ace_tally_and_curate_share_session_and_current_parent(
-    recipe_config, tmp_path, monkeypatch
-):
+def test_formal_ace_tally_and_curate_share_session_and_current_parent(recipe_config, tmp_path, monkeypatch):
     monkeypatch.setenv("PYTHONPATH", os.pathsep.join((str(PROJECT / "src"), str(PROJECT))))
     value = recipe_with_continuous_session(recipe_config, tmp_path)
     value["loop"].update(stage_timeout=40, total_timeout=180)
-    value["orchestrator"].update(
-        use="ace", config=dict(max_steps=1, max_reflection_rounds=1, curator_frequency=1)
-    )
+    value["orchestrator"].update(use="ace", config=dict(max_steps=1, max_reflection_rounds=1, curator_frequency=1))
     del value["orchestrator"]["operators"]["gate"]
     del value["orchestrator"]["operators"]["select"]
     value["orchestrator"]["operators"]["rollout"] = dict(use="ace_task_stream_sampler")
@@ -158,9 +146,7 @@ def test_formal_ace_tally_and_curate_share_session_and_current_parent(
     original = (tmp_path / "seed/solver.py").read_text()
     assert [row["parent"] for row in history] == [original, original + "# offline candidate 1\n"]
     assert history[0]["parent_snapshot"] == root
-    attempts = {
-        attempt["attempt_id"]: attempt["terminal"]["event"] for attempt in result["attempts"]
-    }
+    attempts = {attempt["attempt_id"]: attempt["terminal"]["event"] for attempt in result["attempts"]}
     tally = attempts["attempt-0-tally"]
     curate = attempts["attempt-0-curate"]
     assert tally["status"] == curate["status"] == "updated"

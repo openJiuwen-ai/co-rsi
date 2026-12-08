@@ -39,7 +39,9 @@ def test_shared_evaluation_failure_stops_and_reaps_inflight_sibling(recipe_confi
         kernel = run._kernel
         requests = [
             dict(
-                evaluation_id=key, snapshot_id=run.root_id, split="val",
+                evaluation_id=key,
+                snapshot_id=run.root_id,
+                split="val",
                 tasks_override=(Task(task, task, "val", {}),),
             )
             for key, task in (("first", "fatal"), ("second", "sibling"))
@@ -50,7 +52,8 @@ def test_shared_evaluation_failure_stops_and_reaps_inflight_sibling(recipe_confi
         kernel.executor.reconcile()
         assert not kernel.coordinator.calls and not kernel.coordinator.executions
         (finished,) = [
-            path for path in kernel.executor.directory.glob("*/finished.json")
+            path
+            for path in kernel.executor.directory.glob("*/finished.json")
             if json.loads(path.read_bytes())["status"] == "cancelled"
         ]
         request = json.loads(finished.with_name("request.json").read_bytes())

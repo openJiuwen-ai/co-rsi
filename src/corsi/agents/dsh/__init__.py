@@ -23,8 +23,7 @@ def normalize_options(config, *, base_dir=None):
     if config.pop("model_api", "messages") != "messages":
         raise ValueError("DSH requires the Messages API")
     if {"max_turns", "llm_max_retries", "enable_file_tools"} & config.keys():
-        raise ValueError("DSH uses native tools and turns; bound"
-        " execution with max_calls and timeout")
+        raise ValueError("DSH uses native tools and turns; bound execution with max_calls and timeout")
     effort = config.pop("reasoning_effort", None)
     if effort is not None and effort not in ("off", "low", "high", "max"):
         raise ValueError("Unsupported DSH reasoning_effort")
@@ -33,7 +32,10 @@ def normalize_options(config, *, base_dir=None):
     if effort is not None:
         options["reasoning_effort"] = effort
     required = (
-        "container_image", "model_only_network", "trusted_model_gateway", "upstream_stream",
+        "container_image",
+        "model_only_network",
+        "trusted_model_gateway",
+        "upstream_stream",
     )
     if not all(options.get(key) for key in required):
         raise ValueError("DSH requires the trusted streaming Messages gateway")
@@ -44,7 +46,11 @@ def normalize_options(config, *, base_dir=None):
 
 def execution_options(config):
     fields = (
-        "timeout", "container_image", "upstream_stream", "max_calls", "runtime_identity",
+        "timeout",
+        "container_image",
+        "upstream_stream",
+        "max_calls",
+        "runtime_identity",
     )
     return {key: config[key] for key in fields}
 
@@ -62,8 +68,7 @@ def benchmark_files():
 def validate_layout(names):
     names = set(names)
     if "AGENTS.md" not in names or any(
-        name not in {"AGENTS.md", "components.yaml"}
-        and not re.fullmatch(r"plugins/[a-z0-9][a-z0-9_-]*\.mjs", name)
+        name not in {"AGENTS.md", "components.yaml"} and not re.fullmatch(r"plugins/[a-z0-9][a-z0-9_-]*\.mjs", name)
         for name in names
     ):
         raise ValueError("DSH snapshots require AGENTS.md and may contain local plugins/*.mjs")

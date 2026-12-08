@@ -1,0 +1,686 @@
+{
+  "base": [
+    "tests/unit_tests/adapters/benchmarks/harness/test_registered_task_delivery.py",
+    "tests/unit_tests/adapters/targets/harness/test_execution_outcome.py",
+    "tests/unit_tests/adapters/targets/harness/test_harness_agent_target.py",
+    "tests/unit_tests/adapters/workers/test_container_delivery.py",
+    "tests/unit_tests/contracts/test_validation.py",
+    "tests/unit_tests/doctor/test_declared_inputs.py",
+    "tests/unit_tests/doctor/test_input_resource_rules.py",
+    "tests/unit_tests/kernel/evaluation/test_dispatch_plan.py",
+    "tests/unit_tests/kernel/evaluation/test_evaluation_recovery.py",
+    "tests/unit_tests/kernel/test_evolution_round_commit.py",
+    "tests/unit_tests/kernel/test_process_scope.py",
+    "tests/unit_tests/kernel/test_registry.py",
+    "tests/unit_tests/kernel/test_stage_timeouts.py",
+    "tests/unit_tests/orchestration/test_filter_input_binding.py",
+    "tests/unit_tests/orchestration/test_worker_receipt_alignment.py",
+    "tests/unit_tests/reports/test_broker_usage.py",
+    "tests/unit_tests/reports/test_experiment_progress.py",
+    "tests/unit_tests/run/test_evolution_recipe_binding.py",
+    "tests/unit_tests/run/test_experiment_config.py",
+    "tests/unit_tests/run/test_harness_selection.py",
+    "tests/unit_tests/run/test_initial_resource_preparation.py",
+    "tests/unit_tests/run/test_run_format.py",
+    "tests/unit_tests/run/test_worker_execution_binding.py",
+    "tests/unit_tests/run/test_yaml_resources.py",
+    "tests/unit_tests/substrate/metering/test_training_compute_budget.py",
+    "tests/unit_tests/substrate/test_archive.py",
+    "tests/unit_tests/substrate/test_evaluator.py",
+    "tests/unit_tests/substrate/test_external_usage.py",
+    "tests/unit_tests/substrate/test_sandbox_audit_recovery.py",
+    "tests/unit_tests/substrate/test_sandbox_process.py",
+    "tests/unit_tests/substrate/test_scope_guard.py",
+    "tests/unit_tests/substrate/test_snapshot_store.py"
+  ],
+  "groups": {
+    "ace-recipe-operator-binding": {
+      "sources": [
+        "library/algorithms/ace/recipe.yaml",
+        "library/algorithms/ace/operators/diagnose/ace_playbook_reflector.py",
+        "library/algorithms/ace/operators/optimize/ace_playbook_updater.py"
+      ],
+      "tests": [
+        "tests/unit_tests/orchestration/test_recipe_stages.py"
+      ]
+    },
+    "ahe-recipe-operator-binding": {
+      "sources": [
+        "library/algorithms/ahe/recipe.yaml",
+        "library/algorithms/ahe/operators/diagnose/ahe_debugger.py",
+        "library/algorithms/ahe/operators/optimize/ahe_agentic_mutator.py"
+      ],
+      "tests": [
+        "tests/unit_tests/orchestration/test_recipe_stages.py"
+      ]
+    },
+    "benchmark-short-name-resolution": {
+      "sources": [
+        "adapters/benchmarks/registry.py"
+      ],
+      "tests": [
+        "tests/unit_tests/examples/games/test_game_presets.py",
+        "tests/unit_tests/run/test_benchmark_binding.py"
+      ]
+    },
+    "broker-image-and-model-policy": {
+      "sources": [
+        "config/broker.yaml"
+      ],
+      "tests": [
+        "tests/unit_tests/adapters/broker/test_experiment_broker.py",
+        "tests/unit_tests/run/test_harness_selection.py"
+      ]
+    },
+    "cannbench-lab-operator-options": {
+      "sources": [
+        "examples/cannbench_operator/operator_options.json"
+      ],
+      "tests": [
+        "tests/unit_tests/plugins/rsi_lab/test_cannbench_launch.py"
+      ]
+    },
+    "cannbench-task-operator-bindings": {
+      "sources": [
+        "examples/cannbench_operator/task/operators.yaml"
+      ],
+      "tests": [
+        "tests/unit_tests/kernel/test_cannbench_registry.py"
+      ]
+    },
+    "codex-release-identity": {
+      "sources": [
+        "src/corsi/agents/codex/upstream.json"
+      ],
+      "tests": [
+        "tests/unit_tests/agents/codex/test_codex_harness.py"
+      ]
+    },
+    "codex-resource-inventory": {
+      "sources": [
+        "src/corsi/agents/codex/resources.yaml"
+      ],
+      "tests": [
+        "tests/unit_tests/agents/codex/test_codex_harness.py"
+      ]
+    },
+    "compose-searchqa-default": {
+      "sources": [
+        "compose.yaml"
+      ],
+      "tests": [
+        "tests/unit_tests/examples/searchqa_harness/test_baseline.py"
+      ]
+    },
+    "continuous-session-worker-profile": {
+      "sources": [
+        "examples/jiuwenswarm_harness/continuous_session.yaml"
+      ],
+      "tests": [
+        "tests/unit_tests/adapters/workers/continuous_session/test_continuous_session_jiuwenswarm.py",
+        "tests/unit_tests/run/test_rrsi_configuration.py"
+      ]
+    },
+    "game-descriptor-and-world-binding": {
+      "sources": [
+        "examples/kitchen_coop/task/context/game.json",
+        "adapters/benchmarks/games/tank/context/game.json",
+        "adapters/benchmarks/games/tetris/context/game.json",
+        "adapters/benchmarks/games/werewolf/context/game.json"
+      ],
+      "tests": [
+        "tests/unit_tests/examples/games/test_game_presets.py",
+        "tests/unit_tests/plugins/rsi_lab/test_game_catalog.py"
+      ]
+    },
+    "game-target-dynamic-prepare": {
+      "sources": [
+        "adapters/targets/games/kitchen.py",
+        "adapters/targets/games/tank.py",
+        "adapters/targets/games/tetris.py",
+        "adapters/targets/games/werewolf.py"
+      ],
+      "tests": [
+        "tests/unit_tests/examples/games/test_game_presets.py"
+      ]
+    },
+    "gepa-recipe-operator-binding": {
+      "sources": [
+        "library/algorithms/gepa/recipe.yaml",
+        "library/algorithms/gepa/operators/diagnose/gepa_reflection_diagnoser.py",
+        "library/algorithms/gepa/operators/optimize/gepa_instruction_mutator.py"
+      ],
+      "tests": [
+        "tests/unit_tests/orchestration/test_recipe_stages.py"
+      ]
+    },
+    "hello-world-claude-source-rejection": {
+      "sources": [
+        "examples/hello_world/claude.yaml"
+      ],
+      "tests": [
+        "tests/unit_tests/agents/test_claude_source_unavailable.py"
+      ]
+    },
+    "hello-world-codex-broker-defaults": {
+      "sources": [
+        "examples/hello_world/codex.yaml"
+      ],
+      "tests": [
+        "tests/unit_tests/adapters/targets/harness/test_codex_execution.py",
+        "tests/unit_tests/agents/codex/test_codex_harness.py",
+        "tests/unit_tests/agents/codex/test_source_target.py",
+        "tests/unit_tests/run/test_codex_binding.py"
+      ]
+    },
+    "hello-world-jiuwenswarm-policy": {
+      "sources": [
+        "examples/hello_world/jiuwenswarm.yaml"
+      ],
+      "tests": [
+        "tests/unit_tests/run/test_harness_selection.py"
+      ]
+    },
+    "hello-world-provider-preparation": {
+      "sources": [
+        "examples/hello_world/pi.yaml"
+      ],
+      "tests": [
+        "tests/unit_tests/run/test_benchmark_binding.py"
+      ]
+    },
+    "jiuwenswarm-ahe-editor-defaults": {
+      "sources": [
+        "experiments/harness-method-comparison/jiuwenswarm-searchqa-ahe.yaml"
+      ],
+      "tests": [
+        "tests/unit_tests/experiments/harness_method_comparison/test_jiuwenswarm_published_editor_defaults.py",
+        "tests/unit_tests/run/test_role_binding.py"
+      ]
+    },
+    "jiuwenswarm-component-ancestry": {
+      "sources": [
+        "experiments/harness-method-comparison/jiuwenswarm-searchqa-component.yaml"
+      ],
+      "tests": [
+        "tests/unit_tests/experiments/harness_method_comparison/test_strategy_ancestry.py"
+      ]
+    },
+    "jiuwenswarm-opro-candidate-count": {
+      "sources": [
+        "experiments/harness-method-comparison/jiuwenswarm-searchqa-opro.yaml"
+      ],
+      "tests": [
+        "tests/unit_tests/experiments/harness_method_comparison/test_jiuwenswarm_published_editor_defaults.py"
+      ]
+    },
+    "jiuwenswarm-private-runtime-source-identity": {
+      "sources": [
+        "src/corsi/agents/jiuwenswarm/runtime/run_agent.py",
+        "src/corsi/agents/jiuwenswarm/runtime/output.py"
+      ],
+      "tests": [
+        "tests/unit_tests/agents/jiuwenswarm/test_source_target.py"
+      ]
+    },
+    "jiuwenswarm-prompt-worker-binding": {
+      "sources": [
+        "experiments/harness-method-comparison/jiuwenswarm-searchqa-component-prompt.yaml"
+      ],
+      "tests": [
+        "tests/unit_tests/plugins/rsi_lab/test_rsi_lab_harness.py",
+        "tests/unit_tests/run/test_harness_selection.py",
+        "tests/unit_tests/run/test_worker_execution_binding.py"
+      ]
+    },
+    "jiuwenswarm-smoke-skill-runtime": {
+      "sources": [
+        "src/corsi/agents/jiuwenswarm/smoke/skills/strict_output/SKILL.md"
+      ],
+      "tests": [
+        "tests/unit_tests/agents/jiuwenswarm/test_jiuwenswarm_profile.py"
+      ]
+    },
+    "jiuwenswarm-study-container-paths": {
+      "sources": [
+        "experiments/harness-method-comparison/jiuwenswarm-aime-component.yaml",
+        "experiments/harness-method-comparison/jiuwenswarm-searchqa-ace.yaml",
+        "experiments/harness-method-comparison/jiuwenswarm-searchqa-ahe.yaml",
+        "experiments/harness-method-comparison/jiuwenswarm-searchqa-baseline.yaml",
+        "experiments/harness-method-comparison/jiuwenswarm-searchqa-component-prompt.yaml",
+        "experiments/harness-method-comparison/jiuwenswarm-searchqa-component.yaml",
+        "experiments/harness-method-comparison/jiuwenswarm-searchqa-gepa.yaml",
+        "experiments/harness-method-comparison/jiuwenswarm-searchqa-opro.yaml"
+      ],
+      "tests": [
+        "tests/unit_tests/experiments/harness_method_comparison/test_jiuwenswarm_container_paths.py"
+      ]
+    },
+    "jiuwenswarm-study-paired-conditions": {
+      "sources": [
+        "experiments/harness-method-comparison/jiuwenswarm-searchqa-baseline.yaml",
+        "experiments/harness-method-comparison/jiuwenswarm-searchqa-component.yaml",
+        "experiments/harness-method-comparison/jiuwenswarm-searchqa-component-prompt.yaml"
+      ],
+      "tests": [
+        "tests/unit_tests/experiments/harness_method_comparison/test_jiuwenswarm_paired_conditions.py"
+      ]
+    },
+    "kitchen-observation-and-events": {
+      "sources": [
+        "adapters/benchmarks/games/kitchen/context/engine.py",
+        "adapters/benchmarks/games/kitchen/context/observation.schema.json",
+        "adapters/benchmarks/games/kitchen/context/PUBLIC_RULES.md"
+      ],
+      "tests": [
+        "tests/unit_tests/examples/kitchen_coop/test_kitchen_coop.py"
+      ]
+    },
+    "kitchen-official-lineup-validation": {
+      "sources": [
+        "examples/kitchen_coop/recipe.yaml",
+        "examples/kitchen_coop/selfplay.yaml"
+      ],
+      "tests": [
+        "tests/unit_tests/examples/kitchen_coop/test_kitchen_coop.py"
+      ]
+    },
+    "kitchen-seed-shared-objective-and-policy": {
+      "sources": [
+        "examples/kitchen_coop/task/agents/player_1/metadata.json",
+        "examples/kitchen_coop/task/agents/player_1/policy.js",
+        "examples/kitchen_coop/task/agents/player_2/metadata.json",
+        "examples/kitchen_coop/task/agents/player_2/policy.js",
+        "examples/kitchen_coop/task/agents/player_3/metadata.json",
+        "examples/kitchen_coop/task/agents/player_3/policy.js",
+        "examples/kitchen_coop/task/agents/player_4/metadata.json",
+        "examples/kitchen_coop/task/agents/player_4/policy.js",
+        "examples/kitchen_coop/task/context/task.json",
+        "examples/kitchen_coop/task/context/OBJECTIVE.md"
+      ],
+      "tests": [
+        "tests/unit_tests/examples/kitchen_coop/test_kitchen_coop.py"
+      ]
+    },
+    "lab-api-operator-jobs": {
+      "sources": [
+        "plugins/rsi-lab/tools/rsi_lab_api.py"
+      ],
+      "tests": [
+        "tests/unit_tests/plugins/rsi_lab/test_artifact_jobs.py",
+        "tests/unit_tests/plugins/rsi_lab/test_rsi_lab.py"
+      ]
+    },
+    "lab-artifact-game-recipe": {
+      "sources": [
+        "examples/tank_arena/recipe.yaml",
+        "examples/tank_arena/rsi-lab-artifact.yaml",
+        "examples/kitchen_coop/recipe.yaml",
+        "examples/kitchen_coop/rsi-lab-artifact.yaml",
+        "examples/tetris_group/recipe.yaml",
+        "examples/tetris_group/rsi-lab-artifact.yaml",
+        "examples/werewolf_arena/task/recipe.yaml",
+        "examples/werewolf_arena/rsi-lab-artifact.yaml"
+      ],
+      "tests": [
+        "tests/unit_tests/plugins/rsi_lab/test_game_catalog.py"
+      ]
+    },
+    "lab-cannbench-launch-contract": {
+      "sources": [
+        "plugins/rsi-lab/tools/rsi_lab_cannbench.py"
+      ],
+      "tests": [
+        "tests/unit_tests/plugins/rsi_lab/test_cannbench_launch.py"
+      ]
+    },
+    "lab-cannbench-runtime-projection": {
+      "sources": [
+        "plugins/rsi-lab/tools/rsi_lab_cannbench_runtime.py"
+      ],
+      "tests": [
+        "tests/unit_tests/plugins/rsi_lab/test_artifact_jobs.py",
+        "tests/unit_tests/plugins/rsi_lab/test_cannbench_projection.py"
+      ]
+    },
+    "lab-core-catalog-and-run-control": {
+      "sources": [
+        "plugins/rsi-lab/tools/rsi_lab_core.py"
+      ],
+      "tests": [
+        "tests/unit_tests/plugins/rsi_lab/test_cannbench_launch.py",
+        "tests/unit_tests/plugins/rsi_lab/test_external_run_control.py",
+        "tests/unit_tests/plugins/rsi_lab/test_game_catalog.py",
+        "tests/unit_tests/plugins/rsi_lab/test_rsi_lab.py",
+        "tests/unit_tests/plugins/rsi_lab/test_rsi_lab_harness.py",
+        "tests/unit_tests/run/test_single_file_experiment.py"
+      ]
+    },
+    "lab-dataset-validation-and-mapping": {
+      "sources": [
+        "plugins/rsi-lab/tools/rsi_lab_dataset.py"
+      ],
+      "tests": [
+        "tests/unit_tests/plugins/rsi_lab/test_rsi_lab.py",
+        "tests/unit_tests/plugins/rsi_lab/test_rsi_lab_dataset_validation.py"
+      ]
+    },
+    "lab-deploy-settings-ownership": {
+      "sources": [
+        "plugins/rsi-lab/deploy.py"
+      ],
+      "tests": [
+        "tests/unit_tests/plugins/rsi_lab/test_plugin_integration.py"
+      ]
+    },
+    "lab-experiment-assistant-api": {
+      "sources": [
+        "plugins/rsi-lab/tools/rsi_lab_experiment_assistant.py"
+      ],
+      "tests": [
+        "tests/unit_tests/plugins/rsi_lab/test_rsi_lab_experiment_assistant.py"
+      ]
+    },
+    "lab-game-replay-artifacts": {
+      "sources": [
+        "plugins/rsi-lab/tools/rsi_lab_game.py"
+      ],
+      "tests": [
+        "tests/unit_tests/plugins/rsi_lab/test_game_catalog.py",
+        "tests/unit_tests/plugins/rsi_lab/test_game_replay.py"
+      ]
+    },
+    "lab-installed-api-and-chat-tools": {
+      "sources": [
+        "plugins/rsi-lab/tools/rsi_lab_api.py",
+        "plugins/rsi-lab/tools/rsi_lab_core.py",
+        "plugins/rsi-lab/tools/rsi_lab_catalog_tool.py",
+        "plugins/rsi-lab/tools/rsi_lab_monitor_tool.py",
+        "plugins/rsi-lab/tools/rsi_lab_run_tool.py"
+      ],
+      "tests": [
+        "tests/unit_tests/plugins/rsi_lab/test_plugin_integration.py"
+      ]
+    },
+    "lab-method-availability": {
+      "sources": [
+        "config/lab_method_defaults.yaml"
+      ],
+      "tests": [
+        "tests/unit_tests/plugins/rsi_lab/test_catalog_portability.py"
+      ]
+    },
+    "lab-native-host-dispatch": {
+      "sources": [
+        "plugins/rsi-lab/extension.py"
+      ],
+      "tests": [
+        "tests/unit_tests/plugins/rsi_lab/test_plugin_integration.py"
+      ]
+    },
+    "lab-native-session-lifecycle": {
+      "sources": [
+        "plugins/rsi-lab/tools/rsi_lab_native.py"
+      ],
+      "tests": [
+        "tests/unit_tests/plugins/rsi_lab/test_persistent_session_lifecycle.py"
+      ]
+    },
+    "lab-official-tank-catalog-entry": {
+      "sources": [
+        "config/official_cases.json"
+      ],
+      "tests": [
+        "tests/unit_tests/examples/tank_arena/test_tank_private.py",
+        "tests/unit_tests/plugins/rsi_lab/test_game_catalog.py"
+      ]
+    },
+    "lab-paper-artifact-template": {
+      "sources": [
+        "examples/paper_refinement/rsi-lab-artifact.yaml"
+      ],
+      "tests": [
+        "tests/unit_tests/plugins/rsi_lab/test_artifact_jobs.py"
+      ]
+    },
+    "lab-run-evolution-records": {
+      "sources": [
+        "plugins/rsi-lab/tools/rsi_lab_records.py",
+        "src/corsi/views/records.py"
+      ],
+      "tests": [
+        "tests/unit_tests/plugins/rsi_lab/test_evolution_tree_view.py"
+      ]
+    },
+    "legacy-harness-fragment-composition": {
+      "sources": [
+        "config/legacy/harness/components-jiuwenswarm.yaml",
+        "config/legacy/harness/components-liteagent.yaml",
+        "config/legacy/harness/jiuwenswarm.yaml",
+        "config/legacy/harness/liteagent-runtime.yaml"
+      ],
+      "tests": [
+        "tests/unit_tests/experiments/harness_method_comparison/test_jiuwenswarm_base_alignment.py",
+        "tests/unit_tests/run/test_experiment_composition.py"
+      ]
+    },
+    "liteagent-ace-single-file-loading": {
+      "sources": [
+        "experiments/harness-method-comparison/liteagent-searchqa-ace.yaml"
+      ],
+      "tests": [
+        "tests/unit_tests/run/test_single_file_experiment.py"
+      ]
+    },
+    "liteagent-candidate-shell-tools": {
+      "sources": [
+        "src/corsi/agents/liteagent/resources/tools/shell.py"
+      ],
+      "tests": [
+        "tests/unit_tests/agents/liteagent/test_shell.py"
+      ]
+    },
+    "liteagent-candidate-workspace-scope": {
+      "sources": [
+        "src/corsi/agents/liteagent/resources/runtime/workspace.py"
+      ],
+      "tests": [
+        "tests/unit_tests/agents/liteagent/test_execution_boundaries.py"
+      ]
+    },
+    "liteagent-default-workspace-configuration": {
+      "sources": [
+        "src/corsi/agents/liteagent/resources/agent.yaml",
+        "src/corsi/agents/liteagent/resources/prompts/system.md"
+      ],
+      "tests": [
+        "tests/unit_tests/agents/liteagent/test_execution_boundaries.py"
+      ]
+    },
+    "liteagent-full-pool-conditions": {
+      "sources": [
+        "experiments/harness-method-comparison/liteagent-searchqa-ace-full.yaml",
+        "experiments/harness-method-comparison/liteagent-searchqa-ahe-full.yaml",
+        "experiments/harness-method-comparison/liteagent-searchqa-gepa-full.yaml",
+        "experiments/harness-method-comparison/liteagent-searchqa-opro-full.yaml"
+      ],
+      "tests": [
+        "tests/unit_tests/experiments/harness_method_comparison/test_searchqa_full_pool_conditions.py"
+      ]
+    },
+    "liteagent-isolated-subprocess-entry": {
+      "sources": [
+        "src/corsi/agents/liteagent/runtime/run_agent.py",
+        "src/corsi/agents/liteagent/resources/runtime-layout.txt"
+      ],
+      "tests": [
+        "tests/unit_tests/agents/liteagent/test_resource_profiles.py"
+      ]
+    },
+    "liteagent-resource-profile-inventory": {
+      "sources": [
+        "src/corsi/agents/liteagent/resources.yaml"
+      ],
+      "tests": [
+        "tests/unit_tests/agents/liteagent/test_resource_profiles.py"
+      ]
+    },
+    "managed-jiuwenswarm-environment-identity": {
+      "sources": [
+        "src/corsi/agents/jiuwenswarm/sources.json",
+        "src/corsi/agents/jiuwenswarm/requirements-linux-py312.lock"
+      ],
+      "tests": [
+        "tests/unit_tests/agents/jiuwenswarm/test_environment.py"
+      ]
+    },
+    "managed-process-launch-guard": {
+      "sources": [
+        "src/corsi/substrate/process/_parent_guard.py"
+      ],
+      "tests": [
+        "tests/unit_tests/adapters/process/test_supervision.py"
+      ]
+    },
+    "opro-recipe-operator-binding": {
+      "sources": [
+        "library/algorithms/opro/recipe.yaml",
+        "library/algorithms/opro/operators/diagnose/opro_history_diagnoser.py",
+        "library/algorithms/opro/operators/optimize/opro_text.py"
+      ],
+      "tests": [
+        "tests/unit_tests/orchestration/test_recipe_stages.py"
+      ]
+    },
+    "paper-judge-rubrics": {
+      "sources": [
+        "adapters/benchmarks/paper/judge/prompts/paper_scoring_rubric.md",
+        "adapters/benchmarks/paper/judge/prompts/paper_scoring_experiment_rigor.md"
+      ],
+      "tests": [
+        "tests/unit_tests/adapters/benchmarks/paper/judge/test_judge_rubric.py"
+      ]
+    },
+    "paper-recipe-assembly": {
+      "sources": [
+        "examples/paper_refinement/recipe.yaml"
+      ],
+      "tests": [
+        "tests/unit_tests/examples/paper_refinement/test_recipe.py",
+        "tests/unit_tests/kernel/test_paper_registry.py"
+      ]
+    },
+    "paper-seed-evidence": {
+      "sources": [
+        "examples/paper_refinement/case-0.defects.json",
+        "examples/paper_refinement/seed/evidence/citations.json",
+        "examples/paper_refinement/seed/evidence/numbers.json",
+        "examples/paper_refinement/seed/evidence/claims.json"
+      ],
+      "tests": [
+        "tests/unit_tests/examples/paper_refinement/test_paper_seed.py"
+      ]
+    },
+    "paper-seed-tex-structure": {
+      "sources": [
+        "examples/paper_refinement/seed/main.tex",
+        "examples/paper_refinement/seed/refs.bib",
+        "examples/paper_refinement/seed/sections/"
+      ],
+      "tests": [
+        "tests/unit_tests/examples/paper_refinement/test_paper_seed.py"
+      ]
+    },
+    "pinned-task-release": {
+      "sources": [
+        "src/corsi/agents/claude/upstream.json",
+        "src/corsi/agents/codex/upstream.json",
+        "src/corsi/agents/dsh/upstream.json",
+        "src/corsi/agents/pi/upstream.json"
+      ],
+      "tests": [
+        "tests/unit_tests/agents/test_pinned_task_release.py"
+      ]
+    },
+    "published-model-price-snapshot": {
+      "sources": [
+        "config/model_prices.example.yaml"
+      ],
+      "tests": [
+        "tests/unit_tests/kernel/test_evolution_tree.py",
+        "tests/unit_tests/reports/test_reading_view.py",
+        "tests/unit_tests/substrate/test_pricing.py"
+      ]
+    },
+    "published-rrsi-scope-and-policy": {
+      "sources": [
+        "examples/searchqa_harness/variants/liteagent-rrsi.yaml"
+      ],
+      "tests": [
+        "tests/unit_tests/library/algorithms/rrsi/test_rrsi_recipe_policy.py",
+        "tests/unit_tests/run/test_rrsi_configuration.py"
+      ]
+    },
+    "registered-benchmark-task-delivery": {
+      "sources": [
+        "adapters/benchmarks/registry.py",
+        "adapters/benchmarks/hello_world/benchmark.py",
+        "adapters/benchmarks/hotpotqa/benchmark.py",
+        "adapters/benchmarks/musique/benchmark.py",
+        "adapters/benchmarks/nq/benchmark.py",
+        "adapters/benchmarks/searchqa/benchmark.py",
+        "adapters/benchmarks/triviaqa/benchmark.py"
+      ],
+      "tests": [
+        "tests/unit_tests/adapters/benchmarks/harness/test_registered_task_delivery.py"
+      ]
+    },
+    "searchqa-published-baseline": {
+      "sources": [
+        "examples/searchqa_harness/searchqa.yaml"
+      ],
+      "tests": [
+        "tests/unit_tests/examples/searchqa_harness/test_baseline.py",
+        "tests/unit_tests/experiments/harness_method_comparison/test_jiuwenswarm_paired_conditions.py",
+        "tests/unit_tests/plugins/rsi_lab/test_catalog_portability.py",
+        "tests/unit_tests/reports/test_epoch_coverage.py"
+      ]
+    },
+    "tank-private-role-declaration": {
+      "sources": [
+        "examples/tank_arena/recipe.yaml",
+        "examples/tank_arena/rsi-lab-artifact.yaml",
+        "examples/tank_arena/task/context/task.json"
+      ],
+      "tests": [
+        "tests/unit_tests/examples/tank_arena/test_tank_private.py"
+      ]
+    },
+    "tetris-group-deadline-configuration": {
+      "sources": [
+        "examples/tetris_group/recipe.yaml"
+      ],
+      "tests": [
+        "tests/unit_tests/run/test_broker_environment.py"
+      ]
+    },
+    "tetris-legacy-role-policy-paths": {
+      "sources": [
+        "examples/artifact_optimization/tasks/tetris_legacy_six/context/task.json",
+        "examples/artifact_optimization/tasks/tetris_legacy_six/context/reference/provenance.json"
+      ],
+      "tests": [
+        "tests/unit_tests/library/common/test_generic_artifact_operators.py"
+      ]
+    },
+    "werewolf-local-probe-projection": {
+      "sources": [
+        "adapters/benchmarks/games/werewolf/context/tools/probe.py"
+      ],
+      "tests": [
+        "tests/unit_tests/examples/werewolf_arena/test_local_probe.py",
+        "tests/unit_tests/examples/werewolf_arena/test_rules.py"
+      ]
+    }
+  }
+}

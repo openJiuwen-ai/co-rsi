@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """AHE stopping and last-retained selection, without protocol or storage emulation."""
 
@@ -22,8 +21,18 @@ pytestmark = pytest.mark.unit
 )
 def test_ahe_stops_and_returns_last_retained(monkeypatch, baseline, stop, reason, steps):
     rt = Mock(
-        spec=["evaluate", "config", "stop_reason", "version_state", "promote", "finish_selected",
-              "import_round", "commit_round", "checkpoint_artifact", "rounds"]
+        spec=[
+            "evaluate",
+            "config",
+            "stop_reason",
+            "version_state",
+            "promote",
+            "finish_selected",
+            "import_round",
+            "commit_round",
+            "checkpoint_artifact",
+            "rounds",
+        ]
     )
     rt.config = {"primary_metric": "score"}
     rt.evaluate.return_value = {
@@ -68,9 +77,7 @@ def test_ahe_incomplete_baseline_never_runs_step(monkeypatch):
 
 @pytest.mark.parametrize("direction,initial,updated", [("maximize", 0, 1), ("minimize", 1, 0)])
 @pytest.mark.parametrize("threshold_case", ["baseline_equal", "candidate_equal", "unmet"])
-def test_primary_direction_threshold_uses_committed_score(
-    monkeypatch, direction, initial, updated, threshold_case
-):
+def test_primary_direction_threshold_uses_committed_score(monkeypatch, direction, initial, updated, threshold_case):
     runtime = Mock()
     runtime.config = {"primary_metric": "score"}
     runtime.import_round.return_value = (0, None)
@@ -81,9 +88,7 @@ def test_primary_direction_threshold_uses_committed_score(
         "metrics": {"score": initial},
         "conditions": {"metrics": {"score": {"direction": direction}}},
     }
-    step = Mock(return_value=(
-        "edit", {"metrics": {"score": updated}, "evaluation_id": "changed"}, None, []
-    ))
+    step = Mock(return_value=("edit", {"metrics": {"score": updated}, "evaluation_id": "changed"}, None, []))
     monkeypatch.setattr(orchestrator, "_step", step)
     target = {
         "baseline_equal": initial,
@@ -94,9 +99,9 @@ def test_primary_direction_threshold_uses_committed_score(
     selected = "root" if baseline_met else "edit"
     runtime.version_state.return_value = {"current_version": selected}
 
-    orchestrator.AHEOrchestrator().run(SimpleNamespace(
-        runtime=runtime, root="root", config={"max_steps": 1, "target_score": target}
-    ))
+    orchestrator.AHEOrchestrator().run(
+        SimpleNamespace(runtime=runtime, root="root", config={"max_steps": 1, "target_score": target})
+    )
 
     runtime.evaluate.assert_called_once_with("ahe:baseline", "root", "train")
     assert step.call_count == (0 if baseline_met else 1)

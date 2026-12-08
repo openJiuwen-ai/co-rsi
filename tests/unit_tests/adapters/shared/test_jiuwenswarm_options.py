@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Jiuwen transport capabilities and gateway receipts stay separate from native options."""
 

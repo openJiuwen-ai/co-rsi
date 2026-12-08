@@ -17,7 +17,7 @@ def test_multi_candidate_screens_each_generated_slot_before_gate(candidate_count
     rt = Mock()
     rt.operators = SimpleNamespace(
         compares_candidate_values=lambda: False,
-        **{name: name for name in ("select", "rollout", "diagnose", "optimize", "filter", "gate")}
+        **{name: name for name in ("select", "rollout", "diagnose", "optimize", "filter", "gate")},
     )
     rt.context.return_value = OperatorContext(call_id="batch")
     rt.load_record.return_value = None
@@ -47,14 +47,23 @@ def test_multi_candidate_screens_each_generated_slot_before_gate(candidate_count
     rt.call.side_effect = call
     rt.checkpoint.side_effect = checkpoint
     attempts = MultiCandidateOrchestrator.round(
-        rt, 0, ["root"], [], {"candidate_count": candidate_count},
+        rt,
+        0,
+        ["root"],
+        [],
+        {"candidate_count": candidate_count},
     )
     assert attempts == [f"attempt-0-candidate-{slot}" for slot in range(candidate_count)]
     accepted = [attempt for attempt in attempts if attempt != failed]
     assert failures == ({failed: "invalid candidate delivery"} if failed is not None else {})
     assert order == [
-        "select", "rollout", "diagnose", *(["optimize"] * candidate_count), "multi_candidate:generated",
-        *(["filter"] * len(accepted)), *(["gate"] * len(accepted)),
+        "select",
+        "rollout",
+        "diagnose",
+        *(["optimize"] * candidate_count),
+        "multi_candidate:generated",
+        *(["filter"] * len(accepted)),
+        *(["gate"] * len(accepted)),
     ]
     assert [call.args[0] for call in rt.gate_reports.call_args_list] == accepted
     rt.evaluate.assert_not_called()
@@ -70,9 +79,7 @@ def test_candidate_train_is_opt_in(recipe_config, tmp_path):
     assert normalize_recipe(config, base_dir=tmp_path, components=False).config == recipe.config
 
     config["loop"]["candidate_train"] = True
-    assert normalize_recipe(config, base_dir=tmp_path, components=False).config["loop"][
-        "candidate_train"
-    ] is True
+    assert normalize_recipe(config, base_dir=tmp_path, components=False).config["loop"]["candidate_train"] is True
 
     config["loop"]["candidate_train"] = 1
     with pytest.raises(RecipeError, match="candidate_train.*Expected a boolean"):
@@ -116,6 +123,10 @@ def test_resumed_filter_receives_only_siblings_with_saved_acceptance(accepted):
         f"{second}:filter",
     ]
     runtime.finish_attempt.assert_called_once_with(
-        second, "rejected_filter", "fixture rejection", parent="root", candidate=second_snapshot,
+        second,
+        "rejected_filter",
+        "fixture rejection",
+        parent="root",
+        candidate=second_snapshot,
     )
     runtime.gate_reports.assert_not_called()

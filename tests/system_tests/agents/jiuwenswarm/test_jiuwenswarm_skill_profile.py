@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Actual pinned Runtime/native read_file consumption; localhost only."""
 
@@ -30,9 +29,7 @@ def test_actual_native_skill_read_and_private_path_rejection(native, candidate, 
     )
     skill = candidate / "skills/format_rules/SKILL.md"
     skill.write_text(
-        "---\nname: format_rules\ndescription: Read the response format Skill.\n---\nReply "
-        + marker
-        + ".\n"
+        "---\nname: format_rules\ndescription: Read the response format Skill.\n---\nReply " + marker + ".\n"
     )
     second = candidate / "skills/reasoning_notes/SKILL.md"
     second.parent.mkdir()
@@ -66,9 +63,7 @@ def test_actual_native_skill_read_and_private_path_rejection(native, candidate, 
                             index=0,
                             id="read-skill",
                             type="function",
-                            function=dict(
-                                name="read_file", arguments=json.dumps(dict(file_path=selected))
-                            ),
+                            function=dict(name="read_file", arguments=json.dumps(dict(file_path=selected))),
                         )
                     ]
                 )
@@ -84,9 +79,7 @@ def test_actual_native_skill_read_and_private_path_rejection(native, candidate, 
                             index=0,
                             id="read-second",
                             type="function",
-                            function=dict(
-                                name="read_file", arguments=json.dumps(dict(file_path=str(mounted)))
-                            ),
+                            function=dict(name="read_file", arguments=json.dumps(dict(file_path=str(mounted)))),
                         )
                     ]
                 )
@@ -122,9 +115,7 @@ def test_actual_native_skill_read_and_private_path_rejection(native, candidate, 
 
 
 def test_native_resource_profile_can_disable_all_skills(native, candidate, tmp_path):
-    (candidate / "agent.yaml").write_text(
-        yaml.safe_dump(dict(mode="agent.work.normal", tools=[], skills=[]))
-    )
+    (candidate / "agent.yaml").write_text(yaml.safe_dump(dict(mode="agent.work.normal", tools=[], skills=[])))
     work = tmp_path / "work"
     work.mkdir()
 

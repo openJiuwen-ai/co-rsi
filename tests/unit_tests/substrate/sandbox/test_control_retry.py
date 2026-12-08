@@ -28,9 +28,7 @@ class InterruptedDelete(BilledEngine):
 
 
 @pytest.mark.parametrize("persistent", [False, True])
-def test_reconcile_real_http_timeout_keeps_cleanup_and_audit_separate(
-    tmp_path, monkeypatch, persistent
-):
+def test_reconcile_real_http_timeout_keeps_cleanup_and_audit_separate(tmp_path, monkeypatch, persistent):
     engine = InterruptedDelete(persistent)
     broker = Broker(
         tmp_path / "broker",
@@ -44,16 +42,10 @@ def test_reconcile_real_http_timeout_keeps_cleanup_and_audit_separate(
     path = scopes / "scope.json"
     with service(broker) as url:
         client = BrokerClient(url, SECRET)
-        monkeypatch.setattr(
-            "corsi.substrate.sandbox.client.client_from_environment", lambda: client
-        )
+        monkeypatch.setattr("corsi.substrate.sandbox.client.client_from_environment", lambda: client)
         client.call("create", request())
         client.call("start", dict(run_id="run", execution_id="execution"))
-        path.write_text(
-            json.dumps(
-                dict(run_id="run", execution_id="execution", url=url, cleanup_confirmed=False)
-            )
-        )
+        path.write_text(json.dumps(dict(run_id="run", execution_id="execution", url=url, cleanup_confirmed=False)))
         if persistent:
             with pytest.raises(SandboxError, match="HTTP 408"):
                 reconcile_scopes(scopes)
@@ -96,14 +88,8 @@ def test_logs_retry_after_cleanup_does_not_repeat_execution(tmp_path, monkeypatc
         scopes = tmp_path / "scopes"
         scopes.mkdir()
         path = scopes / "scope.json"
-        path.write_text(
-            json.dumps(
-                dict(run_id="run", execution_id="execution", url=url, cleanup_confirmed=False)
-            )
-        )
-        monkeypatch.setattr(
-            "corsi.substrate.sandbox.client.client_from_environment", lambda: client
-        )
+        path.write_text(json.dumps(dict(run_id="run", execution_id="execution", url=url, cleanup_confirmed=False)))
+        monkeypatch.setattr("corsi.substrate.sandbox.client.client_from_environment", lambda: client)
         if persistent:
             with pytest.raises(SandboxError, match="HTTP 408"):
                 reconcile_scopes(scopes)
@@ -133,8 +119,6 @@ def test_authentication_failure_is_never_retried(tmp_path, operation):
         with pytest.raises(SandboxError, match="HTTP 403"):
             client.call(
                 operation,
-                request()
-                if operation == "create"
-                else dict(run_id="run", execution_id="execution"),
+                request() if operation == "create" else dict(run_id="run", execution_id="execution"),
             )
         assert len(calls) == 1

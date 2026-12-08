@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Transport-neutral request router for the CO-RSI workbench.
 
@@ -20,9 +19,7 @@ from typing import Any
 API_MODULE_PATH = Path(__file__).with_name("rsi_lab_core.py")
 CORE_MODULE_NAME = (
     "rsi_lab_core_"
-    + hashlib.sha256(
-        str(API_MODULE_PATH.resolve()).encode() + API_MODULE_PATH.read_bytes()
-    ).hexdigest()[:16]
+    + hashlib.sha256(str(API_MODULE_PATH.resolve()).encode() + API_MODULE_PATH.read_bytes()).hexdigest()[:16]
 )
 _CORE_MODULE_LOCK = threading.Lock()
 _PLUGIN_MODULE_LOCK = threading.Lock()
@@ -50,11 +47,7 @@ def _load_core() -> Any:
 
 def _plugin_module(stem: str) -> Any:
     path = Path(__file__).with_name(f"{stem}.py")
-    name = (
-        stem
-        + "_"
-        + hashlib.sha256(str(path.resolve()).encode() + path.read_bytes()).hexdigest()[:16]
-    )
+    name = stem + "_" + hashlib.sha256(str(path.resolve()).encode() + path.read_bytes()).hexdigest()[:16]
     with _PLUGIN_MODULE_LOCK:
         if name not in sys.modules:
             spec = importlib.util.spec_from_file_location(name, path)
@@ -126,10 +119,7 @@ def dispatch(
             "success": True,
             "default_root": _text(default_root),
             "steps": list(core.PIPELINE_STEPS),
-            "agent_backends": [
-                {"id": name, "label": core.AGENT_BACKEND_LABELS[name]}
-                for name in core.AGENT_BACKENDS
-            ],
+            "agent_backends": [{"id": name, "label": core.AGENT_BACKEND_LABELS[name]} for name in core.AGENT_BACKENDS],
             "settings": settings,
         }
     raw_root = params.get("root") or default_root
@@ -156,8 +146,7 @@ def dispatch(
             payload["settings"] = core.read_settings(root)
             payload["model_env"] = core.model_env_state(root)
             payload["agent_backends"] = [
-                {"id": name, "label": core.AGENT_BACKEND_LABELS[name]}
-                for name in core.AGENT_BACKENDS
+                {"id": name, "label": core.AGENT_BACKEND_LABELS[name]} for name in core.AGENT_BACKENDS
             ]
             return payload
         if route == "/api/settings" and verb == "POST":
@@ -188,9 +177,14 @@ def dispatch(
                 refresh=_text(params.get("refresh")).lower() in ("1", "true", "yes"),
             )
         if route == "/api/call-record":
-            return core.call_record(root, _text(params.get("name")), _text(params.get("call_id")),
-                part=_text(params.get("part")) or "input", offset=int(params.get("offset") or 0),
-                max_bytes=int(params.get("max_bytes") or 65536))
+            return core.call_record(
+                root,
+                _text(params.get("name")),
+                _text(params.get("call_id")),
+                part=_text(params.get("part")) or "input",
+                offset=int(params.get("offset") or 0),
+                max_bytes=int(params.get("max_bytes") or 65536),
+            )
         if route == "/api/log":
             run_root, _container = core.resolve_run_root(root, _text(params.get("name")))
             if not run_root.is_dir():
@@ -227,9 +221,7 @@ def dispatch(
                     params.get("revision"),
                 )
             if verb == "POST" and params.get("action") == "start":
-                return assistant.start_experiment(
-                    core, root, job_id, params.get("confirm"), params.get("revision")
-                )
+                return assistant.start_experiment(core, root, job_id, params.get("confirm"), params.get("revision"))
             raise ValueError("未知的实验助手操作")
         if route == "/api/dataset-import":
             dataset = _dataset_module()
@@ -282,8 +274,7 @@ def dispatch(
             return core.delete_run(
                 root,
                 _text(params.get("name")),
-                delete_volume=str(params.get("volume", "")).strip().lower()
-                not in ("0", "false", "no", "off"),
+                delete_volume=str(params.get("volume", "")).strip().lower() not in ("0", "false", "no", "off"),
                 dry_run=dry_run,
             )
         if route == "/api/images":

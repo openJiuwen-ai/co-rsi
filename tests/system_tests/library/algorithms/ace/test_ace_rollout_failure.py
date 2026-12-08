@@ -19,7 +19,8 @@ def test_first_ace_rollout_failure_preserves_parent_in_run_view(recipe_config, t
     config = ace_recipe(recipe_config, tmp_path, "online")
     config["orchestrator"]["config"]["max_steps"] = 1
     config["orchestrator"]["operators"]["rollout"] = dict(
-        module=__name__, name="FailingRollout",
+        module=__name__,
+        name="FailingRollout",
     )
 
     with create_run(normalize_recipe(config, base_dir=tmp_path), run_dir=tmp_path / "run") as run:

@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Method diagnosis with an explicit validated optimization resource."""
 
@@ -17,9 +16,7 @@ class MethodDiagnoser(LLMDiagnoser):
     def normalize_config(cls, config, *, base_dir):
         result = fields(
             config,
-            dict(
-                history_enabled=cls.history_required, history_max_queries=8, history_max_chars=12000
-            ),
+            dict(history_enabled=cls.history_required, history_max_queries=8, history_max_chars=12000),
             ("components", "optimization_object"),
         )
         cls(**result)
@@ -41,9 +38,7 @@ class MethodDiagnoser(LLMDiagnoser):
         self.optimization_object = normalize_object(optimization_object, self.object_kind)
         declared = {p for paths in self.components.values() for p in paths}
         if not set(self.optimization_object["paths"]) <= declared:
-            raise ConfigurationError(
-                "optimization_object.paths", "Paths must be declared in components"
-            )
+            raise ConfigurationError("optimization_object.paths", "Paths must be declared in components")
 
     def prepare_input(self, parent, rollout, ctx):
         read_object(parent.files, self.optimization_object)

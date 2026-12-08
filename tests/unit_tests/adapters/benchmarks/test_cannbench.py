@@ -34,12 +34,7 @@ SPECS = {
 def write_operator(root, level, name, official=None, category="math"):
     directory = root / "cann-bench" / "tasks" / f"level{level}" / name
     directory.mkdir(parents=True)
-    proto = (
-        "operator:\n"
-        f"  name: {official or name.capitalize()}\n"
-        f"  category: {category}\n"
-        f"  difficulty: L{level}\n"
-    )
+    proto = f"operator:\n  name: {official or name.capitalize()}\n  category: {category}\n  difficulty: L{level}\n"
     (directory / "proto.yaml").write_text(proto, encoding="utf-8")
     for file, content in SPECS.items():
         (directory / file).write_text(content, encoding="utf-8")
@@ -98,15 +93,11 @@ def test_partition_is_seeded_disjoint_and_keeps_gate(dataset):
 
 def test_config_validation_rejects_unknown_and_incomplete_values(dataset):
     with pytest.raises(ConfigurationError):
-        CannBench.resolve_config(
-            {"variant": "operator-split", "dataset_root": str(dataset), "extra": 1}, base_dir=None
-        )
+        CannBench.resolve_config({"variant": "operator-split", "dataset_root": str(dataset), "extra": 1}, base_dir=None)
     with pytest.raises(ConfigurationError):
         CannBench.resolve_config({"variant": "operator-split"}, base_dir=None)
     with pytest.raises(ConfigurationError):
-        CannBench.resolve_config(
-            {"variant": "operator-split", "dataset_root": "relative", "gate": 1}, base_dir=None
-        )
+        CannBench.resolve_config({"variant": "operator-split", "dataset_root": "relative", "gate": 1}, base_dir=None)
     with pytest.raises(ConfigurationError):
         CannBench.resolve_config(
             {"variant": "operator-split", "dataset_root": str(dataset), "gate": 0, "mode": "stub"},
@@ -147,15 +138,15 @@ def test_named_cannbench_requires_explicit_supported_variant():
 def test_fixed_operator_rejects_noninteger_counts(dataset, field, value):
     with pytest.raises(ConfigurationError, match=field):
         CannBench.resolve_config(
-            dict(variant="fixed-operator", dataset_root=str(dataset), operator="level1/exp",
-                 **{field: value}),
+            dict(variant="fixed-operator", dataset_root=str(dataset), operator="level1/exp", **{field: value}),
             base_dir=None,
         )
 
 
 def test_prepare_declares_conditions_and_split_tasks(dataset):
     config = CannBench.resolve_config(
-        {"variant": "operator-split",
+        {
+            "variant": "operator-split",
             "dataset_root": str(dataset),
             "levels": [1],
             "train": 1,
@@ -215,9 +206,7 @@ def test_create_rejects_changed_dataset_or_mode(dataset):
     assert instance.runtime_id == prepared["conditions"]["runtime_id"]
     stale = dict(
         prepared,
-        conditions=dict(
-            prepared["conditions"], execution={"adapter": "x", "dataset_revision": "0"}
-        ),
+        conditions=dict(prepared["conditions"], execution={"adapter": "x", "dataset_revision": "0"}),
     )
     with pytest.raises(ValueError):
         CannBench.create(stale, context)
@@ -234,12 +223,14 @@ def behavioral_scores(report):
 
 
 def test_report_scores_use_pass_rate_and_official_score():
-    assert behavioral_scores(
-        {"overall_score": 92.5, "total_cases": 4, "passed_cases": 4, "failed_cases": 0}
-    ) == {"correct": 1.0, "score": 92.5}
-    assert behavioral_scores(
-        {"overall_score": 12.0, "total_cases": 4, "passed_cases": 3, "failed_cases": 1}
-    ) == {"correct": 0.75, "score": 12.0}
+    assert behavioral_scores({"overall_score": 92.5, "total_cases": 4, "passed_cases": 4, "failed_cases": 0}) == {
+        "correct": 1.0,
+        "score": 92.5,
+    }
+    assert behavioral_scores({"overall_score": 12.0, "total_cases": 4, "passed_cases": 3, "failed_cases": 1}) == {
+        "correct": 0.75,
+        "score": 12.0,
+    }
     single = {
         "overall_score": 140.0,
         "operators": [{"total_cases": 2, "passed_cases": 2, "failed_cases": 0}],
@@ -262,7 +253,8 @@ def build_candidate(run_dir, name="main.cpp"):
 
 def prepared_pair(dataset, tmp_path, mode="stub", eval_config=None):
     config = CannBench.resolve_config(
-        {"variant": "operator-split",
+        {
+            "variant": "operator-split",
             "dataset_root": str(dataset),
             "levels": [1],
             "gate": 1,
@@ -281,9 +273,12 @@ def prepared_pair(dataset, tmp_path, mode="stub", eval_config=None):
 
 def execution_result(task, artifact, *, status="completed", task_id=None):
     receipt = dict(
-        status=status, elapsed=0.0, artifacts=[artifact],
-        output=dict(task_id=task_id or task.task_id, content_id=task.content_id,
-                    repetition=task.repetition, project=artifact),
+        status=status,
+        elapsed=0.0,
+        artifacts=[artifact],
+        output=dict(
+            task_id=task_id or task.task_id, content_id=task.content_id, repetition=task.repetition, project=artifact
+        ),
     )
     return _execution_result(receipt, task, "snapshot", None)
 
@@ -341,9 +336,7 @@ def test_official_grading_runs_template_and_reads_newest_report(dataset, tmp_pat
                     "failed_cases": 0,
                     "result_stage": "final",
                     "contains_performance": True,
-                    "operators": [
-                        {"rel_path": task.task_id, "operator": task.public_input["official_name"]}
-                    ],
+                    "operators": [{"rel_path": task.task_id, "operator": task.public_input["official_name"]}],
                 }
             ),
             encoding="utf-8",
@@ -375,9 +368,7 @@ def test_official_grading_without_report_is_retryable(dataset, tmp_path, monkeyp
     monkeypatch.setattr(
         cannbench.client,
         "run",
-        lambda argv, *, cwd=None, timeout=None, env=None: dict(
-            code=1, stdout="", stderr="boom", timed_out=False
-        ),
+        lambda argv, *, cwd=None, timeout=None, env=None: dict(code=1, stdout="", stderr="boom", timed_out=False),
     )
     reference = build_candidate(run_dir)
     output = execution_result(task, reference)
@@ -388,15 +379,14 @@ def test_official_grading_without_report_is_retryable(dataset, tmp_path, monkeyp
 
 def test_aggregate_uses_declared_metrics():
     assert aggregate_scores(CannBench.metrics, []) == {}
-    assert aggregate_scores(CannBench.metrics,
-        [{"correct": 1.0, "score": 90.0}, {"correct": 0.0, "score": 10.0}]
-    ) == {"correct": 0.5, "score": 50.0}
+    assert aggregate_scores(CannBench.metrics, [{"correct": 1.0, "score": 90.0}, {"correct": 0.0, "score": 10.0}]) == {
+        "correct": 0.5,
+        "score": 50.0,
+    }
 
 
 def test_ssh_argv_passes_the_remote_command_as_one_argument():
-    argv = cannbench.client._ssh_argv(
-        {"ssh_host": "192.0.2.1", "ssh_user": "root"}, "mkdir -p /tmp/x && tar -xzf -"
-    )
+    argv = cannbench.client._ssh_argv({"ssh_host": "192.0.2.1", "ssh_user": "root"}, "mkdir -p /tmp/x && tar -xzf -")
     assert argv[-1] == "bash -lc 'mkdir -p /tmp/x && tar -xzf -'"
     assert argv[-2] == "root@192.0.2.1"
 
@@ -448,9 +438,7 @@ def test_ssh_transfer_preserves_binary_project_and_reports(dataset, tmp_path, mo
         dataset,
         tmp_path,
         mode="official",
-        eval_config=dict(
-            kind="ssh", ssh_host="example", command="evaluate {project} {reports}", timeout=60
-        ),
+        eval_config=dict(kind="ssh", ssh_host="example", command="evaluate {project} {reports}", timeout=60),
     )
     reference = build_candidate(run_dir)
     remote = tmp_path / "remote"
@@ -515,17 +503,13 @@ def test_binary_command_roundtrip():
 
 
 @pytest.mark.parametrize("code,timed_out", [(-1, True), (255, False), (-15, False)])
-def test_remote_dispatch_with_unknown_completion_is_not_retryable(
-    dataset, tmp_path, monkeypatch, code, timed_out
-):
+def test_remote_dispatch_with_unknown_completion_is_not_retryable(dataset, tmp_path, monkeypatch, code, timed_out):
     monkeypatch.setenv("CORSI_EXECUTION_ID", "cannbench-remote-uncertain")
     benchmark, run_dir, task = prepared_pair(
         dataset,
         tmp_path,
         mode="official",
-        eval_config=dict(
-            kind="ssh", ssh_host="example", command="evaluate {project} {reports}", timeout=60
-        ),
+        eval_config=dict(kind="ssh", ssh_host="example", command="evaluate {project} {reports}", timeout=60),
     )
     reference = build_candidate(run_dir)
 
@@ -534,9 +518,16 @@ def test_remote_dispatch_with_unknown_completion_is_not_retryable(
         return dict(code=0, stdout=b"", stderr=b"", timed_out=False)
 
     monkeypatch.setattr(cannbench.client, "_ssh_binary", stage)
-    monkeypatch.setattr(cannbench.client, "_ssh", lambda *a, **kw: dict(
-        code=code, stdout="", stderr="", timed_out=timed_out,
-    ))
+    monkeypatch.setattr(
+        cannbench.client,
+        "_ssh",
+        lambda *a, **kw: dict(
+            code=code,
+            stdout="",
+            stderr="",
+            timed_out=timed_out,
+        ),
+    )
     with pytest.raises(AdapterError, match="completion is unconfirmed") as info:
         benchmark.grade(task, execution_result(task, reference), timeout=60)
     assert info.value.fatal and not info.value.retryable

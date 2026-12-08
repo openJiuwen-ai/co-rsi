@@ -11,25 +11,20 @@ from corsi.run.experiment import load_experiment, prepare_experiment
 from corsi.run.experiment_run import execute
 from corsi.run.resource_transfer import selected_resources
 from corsi.substrate.reporting import read_report
+from tests.support.container_resources import assert_clean
+from tests.support.liteagent_http import provider
 from tests.system_tests.substrate.sandbox.broker_experiment import (
     experiment_broker_scene as experiment_broker_scene,
 )
-from tests.support.container_resources import address, assert_clean
 from tests.unit_tests.run.experiment_configurations import configuration, write_single_config
 from tests.unit_tests.run.synthetic_benchmark_plan import install_synthetic_benchmark
-from tests.support.liteagent_http import provider
-from tests.support.container_resources import assert_clean
 
-pytestmark = pytest.mark.skipif(
-    not os.environ.get("CORSI_TASK_IMAGE"), reason="Requires Docker task image and socket"
-)
+pytestmark = pytest.mark.skipif(not os.environ.get("CORSI_TASK_IMAGE"), reason="Requires Docker task image and socket")
 pytestmark = [pytestmark, pytest.mark.usefixtures("experiment_broker_scene")]
 
 
 @pytest.mark.usefixtures("local_component_checks")
-def test_component_accepts_then_rejects_and_transfers_selected_runtime(
-    tmp_path, monkeypatch
-):
+def test_component_accepts_then_rejects_and_transfers_selected_runtime(tmp_path, monkeypatch):
     install_synthetic_benchmark(monkeypatch)
     counters = dict(diagnose=0, optimize=0)
     requests, workers = [], []
@@ -41,8 +36,7 @@ def test_component_accepts_then_rejects_and_transfers_selected_runtime(
         if request["model"] == "worker-test":
             workers.append(request)
             assert all(
-                marker not in text
-                for marker in ("VAL_QUESTION", "TEST_QUESTION", "GATE_QUESTION", "SEALED_QUESTION")
+                marker not in text for marker in ("VAL_QUESTION", "TEST_QUESTION", "GATE_QUESTION", "SEALED_QUESTION")
             )
             assert not request.get("tools")
             if "Diagnose the visible parent implementation" in text:
@@ -69,10 +63,7 @@ def test_component_accepts_then_rejects_and_transfers_selected_runtime(
                                 op="replace",
                                 path="runtime/agent.py",
                                 old_text='resources.system_prompt += "\\n\\n" + system_prompt_append',
-                                new_text=(
-                                    f'resources.system_prompt += "\\n\\n{marker}\\n"'
-                                    " + system_prompt_append"
-                                ),
+                                new_text=(f'resources.system_prompt += "\\n\\n{marker}\\n" + system_prompt_append'),
                             )
                         ]
                     )
@@ -143,13 +134,10 @@ def test_component_accepts_then_rejects_and_transfers_selected_runtime(
         assert counters == dict(diagnose=2, optimize=2) and len(workers) == 4
         assert len([e for e in report["evaluations"] if e["split"] == "test"]) == 1
         assert (
-            next(e for e in report["evaluations"] if e["split"] == "test")["snapshot_id"]
-            == report["selected_version"]
+            next(e for e in report["evaluations"] if e["split"] == "test")["snapshot_id"] == report["selected_version"]
         )
         detail = json.loads((root / "reports/evolution.json").read_bytes())
-        assert detail["selected_changes"] == [
-            dict(path="runtime/agent.py", component="code", kind="modified")
-        ]
+        assert detail["selected_changes"] == [dict(path="runtime/agent.py", component="code", kind="modified")]
         assert detail["cost_groups"]["worker_diagnose"]["known_calls"] == 2
         assert detail["cost_groups"]["worker_optimize"]["known_calls"] == 2
         assert sum(v["known_calls"] for v in detail["cost_groups"].values()) == len(requests)
@@ -171,7 +159,5 @@ def test_component_accepts_then_rejects_and_transfers_selected_runtime(
         transfer = tmp_path / "transfer.yaml"
         transfer.write_text(yaml.safe_dump(config))
         recipe = prepare_experiment(transfer, tmp_path / "transferred", offline=True)
-        assert (recipe.parent / "source/runtime/agent.py").read_bytes() == files[
-            "runtime/agent.py"
-        ].content
+        assert (recipe.parent / "source/runtime/agent.py").read_bytes() == files["runtime/agent.py"].content
     assert_clean()

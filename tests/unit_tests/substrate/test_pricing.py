@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Nested pricing, exact model selection and request tiers."""
 
@@ -67,9 +66,7 @@ def test_fixed_and_missing_model(tmp_path):
     assert catalog(tmp_path).get(("other", "tiered-model")) is None
 
 
-@pytest.mark.parametrize(
-    "incoming,expected,upper", [(32000, "0.03204", 32000), (32001, "0.064082", None)]
-)
+@pytest.mark.parametrize("incoming,expected,upper", [(32000, "0.03204", 32000), (32001, "0.064082", None)])
 def test_request_tier_uses_whole_request_rates(tmp_path, incoming, expected, upper):
     result = cost(catalog(tmp_path), usage(incoming))
     assert Decimal(result["amount"]) == Decimal(expected)
@@ -161,9 +158,7 @@ def test_invalid_yaml(tmp_path, content):
 
 def test_removed_flat_format_rejected(tmp_path):
     with pytest.raises(ValueError):
-        catalog(
-            tmp_path, dict(schema_version=1, version="old", unit="per_million_tokens", models=[])
-        ).get(("x", "y"))
+        catalog(tmp_path, dict(schema_version=1, version="old", unit="per_million_tokens", models=[])).get(("x", "y"))
 
 
 def test_removed_plans_are_rejected(tmp_path):

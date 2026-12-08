@@ -10,9 +10,7 @@ _LOCATIONS = {
     "sources": _AGENT / "jiuwenswarm/sources.json",
     "jiuwen-lock": _AGENT / "jiuwenswarm/requirements-linux-py312.lock",
     "framework-project": (
-        _PACKAGE.parents[1] / "pyproject.toml"
-        if _PACKAGE.parent.name == "src"
-        else _PACKAGE / "config/pyproject.toml"
+        _PACKAGE.parents[1] / "pyproject.toml" if _PACKAGE.parent.name == "src" else _PACKAGE / "config/pyproject.toml"
     ),
 }
 
@@ -30,11 +28,7 @@ def asset(name):
 def copy_seed(destination: Path, source: Path) -> Path:
     """Copy a seed tree without importing a backend or following links."""
     source = Path(source)
-    if (
-        source.is_symlink()
-        or getattr(source, "is_junction", lambda: False)()
-        or not source.is_dir()
-    ):
+    if source.is_symlink() or getattr(source, "is_junction", lambda: False)() or not source.is_dir():
         raise ValueError("Agent source must be an existing directory, not a symlink")
     for path in source.rglob("*"):
         if path.is_symlink() or getattr(path, "is_junction", lambda: False)():
@@ -47,7 +41,5 @@ def copy_seed(destination: Path, source: Path) -> Path:
         or resolved_dest in resolved_source.parents
     ):
         raise ValueError("Agent source and destination must be separate trees")
-    shutil.copytree(
-        source, destination, ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo")
-    )
+    shutil.copytree(source, destination, ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo"))
     return destination

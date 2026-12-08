@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """agent-core release integration; no RSI state, workflows or Rails required."""
 
@@ -33,11 +32,7 @@ def _observe_response(state, response):
         # agent-core clients expose cumulative usage for a request.
         for key, value in raw.items():
             if value is not None:
-                if (
-                    state["usage_mode"] == "delta"
-                    and type(value) is int
-                    and key.endswith("_tokens")
-                ):
+                if state["usage_mode"] == "delta" and type(value) is int and key.endswith("_tokens"):
                     state["usage"][key] = state["usage"].get(key, 0) + value
                 else:
                     state["usage"][key] = value

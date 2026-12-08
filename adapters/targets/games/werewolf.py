@@ -1,5 +1,6 @@
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Execute native Werewolf games through the shared game Target."""
+
 import hashlib
 import json
 import os
@@ -18,28 +19,27 @@ from corsi.substrate.process.slots import resource_slot
 
 
 class WerewolfGame(GameInterface):
-    game_id = 'werewolf'
-    viewer_path = 'context/viewer.html'
+    game_id = "werewolf"
+    viewer_path = "context/viewer.html"
     execution_timeout = 3630
     output_limit = 1024 * 1024
 
     def execution_environment(self):
-        return dict(os.environ, PYTHONDONTWRITEBYTECODE='1')
+        return dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
 
     def working_directory(self, workspace, evidence):
         return workspace
 
     def requires_managed_model_calls(self, rules):
-        return rules.get('mode', 'native') == 'native'
+        return rules.get("mode", "native") == "native"
 
     def prepare(self, workspace, evidence, public_input, rules):
         from adapters.benchmarks.games.werewolf.context.game.harness import dumps, load
+
         config = Target.normalize_config(rules, base_dir=None)
-        order = (public_input.get("optimization_group") or {}).get(
-            "order", [p["id"] for p in LANES]
-        )
-        if len(order) != len(LANES) or set(order) != {p['id'] for p in LANES}:
-            raise ValueError('Task requires the declared harness agents')
+        order = (public_input.get("optimization_group") or {}).get("order", [p["id"] for p in LANES])
+        if len(order) != len(LANES) or set(order) != {p["id"] for p in LANES}:
+            raise ValueError("Task requires the declared harness agents")
         payload = dict(
             {k: v for k, v in config.items() if k not in ("resource_directory", "resource_slots")},
             capture=self.capture(public_input),
@@ -47,9 +47,7 @@ class WerewolfGame(GameInterface):
             group=dict(seed=self.world_seed(public_input), order=order),
             cohort=public_input.get("cohort", 0),
             output=str(evidence.resolve()),
-            roster=[
-                dict(id=name, source=dumps(load(workspace / "agents" / name))) for name in order
-            ],
+            roster=[dict(id=name, source=dumps(load(workspace / "agents" / name))) for name in order],
         )
         return [sys.executable, str(workspace / "context/tools/match.py")], payload
 
@@ -61,27 +59,19 @@ class WerewolfGame(GameInterface):
         if set(output["metrics"]) != set(METRICS) or output["mode"] != request["mode"]:
             raise ValueError("Werewolf result identity mismatch")
         if (
-            record['seed'] != request['group']['seed']
-            or record['products'] != expected
-            or [p['id'] for p in record['lineup']] != request['group']['order']
+            record["seed"] != request["group"]["seed"]
+            or record["products"] != expected
+            or [p["id"] for p in record["lineup"]] != request["group"]["order"]
         ):
-            raise ValueError('Werewolf result identity mismatch')
-        expected_kind = 'development' if request['development'] else 'formal'
-        if (
-            record.get("evaluation_kind") != expected_kind
-            or output.get("evaluation_kind") != expected_kind
-        ):
-            raise ValueError('Development and formal results cannot be interchanged')
+            raise ValueError("Werewolf result identity mismatch")
+        expected_kind = "development" if request["development"] else "formal"
+        if record.get("evaluation_kind") != expected_kind or output.get("evaluation_kind") != expected_kind:
+            raise ValueError("Development and formal results cannot be interchanged")
         from adapters.targets.games.usage import aggregate_calls
 
-        audits = [
-            json.loads(path.read_bytes()).get("usage")
-            for path in evidence.glob("seat-*/audit-*.json")
-        ]
-        usage = aggregate_calls(
-            audits, expected_calls=(0 if request["mode"] == "preview" else record["player_calls"])
-        )
-        usage.update(provider='native_gameplay', model=os.environ.get('MODEL_NAME', ''))
+        audits = [json.loads(path.read_bytes()).get("usage") for path in evidence.glob("seat-*/audit-*.json")]
+        usage = aggregate_calls(audits, expected_calls=(0 if request["mode"] == "preview" else record["player_calls"]))
+        usage.update(provider="native_gameplay", model=os.environ.get("MODEL_NAME", ""))
         return dict(
             output,
             complete=True,
@@ -97,9 +87,7 @@ class WerewolfGame(GameInterface):
         config = Target.normalize_config(rules, base_dir=None)
         started = time.monotonic()
         limit = timeout or self.execution_timeout
-        with resource_slot(
-            config["resource_directory"], config["resource_slots"], deadline=started + limit
-        ):
+        with resource_slot(config["resource_directory"], config["resource_slots"], deadline=started + limit):
             admitted = time.time()
             result = super().run(
                 workspace,
@@ -112,13 +100,13 @@ class WerewolfGame(GameInterface):
         return dict(result, admitted_at=admitted)
 
     def practice(self, workspace, evidence, source, role, seed, order, ticks):
-        if role not in {p['id'] for p in LANES} or set(order) != {p['id'] for p in LANES}:
-            raise ValueError('Unknown Harness role')
+        if role not in {p["id"] for p in LANES} or set(order) != {p["id"] for p in LANES}:
+            raise ValueError("Unknown Harness role")
         from adapters.benchmarks.games.werewolf.context.game.harness import dumps, load
 
         if (workspace / "agents" / role / "system.md").is_file():
             product = load(workspace / "agents" / role)
-            product['system'] = source
+            product["system"] = source
             source = dumps(product)
         else:
             json.loads(source)
@@ -145,20 +133,18 @@ class WerewolfGame(GameInterface):
             seed=seed,
             duration_ticks=result["duration_ticks"],
             standing=dict(development_score=result["development_metrics"][role + ".development_score"]),
-            evaluation_kind='development',
+            evaluation_kind="development",
             decisions=visible,
             lifecycle=result["lifecycle"],
         )
 
     def viewer(self):
-        return (Path(game_benchmark.__file__).parent / "context/viewer.html").read_text(
-            encoding="utf-8"
-        )
+        return (Path(game_benchmark.__file__).parent / "context/viewer.html").read_text(encoding="utf-8")
 
 
 class Target:
     retry_safe = True
-    metering = 'external'
+    metering = "external"
     execution_timeout = 3630
 
     def __init__(self, config=None, directory=None):
@@ -167,12 +153,17 @@ class Target:
 
     @classmethod
     def from_runtime(cls, config, runtime):
-        return cls(config, Path(runtime['directory']))
+        return cls(config, Path(runtime["directory"]))
 
     def execute(self, snapshot_id, task, *, timeout):
-        return execute_snapshot(self.directory, snapshot_id, task,
-                                play=partial(WerewolfGame().run, rules=self.config),
-                                timeout=timeout, viewer_path='context/viewer.html')
+        return execute_snapshot(
+            self.directory,
+            snapshot_id,
+            task,
+            play=partial(WerewolfGame().run, rules=self.config),
+            timeout=timeout,
+            viewer_path="context/viewer.html",
+        )
 
     @classmethod
     def normalize_config(cls, config, *, base_dir):
@@ -187,14 +178,8 @@ class Target:
                 development_max_decisions=16,
             ),
         )
-        if (
-            result["mode"] not in ("preview", "native")
-            or min(result["decision_seconds"], result["game_seconds"]) <= 0
-        ):
-            raise ValueError('Invalid task mode or game limits')
-        if (
-            type(result["development_max_decisions"]) is not int
-            or result["development_max_decisions"] < 1
-        ):
-            raise ValueError('development_max_decisions must be positive')
+        if result["mode"] not in ("preview", "native") or min(result["decision_seconds"], result["game_seconds"]) <= 0:
+            raise ValueError("Invalid task mode or game limits")
+        if type(result["development_max_decisions"]) is not int or result["development_max_decisions"] < 1:
+            raise ValueError("development_max_decisions must be positive")
         return result

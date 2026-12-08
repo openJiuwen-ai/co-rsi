@@ -43,9 +43,7 @@ def states(files):
 def snapshot(directory, version):
     from corsi.substrate.storage.snapshot_store import FileRules, SnapshotStore
 
-    return SnapshotStore(
-        Path(directory), FileRules(lambda _: True, "offline pair audit"), create=False
-    ).load(version)
+    return SnapshotStore(Path(directory), FileRules(lambda _: True, "offline pair audit"), create=False).load(version)
 
 
 def prepared_target(root):
@@ -76,8 +74,10 @@ def benchmark_condition(root, report=None, *, evaluation=None):
     if evaluation is not None:
         frozen = evaluation["conditions"]
         for recorded, declared in (
-            ("grader", "grader_id"), ("runtime", "runtime_id"),
-            ("primary_metric", "primary_metric"), ("metrics", "metrics"),
+            ("grader", "grader_id"),
+            ("runtime", "runtime_id"),
+            ("primary_metric", "primary_metric"),
+            ("metrics", "metrics"),
             ("grading_metering", "grading_metering"),
         ):
             require(
@@ -89,8 +89,7 @@ def benchmark_condition(root, report=None, *, evaluation=None):
     ace_origins = grading.pop("ace_original_tasks", None)
     if ace_origins is not None:
         require(
-            ace_origins in private
-            and ace_origins["path"] == "preparation/private/ace-original-tasks.json",
+            ace_origins in private and ace_origins["path"] == "preparation/private/ace-original-tasks.json",
             "Missing committed ACE original tasks reference",
         )
         private = [artifact for artifact in private if artifact != ace_origins]
@@ -98,10 +97,17 @@ def benchmark_condition(root, report=None, *, evaluation=None):
     return dict(
         members=[
             (
-                task["split"], task["task_id"], task["content_id"],
-                hashlib.sha256(json.dumps(
-                    task["public_input"], sort_keys=True, ensure_ascii=False, allow_nan=False,
-                ).encode()).hexdigest(),
+                task["split"],
+                task["task_id"],
+                task["content_id"],
+                hashlib.sha256(
+                    json.dumps(
+                        task["public_input"],
+                        sort_keys=True,
+                        ensure_ascii=False,
+                        allow_nan=False,
+                    ).encode()
+                ).hexdigest(),
             )
             for task in prepared["tasks"]
         ],
@@ -121,9 +127,14 @@ def same_benchmark_runtime(left, right):
         return left_origins == right_origins and left["runtime"] == right["runtime"]
     base, wrapped = (left, right) if left_origins is None else (right, left)
     payload = dict(original=base["runtime"], ace_origins_sha256=wrapped["ace_origins"])
-    digest = hashlib.sha256(json.dumps(
-        payload, sort_keys=True, ensure_ascii=False, allow_nan=False,
-    ).encode()).hexdigest()
+    digest = hashlib.sha256(
+        json.dumps(
+            payload,
+            sort_keys=True,
+            ensure_ascii=False,
+            allow_nan=False,
+        ).encode()
+    ).hexdigest()
     return digest == wrapped["runtime"]
 
 
@@ -180,15 +191,12 @@ def transfer_inputs(candidate, config, *, source_run=None):
     )
     declared = Path(config["transfer_from"]).resolve()
     source = declared if source_run is None else Path(source_run).resolve()
-    require(
-        source == declared, "Explicit source run differs from the frozen transfer configuration"
-    )
+    require(source == declared, "Explicit source run differs from the frozen transfer configuration")
     provenance, _, initial = selected_resources(source, config.get("transfer_resources", []))
     adapter = prepared_target(candidate)["adapter"]
     require(
         _target_reference(adapter) == _target_reference(provenance["target_adapter"])
-        and normalize_native(adapter["config"], Path(candidate) / "input")
-        == provenance["target_adapter"]["config"],
+        and normalize_native(adapter["config"], Path(candidate) / "input") == provenance["target_adapter"]["config"],
         "Target adapter/model/budget differs from source",
     )
     chosen = snapshot(source, provenance["selected_version"])
@@ -196,7 +204,10 @@ def transfer_inputs(candidate, config, *, source_run=None):
     selected = chosen.files
     if actual != states(selected):
         selected, initial, _ = rebase_source_export(
-            selected, initial, (), adapter["config"].get("backend"),
+            selected,
+            initial,
+            (),
+            adapter["config"].get("backend"),
         )
     require(
         actual == states(selected),
@@ -224,9 +235,7 @@ def check_inputs(baseline, candidate, *, reports=None, finals=None):
     require(agents[0] == agents[1], "Paired configuration differs: agent")
     for key in ("evaluation", "system_prompt"):
         require(left.get(key) == right.get(key), "Paired configuration differs: " + key)
-    require(
-        left["loop"].get("run_seed") == right["loop"].get("run_seed"), "Paired run seeds differ"
-    )
+    require(left["loop"].get("run_seed") == right["loop"].get("run_seed"), "Paired run seeds differ")
     prepared = [
         benchmark_condition(root, (reports or {}).get(root), evaluation=(finals or {}).get(root))
         for root in (baseline, candidate)
@@ -242,7 +251,5 @@ def check_inputs(baseline, candidate, *, reports=None, finals=None):
             error,
         )
     require(same_benchmark_runtime(*prepared), "Paired Benchmark runtime identities differ")
-    require(
-        prepared_target(baseline) == prepared_target(candidate), "Prepared Task adapters differ"
-    )
+    require(prepared_target(baseline) == prepared_target(candidate), "Prepared Task adapters differ")
     return configs, tree(baseline / "input/source"), tree(candidate / "input/source")

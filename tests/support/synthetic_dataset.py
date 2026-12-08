@@ -19,8 +19,7 @@ class SyntheticDataset(Registration):
         if "counts" not in config:
             super().dataset_provider().validate_sampling(config)
         counts = config["counts"]
-        if set(counts) != set(SPLITS) or any(type(count) is not int or count < 1
-                                             for count in counts.values()):
+        if set(counts) != set(SPLITS) or any(type(count) is not int or count < 1 for count in counts.values()):
             raise ValueError("Synthetic method fixtures require positive splits")
         config.setdefault("seed", 0)
         return True
@@ -36,9 +35,7 @@ class SyntheticDataset(Registration):
             data=dict(benchmark="synthetic", cache_key="synthetic", files={}),
             options=dict(counts=config["counts"]),
             recipe_config=self.experiment_config(config),
-            generated_resources=[
-                dict(field=split, path=f"dataset/{split}.jsonl", kind="file") for split in SPLITS
-            ],
+            generated_resources=[dict(field=split, path=f"dataset/{split}.jsonl", kind="file") for split in SPLITS],
         )
 
     def materialize_dataset(self, plan, context):
@@ -54,25 +51,32 @@ class SyntheticDataset(Registration):
 
     def rows(self, split, count):
         return [
-            dict(task_id=f"{split}-{index}", group=f"{split}-family-{index}",
-                 prompt=f"{split.upper()}_QUESTION_{index}: Reply with the required exact format.",
-                 expected="42", grading="exact")
+            dict(
+                task_id=f"{split}-{index}",
+                group=f"{split}-family-{index}",
+                prompt=f"{split.upper()}_QUESTION_{index}: Reply with the required exact format.",
+                expected="42",
+                grading="exact",
+            )
             for index in range(count)
         ]
 
 
-def install_synthetic_dataset(monkeypatch, name, dataset=SyntheticDataset, *,
-                              module="tests.support.benchmarks.reference_answer",
-                              scorer="ReferenceAnswerBenchmark"):
+def install_synthetic_dataset(
+    monkeypatch,
+    name,
+    dataset=SyntheticDataset,
+    *,
+    module="tests.support.benchmarks.reference_answer",
+    scorer="ReferenceAnswerBenchmark",
+):
     entries = BENCHMARKS[name]
 
     def replace(variant=None):
         values = vars(registration(name, variant)) | dict(module=module, name=scorer)
         return dataset(**values)
 
-    replacement = {variant: replace(variant) for variant in entries} if isinstance(
-        entries, dict
-    ) else replace()
+    replacement = {variant: replace(variant) for variant in entries} if isinstance(entries, dict) else replace()
     monkeypatch.setitem(BENCHMARKS, name, replacement)
 
 

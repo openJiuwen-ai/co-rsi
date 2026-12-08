@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Bounded external commands for adapters and environment probes."""
 
@@ -110,9 +109,7 @@ def run_supervised(arguments, *, cancelled=lambda: False, timeout=600):
         if process_run.cleanup_error or process_run.process.returncode:
             from corsi.substrate.telemetry.log_redaction import redact_text, secrets_from
 
-            detail = redact_text(
-                (output + errors).decode("utf-8", errors="replace"), secrets_from()
-            )[-2500:]
+            detail = redact_text((output + errors).decode("utf-8", errors="replace"), secrets_from())[-2500:]
             raise RuntimeError(f"Backend tool failed: {Path(str(arguments[0])).name}; " + detail)
         return output.decode("utf-8").strip()
 

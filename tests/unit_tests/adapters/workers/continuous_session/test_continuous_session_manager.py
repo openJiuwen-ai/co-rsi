@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Session leases preserve identity, serialize turns and refuse uncertain replay."""
 
@@ -10,21 +9,14 @@ from corsi.adapters.workers.continuous_session.manager import SessionManager, re
 
 
 def manager(tmp_path, **changes):
-    values = dict(
-        scope_id="0123456789abcdef0123456789abcdef", binding="b" * 64, backend="fake-agent"
-    )
+    values = dict(scope_id="0123456789abcdef0123456789abcdef", binding="b" * 64, backend="fake-agent")
     values.update(changes)
     return SessionManager(str(tmp_path / "conversation"), **values)
 
 
 def receipt(lease, **changes):
-    result = {
-        key: lease.turn[key]
-        for key in ("schema", "scope_id", "binding", "backend", "attempt_id", "sequence")
-    }
-    result.update(
-        status="completed", dispatched=True, safe_to_resume=True, native_session_id="native-1"
-    )
+    result = {key: lease.turn[key] for key in ("schema", "scope_id", "binding", "backend", "attempt_id", "sequence")}
+    result.update(status="completed", dispatched=True, safe_to_resume=True, native_session_id="native-1")
     result.update(changes)
     write_json(Path(lease.turn["receipt_path"]), result)
 
@@ -59,9 +51,7 @@ def test_concurrent_turn_is_rejected(tmp_path):
         finish(lease)
 
 
-@pytest.mark.parametrize(
-    "attempt", ["attempt-2-tally", "attempt-2-reflection-0", "attempt-2-curate"]
-)
+@pytest.mark.parametrize("attempt", ["attempt-2-tally", "attempt-2-reflection-0", "attempt-2-curate"])
 def test_ace_calls_use_distinct_supported_turns(tmp_path, attempt):
     with manager(tmp_path).turn(attempt_id=attempt, parent_snapshot="a" * 64) as lease:
         finish(lease)
@@ -76,9 +66,7 @@ def test_batch_siblings_require_verified_forks(tmp_path, attempt):
     assert not manager(tmp_path).state_file.exists()
 
 
-@pytest.mark.parametrize(
-    "attempt", ["../attempt-1", "attempt-1/", "attempt-x", "attempt-1-extra", ""]
-)
+@pytest.mark.parametrize("attempt", ["../attempt-1", "attempt-1/", "attempt-x", "attempt-1-extra", ""])
 def test_invalid_attempts_fail_before_state_creation(tmp_path, attempt):
     with pytest.raises(ValueError, match="Invalid attempt"):
         with manager(tmp_path).turn(attempt_id=attempt, parent_snapshot="a" * 64):

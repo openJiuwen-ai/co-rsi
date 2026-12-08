@@ -11,9 +11,7 @@ pytestmark = pytest.mark.unit
 
 
 @pytest.mark.parametrize("case", ["valid", "other_prompt", "empty", "rejected_source"])
-def test_prompt_transfer_reuses_validated_export_without_reopening_archive(
-    tmp_path, monkeypatch, case
-):
+def test_prompt_transfer_reuses_validated_export_without_reopening_archive(tmp_path, monkeypatch, case):
     from corsi.contracts.models import FileState
     from corsi.run import experiment, resource_transfer
 
@@ -25,9 +23,7 @@ def test_prompt_transfer_reuses_validated_export_without_reopening_archive(
         if case == "rejected_source":
             raise ValueError("Source validation rejected")
         root = {"prompts/system.md": FileState(b"initial"), "prompts/other.md": FileState(b"fixed")}
-        files = dict(
-            root, **{"prompts/system.md": FileState(b" \n" if case == "empty" else b"selected")}
-        )
+        files = dict(root, **{"prompts/system.md": FileState(b" \n" if case == "empty" else b"selected")})
         if case == "other_prompt":
             files["prompts/other.md"] = FileState(b"changed")
         return dict(source_run_id="source-run", selected_version="selected-id"), files, root
@@ -36,10 +32,7 @@ def test_prompt_transfer_reuses_validated_export_without_reopening_archive(
     if case == "valid":
         provenance, prompt = experiment._transfer_prompt(directory)
         assert prompt == "selected"
-        assert (
-            provenance["source_run_id"] == "source-run"
-            and provenance["selected_version"] == "selected-id"
-        )
+        assert provenance["source_run_id"] == "source-run" and provenance["selected_version"] == "selected-id"
         assert provenance["source_run"] == str(directory)
         import hashlib
 
@@ -67,10 +60,20 @@ def test_prompt_transfer_reuses_validated_export_without_reopening_archive(
         (("benchmark",), "scoring", "text_em_f1", "requires either use/variant or module/name"),
         (("agent", "target"), "max_tokens", True, "max_tokens: Invalid integer or range"),
         ((), "typo_field", 4, r"experiment\.typo_field=4"),
-        (("orchestrator", "operators", "gate"), "use", 7, r"orchestrator\.operators\.gate\.use"
-        r": Expected nonempty text"),
-        (("orchestrator", "operators", "gate"), "use", "", r"orchestrator\.operators\.gate\.use"
-        r": Expected nonempty text"),
+        (
+            ("orchestrator", "operators", "gate"),
+            "use",
+            7,
+            r"orchestrator\.operators\.gate\.use"
+            r": Expected nonempty text",
+        ),
+        (
+            ("orchestrator", "operators", "gate"),
+            "use",
+            "",
+            r"orchestrator\.operators\.gate\.use"
+            r": Expected nonempty text",
+        ),
     ],
 )
 def test_invalid_yaml_is_rejected_before_data_or_models(tmp_path, section, field, value, reason):
@@ -145,9 +148,7 @@ def test_experiment_rejects_invalid_concurrency(tmp_path, value):
 
     from tests.unit_tests.run.experiment_configurations import write_config
 
-    config = write_config(
-        tmp_path / "invalid.yaml", benchmark="aime", mode="baseline", dataset="sampled"
-    )
+    config = write_config(tmp_path / "invalid.yaml", benchmark="aime", mode="baseline", dataset="sampled")
     document = yaml.safe_load(config.read_text())
     document["loop"]["concurrency"] = value
     config.write_text(yaml.safe_dump(document))

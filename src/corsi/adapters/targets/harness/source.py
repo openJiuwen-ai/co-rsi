@@ -30,7 +30,6 @@ def stage_peripheral_snapshot(snapshot, destination, source_paths, legacy_seed):
 
 
 class SourceArtifactTarget:
-
     def __init__(self, llm_config, *, source_environment, source_build_identity, **options):
         super().__init__(llm_config, **options)
         self.source_environment = source_environment
@@ -38,7 +37,8 @@ class SourceArtifactTarget:
 
     async def build_candidate(self, root, timeout):
         source_root = snapshot_source_root(
-            (path.name for path in root.iterdir()), self.name.removesuffix("-source"),
+            (path.name for path in root.iterdir()),
+            self.name.removesuffix("-source"),
         )
         project = read_project(root, source_root)
         if project:
@@ -48,13 +48,18 @@ class SourceArtifactTarget:
 
     async def build_project(self, files, timeout):
         return await self.candidate_artifact(
-            Path(self.source_environment), self.source_build_identity, files, timeout,
+            Path(self.source_environment),
+            self.source_build_identity,
+            files,
+            timeout,
         )
 
     async def build_legacy_candidate(self, root, timeout):
         artifact = await self.candidate_artifact(
-            Path(self.source_environment), self.source_build_identity,
-            (root / self.core_file).read_bytes(), timeout,
+            Path(self.source_environment),
+            self.source_build_identity,
+            (root / self.core_file).read_bytes(),
+            timeout,
         )
         return artifact, (self.core_file,)
 
@@ -73,10 +78,17 @@ class SourceArtifactTarget:
             return "", [], UsageStats(usage_unknown=True), str(error)
         with TemporaryDirectory(prefix=f"corsi-{self.name}-peripherals-") as temporary:
             peripherals = stage_peripheral_snapshot(
-                root, Path(temporary) / "peripherals", source_paths, self.materialize_peripherals,
+                root,
+                Path(temporary) / "peripherals",
+                source_paths,
+                self.materialize_peripherals,
             )
             return await run_task(
-                self, peripherals, task_prompt, ctx, source_artifact=artifact,
+                self,
+                peripherals,
+                task_prompt,
+                ctx,
+                source_artifact=artifact,
                 remaining_timeout=remaining,
             )
 

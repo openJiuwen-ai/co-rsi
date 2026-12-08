@@ -22,7 +22,11 @@ def _split_tasks(splits, grading_modes):
             raise ValueError("Benchmark splits must not be empty")
         for row in rows:
             if not isinstance(row, dict) or set(row) - {
-                "task_id", "group", "prompt", "expected", "grading",
+                "task_id",
+                "group",
+                "prompt",
+                "expected",
+                "grading",
             }:
                 raise ValueError("Invalid Harness task fields")
             for key in ("task_id", "group", "prompt"):
@@ -39,15 +43,20 @@ def _split_tasks(splits, grading_modes):
             task = Task(row["task_id"], content_id, split, public)
             tasks.append(asdict(task))
             references[task.task_id] = dict(
-                content_id=content_id, split=split, expected=row["expected"], grading=grading,
+                content_id=content_id,
+                split=split,
+                expected=row["expected"],
+                grading=grading,
             )
     return tasks, references
 
 
 def _answer_aliases(expected):
     aliases = load_json_strict(expected)
-    if not isinstance(aliases, list) or not aliases or any(
-        not isinstance(alias, str) or not alias.strip() for alias in aliases
+    if (
+        not isinstance(aliases, list)
+        or not aliases
+        or any(not isinstance(alias, str) or not alias.strip() for alias in aliases)
     ):
         raise ValueError("Invalid private QA aliases")
     return aliases
@@ -65,33 +74,39 @@ class SearchQA:
     grading_modes = (scoring,)
     metrics = {
         "correct": dict(
-            metric("Correct", "Correctness according to the selected answer protocol.",
-                   failure_score=0),
+            metric("Correct", "Correctness according to the selected answer protocol.", failure_score=0),
             zero_is_failure=True,
         ),
         "hard": dict(
-            metric("Hard accuracy", "Exact match using the SkillOpt Hard answer parser.",
-                   failure_score=0, visibility="detail"),
+            metric(
+                "Hard accuracy",
+                "Exact match using the SkillOpt Hard answer parser.",
+                failure_score=0,
+                visibility="detail",
+            ),
             zero_is_failure=True,
         ),
         "f1": dict(
-            metric("F1", "Best token overlap F1 against a reference answer.",
-                   failure_score=0),
+            metric("F1", "Best token overlap F1 against a reference answer.", failure_score=0),
             zero_is_failure=True,
         ),
         "lite_exact_match": dict(
-            metric("Lite exact match", "Exact match under Lite normalization.",
-                   failure_score=0, visibility="detail"),
+            metric("Lite exact match", "Exact match under Lite normalization.", failure_score=0, visibility="detail"),
             zero_is_failure=True,
         ),
         "lite_f1": dict(
-            metric("Lite F1", "Best token overlap F1 under Lite normalization.",
-                   failure_score=0, visibility="detail"),
+            metric("Lite F1", "Best token overlap F1 under Lite normalization.", failure_score=0, visibility="detail"),
             zero_is_failure=True,
         ),
-        "tokens": metric("Tokens", "Known tokens observed during candidate execution.",
-                         failure_score=0, unit="token", direction="minimize",
-                         source="observed_execution_tokens", format="integer"),
+        "tokens": metric(
+            "Tokens",
+            "Known tokens observed during candidate execution.",
+            failure_score=0,
+            unit="token",
+            direction="minimize",
+            source="observed_execution_tokens",
+            format="integer",
+        ),
     }
 
     @staticmethod
@@ -111,11 +126,7 @@ class SearchQA:
     @classmethod
     def implementation_dependencies(cls, config):
         verify = verify_local_dataset if config.get("source") == "local" else verified_splits
-        return (
-            (SearchQA, verify, normalize, metrics)
-            if cls is not SearchQA
-            else (verify, normalize, metrics)
-        )
+        return (SearchQA, verify, normalize, metrics) if cls is not SearchQA else (verify, normalize, metrics)
 
     @classmethod
     def create(cls, prepared, context):
@@ -135,15 +146,9 @@ class SearchQA:
         try:
             references = load_json_strict(self.context.read_artifact(self.answers))
         except (OSError, ValueError) as exc:
-            raise AdapterError(
-                f"Private grading artifact changed or is invalid: {exc}", fatal=True
-            ) from exc
+            raise AdapterError(f"Private grading artifact changed or is invalid: {exc}", fatal=True) from exc
         reference = references.get(task.task_id)
-        if (
-            reference is None
-            or reference["content_id"] != task.content_id
-            or reference["split"] != task.split
-        ):
+        if reference is None or reference["content_id"] != task.content_id or reference["split"] != task.split:
             raise AdapterError("Grading task identity mismatch", fatal=True)
         answer = result.get("answer")
         if result["status"] != "completed" or not isinstance(answer, str):
@@ -163,9 +168,7 @@ class SearchQA:
         private = context.write_json("private/harness-answers.json", answers)
         runtime_id = digest(encode(dict(tasks=tasks, answers_sha256=private["sha256"])))
         provenance = context.write_json(f"private/{cls.dataset}-provenance.json", manifest)
-        runtime_id = digest(
-            encode(dict(prepared=runtime_id, provenance_sha256=provenance["sha256"]))
-        )
+        runtime_id = digest(encode(dict(prepared=runtime_id, provenance_sha256=provenance["sha256"])))
         private_artifacts = [private, provenance]
         return prepared_benchmark(
             tasks=tasks,
@@ -203,21 +206,24 @@ class SearchQAText(SearchQA):
     grading_modes = (scoring,)
     metrics = {
         "correct": dict(
-            metric("Correct", "Correctness according to the selected answer protocol.",
-                   failure_score=0),
+            metric("Correct", "Correctness according to the selected answer protocol.", failure_score=0),
             zero_is_failure=True,
         ),
         "exact_match": dict(
-            metric("Exact match", "Exact match after answer normalization.",
-                   failure_score=0, visibility="detail"),
+            metric("Exact match", "Exact match after answer normalization.", failure_score=0, visibility="detail"),
             zero_is_failure=True,
         ),
         "f1": dict(
-            metric("F1", "Best token overlap F1 against a reference answer.",
-                   failure_score=0),
+            metric("F1", "Best token overlap F1 against a reference answer.", failure_score=0),
             zero_is_failure=True,
         ),
-        "tokens": metric("Tokens", "Known tokens observed during candidate execution.",
-                         failure_score=0, unit="token", direction="minimize",
-                         source="observed_execution_tokens", format="integer"),
+        "tokens": metric(
+            "Tokens",
+            "Known tokens observed during candidate execution.",
+            failure_score=0,
+            unit="token",
+            direction="minimize",
+            source="observed_execution_tokens",
+            format="integer",
+        ),
     }

@@ -44,8 +44,7 @@ def write_prompt_method_config(tmp_path, monkeypatch, method, benchmark):
                     **({"loop": {"max_attempts": 1}} if method == "opro" else {}),
                     agent=dict(
                         target=dict(max_turns=1, max_tokens=256),
-                        worker=dict(execution="process", container_image=None,
-                                    max_tokens=4096, upstream_stream=True),
+                        worker=dict(execution="process", container_image=None, max_tokens=4096, upstream_stream=True),
                     ),
                 ),
             )

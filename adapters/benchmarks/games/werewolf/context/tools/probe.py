@@ -1,5 +1,6 @@
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Optional local feedback; never calls platform formal evaluation or Gate."""
+
 import asyncio
 import json
 import os
@@ -34,11 +35,10 @@ else:
     from context.tools.match import match
 
 
-
 def main(result_stream):
-    runtime = json.loads(Path('context/runtime.json').read_text(encoding='utf-8'))
-    order = [lane['id'] for lane in LANES]
-    with tempfile.TemporaryDirectory(prefix='werewolf-local-probe-') as output:
+    runtime = json.loads(Path("context/runtime.json").read_text(encoding="utf-8"))
+    order = [lane["id"] for lane in LANES]
+    with tempfile.TemporaryDirectory(prefix="werewolf-local-probe-") as output:
         value = asyncio.run(
             match(
                 dict(
@@ -53,8 +53,8 @@ def main(result_stream):
                 )
             )
         )
-        value.update(kind='local_training_only', agent=os.environ['CORSI_ACTIVE_AGENT'])
-        replay = json.loads(Path(value['replay']).read_text(encoding='utf-8'))
+        value.update(kind="local_training_only", agent=os.environ["CORSI_ACTIVE_AGENT"])
+        replay = json.loads(Path(value["replay"]).read_text(encoding="utf-8"))
         value["training_record"] = {key: replay[key] for key in ("seed", "lineup", "winner", "reason")}
         seat = order.index(os.environ["CORSI_ACTIVE_AGENT"])
         value["training_record"]["own_role"] = replay["roles"][seat]
@@ -68,7 +68,7 @@ def main(result_stream):
         ]
         value.pop("metrics", None)
         value.pop("development_metrics", None)
-        value.pop('replay', None)  # Never hand a native session tree to the optimizer.
+        value.pop("replay", None)  # Never hand a native session tree to the optimizer.
     result_stream.write(json.dumps(value) + "\n")
     result_stream.flush()
 

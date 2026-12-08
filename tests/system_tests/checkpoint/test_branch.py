@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Checkpoint catalog, branch import and bound evaluation conditions."""
 
@@ -11,8 +10,8 @@ from corsi.kernel.assembly import create_run, resume_run
 from corsi.kernel.execution.supervisor import decode
 from corsi.orchestration.runtime import OrchestrationRuntime
 from corsi.substrate.evaluation.evaluation_records import EvaluationRecorder
-from tests.unit_tests.cli.commands import contents
 from tests.support.recipe import resolve
+from tests.unit_tests.cli.commands import contents
 
 
 def build_batch_source(recipe_config, tmp_path, *, rounds, candidates, workspace_edit=False):
@@ -21,7 +20,8 @@ def build_batch_source(recipe_config, tmp_path, *, rounds, candidates, workspace
     flow.update(use="multi_candidate", config={"candidate_count": candidates})
     if workspace_edit:
         flow["operators"]["optimize"] = dict(
-            module="tests.support.workspace_edit", name="WorkspaceEdit",
+            module="tests.support.workspace_edit",
+            name="WorkspaceEdit",
         )
     source = tmp_path / "source"
     with create_run(resolve(recipe_config, tmp_path), run_dir=source) as run:
@@ -101,7 +101,11 @@ def evaluation_calls(reports):
 @pytest.mark.usefixtures("local_component_checks")
 def test_branch_candidate_count_override_and_inherited_validation(recipe_config, tmp_path):
     source = build_batch_source(
-        recipe_config, tmp_path, rounds=1, candidates=2, workspace_edit=True,
+        recipe_config,
+        tmp_path,
+        rounds=1,
+        candidates=2,
+        workspace_edit=True,
     )
     _, _, identity = catalog.open_source(source)
     assert identity["config"]["orchestrator"]["config"]["candidate_count"] == 2
@@ -114,8 +118,13 @@ def test_branch_candidate_count_override_and_inherited_validation(recipe_config,
     overrides = dict(
         orchestrator=dict(config=dict(candidate_count=3)),
         loop=dict(max_attempts=2),
-        evaluation=dict(benchmark=dict(module="tests.system_tests.cli.test_checkpoint", name="AlternateBenchmark",
-                                       config=dict(log=str(prepare_log)))),
+        evaluation=dict(
+            benchmark=dict(
+                module="tests.system_tests.cli.test_checkpoint",
+                name="AlternateBenchmark",
+                config=dict(log=str(prepare_log)),
+            )
+        ),
     )
     before = contents(source)
     preview = branch.preview(source, selection=point, overrides=overrides)
@@ -135,21 +144,20 @@ def test_branch_candidate_count_override_and_inherited_validation(recipe_config,
         assert starts == [f"attempt-1-candidate-{slot}" for slot in range(3)]
         assert kernel.journal.get("multi-candidate-1:generated")["attempts"] == starts
         assert all(kernel.journal.get(f"{attempt}:optimize") is not None for attempt in starts)
-        assert all(archive.get(f"{attempt}:terminal")["event"]["status"] == "no_change"
-                   for attempt in starts)
+        assert all(archive.get(f"{attempt}:terminal")["event"]["status"] == "no_change" for attempt in starts)
         assert not archive.query(kind="stage_result", stage="filter")
         assert not archive.query(kind="stage_result", stage="gate")
         observations = [row["event"] for row in archive.query(kind="evaluation_recorded")]
-        assert all(event["conditions"]["grader_id"] == "recipe-test-alternate-grader"
-                   for event in observations)
+        assert all(event["conditions"]["grader_id"] == "recipe-test-alternate-grader" for event in observations)
         events = [event for event in observations if event["purpose"] == "val"]
         assert len(events) == 2
         reports = {
             event["evaluation_id"]: EvaluationRecorder(archive).load(event["evaluation_id"])[-1]["report"]
             for event in events
         }
-        assert evaluation_calls(reports) == Counter({(snapshot, stage): 1 for snapshot in pool
-                                                     for stage in ("execute", "grade")})
+        assert evaluation_calls(reports) == Counter(
+            {(snapshot, stage): 1 for snapshot in pool for stage in ("execute", "grade")}
+        )
         assert Counter(report["snapshot_id"] for report in reports.values()) == Counter(pool)
         assert all(report["split"] == "val" for report in reports.values())
         selected = decode(kernel.journal.get(f"call:{starts[0]}:select:identity")["input"])
@@ -157,7 +165,8 @@ def test_branch_candidate_count_override_and_inherited_validation(recipe_config,
             snapshot_id: 11 for snapshot_id in pool
         }
         assert [attempt.attempt_id for attempt in selected["history"]] == [
-            "attempt-0-candidate-0", "attempt-0-candidate-1",
+            "attempt-0-candidate-0",
+            "attempt-0-candidate-1",
         ]
         assert all(not event["metadata"].get("imported_from") for event in events)
         assert run._kernel.journal.get("branch:import")["previous_scores"] == preview["previous_scores"]
@@ -174,7 +183,8 @@ def test_same_binding_reuse_regrade_and_reject_changes_on_reopen(recipe_config, 
     flow = recipe_config["orchestrator"]
     flow.update(use="multi_candidate", config={"candidate_count": 2})
     flow["operators"]["optimize"] = dict(
-        module="tests.support.workspace_edit", name="WorkspaceEdit",
+        module="tests.support.workspace_edit",
+        name="WorkspaceEdit",
     )
     source = tmp_path / "source"
     with create_run(resolve(recipe_config, tmp_path), run_dir=source) as run:
@@ -219,10 +229,11 @@ def test_same_binding_reuse_regrade_and_reject_changes_on_reopen(recipe_config, 
             if changed:
                 assert set(created["reevaluate"]) == pool
                 assert Counter(report["snapshot_id"] for report in reports.values()) == Counter(pool)
-                assert all(event["conditions"]["grader_id"].endswith("-new-protocol") == rebuild
-                           for event in events)
-                assert all(report["conditions"].get("require_all_attempted", False) == (revision == "changed-target")
-                           for report in reports.values())
+                assert all(event["conditions"]["grader_id"].endswith("-new-protocol") == rebuild for event in events)
+                assert all(
+                    report["conditions"].get("require_all_attempted", False) == (revision == "changed-target")
+                    for report in reports.values()
+                )
                 assert all(not event["metadata"].get("imported_from") for event in events)
             else:
                 assert created["reevaluate"] == []
@@ -234,8 +245,6 @@ def test_same_binding_reuse_regrade_and_reject_changes_on_reopen(recipe_config, 
             assert train["complete"] and train["valid"] == 1
             assert train["conditions"]["grader"].endswith("-new-protocol") == rebuild
             assert train["conditions"].get("require_all_attempted", False) == (revision == "changed-target")
-            assert not run._kernel.archive.evaluation("next-rollout:train")["event"]["metadata"].get(
-                "imported_from"
-            )
+            assert not run._kernel.archive.evaluation("next-rollout:train")["event"]["metadata"].get("imported_from")
         assert len((tmp_path / "prepare.log").read_text().splitlines()) == (2 if rebuild else 1)
         assert contents(origin) == before

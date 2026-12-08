@@ -83,15 +83,9 @@ def test_mean_range_mad_around_mean():
 
 
 def test_flag_thresholds():
-    assert not aggregate_dimension(_dim_reviews("clarity", [6, 6, 6, 7, 7]), "clarity")[
-        "flagged_dispersion"
-    ]
+    assert not aggregate_dimension(_dim_reviews("clarity", [6, 6, 6, 7, 7]), "clarity")["flagged_dispersion"]
     mad_only = aggregate_dimension(_dim_reviews("clarity", [4, 6, 4, 6, 5]), "clarity")
-    assert (
-        mad_only["score_range"] == 2
-        and mad_only["mad"] == pytest.approx(1.0)
-        and mad_only["flagged_dispersion"]
-    )
+    assert mad_only["score_range"] == 2 and mad_only["mad"] == pytest.approx(1.0) and mad_only["flagged_dispersion"]
     range_only = aggregate_dimension(_dim_reviews("clarity", [6, 6, 6, 6, 9]), "clarity")
     assert range_only["mad"] < 1.0 and range_only["flagged_dispersion"]
 
@@ -167,10 +161,7 @@ def test_length_policy_prefers_longer():
 def test_noisy_flags_dispersion():
     r = _run(FakeRubricJudge("noisy", seed=1))
     assert r["status"] == "scored" and r["dispersion_flags"]
-    assert all(
-        f.startswith(("general_dispersion:", "experiment_dispersion:"))
-        for f in r["dispersion_flags"]
-    )
+    assert all(f.startswith(("general_dispersion:", "experiment_dispersion:")) for f in r["dispersion_flags"])
 
 
 def test_repair_hint_recovers():

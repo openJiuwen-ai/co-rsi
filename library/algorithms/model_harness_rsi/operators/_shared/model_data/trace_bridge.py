@@ -249,11 +249,7 @@ def extract_decision_records_from_rollout(
             if is_disagreement
             else (max(1, int(hard_failure_weight)) if not success else 1)
         )
-        baseline_info = (
-            no_jev_baseline_tasks.get(task_id)
-            if isinstance(no_jev_baseline_tasks, Mapping)
-            else None
-        )
+        baseline_info = no_jev_baseline_tasks.get(task_id) if isinstance(no_jev_baseline_tasks, Mapping) else None
         outputs = _collect_execution_outputs(item)
 
         extracted_for_item = 0
@@ -274,9 +270,7 @@ def extract_decision_records_from_rollout(
                 if isinstance(rec, dict) and (rec.get("kind") or rec.get("event")) == "jev_gate_decision":
                     jev_steps.append((s_idx, rec))
 
-            after_tool_indices = [
-                s_idx for s_idx, r in jev_steps if str(r.get("hook") or "") == "after_tool"
-            ]
+            after_tool_indices = [s_idx for s_idx, r in jev_steps if str(r.get("hook") or "") == "after_tool"]
             last_after_tool_sidx = after_tool_indices[-1] if after_tool_indices else -1
             seen_cmds: set[str] = set()
             tool_cursor = 0
@@ -300,9 +294,7 @@ def extract_decision_records_from_rollout(
                     if tool_cursor < len(tool_steps):
                         t_info = tool_steps[tool_cursor][1]
                         cmd = t_info["command"]
-                        cmd_broken_or_dup = bool(
-                            t_info["broken"] or (cmd and cmd in seen_cmds)
-                        )
+                        cmd_broken_or_dup = bool(t_info["broken"] or (cmd and cmd in seen_cmds))
 
                 gold_idx, label_type = _counterfactual_gold_index(
                     predicted_index=pred_idx,
@@ -319,7 +311,7 @@ def extract_decision_records_from_rollout(
                 )
                 prompt_text = str(rec.get("prompt") or f"Task: {task_prompt[:400]}\nCandidate Answer: {answer[:400]}")
                 digest = hashlib.sha256(
-                    f"{snap_id}:{task_id}:{out_idx}:{extracted_for_item}:{prompt_text}".encode("utf-8")
+                    f"{snap_id}:{task_id}:{out_idx}:{extracted_for_item}:{prompt_text}".encode()
                 ).hexdigest()[:12]
                 boundary_uncertain = _is_boundary_uncertain(rec)
                 rec_weight = base_weight + (1 if (enable_cost_aware_rewards and boundary_uncertain) else 0)
@@ -370,7 +362,7 @@ def extract_decision_records_from_rollout(
                     f"ProposedAnswer: {answer[:400]}"
                 )
                 gold_idx = 0 if success else 1
-                digest = hashlib.sha256(f"{snap_id}:{task_id}:{prompt_text}".encode("utf-8")).hexdigest()[:12]
+                digest = hashlib.sha256(f"{snap_id}:{task_id}:{prompt_text}".encode()).hexdigest()[:12]
                 synth_entry = dict(
                     sample_id=f"trace-synth-{snap_id}-{task_id}-{digest}",
                     category="jev_before_final",

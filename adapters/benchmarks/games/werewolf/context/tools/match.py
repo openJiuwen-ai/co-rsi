@@ -1,5 +1,6 @@
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Task-owned match entry; imports game resources from the current snapshot."""
+
 import asyncio
 import json
 import random
@@ -36,11 +37,11 @@ else:
 
 async def match(request):
     root = Path.cwd()
-    group = request['group']
-    order = group['order']
-    lanes = {lane['id']: lane for lane in LANES}
+    group = request["group"]
+    order = group["order"]
+    lanes = {lane["id"]: lane for lane in LANES}
     if len(order) != len(lanes) or set(order) != set(lanes):
-        raise ValueError('Task requires the declared harness agents')
+        raise ValueError("Task requires the declared harness agents")
     rng = random.Random(f"{group['seed']}:{request['cohort']}")
     roles = list(ROLES)
     rng.shuffle(roles)
@@ -58,43 +59,39 @@ async def match(request):
         decision_seconds=request["decision_seconds"],
         game_seconds=request["game_seconds"],
         max_days=(1 if request.get("development") else 10),
-        decision_limit=(
-            request.get("development_max_decisions", 16) if request.get("development") else None
-        ),
+        decision_limit=(request.get("development_max_decisions", 16) if request.get("development") else None),
         evaluation_kind=("development" if request.get("development") else "formal"),
         save_replay=request.get("capture") != "result",
     )
     metrics = {}
     for seat, name in enumerate(order):
-        wolf = roles[seat] == 'wolf'
-        won = record['winner'] == ('wolf' if wolf else 'village')
+        wolf = roles[seat] == "wolf"
+        won = record["winner"] == ("wolf" if wolf else "village")
         # Across all seat rotations each lane receives every task role.
         # Faction weights give equal weight to wolf and village win rates.
-        metrics[name + ".balanced_win_rate"] = (
-            len(roles) / (2 * sum((role == "wolf") == wolf for role in roles)) * won
-        )
+        metrics[name + ".balanced_win_rate"] = len(roles) / (2 * sum((role == "wolf") == wolf for role in roles)) * won
     development_metrics = {}
-    if request.get('development'):
+    if request.get("development"):
         dead = set()
-        for event in record['events']:
-            if event['kind'] == 'dawn':
-                dead.update(event.get('deaths', []))
-            if event['kind'] == 'exile':
-                dead.add(event['seat'])
+        for event in record["events"]:
+            if event["kind"] == "dawn":
+                dead.update(event.get("deaths", []))
+            if event["kind"] == "exile":
+                dead.add(event["seat"])
         for seat, name in enumerate(order):
-            own = {i for i, role in enumerate(roles) if (role == 'wolf') == (roles[seat] == 'wolf')}
+            own = {i for i, role in enumerate(roles) if (role == "wolf") == (roles[seat] == "wolf")}
             other = set(range(len(roles))) - own
-            faction = 'wolf' if roles[seat] == 'wolf' else 'village'
+            faction = "wolf" if roles[seat] == "wolf" else "village"
             score = (
-                float(record['winner'] == faction)
-                if record['winner'] in ('wolf', 'village')
-                else .5 + .5 * (len(dead & other) / len(other) - len(dead & own) / len(own))
+                float(record["winner"] == faction)
+                if record["winner"] in ("wolf", "village")
+                else 0.5 + 0.5 * (len(dead & other) / len(other) - len(dead & own) / len(own))
             )
-            development_metrics[name + '.development_score'] = score
-    identity = {k: record[k] for k in ('seed', 'products', 'lineup', 'player_calls', 'evaluation_kind')}
+            development_metrics[name + ".development_score"] = score
+    identity = {k: record[k] for k in ("seed", "products", "lineup", "player_calls", "evaluation_kind")}
     return dict(
         identity=identity,
-        duration_ticks=len(record['events']),
+        duration_ticks=len(record["events"]),
         metrics=metrics,
         development_metrics=development_metrics,
         evaluation_kind=record["evaluation_kind"],

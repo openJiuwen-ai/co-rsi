@@ -84,19 +84,14 @@ def scan_live(root, max_bytes):
                     if trusted is None:
                         raise InvalidOperatorOutput("Agent workspace contains an untrusted symlink")
                     target, data = trusted
-                    if (
-                        os.readlink(name, dir_fd=descriptor) != str(target)
-                        or target.read_bytes() != data
-                    ):
+                    if os.readlink(name, dir_fd=descriptor) != str(target) or target.read_bytes() != data:
                         raise InvalidOperatorOutput("Shared readonly resource changed")
                 else:
                     flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
                     with os.fdopen(os.open(name, flags, dir_fd=descriptor), "rb") as stream:
                         info = os.fstat(stream.fileno())
                         if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
-                            raise InvalidOperatorOutput(
-                                "Agent workspace contains a special or hard-linked file"
-                            )
+                            raise InvalidOperatorOutput("Agent workspace contains a special or hard-linked file")
                         data = stream.read(remaining + 1)
                 remaining -= len(data)
                 if remaining < 0:
@@ -178,18 +173,12 @@ def execute(
 
     workspace, state = execution.workspace, execution.state
     session_id = str(uuid.uuid4())
-    trusted = (
-        service.trusted_directories()
-        if service is not None and hasattr(service, "trusted_directories")
-        else ()
-    )
+    trusted = service.trusted_directories() if service is not None and hasattr(service, "trusted_directories") else ()
     tool_arguments = ()
     if tool_endpoint is not None:
         from corsi.adapters.workers.agentic.benchmark_tools import native_arguments
 
-        tool_arguments = native_arguments(
-            config["agent"], state, tool_endpoint, timeout=config["timeout"]
-        )
+        tool_arguments = native_arguments(config["agent"], state, tool_endpoint, timeout=config["timeout"])
     command = agentic_cli.launch(
         config["agent"],
         workspace,
@@ -202,51 +191,76 @@ def execute(
     # Backends may create runtime directories; transfer ownership only
     # after all of them exist, before launching the isolated UID.
     prepare_session(workspace, state, execution.prompt_file, ctx)
-    ctx.record("agentic-input", dict(prompt=execution.prompt, backend=config["agent"]["backend"],
-        objective=config["objective"], argv=command["argv"], session_id=session_id))
+    ctx.record(
+        "agentic-input",
+        dict(
+            prompt=execution.prompt,
+            backend=config["agent"]["backend"],
+            objective=config["objective"],
+            argv=command["argv"],
+            session_id=session_id,
+        ),
+    )
     # A receipt precedes dispatch so interrupted external usage is not called zero.
-    ctx.record("agentic-usage", dict(backend=config["agent"]["backend"],
-        model=config["agent"]["model"] or "agent-default", attempt_id=ctx.call_id,
-        parent_snapshot=execution.parent_snapshot_id, complete=False))
+    ctx.record(
+        "agentic-usage",
+        dict(
+            backend=config["agent"]["backend"],
+            model=config["agent"]["model"] or "agent-default",
+            attempt_id=ctx.call_id,
+            parent_snapshot=execution.parent_snapshot_id,
+            complete=False,
+        ),
+    )
     log = state / "agent.log"
-    request = dict(command, workspace=command["cwd"], log=str(log), env=config["agent"]["env"],
-                   outer_scopes=os.environ.get("CORSI_EXECUTION_SCOPES"))
+    request = dict(
+        command,
+        workspace=command["cwd"],
+        log=str(log),
+        env=config["agent"]["env"],
+        outer_scopes=os.environ.get("CORSI_EXECUTION_SCOPES"),
+    )
     if config["sandbox"]["profile"] == "container":
         if service is not None:
-            raise InvalidOperatorOutput(
-                "Host session services are not available inside a container"
-            )
+            raise InvalidOperatorOutput("Host session services are not available inside a container")
         result = execute_container(request, execution.root, ctx)
     else:
-        result = ProcessExecutor(execution.root / "execution").execute("agent", dict(
-            module="corsi.adapters.workers.agentic.cli", name="AgentCommand", config={}),
-            "run", [request], timeout=config["timeout"], session_service=service)
+        result = ProcessExecutor(execution.root / "execution").execute(
+            "agent",
+            dict(module="corsi.adapters.workers.agentic.cli", name="AgentCommand", config={}),
+            "run",
+            [request],
+            timeout=config["timeout"],
+            session_service=service,
+        )
     if config["agent"]["backend"] == "workswarm":
         from corsi.adapters.workers.agentic.native_usage import session_usage
+
         home = Path.home()
         if os.name == "posix":
             import pwd
+
             home = pwd.getpwuid(state.stat().st_uid).pw_dir
         ctx.record("native-usage", session_usage(session_id, home, ctx.call_id))
     secret_values = secrets_from()
     records = []
     locations = [(state, "state/")]
     if config["agent"]["backend"] == "workswarm":
-        locations.append(
-            (Path.home() / ".jiuwenswarm/agent/sessions" / session_id, "workswarm-session/")
-        )
+        locations.append((Path.home() / ".jiuwenswarm/agent/sessions" / session_id, "workswarm-session/"))
     for location, prefix in locations:
         for path in sorted(location.rglob("*")):
-            if path.is_symlink() or any(
-                p.is_symlink() for p in path.parents if p != location.parent
-            ):
+            if path.is_symlink() or any(p.is_symlink() for p in path.parents if p != location.parent):
                 continue
             if path.is_file():
                 with path.open("rb") as stream:
                     data = stream.read(config["max_log_bytes"])
-                records.append(dict(path=prefix + path.relative_to(location).as_posix(),
-                    text=redact_text(data.decode("utf-8", "replace"), secret_values),
-                    truncated=path.stat().st_size > len(data)))
+                records.append(
+                    dict(
+                        path=prefix + path.relative_to(location).as_posix(),
+                        text=redact_text(data.decode("utf-8", "replace"), secret_values),
+                        truncated=path.stat().st_size > len(data),
+                    )
+                )
                 if len(records) == 64:
                     break
         if len(records) == 64:
@@ -266,4 +280,3 @@ def delivery(config, workspace, log, result):
     if not delivered:
         raise InvalidOperatorOutput("Agent reported failed delivery")
     return scan(workspace, config["max_product_bytes"], _SHARED.get(str(workspace)))
-

@@ -1,11 +1,10 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """A revised optimizer gets a gateway without changing the Target's process env."""
 
 import os
+from types import SimpleNamespace
 
 import pytest
-from types import SimpleNamespace
 
 from corsi.run.broker_environment import connection, hotfix_environment
 
@@ -34,9 +33,12 @@ def test_revised_worker_gateway_is_component_local(tmp_path, monkeypatch):
         return url, tmp_path / "auth", {"identity": "new", "url": url}
 
     monkeypatch.setattr(local_broker, "prepare", prepare)
-    kernel = SimpleNamespace(archive=SimpleNamespace(directory=tmp_path), cancelled=lambda: False,
+    kernel = SimpleNamespace(
+        archive=SimpleNamespace(directory=tmp_path),
+        cancelled=lambda: False,
         operators=config["orchestrator"]["operators"],
-        round_configuration=SimpleNamespace(components={"optimize": 2}, worker=lambda role: worker))
+        round_configuration=SimpleNamespace(components={"optimize": 2}, worker=lambda role: worker),
+    )
     with connection(config, tmp_path, offline=True, cancelled=lambda: False):
         environment = hotfix_environment(kernel, "optimize")
         assert environment["CORSI_BROKER_URL"] == "http://optimizer-broker"
@@ -59,21 +61,36 @@ def test_revised_worker_uses_external_broker_and_checks_budget(tmp_path, monkeyp
     monkeypatch.setenv("WORKER_MODEL_NAME", "optimizer-model")
     monkeypatch.setenv("CORSI_BROKER_URL", "http://external-broker")
     monkeypatch.setenv("CORSI_BROKER_SECRET_FILE", str(tmp_path / "external-auth"))
-    selected = list(brokers.requirements(dict(
-        orchestrator=dict(operators={"optimize": config["orchestrator"]["operators"]["optimize"]}),
-        worker=worker, loop=dict(max_attempts=1))))
-    health = {} if invalid_health else dict(
-        gateway_max_calls={"optimizer-model": 10000}, transport=brokers.TRANSPORT,
-        capabilities=sorted(brokers.required_capabilities(selected)))
+    selected = list(
+        brokers.requirements(
+            dict(
+                orchestrator=dict(operators={"optimize": config["orchestrator"]["operators"]["optimize"]}),
+                worker=worker,
+                loop=dict(max_attempts=1),
+            )
+        )
+    )
+    health = (
+        {}
+        if invalid_health
+        else dict(
+            gateway_max_calls={"optimizer-model": 10000},
+            transport=brokers.TRANSPORT,
+            capabilities=sorted(brokers.required_capabilities(selected)),
+        )
+    )
     monkeypatch.setattr(brokers, "external_client", lambda: SimpleNamespace(health=lambda: health))
 
     def forbidden(*args, **kwargs):
         pytest.fail("External Broker must not start a local Broker")
 
     monkeypatch.setattr(local_broker, "prepare", forbidden)
-    kernel = SimpleNamespace(archive=SimpleNamespace(directory=tmp_path), cancelled=lambda: False,
+    kernel = SimpleNamespace(
+        archive=SimpleNamespace(directory=tmp_path),
+        cancelled=lambda: False,
         operators=config["orchestrator"]["operators"],
-        round_configuration=SimpleNamespace(components={"optimize": 2}, worker=lambda role: worker))
+        round_configuration=SimpleNamespace(components={"optimize": 2}, worker=lambda role: worker),
+    )
     if invalid_health:
         with pytest.raises(ValueError, match="call budgets"):
             hotfix_environment(kernel, "optimize")
@@ -93,9 +110,12 @@ def test_revised_worker_rejects_pinned_local_broker_with_external_environment(tm
     durable_publish(root / "optimize-2.json", encode_json(dict(identity="pinned-local")))
     monkeypatch.setenv("CORSI_BROKER_URL", "http://external-broker")
     monkeypatch.setenv("CORSI_BROKER_SECRET_FILE", str(tmp_path / "external-auth"))
-    kernel = SimpleNamespace(archive=SimpleNamespace(directory=tmp_path), cancelled=lambda: False,
+    kernel = SimpleNamespace(
+        archive=SimpleNamespace(directory=tmp_path),
+        cancelled=lambda: False,
         operators=config["orchestrator"]["operators"],
         round_configuration=SimpleNamespace(components={"optimize": 2}, worker=lambda role: config["worker"]),
-        hotfix_environments={("optimize", 2): {"CORSI_BROKER_URL": "cached-local"}})
+        hotfix_environments={("optimize", 2): {"CORSI_BROKER_URL": "cached-local"}},
+    )
     with pytest.raises(ValueError, match="recorded local Broker"):
         hotfix_environment(kernel, "optimize")

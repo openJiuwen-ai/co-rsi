@@ -12,15 +12,13 @@ from types import SimpleNamespace
 
 import pytest
 
-from tests.support.benchmarks.reference_answer import ReferenceAnswerBenchmark
 from corsi.run.experiment_run import execute
 from corsi.run.resource_transfer import selected_resources
-from tests.unit_tests.run.experiment_configurations import configuration, write_single_config
-from tests.system_tests.agents.jiuwenswarm.jiuwenswarm_broker import jiuwenswarm_broker
+from tests.support.benchmarks.reference_answer import ReferenceAnswerBenchmark
 from tests.support.liteagent_http import provider
 from tests.support.synthetic_dataset import SyntheticDataset, install_synthetic_dataset
-
-from tests.support.paths import PROJECT
+from tests.system_tests.agents.jiuwenswarm.jiuwenswarm_broker import jiuwenswarm_broker
+from tests.unit_tests.run.experiment_configurations import configuration, write_single_config
 
 TARGET_MODEL = "jiuwen-method-target"
 WORKER_MODEL = "jiuwen-method-worker"
@@ -54,8 +52,7 @@ class MethodBenchmark(SyntheticDataset):
 
 
 def _synthetic_source(monkeypatch, benchmark):
-    install_synthetic_dataset(monkeypatch, benchmark, MethodBenchmark,
-                              module=__name__, scorer="MethodSmoke")
+    install_synthetic_dataset(monkeypatch, benchmark, MethodBenchmark, module=__name__, scorer="MethodSmoke")
 
 
 def _reply(method, marker, calls, workers):
@@ -66,9 +63,7 @@ def _reply(method, marker, calls, workers):
         if request["model"] != WORKER_MODEL:
             answer = "wrong"
             if marker in text:
-                answer = (
-                    PRIVATE[2] if PRIVATE[0] in text else PRIVATE[3] if PRIVATE[1] in text else "42"
-                )
+                answer = PRIVATE[2] if PRIVATE[0] in text else PRIVATE[3] if PRIVATE[1] in text else "42"
             choice["message"]["content"] = answer
             return
         workers.append(request)
@@ -76,13 +71,9 @@ def _reply(method, marker, calls, workers):
             raise AssertionError("Private Gate/Sealed data reached the Worker")
         # LiteAgent removes tool schemas for its last budgeted final-answer
         # pass, while retaining the actual tool transcript in messages.
-        editing = request.get("tools") or any(
-            message["role"] == "tool" for message in request["messages"]
-        )
+        editing = request.get("tools") or any(message["role"] == "tool" for message in request["messages"])
         if method == "ahe" and editing:
-            tool_messages = [
-                message for message in request["messages"] if message["role"] == "tool"
-            ]
+            tool_messages = [message for message in request["messages"] if message["role"] == "tool"]
             index = len(tool_messages)
             if index < 3:
                 name = "write_file" if index == 1 else "read_file"
@@ -162,16 +153,12 @@ def _reply(method, marker, calls, workers):
     return reply
 
 
-def run_method_source(
-    destination, benchmark, method, *, image=None, environment=None, target_backend="jiuwenswarm"
-):
+def run_method_source(destination, benchmark, method, *, image=None, environment=None, target_backend="jiuwenswarm"):
     """Run once per process and reuse completed sources for frozen-transfer tests."""
     image = image or os.environ.get("CORSI_JIUWEN_TASK_IMAGE")
     if not image:
         pytest.skip("Select an explicit Jiuwen Task image and mount Docker socket")
-    environment = environment or os.environ.get(
-        "CORSI_JIUWEN_ENVIRONMENT", "/opt/corsi-backends/jiuwenswarm"
-    )
+    environment = environment or os.environ.get("CORSI_JIUWEN_ENVIRONMENT", "/opt/corsi-backends/jiuwenswarm")
     worker_image = os.environ.get(
         "CORSI_MINI_CONTAINER_WORKER_IMAGE"
         if method == "ahe" or target_backend == "liteagent"
@@ -185,12 +172,8 @@ def run_method_source(
     destination.mkdir(parents=True, exist_ok=False)
     marker = "JIUWEN_METHOD_" + benchmark.upper() + "_" + method.upper()
     path = destination / "source.yaml"
-    task_options = dict(
-        container_image=image, max_tokens=256, max_turns=1, max_calls=10, timeout=120
-    )
-    worker_options = dict(
-        max_tokens=4096, max_turns=1, max_calls=10, timeout=120, upstream_stream=True
-    )
+    task_options = dict(container_image=image, max_tokens=256, max_turns=1, max_calls=10, timeout=120)
+    worker_options = dict(max_tokens=4096, max_turns=1, max_calls=10, timeout=120, upstream_stream=True)
     if worker_image:
         worker_options["container_image"] = worker_image
         if target_backend == "jiuwenswarm" and method != "ahe":
@@ -241,8 +224,14 @@ def run_method_source(
         with (
             provider(host="0.0.0.0", transform=respond) as (llm, recorded),
             jiuwenswarm_broker(
-                destination, patch, llm, image=image, model_name=TARGET_MODEL, timeout=120,
-                worker_image=worker_image, worker_model=WORKER_MODEL if worker_image else None,
+                destination,
+                patch,
+                llm,
+                image=image,
+                model_name=TARGET_MODEL,
+                timeout=120,
+                worker_image=worker_image,
+                worker_model=WORKER_MODEL if worker_image else None,
             ) as scene,
         ):
             calls = recorded
@@ -264,8 +253,7 @@ def run_method_source(
             before = len(calls)
             broker_records = set(scene.state.glob("*.json"))
             restored, code = execute(root, resume=True, offline=True, audit_final=True)
-            if not (code == 0 and restored["metrics"] == result["metrics"] and len(calls)
-                == before):
+            if not (code == 0 and restored["metrics"] == result["metrics"] and len(calls) == before):
                 raise AssertionError
             if not (restored["usage"] == result["usage"]):
                 raise AssertionError
@@ -273,13 +261,11 @@ def run_method_source(
                 raise AssertionError
             if worker_image:
                 receipts = [json.loads(path.read_bytes()) for path in scene.state.glob("*.json")]
-                worker_receipts = [receipt for receipt in receipts if ":worker:"
-                    in receipt["execution_id"]]
+                worker_receipts = [receipt for receipt in receipts if ":worker:" in receipt["execution_id"]]
                 if not (worker_receipts):
                     raise AssertionError
                 if method == "ahe":
-                    if not (sum(receipt["result_paths"] == ["workspace"] for receipt
-                        in worker_receipts) == 1):
+                    if not (sum(receipt["result_paths"] == ["workspace"] for receipt in worker_receipts) == 1):
                         raise AssertionError
     _, files, _ = selected_resources(root / "run", ["prompt"])
     selected = SimpleNamespace(

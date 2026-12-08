@@ -122,10 +122,18 @@ def keyword_aliases(**names):
 
 _PAPER_BINDINGS = {
     ("library.domains.paper.paper_diagnose", "PaperReviewDiagnoser"): (
-        "diagnose.artifact", "ArtifactDiagnoser", "task", "diagnosis_input", "normalize_diagnosis",
+        "diagnose.artifact",
+        "ArtifactDiagnoser",
+        "task",
+        "diagnosis_input",
+        "normalize_diagnosis",
     ),
     ("library.domains.paper.paper_optimize", "PaperSectionMutator"): (
-        "optimize.artifact", "ArtifactPatch", "task", "patch_input", "normalize_patch",
+        "optimize.artifact",
+        "ArtifactPatch",
+        "task",
+        "patch_input",
+        "normalize_patch",
     ),
     ("library.domains.paper.paper_filter", "PaperIntegrityGuard"): (
         "filter.task_function",
@@ -135,7 +143,11 @@ _PAPER_BINDINGS = {
         "normalize_parameters",
     ),
     ("library.domains.paper.paper_gate", "PaperPairedGate"): (
-        "gate.task_function", "TaskFunctionGate", "gate", "admit", "normalize_parameters",
+        "gate.task_function",
+        "TaskFunctionGate",
+        "gate",
+        "admit",
+        "normalize_parameters",
     ),
 }
 
@@ -153,14 +165,13 @@ def paper_operator_binding(binding_reference, *, frozen):
     if frozen:
         from corsi.substrate.configuration import ConfigurationError
 
-        raise ConfigurationError(
-            "", "Frozen Paper binding requires the original CO-RSI version"
-        )
+        raise ConfigurationError("", "Frozen Paper binding requires the original CO-RSI version")
     module, name, task, function, normalizer = binding
     parameters = binding_reference.get("config", {})
     config = dict(
         function=dict(
-            module=f"examples.paper_refinement.{task}", name=function,
+            module=f"examples.paper_refinement.{task}",
+            name=function,
             normalize_parameters=normalizer,
         ),
         parameters=parameters,
@@ -178,9 +189,7 @@ def paper_operator_binding(binding_reference, *, frozen):
         config["objective"] = parameters.pop("objective")
         if "evidence_chars" in parameters:
             config["evidence_chars"] = parameters["evidence_chars"]
-    return dict(
-        binding_reference, module=f"library.common.operators.{module}", name=name, config=config
-    )
+    return dict(binding_reference, module=f"library.common.operators.{module}", name=name, config=config)
 
 
 def reference(value):
@@ -194,12 +203,12 @@ def reference(value):
     config = result.get("config") if isinstance(result, dict) else None
     if isinstance(config, dict):
         if module.startswith("library.common.operators.") and module.rsplit(".", 1)[-1] in (
-            "component_rca", "resource_evolution",
+            "component_rca",
+            "resource_evolution",
         ):
             config = aliases(config, {"observable_components": "readonly_components"})
             if isinstance(config.get("policy"), dict):
-                config["policy"] = aliases(config["policy"],
-                    {"observable_components": "readonly_components"})
+                config["policy"] = aliases(config["policy"], {"observable_components": "readonly_components"})
             result["config"] = config
     return result
 
@@ -233,9 +242,7 @@ def recipe(value):
     if not isinstance(result, dict):
         return result
     if "scope" in result:
-        result["scope"] = aliases(
-            result["scope"], {"observable": "readonly", "protected": "no_access"}
-        )
+        result["scope"] = aliases(result["scope"], {"observable": "readonly", "protected": "no_access"})
     flow = result.get("orchestrator", result)
     if isinstance(flow, dict) and isinstance(flow.get("operators"), dict):
         flow["operators"] = {k: reference(v) for k, v in flow["operators"].items()}
@@ -286,11 +293,7 @@ def record(value):
 
     def child(key, item):
         own_config = isinstance(item, dict) and (
-            (
-                "schema_version" in item
-                and "target" in item
-                and ("scope" in item or "surface" in item)
-            )
+            ("schema_version" in item and "target" in item and ("scope" in item or "surface" in item))
             or ("implementation_id" in item and "operators" in item)
         )
         if key in opaque or (key == "config" and not own_config):
@@ -314,17 +317,13 @@ def record(value):
         result = recipe(result)
     if "operators" in result and "implementation_id" in result:
         result = aliases(result, {"surface": "scope"})
-        result["operators"] = {
-            k: reference(v) for k, v in result["operators"].items()
-        }
+        result["operators"] = {k: reference(v) for k, v in result["operators"].items()}
     if "path" in result and "parent_id" in result and "surface" in result:
         result = aliases(result, {"surface": "scope"})
     if "editable_components" in result:
         result = aliases(result, {"observable_components": "readonly_components"})
     if "editable_globs" in result:
-        result = aliases(
-            result, {"observable_globs": "readonly_globs", "protected_globs": "no_access_globs"}
-        )
+        result = aliases(result, {"observable_globs": "readonly_globs", "protected_globs": "no_access_globs"})
     if "split" in result:
         result["split"] = SPLITS.get(result["split"], result["split"])
     if "purpose" in result:
@@ -339,9 +338,7 @@ def experiment(value):
     if isinstance(result.get("benchmark"), dict) and "counts" in result["benchmark"]:
         result["benchmark"]["counts"] = aliases(result["benchmark"]["counts"], SPLITS)
     if isinstance(result.get("evolution"), dict):
-        result["evolution"] = aliases(
-            result["evolution"], {"observable_components": "readonly_components"}
-        )
+        result["evolution"] = aliases(result["evolution"], {"observable_components": "readonly_components"})
     return result
 
 
@@ -395,9 +392,6 @@ def verify_dataset_contents(root, original, expected, files, label):
     def filename(name):
         return name if name in original["sha256"] else previous[name]
 
-    if interpreted != expected or any(
-        read_regular(root, filename(name)) != payload for name, payload in files.items()
-    ):
+    if interpreted != expected or any(read_regular(root, filename(name)) != payload for name, payload in files.items()):
         raise ValueError(label + " dataset or manifest changed")
     return original
-

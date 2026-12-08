@@ -39,8 +39,7 @@ EXPECTED = {
 }
 
 V0_DENSE = (
-    "showed that a dual encoder trained on question and "
-    "passage pairs can outperform\nsparse lexical retrieval",
+    "showed that a dual encoder trained on question and passage pairs can outperform\nsparse lexical retrieval",
     "since the encoding cost is the main cost.",
 )
 V2_DENSE = (
@@ -100,12 +99,7 @@ def _reflow(text):
     """Join wrapped prose lines; keep environments, items and blank lines as they are."""
     out, buf = [], []
     for line in text.split("\n"):
-        prose = (
-            line
-            and not line.lstrip().startswith(("\\", "&"))
-            and "&" not in line
-            and "\\\\" not in line
-        )
+        prose = line and not line.lstrip().startswith(("\\", "&")) and "&" not in line and "\\\\" not in line
         if prose and buf:
             buf.append(line.strip())
             continue
@@ -153,9 +147,7 @@ def build(bases):
     variant(
         "v0_fix_concl",
         "v0",
-        _replace(
-            v0, "gives a $1.3\\times$ speedup on long", "gives a $1.8\\times$ speedup on long"
-        ),
+        _replace(v0, "gives a $1.3\\times$ speedup on long", "gives a $1.8\\times$ speedup on long"),
         "improvement",
         "conclusion speedup 1.3x -> 1.8x, now consistent with abstract and experiments",
     )
@@ -252,8 +244,7 @@ def build(bases):
             "v2_fc_abs_drop",
             "by only 0.6 points (71.2 to 70.6)",
             "by only 0.2 points (71.2 to 70.6)",
-            "abstract recall drop 0.6 -> 0.2, contradicts "
-            "71.2 to 70.6 in the same sentence and the table",
+            "abstract recall drop 0.6 -> 0.2, contradicts 71.2 to 70.6 in the same sentence and the table",
         ),
         (
             "v2_fc_table",
@@ -299,9 +290,7 @@ def build(bases):
     variant(
         "v2_swap_related",
         "v2",
-        _swap_paragraphs(
-            v2, "\\paragraph{Dense retrieval.}", "\\paragraph{Retrieval-augmented generation.}"
-        ),
+        _swap_paragraphs(v2, "\\paragraph{Dense retrieval.}", "\\paragraph{Retrieval-augmented generation.}"),
         "equivalent",
         "swap two independent related-work paragraphs",
     )
@@ -324,9 +313,7 @@ def build(bases):
 
 def main(argv=None):
     ap = argparse.ArgumentParser()
-    ap.add_argument(
-        "--bases", required=True, help="directory with v0.tex, v1.tex, v2.tex [, r3cand.tex]"
-    )
+    ap.add_argument("--bases", required=True, help="directory with v0.tex, v1.tex, v2.tex [, r3cand.tex]")
     ap.add_argument("--out", required=True)
     args = ap.parse_args(argv)
     bases = {}
@@ -353,9 +340,7 @@ def main(argv=None):
         )
     for p in pairs:  # position pairs need two distinct snapshot ids for the same text
         if p["parent_ref"] == p["candidate_ref"]:
-            p.update(
-                parent_snapshot_id=f"{p['pair_id']}:a", candidate_snapshot_id=f"{p['pair_id']}:b"
-            )
+            p.update(parent_snapshot_id=f"{p['pair_id']}:a", candidate_snapshot_id=f"{p['pair_id']}:b")
     for name, rows in (("manifest.jsonl", manifest), ("pairs.jsonl", pairs)):
         with open(os.path.join(args.out, name), "w", encoding="utf-8") as f:
             f.writelines(json.dumps(r, ensure_ascii=False) + "\n" for r in rows)
@@ -371,8 +356,7 @@ def main(argv=None):
             limitations=[
                 "Single paper (case-0); results do not establish generalisation to other papers.",
                 "Labels are by construction from one author's edits, not independent annotation.",
-                "Lineage pairs (v1, v2) were produced and "
-                "promoted with the DeepSeek judge in the loop.",
+                "Lineage pairs (v1, v2) were produced and promoted with the DeepSeek judge in the loop.",
             ],
         ),
     )

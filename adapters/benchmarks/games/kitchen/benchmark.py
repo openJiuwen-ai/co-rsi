@@ -104,7 +104,5 @@ class SelfPlayBenchmark(Benchmark):
         scores = super().grade(task, output, timeout=timeout)["scores"]
         # A crashed chef cannot buy a promotion with a partial team score.
         if scores["team.faults"]:
-            scores = {
-                key: (value if key.endswith(".faults") else 0.0) for key, value in scores.items()
-            }
+            scores = {key: (value if key.endswith(".faults") else 0.0) for key, value in scores.items()}
         return dict(scores=scores, artifacts=[])

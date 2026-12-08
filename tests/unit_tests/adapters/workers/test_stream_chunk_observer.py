@@ -42,10 +42,7 @@ def test_chunk_observer_preserves_tools_without_forwarding_role_or_premature_fin
         ),
         dict(choices=[], usage=USAGE),
     ]
-    raw = (
-        b"".join(b"data: " + json.dumps(event).encode() + b"\n\n" for event in events)
-        + b"data: [DONE]\n\n"
-    )
+    raw = b"".join(b"data: " + json.dumps(event).encode() + b"\n\n" for event in events) + b"data: [DONE]\n\n"
     observed = []
     result = read_chat_stream(BytesIO(raw), 1, observe_chunk=observed.append)
     assert len(observed) == 2 and all("usage" not in chunk for chunk in observed)

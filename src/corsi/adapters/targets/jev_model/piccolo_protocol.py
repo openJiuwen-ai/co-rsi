@@ -128,14 +128,10 @@ class FlexLayout:
         self.answer = self._enc("Answer: (")
         self.open = self._enc("\n(")
 
-        names = list(string.ascii_uppercase) + [
-            a + b for a in string.ascii_uppercase for b in string.ascii_uppercase
+        names = list(string.ascii_uppercase) + [a + b for a in string.ascii_uppercase for b in string.ascii_uppercase]
+        single = [(name, ids[0]) for name, ids in ((name, self._enc(name)) for name in names) if len(ids) == 1][
+            :MAX_OPTIONS
         ]
-        single = [
-            (name, ids[0])
-            for name, ids in ((name, self._enc(name)) for name in names)
-            if len(ids) == 1
-        ][:MAX_OPTIONS]
         self.labels = [name for name, _ in single]
         self.label_ids = [tok_id for _, tok_id in single]
         if len(self.label_ids) != MAX_OPTIONS or len(set(self.label_ids)) != MAX_OPTIONS:
@@ -221,7 +217,7 @@ def _coerce_to_jev_request(sample_or_input: dict[str, Any]) -> tuple[Any, dict[s
         q_obj = {
             "type": "choice",
             "instructions": prompt or "Select the best option.",
-            "criteria": {k: str(c) for k, c in zip(keys, candidates)},
+            "criteria": {k: str(c) for k, c in zip(keys, candidates, strict=False)},
         }
     return prompt, q_obj
 
@@ -250,9 +246,7 @@ def compile_decision_prompt_ids(
             again = layout.again(state, texts)
             twice = layout.question(text, options, again)
             once_len = len(ctx) + len(once)
-            if len(ctx) + len(twice) <= max_seq_len and (
-                twice_max_tokens == 0 or once_len <= twice_max_tokens
-            ):
+            if len(ctx) + len(twice) <= max_seq_len and (twice_max_tokens == 0 or once_len <= twice_max_tokens):
                 ids = ctx + twice
                 repeated = True
             else:
@@ -261,9 +255,7 @@ def compile_decision_prompt_ids(
             ids = ctx + once
         if len(ids) > max_seq_len:
             if not allow_truncation:
-                raise ValueError(
-                    f"Prompt length {len(ids)} exceeds max_seq_len={max_seq_len}; truncation disabled"
-                )
+                raise ValueError(f"Prompt length {len(ids)} exceeds max_seq_len={max_seq_len}; truncation disabled")
             keep_head = min(256, max_seq_len // 4)
             keep_tail = max(1, max_seq_len - keep_head)
             ids = ids[:keep_head] + ids[-keep_tail:]
@@ -279,7 +271,7 @@ def compile_decision_prompt_ids(
     # Lightweight fallback for synthetic/mock tokenizers without a chat template
     candidates = list(sample_or_input.get("candidates") or ["A", "B", "C", "D"])
     labels = [chr(ord("A") + i) if len(str(c)) > 2 else str(c) for i, c in enumerate(candidates)]
-    option_block = "\n".join(f"({lbl}) {c}" for lbl, c in zip(labels, candidates))
+    option_block = "\n".join(f"({lbl}) {c}" for lbl, c in zip(labels, candidates, strict=False))
     prompt_body = f"{sample_or_input.get('prompt', '')}\nOptions:\n{option_block}"
     repeated = False
     if layout_mode == "flex_twice":
@@ -368,10 +360,7 @@ def load_hf_decision_model(
             "up_proj",
             "down_proj",
         ]
-        present_leaf_names = {
-            name.rsplit(".", 1)[-1]
-            for name, _ in model.named_modules()
-        }
+        present_leaf_names = {name.rsplit(".", 1)[-1] for name, _ in model.named_modules()}
         target_modules = [m for m in candidate_targets if m in present_leaf_names]
         if not target_modules:
             target_modules = ["q_proj", "k_proj", "v_proj", "o_proj"]
@@ -417,10 +406,9 @@ def attach_bidirectional_full_attention_hooks(
         return positional, kwargs
 
     for module in target_root.modules():
-        is_q35_attn = (
-            (qwen35_attn_cls is not None and isinstance(module, qwen35_attn_cls))
-            or type(module).__name__ == "Qwen3_5Attention"
-        )
+        is_q35_attn = (qwen35_attn_cls is not None and isinstance(module, qwen35_attn_cls)) or type(
+            module
+        ).__name__ == "Qwen3_5Attention"
         if is_q35_attn:
             module.is_causal = False
             hooks.append(module.register_forward_pre_hook(clear_causal_mask, with_kwargs=True))

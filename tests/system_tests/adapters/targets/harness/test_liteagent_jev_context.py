@@ -35,18 +35,28 @@ def test_broker_target_routes_jev_service_to_live_middleware(tmp_path, monkeypat
         thread = Thread(target=jev_server.serve_forever, kwargs={"poll_interval": 0.01})
         thread.start()
         try:
-            monkeypatch.setenv("CORSI_TASK_SERVICES", json.dumps({"jev": {
-                "endpoint": f"http://127.0.0.1:{jev_server.server_port}/predict",
-                "model_id": "broker-jev-model",
-                "token": "broker-jev-test-token",
-            }}))
+            monkeypatch.setenv(
+                "CORSI_TASK_SERVICES",
+                json.dumps(
+                    {
+                        "jev": {
+                            "endpoint": f"http://127.0.0.1:{jev_server.server_port}/predict",
+                            "model_id": "broker-jev-model",
+                            "token": "broker-jev-test-token",
+                        }
+                    }
+                ),
+            )
             with provider() as (llm, model_calls):
                 # Substitute the container network address with the loopback model.
                 monkeypatch.setattr(local, "TASK_MODEL_ADDRESS", llm["base_url"])
                 monkeypatch.setattr(local, "TASK_MODEL_TOKEN", llm["api_key"])
                 result = run_target(
                     dict(config=llm, max_turns=3, timeout=30),
-                    "Return the answer", source, working, lambda event: None,
+                    "Return the answer",
+                    source,
+                    working,
+                    lambda event: None,
                 )
         finally:
             jev_server.shutdown()
@@ -59,9 +69,7 @@ def test_broker_target_routes_jev_service_to_live_middleware(tmp_path, monkeypat
     assert (path, authorization) == ("/predict", "Bearer broker-jev-test-token")
     assert payload["public_input"]["category"] == "jev_before_final"
     [decision] = [
-        step["record"]
-        for step in result["steps"]
-        if step.get("record", {}).get("kind") == "jev_gate_decision"
+        step["record"] for step in result["steps"] if step.get("record", {}).get("kind") == "jev_gate_decision"
     ]
     assert decision["model_id"] == "broker-jev-model"
     assert decision["action"] == "accept"

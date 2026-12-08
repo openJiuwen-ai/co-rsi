@@ -38,7 +38,7 @@ def test_new_skill_directory_is_visible_in_actual_task_model_request(tmp_path):
                             id="outside",
                             type="function",
                             function=dict(name="read_skill", arguments='{"skill":"../../outside"}'),
-                        )
+                        ),
                     ],
                 ),
             )
@@ -54,20 +54,15 @@ def test_new_skill_directory_is_visible_in_actual_task_model_request(tmp_path):
     assert "REUSABLE_DISCOVERY_MARKER" in str(requests[0]["messages"])
     assert "LEARNED_DIRECTORY_BODY" not in str(requests[0]["messages"])
     assert any(t["function"]["name"] == "read_skill" for t in requests[0]["tools"])
-    assert any(
-        m["role"] == "tool" and "LEARNED_DIRECTORY_BODY" in str(m["content"])
-        for m in requests[-1]["messages"]
-    )
+    assert any(m["role"] == "tool" and "LEARNED_DIRECTORY_BODY" in str(m["content"]) for m in requests[-1]["messages"])
     assert any(
         m["role"] == "tool" and "Choose a Skill from the current catalog" in m["content"]
         for m in requests[-1]["messages"]
     )
 
 
-
 @pytest.mark.parametrize("budget", [2, 4])
-def test_candidate_rails_and_delegation_share_budget_and_isolate_history(tmp_path, monkeypatch,
-    budget):
+def test_candidate_rails_and_delegation_share_budget_and_isolate_history(tmp_path, monkeypatch, budget):
     import json
     from types import SimpleNamespace
 
@@ -83,8 +78,9 @@ def test_candidate_rails_and_delegation_share_budget_and_isolate_history(tmp_pat
 
     candidate = materialize_benchmark(tmp_path / "candidate", profile="benchmark-evolution")
     path = candidate / "agent.yaml"
-    path.write_text(path.read_text().replace("tools: [shell]",
-        "tools: [probe]") + "rails: [review]\nsub_agents: [evidence]\n")
+    path.write_text(
+        path.read_text().replace("tools: [shell]", "tools: [probe]") + "rails: [review]\nsub_agents: [evidence]\n"
+    )
     (candidate / "tools/probe.py").write_text(
         "TOOLS = [{'name':'probe','description':'CANDIDATE"
         "_TOOL_SCHEMA','parameters':{'type':'object'}}]\n"
@@ -121,7 +117,9 @@ s.tool_args = '{"name":"evidence",\
 """
     )
     entry = candidate / "runtime/agent.py"
-    entry.write_text(entry.read_text() + """
+    entry.write_text(
+        entry.read_text()
+        + """
 _run_candidate = run
 
 async def run(*args, **kwargs):
@@ -133,48 +131,77 @@ async def run(*args, **kwargs):
     result["usage"] = [{"usage": {"prompt_tokens": 900, "completion_tokens": 900, "to\
 tal_tokens": 1800}}]
     return result
-""")
+"""
+    )
     run = tmp_path / "run"
     store = SnapshotStore(run, FileRules(lambda _: True, "all"))
     files = {
         line.relative_to(candidate).as_posix(): FileState(line.read_bytes())
-        for line in candidate.rglob("*") if line.is_file()
+        for line in candidate.rglob("*")
+        if line.is_file()
     }
     snapshot = store.save(build_snapshot(files))
     task = SimpleNamespace(
-        public_input={"prompt": "PARENT_PRIVATE_QUESTION"}, task_id="task",
-        content_id="content", repetition=0,
+        public_input={"prompt": "PARENT_PRIVATE_QUESTION"},
+        task_id="task",
+        content_id="content",
+        repetition=0,
     )
     target = AgentTarget(run, "fixture", dict(max_turns=4, max_calls=budget, timeout=20))
 
     def reply(response):
         if len(calls) == 1:
-            response["choices"][0].update(finish_reason="tool_calls", message={
-                "role": "assistant", "content": None, "tool_calls": [{
-                    "id": "delegation-call", "type": "function", "function": {
-                        "name": "delegate", "arguments": json.dumps({"name": "evidence",
-                            "task": "raw"}),
-                    },
-                }, {
-                    "id": "probe-call", "type": "function",
-                    "function": {"name": "probe", "arguments": "{}"},
-                }],
-            })
+            response["choices"][0].update(
+                finish_reason="tool_calls",
+                message={
+                    "role": "assistant",
+                    "content": None,
+                    "tool_calls": [
+                        {
+                            "id": "delegation-call",
+                            "type": "function",
+                            "function": {
+                                "name": "delegate",
+                                "arguments": json.dumps({"name": "evidence", "task": "raw"}),
+                            },
+                        },
+                        {
+                            "id": "probe-call",
+                            "type": "function",
+                            "function": {"name": "probe", "arguments": "{}"},
+                        },
+                    ],
+                },
+            )
         elif len(calls) == 2:
-            response["choices"][0].update(finish_reason="tool_calls", message={
-                "role": "assistant", "content": None, "tool_calls": [
-                    dict(id=f"child-{name}", type="function", function=dict(
-                        name=name, arguments='{"skill":"main"}',
-                    )) for name in ("read_skill", "delegate", "not_granted")
-                ],
-            })
+            response["choices"][0].update(
+                finish_reason="tool_calls",
+                message={
+                    "role": "assistant",
+                    "content": None,
+                    "tool_calls": [
+                        dict(
+                            id=f"child-{name}",
+                            type="function",
+                            function=dict(
+                                name=name,
+                                arguments='{"skill":"main"}',
+                            ),
+                        )
+                        for name in ("read_skill", "delegate", "not_granted")
+                    ],
+                },
+            )
         elif len(calls) == 3:
             response["choices"][0]["message"]["content"] = "CHILD_RESULT"
 
     with provider(transform=reply) as (config, calls):
-        for key, value in dict(OPENAI_API_KEY="upstream-key", OPENAI_BASE_URL=config["base_url"],
-                               MODEL_NAME=config["model_name"],
-                               LITEAGENT_PROVIDER_CANARY="upstream-key").items():
+        for key, value in dict(
+            OPENAI_API_KEY="upstream-key",
+            OPENAI_BASE_URL=config["base_url"],
+            MODEL_NAME=config["model_name"],
+            LITEAGENT_PROVIDER_CANARY="upstream-key",
+        ).items():
             monkeypatch.setenv(key, value)
         target.validate_candidate(files)
         if budget == 2:
@@ -191,8 +218,7 @@ tal_tokens": 1800}}]
     assert len(calls) == evidence["usage"]["llm_calls"] == budget
     assert evidence["usage"]["total_tokens"] == budget * 6
     prompt = calls[0]["messages"][0]["content"]
-    assert all(marker in prompt for marker in ("CANDIDATE_LOOP_MARKER", "RAIL_MARKER",
-        "Verify evidence"))
+    assert all(marker in prompt for marker in ("CANDIDATE_LOOP_MARKER", "RAIL_MARKER", "Verify evidence"))
     assert "Check each claim against the evidence in your assignment." not in prompt
     assert "CANDIDATE_TOOL_SCHEMA" in str(calls[0]["tools"])
     assert calls[1]["messages"] == [
@@ -210,7 +236,10 @@ tal_tokens": 1800}}]
     assert start["delegation_id"] == end["delegation_id"]
     assert start["tool_call_id"] == "delegation-call"
     assert [event["agent_id"] for event in events if event["kind"] == "model_turn"] == [
-        "liteagent", "evidence", "evidence", "liteagent",
+        "liteagent",
+        "evidence",
+        "evidence",
+        "liteagent",
     ]
     if budget == 4:
         assert evidence["answer"] == "42 confirmed" and evidence["error"] is None
@@ -265,9 +294,9 @@ def test_candidate_rail_force_finish_stops_target_calls(tmp_path, event, model_c
             batch.append(second)
 
     with provider(editing=True, transform=reply) as (config, calls):
-        answer, steps, usage, error = create_target(
-            config, max_turns=3, enable_file_tools=True
-        ).run_task(candidate, "Apply both edits", work)
+        answer, steps, usage, error = create_target(config, max_turns=3, enable_file_tools=True).run_task(
+            candidate, "Apply both edits", work
+        )
     assert (work / "editable.txt").exists() == bool(tool_calls)
     assert not (work / "second.txt").exists()
     assert len(calls) == usage.llm_calls == model_calls
@@ -310,8 +339,7 @@ def test_sdk_invoke_and_stream_use_the_managed_candidate(tmp_path):
     assert [call["messages"][-1]["content"] for call in calls] == ["first", "second"]
 
 
-@pytest.mark.parametrize("copy_expression", ["deepcopy(messages)",
-    "[dict(row) for row in messages]"])
+@pytest.mark.parametrize("copy_expression", ["deepcopy(messages)", "[dict(row) for row in messages]"])
 def test_chat_tool_result_keeps_call_id_after_rail_copies_history(tmp_path, copy_expression):
 
     from corsi.adapters.shared.backends import create_target
@@ -322,11 +350,15 @@ def test_chat_tool_result_keeps_call_id_after_rail_copies_history(tmp_path, copy
             choice = response["choices"][0]
             choice["finish_reason"] = "tool_calls"
             choice["message"] = {
-                "role": "assistant", "content": None,
-                "tool_calls": [{
-                    "id": "call_fixture", "type": "function",
-                    "function": {"name": "read_skill", "arguments": '{"skill":"main"}'},
-                }],
+                "role": "assistant",
+                "content": None,
+                "tool_calls": [
+                    {
+                        "id": "call_fixture",
+                        "type": "function",
+                        "function": {"name": "read_skill", "arguments": '{"skill":"main"}'},
+                    }
+                ],
             }
 
     source = materialize_benchmark(tmp_path / "candidate", profile="benchmark-evolution")
@@ -345,7 +377,9 @@ def test_chat_tool_result_keeps_call_id_after_rail_copies_history(tmp_path, copy
     task.mkdir()
     with provider(transform=reply) as (config, calls):
         answer, _, usage, error = create_target(config, max_turns=2).run_task(
-            source, "Find the relevant procedure.", task,
+            source,
+            "Find the relevant procedure.",
+            task,
         )
     assert (answer, error) == ("42", None)
     assert usage.llm_calls == 2 and usage.total_tokens == 12 and not usage.usage_unknown
@@ -370,8 +404,7 @@ def test_debug_model_io_is_redacted_and_opt_in(tmp_path):
     source = materialize_benchmark(tmp_path / "candidate", profile="benchmark-evolution")
     with provider(transform=reply) as (config, _):
         for enabled in (False, True):
-            agent = LiteAgent({"source_dir": source, "llm": dict(config, api_key=secret),
-                               "debug_llm_io": enabled})
+            agent = LiteAgent({"source_dir": source, "llm": dict(config, api_key=secret), "debug_llm_io": enabled})
             result = asyncio.run(agent.run(f"question {secret}"))
             assert result.output == "answer [REDACTED]"
             record = result.audit["records"][0]
@@ -392,7 +425,7 @@ def test_cancelled_delegation_keeps_parent_bill_and_child_lineage(tmp_path):
     (source / "sub_agents").mkdir()
     (source / "sub_agents/child.md").write_text(
         "---\nname: child\ndescription: Child\ntools: []\nmax_turns: 1\n---\nSummarize the "
-            "evidence provided for this task.\n"
+        "evidence provided for this task.\n"
     )
     work = tmp_path / "work"
     work.mkdir()
@@ -402,11 +435,17 @@ def test_cancelled_delegation_keeps_parent_bill_and_child_lineage(tmp_path):
         if len(calls) == 1:
             response["choices"][0].update(
                 finish_reason="tool_calls",
-                message=dict(role="assistant", content=None, tool_calls=[
-                    dict(id="child-call", type="function", function=dict(
-                        name="delegate", arguments='{"name":"child","task":"Child task"}'
-                    ))
-                ]),
+                message=dict(
+                    role="assistant",
+                    content=None,
+                    tool_calls=[
+                        dict(
+                            id="child-call",
+                            type="function",
+                            function=dict(name="delegate", arguments='{"name":"child","task":"Child task"}'),
+                        )
+                    ],
+                ),
             )
         else:
             started.set()
@@ -426,7 +465,7 @@ def test_cancelled_delegation_keeps_parent_bill_and_child_lineage(tmp_path):
             delegation = next(row for row in events if row["kind"] == "delegation_start")
             assert delegation["agent_id"] == "child"
             assert delegation["tool_call_id"] == "child-call"
-            ended, = [row for row in events if row["kind"] == "delegation_end"]
+            (ended,) = [row for row in events if row["kind"] == "delegation_end"]
             assert ended["delegation_id"] == delegation["delegation_id"]
             assert ended["stop_reason"] == "cancelled" and ended["turns"] == 1
         finally:
@@ -454,8 +493,7 @@ def test_candidate_tools_are_validated_without_import_and_selected_by_name(tmp_p
     work = tmp_path / "task"
     work.mkdir()
     imported = tmp_path / "tool-imported"
-    schema = {"name": "chosen", "description": "Return fixture evidence",
-        "parameters": {"type": "object"}}
+    schema = {"name": "chosen", "description": "Return fixture evidence", "parameters": {"type": "object"}}
     extension = candidate / "tools/extension.py"
     extension.write_text(
         "from pathlib import Path\n"
@@ -466,15 +504,20 @@ def test_candidate_tools_are_validated_without_import_and_selected_by_name(tmp_p
     )
 
     def files():
-        return {path.relative_to(candidate).as_posix(): FileState(path.read_bytes())
-                for path in candidate.rglob("*") if path.is_file()}
+        return {
+            path.relative_to(candidate).as_posix(): FileState(path.read_bytes())
+            for path in candidate.rglob("*")
+            if path.is_file()
+        }
 
     validate_candidate(files(), {})
     assert not imported.exists()
     collision = candidate / "tools/conflict.py"
-    for name, error in (("chosen", "Duplicate LiteAgent tool"), ("read_skill",
-        "Reserved LiteAgent tool"),
-                        ("write_file", "Reserved LiteAgent tool")):
+    for name, error in (
+        ("chosen", "Duplicate LiteAgent tool"),
+        ("read_skill", "Reserved LiteAgent tool"),
+        ("write_file", "Reserved LiteAgent tool"),
+    ):
         collision.write_text(f"TOOLS = {[dict(schema, name=name)]!r}\n")
         with pytest.raises(ValueError, match=error):
             validate_candidate(files(), {})
@@ -485,23 +528,26 @@ def test_candidate_tools_are_validated_without_import_and_selected_by_name(tmp_p
 
     def reply(response):
         if len(calls) == 1:
-            response["choices"][0].update(finish_reason="tool_calls", message={
-                "role": "assistant", "content": None,
-                "tool_calls": [
-                    dict(id=name, type="function", function=dict(name=name,
-                        arguments=json.dumps({})))
-                    for name in ("chosen", "hidden")
-                ],
-            })
+            response["choices"][0].update(
+                finish_reason="tool_calls",
+                message={
+                    "role": "assistant",
+                    "content": None,
+                    "tool_calls": [
+                        dict(id=name, type="function", function=dict(name=name, arguments=json.dumps({})))
+                        for name in ("chosen", "hidden")
+                    ],
+                },
+            )
 
     with provider(transform=reply) as (llm, calls):
-        output, _, usage, error = create_target(llm, max_turns=2).run_task(candidate,
-            "Select the tool", work)
+        output, _, usage, error = create_target(llm, max_turns=2).run_task(candidate, "Select the tool", work)
     assert (output, usage.llm_calls, error) == ("42", 2, None)
     assert imported.exists()
     assert [row["function"]["name"] for row in calls[0]["tools"]] == ["chosen"]
     assert [row["content"] for row in calls[-1]["messages"] if row["role"] == "tool"] == [
-        "chosen evidence", "Tool hidden error: Unavailable tool: hidden",
+        "chosen evidence",
+        "Tool hidden error: Unavailable tool: hidden",
     ]
 
     config.write_text(config.read_text().replace("rails: []", "rails: [conflict]"))
@@ -514,8 +560,7 @@ def test_candidate_tools_are_validated_without_import_and_selected_by_name(tmp_p
         "        raise AssertionError('reserved tool ran')\n"
     )
     with provider() as (llm, calls):
-        _, _, _, error = create_target(llm, max_turns=2).run_task(candidate, "Select the tool",
-            work)
+        _, _, _, error = create_target(llm, max_turns=2).run_task(candidate, "Select the tool", work)
     assert "Reserved LiteAgent tool: delete_file" in error
     assert not calls
 
@@ -555,21 +600,23 @@ class Rail(AgentRail):
         if len(calls) == 1:
             response["choices"][0].update(
                 finish_reason="tool_calls",
-                message=dict(role="assistant", content=None, tool_calls=[
-                    dict(id=name, type="function", function=dict(name=name, arguments="{}"))
-                    for name in ("first", "second")
-                ]),
+                message=dict(
+                    role="assistant",
+                    content=None,
+                    tool_calls=[
+                        dict(id=name, type="function", function=dict(name=name, arguments="{}"))
+                        for name in ("first", "second")
+                    ],
+                ),
             )
 
     with provider(transform=reply) as (llm, calls):
-        answer, _, usage, error = create_target(llm, max_turns=2).run_task(candidate, "Read both",
-            work)
+        answer, _, usage, error = create_target(llm, max_turns=2).run_task(candidate, "Read both", work)
     assert (answer, usage.llm_calls, error) == ("42", 2, None)
     assert [
-        (row["function"]["name"], list(row["function"]["parameters"]["properties"]))
-        for row in calls[0]["tools"]
+        (row["function"]["name"], list(row["function"]["parameters"]["properties"])) for row in calls[0]["tools"]
     ] == [("first", ["first_arg"]), ("second", ["second_arg"])]
-    assert [
-        (row["tool_call_id"], row["content"])
-        for row in calls[1]["messages"] if row["role"] == "tool"
-    ] == [("first", "first result"), ("second", "second result")]
+    assert [(row["tool_call_id"], row["content"]) for row in calls[1]["messages"] if row["role"] == "tool"] == [
+        ("first", "first result"),
+        ("second", "second result"),
+    ]

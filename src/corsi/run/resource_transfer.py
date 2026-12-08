@@ -60,10 +60,12 @@ def _recipe_method(recipe):
         else:
             known = {
                 "library.operators.diagnose.opro_history_diagnoser": (
-                    "OPROHistoryDiagnoser", "opro",
+                    "OPROHistoryDiagnoser",
+                    "opro",
                 ),
                 "library.operators.optimize.opro_instruction_mutator": (
-                    "OPROInstructionMutator", "opro",
+                    "OPROInstructionMutator",
+                    "opro",
                 ),
                 "library.algorithms.gepa.operators.diagnose.gepa_reflection_diagnoser": (
                     "GEPAReflectionDiagnoser",
@@ -145,11 +147,7 @@ def source_method(directory, recipe, *, expected=None):
             if len(raw) > 1024 * 1024:
                 raise ValueError("Source frozen experiment exceeds size limit")
             config = read_yaml(raw)
-            if (
-                not isinstance(config, dict)
-                or config.get("schema_version") not in (1, 3)
-                or "extends" in config
-            ):
+            if not isinstance(config, dict) or config.get("schema_version") not in (1, 3) or "extends" in config:
                 raise ValueError("Source experiment must have a frozen flat configuration")
             if recorded.get("schema_version") == 2:
                 from corsi.run.experiment_composition import verify_frozen
@@ -159,12 +157,8 @@ def source_method(directory, recipe, *, expected=None):
                 if recorded["composition"]["mode"] != "evolution":
                     raise ValueError("Transfer source is not an evolution experiment")
             else:
-                encoded = json.dumps(
-                    config, sort_keys=True, ensure_ascii=False, allow_nan=False
-                ).encode()
-                if recorded.get("config") != config or hashlib.sha256(
-                    encoded
-                ).hexdigest() != recorded.get("sha256"):
+                encoded = json.dumps(config, sort_keys=True, ensure_ascii=False, allow_nan=False).encode()
+                if recorded.get("config") != config or hashlib.sha256(encoded).hexdigest() != recorded.get("sha256"):
                     raise ValueError("Source frozen experiment identity changed")
                 declared = _method_id((config.get("evolution") or {}).get("strategy"))
             attempts = (config.get("loop") or {}).get("max_attempts", 0)
@@ -174,9 +168,7 @@ def source_method(directory, recipe, *, expected=None):
             if declared != actual or strategy != actual:
                 raise ValueError("Source experiment strategy and archived Recipe method disagree")
         if expected is not None and actual != expected:
-            raise ValueError(
-                "Transfer source method differs from the selected method: " + str(expected)
-            )
+            raise ValueError("Transfer source method differs from the selected method: " + str(expected))
         return actual
     except (OSError, ValueError, KeyError, TypeError, yaml.YAMLError) as error:
         if strict:
@@ -201,16 +193,12 @@ def selected_resources(directory, requested, *, expected_method=None):
         return component_for(path, declarations)
 
     changed = {
-        path
-        for path in set(root.files) | set(selected.files)
-        if root.files.get(path) != selected.files.get(path)
+        path for path in set(root.files) | set(selected.files) if root.files.get(path) != selected.files.get(path)
     }
     if any(classify(path) not in requested for path in changed):
         raise ValueError("Transfer omits evolved resources or source changed fixed harness files")
     files = {path: state for path, state in selected.files.items() if classify(path) in requested}
-    archive = Archive(
-        read_root, report["run_id"], snapshots={report["run_id"]: store}, read_only=True
-    )
+    archive = Archive(read_root, report["run_id"], snapshots={report["run_id"]: store}, read_only=True)
     identity = None
     for row in archive.query(kind="runtime_recorded"):
         event = row["event"]
@@ -230,14 +218,10 @@ def selected_resources(directory, requested, *, expected_method=None):
         source_run=str(Path(directory).resolve()),
         resources=requested,
         files={
-            path: dict(
-                sha256=hashlib.sha256(state.content).hexdigest(), executable=state.executable
-            )
+            path: dict(sha256=hashlib.sha256(state.content).hexdigest(), executable=state.executable)
             for path, state in sorted(files.items())
         },
-        removed=sorted(
-            path for path in root.files if classify(path) in requested and path not in files
-        ),
+        removed=sorted(path for path in root.files if classify(path) in requested and path not in files),
         target_adapter=identity["config"]["target"]["adapter"],
     )
     if method is not None:
@@ -284,11 +268,7 @@ def install_resources(destination, files, source_root, requested):
     def classify(path):
         return component_for(path, declarations)
 
-    target = {
-        path.relative_to(destination).as_posix(): path
-        for path in destination.rglob("*")
-        if path.is_file()
-    }
+    target = {path.relative_to(destination).as_posix(): path for path in destination.rglob("*") if path.is_file()}
     fixed = {path for path in set(source_root) | set(target) if classify(path) not in requested}
     for path in fixed:
         state, current = source_root.get(path), target.get(path)

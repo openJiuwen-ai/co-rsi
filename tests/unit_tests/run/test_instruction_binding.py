@@ -16,9 +16,7 @@ write_config = partial(_write_config, legacy=True)
 
 @pytest.mark.parametrize("method", ["gepa", "ace", "opro"])
 def test_target_instruction_declaration_drives_all_method_bindings(tmp_path, monkeypatch, method):
-    monkeypatch.setitem(
-        HARNESSES, "liteagent", replace(harness("liteagent"), instruction_file="prompts/custom.md")
-    )
+    monkeypatch.setitem(HARNESSES, "liteagent", replace(harness("liteagent"), instruction_file="prompts/custom.md"))
     path = tmp_path / "custom.yaml"
     write_config(
         path,
@@ -37,16 +35,12 @@ def test_target_instruction_declaration_drives_all_method_bindings(tmp_path, mon
         if method == "opro":
             assert "optimization_object" not in operators[stage]["config"]
         else:
-            assert operators[stage]["config"]["optimization_object"]["paths"] == [
-                "prompts/custom.md"
-            ]
+            assert operators[stage]["config"]["optimization_object"]["paths"] == ["prompts/custom.md"]
 
 
 @pytest.mark.parametrize("instruction", [None, "", "../escape.md", "tools/shell.py", "prompts/**"])
 def test_invalid_target_instruction_is_rejected(tmp_path, monkeypatch, instruction):
-    monkeypatch.setitem(
-        HARNESSES, "liteagent", replace(harness("liteagent"), instruction_file=instruction)
-    )
+    monkeypatch.setitem(HARNESSES, "liteagent", replace(harness("liteagent"), instruction_file=instruction))
     with pytest.raises(ValueError):
         load_experiment(write_config(tmp_path / "invalid.yaml", method="gepa"))
 
@@ -66,9 +60,7 @@ def test_missing_or_unused_target_instruction_fails_during_offline_preparation(
     seed = liteagent.materialize(tmp_path / "seed")
     (seed / "prompts/alternate.md").write_text("Unused instruction", encoding="utf-8")
     monkeypatch.setattr(liteagent, "RESOURCES", seed)
-    monkeypatch.setitem(
-        HARNESSES, "liteagent", replace(harness("liteagent"), instruction_file=declared)
-    )
+    monkeypatch.setitem(HARNESSES, "liteagent", replace(harness("liteagent"), instruction_file=declared))
     path = tmp_path / "missing.yaml"
     write_config(
         path,
@@ -97,16 +89,10 @@ def test_parameter_overrides_report_resource_conflict_at_the_field(tmp_path):
     override = dict(
         orchestrator=dict(
             operators=dict(
-                optimize=dict(
-                    config=dict(
-                        optimization_object=dict(kind="instruction", paths=["prompts/other.md"])
-                    )
-                )
+                optimize=dict(config=dict(optimization_object=dict(kind="instruction", paths=["prompts/other.md"])))
             )
         )
     )
     path = write_config(tmp_path / "conflict.yaml", method="gepa", overrides=override)
-    with pytest.raises(
-        ValueError, match=r"orchestrator.operators.optimize.config.optimization_object.*Harness"
-    ):
+    with pytest.raises(ValueError, match=r"orchestrator.operators.optimize.config.optimization_object.*Harness"):
         load_experiment(path)

@@ -48,14 +48,10 @@ def _public(core, directory, state):
     visible = ("id", "status", "message", "summary", "preview", "run_name")
     result = {key: state[key] for key in visible if key in state}
     native = core.read_managed_json(directory / "native-session.json") or {}
-    result["native"] = {
-        key: native[key] for key in ("project_id", "session_id", "title") if key in native
-    }
+    result["native"] = {key: native[key] for key in ("project_id", "session_id", "title") if key in native}
     result["revision"] = state.get("revision", 1)
     result["can_revise"] = bool(
-        state["status"] in ("review", "clarify", "failed")
-        and native.get("project_id")
-        and native.get("session_id")
+        state["status"] in ("review", "clarify", "failed") and native.get("project_id") and native.get("session_id")
     )
     if state["status"] == "planning":
         progress = native.get("progress")
@@ -147,11 +143,7 @@ def _form(plan, catalog, method_ids, job_id):
         form["counts_mode"] = "full"
     if "counts" in plan:
         counts = plan["counts"]
-        splits = (
-            ("train", "val", "test")
-            if "val" in (row.get("counts") or {})
-            else ("train", "gate", "sealed")
-        )
+        splits = ("train", "val", "test") if "val" in (row.get("counts") or {}) else ("train", "gate", "sealed")
         count_error = "样本数须包含模板的三个划分，并且均为正整数。"
         if artifact or not isinstance(counts, dict) or counts.keys() != set(splits):
             raise ValueError(count_error)
@@ -162,8 +154,7 @@ def _form(plan, catalog, method_ids, job_id):
         if key in plan:
             choice = plan[key]
             if not isinstance(choice, expected) or any(
-                not isinstance(item, str)
-                for item in (choice.values() if key == "operators" else choice)
+                not isinstance(item, str) for item in (choice.values() if key == "operators" else choice)
             ):
                 raise ValueError("可编辑范围或阶段算子格式错误。")
             form[key] = choice
@@ -217,9 +208,7 @@ def _run(core, launch_native, root, directory, gateway_port):
         if not plan_path.is_file() or plan_path.is_symlink() or plan_path.stat().st_size > 32768:
             raise ValueError("WorkSwarm 没有生成可用的实验方案。")
         plan = json.loads(plan_path.read_text(encoding="utf-8-sig"))
-        question = (
-            plan.get("question") if isinstance(plan, dict) and plan.keys() == {"question"} else None
-        )
+        question = plan.get("question") if isinstance(plan, dict) and plan.keys() == {"question"} else None
         if isinstance(question, str) and question.strip():
             state.update(status="clarify", message=question.strip()[:500])
         else:
@@ -294,9 +283,7 @@ def plan_experiment(core, launch_native, root, prompt, gateway_port, job_id="", 
             existing.pop("experiment", None)
             existing.pop("preview", None)
             existing.pop("summary", None)
-            existing.update(
-                revision=next_revision, status="planning", message="WorkSwarm 正在修改实验方案。"
-            )
+            existing.update(revision=next_revision, status="planning", message="WorkSwarm 正在修改实验方案。")
             return _start_planning(core, launch_native, root, directory, existing, gateway_port)
     catalog = _catalog(core, root)
     if not catalog:
@@ -312,9 +299,7 @@ def plan_experiment(core, launch_native, root, prompt, gateway_port, job_id="", 
     for name in ("corsi-experiment", "corsi-adapter"):
         shutil.copytree(skills / name, workspace / ".agents" / "skills" / name)
     methods = [item["id"] for item in core.list_method_templates(root)]
-    core.write_managed_json(
-        workspace / "catalog.json", {"templates": list(catalog.values()), "methods": methods}
-    )
+    core.write_managed_json(workspace / "catalog.json", {"templates": list(catalog.values()), "methods": methods})
     request = (
         "这是 RSI Lab 的实验规划任务。先读 .agents/skills/corsi-experiment/SKILL.md 及其引用，"
         "再读 catalog.json。只根据用户需求和清单选择实验，不运行实验或访问模型凭据。"
@@ -365,8 +350,7 @@ def start_experiment(core, root, job_id, confirm, revision=None):
         if (
             preview != state["preview"]
             or not row
-            or _runtime(core, root, row, form)
-            != (state["summary"]["image"], state["summary"]["model"])
+            or _runtime(core, root, row, form) != (state["summary"]["image"], state["summary"]["model"])
         ):
             raise ValueError("模板或运行配置已变化，请重新生成方案。")
         if not state.get("experiment"):

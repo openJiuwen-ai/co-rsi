@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """CLI preparation failures, ownership and retained diagnostics."""
 
@@ -155,9 +154,20 @@ def test_foreign_directory_config_changes_and_output_aliases_are_rejected(
     foreign.mkdir()
     (foreign / "notes.txt").write_text("keep")
     config = directory / "reports/experiment.yaml"
-    assert main([
-        "prepare", "--config", str(config), "--output", str(foreign), "--format", "json",
-    ]) == 2
+    assert (
+        main(
+            [
+                "prepare",
+                "--config",
+                str(config),
+                "--output",
+                str(foreign),
+                "--format",
+                "json",
+            ]
+        )
+        == 2
+    )
     result = json.loads(capsys.readouterr().out)
     assert result["exit_code"] == 2
     assert any("must be empty" in check["reason"] for check in result["checks"])

@@ -8,7 +8,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-from tests.support.rsi_lab import PLUGIN, lab, load, write_json_fixture
+from tests.support.rsi_lab import PLUGIN, load, write_json_fixture
+from tests.support.rsi_lab import lab as lab
 
 
 def test_dataset_import_packages_explicit_benchmark_and_grades(lab, monkeypatch):
@@ -17,17 +18,11 @@ def test_dataset_import_packages_explicit_benchmark_and_grades(lab, monkeypatch)
     project = PLUGIN.parents[1]
     workspace = root / "checkout"
     for part in ("src", "examples", "library", "adapters", "config"):
-        shutil.copytree(
-            project / part, workspace / part, ignore=shutil.ignore_patterns("__pycache__")
-        )
+        shutil.copytree(project / part, workspace / part, ignore=shutil.ignore_patterns("__pycache__"))
     shutil.copy2(project / "pyproject.toml", workspace)
     source = root / "sums.json"
     answers = ["2", "4", "6"]
-    source.write_text(
-        json.dumps(
-            [{"question": f"{n}+{n}", "answer": answer} for n, answer in enumerate(answers, 1)]
-        )
-    )
+    source.write_text(json.dumps([{"question": f"{n}+{n}", "answer": answer} for n, answer in enumerate(answers, 1)]))
     job = core.lab_state_dir(workspace) / "dataset-imports" / ("d" * 32)
     job.mkdir(parents=True)
     slug = "fixture_sums"
@@ -88,9 +83,7 @@ def test_dataset_import_packages_explicit_benchmark_and_grades(lab, monkeypatch)
 
     monkeypatch.setattr(dataset, "launch_native_chat", supply_mapping)
     monkeypatch.setattr(dataset, "_validate_candidate", validate)
-    dataset._run(
-        core, workspace, job, project / ".agents/skills", slug, str(source), source, "", 19000
-    )
+    dataset._run(core, workspace, job, project / ".agents/skills", slug, str(source), source, "", 19000)
     status = dataset.status(core, workspace, job.name)
     assert status["status"] == "review", status.get("error")
     assert dataset.apply(core, workspace, job.name)["status"] == "applied"
@@ -102,9 +95,7 @@ def test_dataset_import_packages_explicit_benchmark_and_grades(lab, monkeypatch)
     }
     assert not (benchmarks / f"{slug}.py").exists()
     assert not (benchmarks / f"{slug}_data.py").exists()
-    plan = json.loads(
-        command(workspace, "-m", "corsi", "agent", "plan", "--config", relative, "--format", "json")
-    )
+    plan = json.loads(command(workspace, "-m", "corsi", "agent", "plan", "--config", relative, "--format", "json"))
     assert plan["status"] == "planned"
     baseline = workspace / relative
     flat = json.loads(baseline.read_text())

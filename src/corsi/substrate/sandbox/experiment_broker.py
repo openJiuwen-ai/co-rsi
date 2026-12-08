@@ -41,9 +41,16 @@ RESPONSES_STOP_ENTRYPOINTS = (
 CAPABILITIES = (
     "jiuwenswarm_source_artifact",
     "jiuwenswarm_worker",
-    "jiuwenswarm_sse", "physical_max_calls", "responses_sse", "responses_tool_policy",
-    "codex_source_artifact", "dsh_source_artifact", "messages_sse",
-    "pi_source_artifact", "pi_chat_sse", "claude_messages",
+    "jiuwenswarm_sse",
+    "physical_max_calls",
+    "responses_sse",
+    "responses_tool_policy",
+    "codex_source_artifact",
+    "dsh_source_artifact",
+    "messages_sse",
+    "pi_source_artifact",
+    "pi_chat_sse",
+    "claude_messages",
     "independent_liteagent_call_budget",
     "native_worker_v1",
     "liteagent_workspace_worker",
@@ -75,8 +82,11 @@ GATEWAY_PYTHON = ["/opt/corsi-env/bin/python", "-B", "-u", "-c"]
 
 def gateway_entrypoint(wire_api):
     modules = {
-        "responses": (RESPONSES_ENTRYPOINT, "corsi.substrate.sandbox.responses_gateway",
-                      "corsi.adapters.broker.responses_gateway"),
+        "responses": (
+            RESPONSES_ENTRYPOINT,
+            "corsi.substrate.sandbox.responses_gateway",
+            "corsi.adapters.broker.responses_gateway",
+        ),
         "messages": (MESSAGES_ENTRYPOINT, "corsi.substrate.sandbox.messages_gateway"),
     }.get(wire_api, (CHAT_ENTRYPOINT,))
     marker = GATEWAY_MARKER + (wire_api if wire_api in ("responses", "messages") else "chat")
@@ -150,8 +160,7 @@ class ExperimentBroker(Broker):
             capabilities=self.capabilities(),
             gateway_max_calls={name: policy["max_calls"] for name, policy in self.gateways.items()},
             gateway_worker_max_calls={
-                name: policy.get("worker_max_calls", policy["max_calls"])
-                for name, policy in self.gateways.items()
+                name: policy.get("worker_max_calls", policy["max_calls"]) for name, policy in self.gateways.items()
             },
         )
 
@@ -183,23 +192,16 @@ class ExperimentBroker(Broker):
                 if type(max_turns) is not int or max_turns <= 0:
                     raise ValueError("Task max_turns must be a positive integer")
             logical_steps = task.get("max_turns") if backend == "liteagent" and not worker else None
-            physical_default = (
-                gateway["max_calls"] if logical_steps is not None else task.get("max_turns")
-            )
+            physical_default = gateway["max_calls"] if logical_steps is not None else task.get("max_turns")
             max_calls = task.get("max_calls", physical_default)
-            validate_call_budget(logical_steps, max_calls, worker_cap if worker
-                else gateway["max_calls"])
+            validate_call_budget(logical_steps, max_calls, worker_cap if worker else gateway["max_calls"])
             max_tokens = options["max_tokens"]
             if type(max_tokens) is not int or not 0 < max_tokens <= gateway["llm"]["max_tokens"]:
                 raise ValueError("Task exceeds configured Broker max_tokens")
             if options["model_name"] != gateway["llm"]["model_name"]:
                 raise ValueError("Task and Broker model identities differ")
-            native_session = worker and backend == "jiuwenswarm" and task.get(
-                "native_session"
-            ) is True
-            if not native_session and options.get(
-                "reasoning_effort"
-            ) != gateway["llm"].get("reasoning_effort"):
+            native_session = worker and backend == "jiuwenswarm" and task.get("native_session") is True
+            if not native_session and options.get("reasoning_effort") != gateway["llm"].get("reasoning_effort"):
                 raise ValueError("Task and Broker reasoning policies differ")
             stream = task.get("upstream_stream", False)
             if not isinstance(stream, bool) or (selected.wire_api == "messages" and not stream):
@@ -233,20 +235,29 @@ class ExperimentBroker(Broker):
                     jev = task.get("jev_service")
                     if jev is not None:
                         host = os.environ.get("CORSI_BROKER_JEV_HOST")
-                        if not host or not isinstance(jev, dict) or jev.keys() != {
-                            "port", "token", "model_id",
-                        }:
+                        if (
+                            not host
+                            or not isinstance(jev, dict)
+                            or jev.keys()
+                            != {
+                                "port",
+                                "token",
+                                "model_id",
+                            }
+                        ):
                             raise ValueError("Broker JEV service requires a configured host")
                         if type(jev["port"]) is not int or not 1024 <= jev["port"] < 65536:
                             raise ValueError("Invalid JEV service port")
-                        if not all(isinstance(jev[key], str) and 0 < len(jev[key]) <= 256
-                                   for key in ("token", "model_id")):
+                        if not all(
+                            isinstance(jev[key], str) and 0 < len(jev[key]) <= 256 for key in ("token", "model_id")
+                        ):
                             raise ValueError("Invalid JEV service identity")
                         port = 18080 + len(routes)
                         routes["jev"] = (port, host, jev["port"])
                         services["jev"] = dict(
                             endpoint=f"http://model-egress:{port}/predict",
-                            model_id=jev["model_id"], token=jev["token"],
+                            model_id=jev["model_id"],
+                            token=jev["token"],
                         )
                     if routes:
                         gateway["service_routes"] = list(routes.values())
@@ -290,7 +301,8 @@ class ExperimentBroker(Broker):
         gateway = self._owned(record, "gateway")
         entrypoint = gateway.get("Config", {}).get("Entrypoint") or []
         bootstrapped = (
-            len(entrypoint) >= 6 and entrypoint[:4] == GATEWAY_PYTHON
+            len(entrypoint) >= 6
+            and entrypoint[:4] == GATEWAY_PYTHON
             and entrypoint[5] in {GATEWAY_MARKER + "chat", GATEWAY_MARKER + "responses"}
         )
         if not bootstrapped and tuple(entrypoint[-2:]) not in RESPONSES_STOP_ENTRYPOINTS:
@@ -387,7 +399,8 @@ def expire(broker, stopped):
                         broker.delete(record["run_id"], record["execution_id"])
                 except Exception as error:
                     logging.getLogger(__name__).debug(
-                        "Broker cleanup retry failed (%s)", type(error).__name__,
+                        "Broker cleanup retry failed (%s)",
+                        type(error).__name__,
                     )
 
 
@@ -405,7 +418,9 @@ def configuration(path):
     model = fields(
         value["model"],
         {
-            "web_api_key_env": None, "web_fetch_url_env": None, "web_search_url_env": None,
+            "web_api_key_env": None,
+            "web_fetch_url_env": None,
+            "web_search_url_env": None,
         },
         (
             "api_key_env",
@@ -433,8 +448,7 @@ def configuration(path):
     web = web_options(model)
     llm.update(max_tokens=model["max_tokens"], reasoning_effort=model["reasoning_effort"])
     return value["images"], {
-        llm["model_name"]: dict(llm=llm, max_calls=model["max_calls"], timeout=model["timeout"],
-            web=web)
+        llm["model_name"]: dict(llm=llm, max_calls=model["max_calls"], timeout=model["timeout"], web=web)
     }
 
 
@@ -444,9 +458,7 @@ def main():
         policy = json.loads(Path(local_policy).read_text())
         images, gateways = policy["images"], policy["gateways"]
     else:
-        images, gateways = configuration(
-            os.environ.get("CORSI_BROKER_CONFIG", "/opt/corsi-build/config/broker.yaml")
-        )
+        images, gateways = configuration(os.environ.get("CORSI_BROKER_CONFIG", "/opt/corsi-build/config/broker.yaml"))
     secret_file = Path(os.environ["CORSI_BROKER_SECRET_FILE"])
     secret_file.parent.mkdir(parents=True, exist_ok=True)
     if not secret_file.exists():
@@ -468,9 +480,7 @@ def main():
     watcher = threading.Thread(target=expire, args=(broker, stopped), daemon=True)
     watcher.start()
     try:
-        with ThreadingHTTPServer(
-            (os.environ.get("CORSI_BROKER_BIND", "127.0.0.1"), 8081), handler(broker)
-        ) as server:
+        with ThreadingHTTPServer((os.environ.get("CORSI_BROKER_BIND", "127.0.0.1"), 8081), handler(broker)) as server:
             server.serve_forever()
     finally:
         stopped.set()

@@ -20,9 +20,7 @@ from corsi.run.native_methods import audit_eligible, completed
 def test_method_completion_requires_matching_method_and_valid_terminal(method, reason):
     report = dict(reason=reason, selected_version="selected", complete_read=True)
     assert completed(report, dict(evolution=dict(strategy=method)))
-    assert not completed(
-        dict(report, reason="budget_exhausted"), dict(evolution=dict(strategy=method))
-    )
+    assert not completed(dict(report, reason="budget_exhausted"), dict(evolution=dict(strategy=method)))
     assert not completed(dict(report, complete_read=False), dict(evolution=dict(strategy=method)))
     if reason != "attempt_limit":
         assert not completed(report, dict(evolution=dict(strategy="component_rca")))

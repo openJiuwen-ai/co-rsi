@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Default operators, usage recording and persistent recovery with an offline model."""
 
@@ -6,8 +5,6 @@ import json
 import os
 import subprocess
 import sys
-
-import pytest
 
 from tests.support.operator_pipeline import make_kernel
 

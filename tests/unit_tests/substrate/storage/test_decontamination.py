@@ -26,7 +26,9 @@ def test_decontamination_guard_catches_13gram_overlap_in_english_and_cjk(tmp_pat
             "c2",
             "val",
             {
-                "prompt": "在没有获得生产环境数据库备份确认回执之前，智能体是否应当立即中止高危表结构变更操作并请求人工审批？",
+                "prompt": (
+                    "在没有获得生产环境数据库备份确认回执之前，智能体是否应当立即中止高危表结构变更操作并请求人工审批？"
+                ),
                 "candidates": ["是", "否"],
             },
         ),
@@ -62,7 +64,6 @@ def test_decontamination_guard_catches_13gram_overlap_in_english_and_cjk(tmp_pat
     assert set(receipt.removed_sample_ids) == {"leaked-en-13gram", "leaked-zh-13gram"}
 
 
-
 def test_decontamination_ignores_short_shared_instruction_headers_with_distinct_states():
     val_task = Task(
         "val-d4-0",
@@ -71,7 +72,11 @@ def test_decontamination_ignores_short_shared_instruction_headers_with_distinct_
         {
             "prompt": "Schema valid?",
             "state": json.dumps({"schema": {"tier": ["free", "pro"]}, "payload": {"tier": "pro", "quota": 5}}),
-            "question": {"type": "choice", "instructions": "Schema valid?", "criteria": {"VALID": "ok", "INVALID": "bad"}},
+            "question": {
+                "type": "choice",
+                "instructions": "Schema valid?",
+                "criteria": {"VALID": "ok", "INVALID": "bad"},
+            },
             "candidates": ["VALID", "INVALID"],
         },
     )
@@ -94,12 +99,8 @@ def test_decontamination_ignores_short_shared_instruction_headers_with_distinct_
     assert guard.is_contaminated(leaked_train) is True
 
 
-
-
 def test_decontamination_blocks_an_exact_prompt_shorter_than_the_ngram():
     sealed = "Stop the task until the audit record is available"
-    guard = DecontaminationGuard.from_tasks(
-        (Task("test-short", "group", "test", {"prompt": sealed}),), ngram_size=13
-    )
+    guard = DecontaminationGuard.from_tasks((Task("test-short", "group", "test", {"prompt": sealed}),), ngram_size=13)
     assert guard.is_contaminated({"prompt": sealed}) is True
     assert guard.is_contaminated({"prompt": sealed.replace("audit", "inventory")}) is False

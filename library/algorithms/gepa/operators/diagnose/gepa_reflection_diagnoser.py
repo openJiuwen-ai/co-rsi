@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """GEPA-inspired diagnosis stage, not a full search algorithm."""
 
@@ -6,8 +5,8 @@ import json
 from dataclasses import replace
 from statistics import mean
 
-from library.common.operators.diagnose._method import MethodDiagnoser
 from library.common.operators._shared.evidence import bounded_evidence, public_task_evidence
+from library.common.operators.diagnose._method import MethodDiagnoser
 
 
 class GEPAReflectionDiagnoser(MethodDiagnoser):
@@ -32,14 +31,14 @@ class GEPAReflectionDiagnoser(MethodDiagnoser):
         kept = [item for item in rollout["items"] if item["task_id"] not in perfect]
         inputs = json.loads(ctx.config.get("train_inputs", "{}"))
         public = public_task_evidence(kept, inputs)
-        evidence = bounded_evidence(public, config["max_evidence_chars"],
-                                    marker="[truncated; full public evidence retained in Archive]")
+        evidence = bounded_evidence(
+            public, config["max_evidence_chars"], marker="[truncated; full public evidence retained in Archive]"
+        )
         data["rollout"] = dict(
             evaluation_id=rollout["evaluation_id"],
             items=[dict(task_id=i["task_id"]) for i in kept],
             evidence=evidence,
-            evidence_truncated=len(json.dumps(public, ensure_ascii=False))
-            > config["max_evidence_chars"],
+            evidence_truncated=len(json.dumps(public, ensure_ascii=False)) > config["max_evidence_chars"],
         )
         return data
 

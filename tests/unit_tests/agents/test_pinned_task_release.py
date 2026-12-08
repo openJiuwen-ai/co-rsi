@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Reject a mismatched frozen release through each registered Broker Task entry."""
 
@@ -29,7 +28,8 @@ def dispatch_with_wrong_release(tmp_path, monkeypatch, backend, field, value, *,
     export_root = tmp_path / "export"
     export_root.mkdir()
     monkeypatch.setattr(
-        task_entry, "prepare_task",
+        task_entry,
+        "prepare_task",
         partial(
             task_entry.prepare_task,
             task_root=tmp_path / "task",
@@ -64,11 +64,19 @@ def dispatch_with_wrong_release(tmp_path, monkeypatch, backend, field, value, *,
                 assert original == b"old"
                 files["workspace/editable.txt"] = base64.b64encode(original).decode()
             return dict(
-                run_id=request["run_id"], execution_id=request["execution_id"], task_id=request["task_id"],
-                resources=dict(task="fixture-task"), image_id="fixture-transport-no-docker",
+                run_id=request["run_id"],
+                execution_id=request["execution_id"],
+                task_id=request["task_id"],
+                resources=dict(task="fixture-task"),
+                image_id="fixture-transport-no-docker",
                 cleanup_confirmed=True,
-                result=dict(exit_code=0, timed_out=False, logs=base64.b64encode(frame).decode(),
-                            audit={"corsi-gateway-audit.json": audit}, files=files),
+                result=dict(
+                    exit_code=0,
+                    timed_out=False,
+                    logs=base64.b64encode(frame).decode(),
+                    audit={"corsi-gateway-audit.json": audit},
+                    files=files,
+                ),
             )
 
     monkeypatch.setattr(broker_task, "client_from_environment", LocalTransport)
@@ -93,19 +101,29 @@ def test_wrong_release_has_no_model_request_or_edit(tmp_path, monkeypatch, backe
         monkeypatch.setattr(runner, "bundled_runtime", lambda: str(tmp_path / "fixture-runtime"))
     receipts = dispatch_with_wrong_release(tmp_path, monkeypatch, backend, version_field, wrong_version)
     worker = AgentClient(
-        backend=backend, container_image="fixture:image", timeout=10, max_tokens=256, max_calls=2,
-        model_only_network=True, trusted_model_gateway=True, upstream_stream=True,
+        backend=backend,
+        container_image="fixture:image",
+        timeout=10,
+        max_tokens=256,
+        max_calls=2,
+        model_only_network=True,
+        trusted_model_gateway=True,
+        upstream_stream=True,
     )
-    result = asyncio.run(worker.invoke(
-        operation="edit", instruction="Change editable.txt.",
-        files={"editable.txt": b"old"}, editable=["editable.txt"],
-    ))
-    receipt, = receipts
+    result = asyncio.run(
+        worker.invoke(
+            operation="edit",
+            instruction="Change editable.txt.",
+            files={"editable.txt": b"old"},
+            editable=["editable.txt"],
+        )
+    )
+    (receipt,) = receipts
     assert "frozen control-plane identity" in receipt["error"]
     assert receipt["output"] == "" and receipt["steps"] == []
     assert receipt["usage"]["llm_calls"] == 0
     assert not result["files"]
-    record, = result["records"]
+    (record,) = result["records"]
     assert "frozen control-plane identity" in record["error"]
     assert record["committed"] is False and not record["written_paths"]
 
@@ -117,16 +135,27 @@ def test_codex_task_rejects_frozen_identity_for_both_roles(tmp_path, monkeypatch
     from corsi.agents.codex import materialize_benchmark
 
     options = dict(
-        backend="codex", container_image="fixture:image", timeout=20, max_tokens=256,
-        max_calls=2, model_only_network=True, trusted_model_gateway=True, upstream_stream=True,
+        backend="codex",
+        container_image="fixture:image",
+        timeout=20,
+        max_tokens=256,
+        max_calls=2,
+        model_only_network=True,
+        trusted_model_gateway=True,
+        upstream_stream=True,
     )
     source = materialize_benchmark(tmp_path / "source")
     run_dir = tmp_path / "run"
     store = SnapshotStore(run_dir, FileRules(lambda _: True, "codex"))
-    snapshot = store.save(build_snapshot({
-        path.relative_to(source).as_posix(): FileState(path.read_bytes())
-        for path in source.rglob("*") if path.is_file()
-    }))
+    snapshot = store.save(
+        build_snapshot(
+            {
+                path.relative_to(source).as_posix(): FileState(path.read_bytes())
+                for path in source.rglob("*")
+                if path.is_file()
+            }
+        )
+    )
     target = AgentTarget(run_dir, "run", options)
     worker = AgentClient(**options)
     task = Task("question", "question", "test", {"prompt": "Report the version."})
@@ -135,10 +164,14 @@ def test_codex_task_rejects_frozen_identity_for_both_roles(tmp_path, monkeypatch
     with provider([]) as (url, requests):
         receipts = dispatch_with_wrong_release(tmp_path, monkeypatch, "codex", field, value, model_url=url)
         asked = asyncio.run(worker.invoke(instruction="Report the version."))
-        edited = asyncio.run(worker.invoke(
-            operation="edit", instruction="Change editable.txt.",
-            files={"editable.txt": b"old"}, editable=["editable.txt"],
-        ))
+        edited = asyncio.run(
+            worker.invoke(
+                operation="edit",
+                instruction="Change editable.txt.",
+                files={"editable.txt": b"old"},
+                editable=["editable.txt"],
+            )
+        )
         with pytest.raises(AdapterError, match=mismatch) as failure:
             target.execute(snapshot.snapshot_id, task, timeout=20)
 

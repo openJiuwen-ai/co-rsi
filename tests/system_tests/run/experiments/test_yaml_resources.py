@@ -14,12 +14,12 @@ from corsi.run.experiment import load_experiment, prepare_experiment
 from corsi.run.experiment_run import execute
 from corsi.run.resource_transfer import selected_resources
 from corsi.substrate.reporting import read_report
-from tests.unit_tests.run.experiment_configurations import write_single_config
-from tests.unit_tests.run.synthetic_benchmark_plan import install_synthetic_benchmark
-from tests.system_tests.substrate.sandbox.broker_experiment import experiment_broker_scene as experiment_broker_scene
+from tests.support.container_resources import address, assert_clean
 from tests.support.liteagent_http import provider
 from tests.support.paths import PROJECT
-from tests.support.container_resources import address, assert_clean
+from tests.system_tests.substrate.sandbox.broker_experiment import experiment_broker_scene as experiment_broker_scene
+from tests.unit_tests.run.experiment_configurations import write_single_config
+from tests.unit_tests.run.synthetic_benchmark_plan import install_synthetic_benchmark
 
 pytestmark = pytest.mark.skipif(
     not os.environ.get("CORSI_TASK_IMAGE"), reason="Requires a built task image and Docker socket"
@@ -44,17 +44,16 @@ def target(config, *, turns=3):
 
 def resources(source):
     schema = dict(
-        name="probe", description="TOOL_DEFINITION_LOADED",
+        name="probe",
+        description="TOOL_DEFINITION_LOADED",
         parameters=dict(type="object", properties={}),
     )
     (source / "tools/probe.py").write_text(
-        f'TOOLS = {[schema]!r}\nasync def probe(args, invocation)'
-        f':\n    return "TOOL_IMPLEMENTATION_LOADED"\n'
+        f'TOOLS = {[schema]!r}\nasync def probe(args, invocation):\n    return "TOOL_IMPLEMENTATION_LOADED"\n'
     )
     (source / "skills/extra").mkdir()
     (source / "skills/extra/SKILL.md").write_text(
-        "---\nname: extra\ndescription: CONFIG_SELECTED_SKILL_LOADED\n---\n"
-        "Use the probe when the task calls for it.\n"
+        "---\nname: extra\ndescription: CONFIG_SELECTED_SKILL_LOADED\n---\nUse the probe when the task calls for it.\n"
     )
     (source / "agent.yaml").write_text(
         yaml.safe_dump(
@@ -71,7 +70,7 @@ def resources(source):
         stream.write(
             '\n_original_run = run\nasync def run(**kwargs):\n    kwargs["system_prompt_append"] = '
             'kwargs.get("system_prompt_append", "") + "\\nRUNTIME_CODE_LOADED"\n'
-            '    return await _original_run(**kwargs)\n'
+            "    return await _original_run(**kwargs)\n"
         )
 
 
@@ -108,11 +107,7 @@ def test_actual_task_loads_tool_definition_implementation_config_and_runtime(tmp
     with provider(host="0.0.0.0", transform=reply) as (llm_config, requests):
         answer, trace, usage, error = target(llm_config).run_task(source, "Return 42", tmp_path)
     assert error is None and answer == "42" and seen
-    assert (
-        usage.llm_calls == len(requests) == 2
-        and usage.total_tokens == 12
-        and not usage.usage_unknown
-    )
+    assert usage.llm_calls == len(requests) == 2 and usage.total_tokens == 12 and not usage.usage_unknown
     assert any(row.get("type") == "trusted_model_gateway" for row in trace)
     assert_clean()
 
@@ -129,10 +124,7 @@ def test_public_yaml_runner_selects_multiresource_candidate_and_transfers(tmp_pa
         "skills/extra/SKILL.md": "skill",
     }
     expected_files = {path: (staged / path).read_bytes() for path in components}
-    operations = [
-        dict(op="write", path=path, content=content.decode())
-        for path, content in expected_files.items()
-    ]
+    operations = [dict(op="write", path=path, content=content.decode()) for path, content in expected_files.items()]
     worker_calls = []
 
     def reply(response):
@@ -155,25 +147,33 @@ def test_public_yaml_runner_selects_multiresource_candidate_and_transfers(tmp_pa
             assert "TOOL_DEFINITION_LOADED" in str(request["tools"])
             choice.update(
                 finish_reason="tool_calls",
-                message=dict(role="assistant", content=None, tool_calls=[
-                    dict(id="probe-1", type="function",
-                         function=dict(name="probe", arguments="{}")),
-                ]),
+                message=dict(
+                    role="assistant",
+                    content=None,
+                    tool_calls=[
+                        dict(id="probe-1", type="function", function=dict(name="probe", arguments="{}")),
+                    ],
+                ),
             )
 
     config = tmp_path / "experiment.yaml"
-    write_single_config(config, dict(
-        extends=str(PROJECT / "tests/fixtures/evolution/resources.yaml"),
-        benchmark=dict(counts=dict(train=1, val=1, test=1)),
-        evolution=dict(modules={}),
-        agent=dict(
-            target=dict(
-                container_image=os.environ["CORSI_TASK_IMAGE"],
-                max_tokens=256, max_turns=3, timeout=40,
+    write_single_config(
+        config,
+        dict(
+            extends=str(PROJECT / "tests/fixtures/evolution/resources.yaml"),
+            benchmark=dict(counts=dict(train=1, val=1, test=1)),
+            evolution=dict(modules={}),
+            agent=dict(
+                target=dict(
+                    container_image=os.environ["CORSI_TASK_IMAGE"],
+                    max_tokens=256,
+                    max_turns=3,
+                    timeout=40,
+                ),
+                worker=dict(execution="process", container_image=None, max_tokens=32768),
             ),
-            worker=dict(execution="process", container_image=None, max_tokens=32768),
         ),
-    ))
+    )
     root = tmp_path / "experiment"
     with provider(host="0.0.0.0", transform=reply) as (llm, requests):
         for name, value in dict(
@@ -189,7 +189,11 @@ def test_public_yaml_runner_selects_multiresource_candidate_and_transfers(tmp_pa
         report = read_report(root / "run")
         assert report["selected_version"] != report["root_id"]
         assert [row["split"] for row in report["evaluations"]] == [
-            "val", "train", "val", "val", "test",
+            "val",
+            "train",
+            "val",
+            "val",
+            "test",
         ]
         assert report["evaluations"][-1]["snapshot_id"] == report["selected_version"]
         details = json.loads((root / "reports/evolution.json").read_bytes())
@@ -269,9 +273,7 @@ e(), headers)).read()
             response.pop("usage")
 
     with provider(host="0.0.0.0", transform=transform) as (config, requests):
-        answer, trace, usage, error = target(config, turns=1).run_task(
-            source, "Return 42", tmp_path
-        )
+        answer, trace, usage, error = target(config, turns=1).run_task(source, "Return 42", tmp_path)
     assert len(requests) == usage.llm_calls == 1
     assert (
         requests[0]["model"] == "local-test"

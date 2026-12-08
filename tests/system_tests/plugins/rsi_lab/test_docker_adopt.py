@@ -8,7 +8,7 @@ import uuid
 
 import pytest
 
-from tests.support.rsi_lab import external
+from tests.support.rsi_lab import external as external
 
 
 @pytest.mark.skipif(
@@ -26,9 +26,7 @@ def test_real_docker_adopt_stop_and_delete_preserve_external_volume(external, mo
     image = os.environ["CORSI_LAB_ADOPT_TEST_IMAGE"]
 
     def docker(*args, check=True):
-        return subprocess.run(
-            [core._docker_bin(), *args], capture_output=True, text=True, check=check, timeout=50
-        )
+        return subprocess.run([core._docker_bin(), *args], capture_output=True, text=True, check=check, timeout=50)
 
     container_id = None
     try:
@@ -64,10 +62,7 @@ def test_real_docker_adopt_stop_and_delete_preserve_external_volume(external, mo
                 break
             time.sleep(0.1)
         assert core.read_jobs(root)["jobs"]["docker-case"]["status"] == "stopped"
-        assert (
-            docker("inspect", "--format", "{{.State.Running}}", container_id).stdout.strip()
-            == "false"
-        )
+        assert docker("inspect", "--format", "{{.State.Running}}", container_id).stdout.strip() == "false"
         assert call("/api/delete", name="docker-case", confirm=True)["success"]
         assert docker("volume", "inspect", "--format", "{{.Name}}", volume).stdout.strip() == volume
     finally:

@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Component policy validation and bounded staged edits shared by strategies."""
 
@@ -20,9 +19,7 @@ class _Config:
         predecessor = value.pop("resource_backend", None)
         result = fields(value, {}, ("policy", "declarations"))
         if reference is not None or predecessor is not None:
-            result["resource_validator"] = normalize_resource_validator(
-                reference, legacy_backend=predecessor
-            )
+            result["resource_validator"] = normalize_resource_validator(reference, legacy_backend=predecessor)
         result["declarations"] = rules(result["declarations"])
         from corsi.compatibility import aliases
 
@@ -33,8 +30,7 @@ class _Config:
                 edit_budget=4,
                 max_evidence_chars=30000,
                 modules={},
-                objective="Improve general task solving using Train evidence; never hardcode "
-                "answers.",
+                objective="Improve general task solving using Train evidence; never hardcode answers.",
             ),
             ("strategy", "editable_components", "readonly_components"),
         )

@@ -9,6 +9,7 @@ import yaml
 from corsi.run.experiment import plan_experiment
 from tests.unit_tests.run.experiment_configurations import configuration, write_config
 
+
 @pytest.mark.parametrize(
     "target_backend,worker_backend,separate",
     [
@@ -57,9 +58,7 @@ def test_plan_and_doctor_read_the_selected_runtime_metadata(
     if separate:
         config = yaml.safe_load(path.read_text())
         worker_options = configuration(harness=worker_backend, dataset="sampled")["agent"]["worker"]
-        config["agent"]["worker"] = dict(
-            worker_options, backend=worker_backend, environment=str(worker_root)
-        )
+        config["agent"]["worker"] = dict(worker_options, backend=worker_backend, environment=str(worker_root))
         path.write_text(yaml.safe_dump(config))
     recipe = plan_experiment(path, tmp_path / "planned")["recipe"]
     expected_reads = ([target_root] if target_backend == "jiuwenswarm" and not separate else []) + (
@@ -69,9 +68,7 @@ def test_plan_and_doctor_read_the_selected_runtime_metadata(
     target = recipe["target"]["adapter"]["config"]
     worker = recipe["worker"]["client"]["config"]
     assert target["backend"] == target_backend
-    assert target.get("environment") == (
-        str(target_root) if target_backend == "jiuwenswarm" and not separate else None
-    )
+    assert target.get("environment") == (str(target_root) if target_backend == "jiuwenswarm" and not separate else None)
     assert worker["backend"] == worker_backend
     assert worker["environment"] == str(worker_root)
     assert worker["source_dir"] == str(worker_root / "sources/jiuwenswarm")
@@ -87,6 +84,5 @@ def test_plan_and_doctor_read_the_selected_runtime_metadata(
         plan_experiment(path, tmp_path / "planned")
     checks = environment_checks(recipe, include_host=False)
     assert (
-        "managed backend metadata"
-        in next(row for row in checks if row["id"] == "agent.backend")["evidence"]["missing"]
+        "managed backend metadata" in next(row for row in checks if row["id"] == "agent.backend")["evidence"]["missing"]
     )

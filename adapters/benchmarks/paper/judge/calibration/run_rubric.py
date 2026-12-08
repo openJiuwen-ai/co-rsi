@@ -50,9 +50,7 @@ def main(argv=None):
     progress = progress_logger(__name__, sys.stderr)
     ap = argparse.ArgumentParser()
     ap.add_argument("--manifest", required=True)
-    ap.add_argument(
-        "--subset", default="dev", help="manifest 'split' value to score (test is single-use)"
-    )
+    ap.add_argument("--subset", default="dev", help="manifest 'split' value to score (test is single-use)")
     add_common_args(
         ap,
         judge_default="fake:length",
@@ -85,16 +83,9 @@ def main(argv=None):
         os.path.join(args.out, "reports.jsonl"),
         os.path.join(args.out, "meter.jsonl"),
     )
-    done = {
-        r["task_id"]
-        for r in read_jsonl(rep_path)
-        if r["conditions_id"] == cid and r["status"] == "scored"
-    }
+    done = {r["task_id"] for r in read_jsonl(rep_path) if r["conditions_id"] == cid and r["status"] == "scored"}
     todo = [p for p in papers if p["paper_id"] not in done]
-    progress.info(
-        f"run_id={run_id} judge={client.model} papers={len(papers)} "
-        f"already_done={len(papers) - len(todo)}"
-    )
+    progress.info(f"run_id={run_id} judge={client.model} papers={len(papers)} already_done={len(papers) - len(todo)}")
 
     cache = JudgeCache(os.path.join(args.out, "cache"))
     lock = threading.Lock()
@@ -128,18 +119,21 @@ def main(argv=None):
         for n, fut in enumerate(as_completed([ex.submit(one, p) for p in todo]), 1):
             r = fut.result()
             if n % 10 == 0 or n == len(todo):
-                progress.info("  %d/%d last=%s status=%s composite=%s",
-                              n, len(todo), r["task_id"], r["status"], r["composite_score"])
+                progress.info(
+                    "  %d/%d last=%s status=%s composite=%s",
+                    n,
+                    len(todo),
+                    r["task_id"],
+                    r["status"],
+                    r["composite_score"],
+                )
 
     summary = build_summary(rep_path, meter_path, papers, cid, client)
     summary["this_invocation_wall_s"] = round(time.monotonic() - t0, 2)
     write_json(os.path.join(args.out, "summary.json"), summary)
     write_json_record(
         sys.stdout,
-        {
-            k: summary[k]
-            for k in ("n", "n_scored", "metrics", "length_baseline", "dispersion", "calls")
-        },
+        {k: summary[k] for k in ("n", "n_scored", "metrics", "length_baseline", "dispersion", "calls")},
         indent=2,
     )
     return summary
@@ -147,11 +141,7 @@ def main(argv=None):
 
 def build_summary(rep_path, meter_path, papers, cid, client):
     by_id = {p["paper_id"]: p for p in papers}
-    latest = {
-        r["task_id"]: r
-        for r in read_jsonl(rep_path)
-        if r["conditions_id"] == cid and r["task_id"] in by_id
-    }
+    latest = {r["task_id"]: r for r in read_jsonl(rep_path) if r["conditions_id"] == cid and r["task_id"] in by_id}
     reports = list(latest.values())
     scored = [r for r in reports if r["status"] == "scored"]
     labels = [bool(by_id[r["task_id"]]["accept"]) for r in scored]
@@ -186,11 +176,7 @@ def build_summary(rep_path, meter_path, papers, cid, client):
             "by_dimension": {d: flags.count(d) for d in sorted(set(flags))},
             "mean_sample_range": {
                 f: round(
-                    statistics.mean(
-                        r[f]["dimensions"][d]["score_range"]
-                        for r in scored
-                        for d in rubric.FAMILIES[f]
-                    ),
+                    statistics.mean(r[f]["dimensions"][d]["score_range"] for r in scored for d in rubric.FAMILIES[f]),
                     4,
                 )
                 if scored

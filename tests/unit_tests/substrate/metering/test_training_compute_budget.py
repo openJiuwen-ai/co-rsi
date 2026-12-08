@@ -44,4 +44,3 @@ def test_dual_track_gpu_compute_metering_and_budget_cap():
     )
     with pytest.raises(BudgetExhausted):
         meter.check_budget()
-

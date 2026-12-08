@@ -20,9 +20,7 @@ def test_public_experiment_freezes_profile_before_recipe_preparation(tmp_path, m
 
     path = tmp_path / "public.yaml"
     path.write_text(
-        yaml.safe_dump(
-            entry(benchmark="searchqa", harness="jiuwenswarm", mode="baseline", dataset="sampled")
-        ),
+        yaml.safe_dump(entry(benchmark="searchqa", harness="jiuwenswarm", mode="baseline", dataset="sampled")),
         encoding="utf-8",
     )
     from tests.unit_tests.run.experiment_configurations import write_single_config
@@ -34,9 +32,7 @@ def test_public_experiment_freezes_profile_before_recipe_preparation(tmp_path, m
     verify_frozen(resolved, resolved["config"])
     monkeypatch.setattr(
         "corsi.agents.jiuwenswarm.environment.load_environment",
-        lambda _: dict(
-            backend="jiuwenswarm", source_dir=str(tmp_path), python_executable=sys.executable
-        ),
+        lambda _: dict(backend="jiuwenswarm", source_dir=str(tmp_path), python_executable=sys.executable),
     )
     plan = plan_experiment(path, tmp_path / "prepared")
     assert plan["profile"]["target"]["prompt_profile_identity"] == expected
@@ -47,16 +43,14 @@ def test_public_experiment_freezes_profile_before_recipe_preparation(tmp_path, m
     frozen = tmp_path / "frozen.yaml"
     frozen.write_text(yaml.safe_dump(resolved["config"]), encoding="utf-8")
     changed = deepcopy(expected)
-    changed["runtime_files"]["profile.py"] = "0" * 64
-    monkeypatch.setattr(
-        "corsi.agents.jiuwenswarm.runner.prompt_profile_identity", lambda _: changed
-    )
+    changed["profile_version"] = "unknown"
+    monkeypatch.setattr("corsi.agents.jiuwenswarm.runner.prompt_profile_identity", lambda _: changed)
     with pytest.raises(ValueError, match="identity changed"):
         load_experiment(frozen)
 
 
 @pytest.mark.usefixtures("local_component_checks")
-def test_resume_rejects_drift_in_frozen_profile_resource_bytes(tmp_path, monkeypatch):
+def test_resume_accepts_formatting_but_rejects_profile_version_change(tmp_path, monkeypatch):
     from corsi.agents.jiuwenswarm.runtime import profile
     from corsi.kernel.recipe import RecipeError
     from corsi.run import experiment_run
@@ -99,6 +93,10 @@ def test_resume_rejects_drift_in_frozen_profile_resource_bytes(tmp_path, monkeyp
     guard.write_bytes(guard.read_bytes() + b"\n")
     monkeypatch.setattr(profile, "__file__", str(runtime / "profile.py"))
 
+    with pytest.raises(PreparationReached):
+        experiment_run.execute(run, resume=True, prepare_only=True, offline=True)
+
+    monkeypatch.setattr(profile, "PROFILE_VERSION", "unknown")
     with pytest.raises(RecipeError, match=r"target\.adapter\.config: Component check failed"):
         experiment_run.execute(run, resume=True, prepare_only=True, offline=True)
     assert report.read_bytes() == frozen

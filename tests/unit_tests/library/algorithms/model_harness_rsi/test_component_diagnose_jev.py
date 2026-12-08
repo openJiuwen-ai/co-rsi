@@ -9,9 +9,7 @@ from library.algorithms.model_harness_rsi.operators.diagnose.component_rca impor
 
 def test_component_diagnose_compact_trace_and_m_to_h_pruning_directive(tmp_path):
     baseline_file = tmp_path / "no_jev_train_baseline.json"
-    baseline_file.write_text(
-        json.dumps({"solved_ids": ["t_disagree"]}), encoding="utf-8"
-    )
+    baseline_file.write_text(json.dumps({"solved_ids": ["t_disagree"]}), encoding="utf-8")
     captured_messages = []
 
     class _FakeWorkerModel:
@@ -36,9 +34,7 @@ def test_component_diagnose_compact_trace_and_m_to_h_pruning_directive(tmp_path)
                 output=payload,
                 error=None,
                 records=[dict(operation="ask")],
-                agent_usage=dict(
-                    complete=True, call_count=1, usage=dict(input_tokens=10, output_tokens=20)
-                ),
+                agent_usage=dict(complete=True, call_count=1, usage=dict(input_tokens=10, output_tokens=20)),
             )
 
     op = ComponentDiagnose(

@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Pure Gate rules (PAPER-V21)."""
 
@@ -49,10 +48,7 @@ def test_gate_rules(cand, parent, outcome, kw, expected):
 def test_l1_min_delta_default_is_strict_improvement():
     assert decide(s(6.0), PARENT, pairwise_outcome="candidate_win")[1] == "reject:composite"
     assert decide(s(5.8), PARENT, pairwise_outcome="candidate_win", l1_min_delta=0.5)[0] is True
-    assert (
-        decide(s(5.5), PARENT, pairwise_outcome="candidate_win", l1_min_delta=0.5)[1]
-        == "reject:composite"
-    )
+    assert decide(s(5.5), PARENT, pairwise_outcome="candidate_win", l1_min_delta=0.5)[1] == "reject:composite"
 
 
 def test_malformed_inputs_raise():

@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Minimal runtime self-check; temporary evidence survives uncertain cleanup."""
 
@@ -68,7 +67,10 @@ def scope_self_check(*, cancelled=lambda: False):
         if not observed and not cancelled():
             raise ExecutionUncertain("Self-check did not observe its live process range")
         evidence = dict(
-            backend=probe.backend if probe else "windows_job", observed_live=True, terminated=True, reaped=True,
+            backend=probe.backend if probe else "windows_job",
+            observed_live=True,
+            terminated=True,
+            reaped=True,
         )
         if cancelled():
             raise InterruptedError("Preflight cancelled; scope termination confirmed")

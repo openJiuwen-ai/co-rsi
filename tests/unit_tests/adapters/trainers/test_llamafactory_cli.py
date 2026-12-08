@@ -34,7 +34,10 @@ def test_llamafactory_cli_receives_checkpoint_and_publishes_weights(tmp_path):
     )
     parent = ModelRef(model_id="base", base_model="local-model")
     config = TrainRecipeConfig(
-        method="causal_sft", finetune_type="lora", max_steps=12, global_batch_size=8,
+        method="causal_sft",
+        finetune_type="lora",
+        max_steps=12,
+        global_batch_size=8,
         extra_knobs={"gradient_accumulation_steps": 2},
     )
     records = [{"instruction": "question", "output": "answer"}]
@@ -42,17 +45,20 @@ def test_llamafactory_cli_receives_checkpoint_and_publishes_weights(tmp_path):
 
     dataset = hashlib.sha256(json.dumps(records, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
     fingerprint = config.job_fingerprint(
-        parent_identities=("local-model@main",), dataset_sha256=dataset,
+        parent_identities=("local-model@main",),
+        dataset_sha256=dataset,
     )
     output = adapter.checkpoint_root / fingerprint / "lf_workspace" / "output"
     for step in (9, 10):
         (output / f"checkpoint-{step}").mkdir(parents=True)
     result = adapter.train(
-        parent_ref=parent, records=records, recipe_config=config, output_model_id="trained",
+        parent_ref=parent,
+        records=records,
+        recipe_config=config,
+        output_model_id="trained",
     )
     assert result.resumed_from_step == 10 and result.completed_steps == 12
     assert result.compute_usage.train_steps == 2
     assert result.model_ref.format == "peft_lora"
     blob = adapter.blob_store.resolve(result.model_ref.blob_sha256, verify=True)
     assert (blob / "adapter_model.safetensors").read_bytes() == b"test weights"
-

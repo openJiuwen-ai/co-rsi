@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 from collections import Counter
 
@@ -17,9 +16,7 @@ class AHEAttributionGate(SimpleHillclimbGate):
         )
         ctx.record("ahe-attribution", report)
         totals = Counter(change["verdict"] for change in report["changes"])
-        verdict_summary = ", ".join(
-            f"{count} {verdict}" for verdict, count in sorted(totals.items())
-        )
+        verdict_summary = ", ".join(f"{count} {verdict}" for verdict, count in sorted(totals.items()))
         return Decision(True, f"Retained evaluated AHE edit ({verdict_summary})")
 
 
@@ -27,13 +24,7 @@ def verdicts(manifest, before, after):
     tasks = {}
     for task in sorted(before.keys() | after.keys()):
         first, second = before.get(task, 0), after.get(task, 0)
-        flip = (
-            "fail_to_pass"
-            if first <= 0 < second
-            else "pass_to_fail"
-            if first > 0 >= second
-            else "unchanged"
-        )
+        flip = "fail_to_pass" if first <= 0 < second else "pass_to_fail" if first > 0 >= second else "unchanged"
         tasks[task] = dict(before=first, after=second, delta=second - first, flip=flip)
     fixed = {t for t, row in tasks.items() if row["flip"] == "fail_to_pass"}
     regressed = {t for t, row in tasks.items() if row["flip"] == "pass_to_fail"}

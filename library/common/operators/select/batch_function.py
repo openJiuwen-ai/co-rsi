@@ -1,6 +1,6 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Trusted selection functions through the managed multi-parent Select port."""
+
 import importlib
 import inspect
 
@@ -16,6 +16,7 @@ class BatchFunctionSelector(SelectOperator):
     must be deterministic and side-effect free except for ctx.record. Failures
     propagate; eligibility, count and bootstrap coverage are always validated.
     """
+
     multiple_parents = True
     retry_safe = True
 
@@ -31,13 +32,17 @@ class BatchFunctionSelector(SelectOperator):
 
     def __init__(self, function, count=4, parameters=None):
         integer(count, "count", 1)
-        if not isinstance(function, dict) or set(function) != {"module", "name"} or any(
-            not isinstance(v, str) or not v or not all(p.isidentifier() for p in v.split('.'))
-            for v in function.values()
+        if (
+            not isinstance(function, dict)
+            or set(function) != {"module", "name"}
+            or any(
+                not isinstance(v, str) or not v or not all(p.isidentifier() for p in v.split("."))
+                for v in function.values()
+            )
         ):
             raise ValueError("Select function requires module and name")
-        self.function = importlib.import_module(function['module'])
-        for part in function['name'].split('.'):
+        self.function = importlib.import_module(function["module"])
+        for part in function["name"].split("."):
             self.function = getattr(self.function, part)
         self.parameters = {} if parameters is None else parameters
         if not callable(self.function) or not isinstance(self.parameters, dict):
@@ -48,7 +53,7 @@ class BatchFunctionSelector(SelectOperator):
     def select(self, versions, history, ctx):
         result = self.function(versions, history, count=self.count, ctx=ctx, **self.parameters)
         validate_selection(result, versions, count=self.count)
-        if getattr(ctx, 'record', None):
+        if getattr(ctx, "record", None):
             ctx.record(
                 "parent-selection",
                 dict(

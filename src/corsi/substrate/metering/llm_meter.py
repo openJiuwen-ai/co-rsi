@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Run-scoped observed usage, idempotent persistence and soft budgets."""
 
@@ -132,11 +131,7 @@ def estimate_cost(usage: dict, provider: str, model: str, prices: PriceCatalog) 
         price = dict(price, **selected)
     fields = ("ordinary_input", "cache_read", "cache_write", "output_tokens")
     known = sum(
-        (
-            Decimal(usage[k]) * Decimal(price[k])
-            for k in fields
-            if usage[k] is not None and price[k] is not None
-        ),
+        (Decimal(usage[k]) * Decimal(price[k]) for k in fields if usage[k] is not None and price[k] is not None),
         Decimal(0),
     ) / Decimal(1_000_000)
     return dict(
@@ -197,10 +192,7 @@ class UsageMeter:
                 if Decimal(summary["complete_cost"]) >= self.cost_limit:
                     if summary["complete_cost_records"] > 0 or not self._facts:
                         raise BudgetExhausted(message)
-            if (
-                self.gpu_hours_limit is not None
-                and summary["training_gpu_seconds"] >= self.gpu_hours_limit * 3600.0
-            ):
+            if self.gpu_hours_limit is not None and summary["training_gpu_seconds"] >= self.gpu_hours_limit * 3600.0:
                 raise BudgetExhausted(message)
 
     def record_training(
@@ -332,13 +324,9 @@ class UsageMeter:
                     raise ValueError("Conflicting usage for the same call id")
                 return copy.deepcopy(old)
             if metering == "none":
-                logging.getLogger(__name__).warning(
-                    "unmetered: call %s has no metering source", call_id
-                )
+                logging.getLogger(__name__).warning("unmetered: call %s has no metering source", call_id)
             elif not usage["complete"]:
-                logging.getLogger(__name__).warning(
-                    "usage_unknown: call %s has incomplete usage", call_id
-                )
+                logging.getLogger(__name__).warning("usage_unknown: call %s has incomplete usage", call_id)
             self._pending[call_id] = fact
             self.retry_pending()
         return copy.deepcopy(fact)
@@ -349,9 +337,7 @@ class UsageMeter:
                 try:
                     self.save(copy.deepcopy(fact))
                 except Exception as exc:
-                    raise MeterPersistenceError(
-                        "Usage save failed; retry the original fact"
-                    ) from exc
+                    raise MeterPersistenceError("Usage save failed; retry the original fact") from exc
                 self._facts[call_id] = fact
                 del self._pending[call_id]
 
@@ -382,49 +368,28 @@ class UsageMeter:
                     fact["context"]["task_id"],
                 )
 
-            detailed = {
-                scope(f)
-                for f in facts
-                if f["granularity"] == "detail" and f["scope_id"] is not None
-            }
-            facts = [
-                f for f in facts if not (f["granularity"] == "aggregate" and scope(f) in detailed)
-            ]
+            detailed = {scope(f) for f in facts if f["granularity"] == "detail" and f["scope_id"] is not None}
+            facts = [f for f in facts if not (f["granularity"] == "aggregate" and scope(f) in detailed)]
             matching_facts = []
             for fact in facts:
                 if purpose is None or fact["context"]["purpose"] == purpose:
                     if snapshot_id is None or fact["context"]["snapshot_id"] == snapshot_id:
                         matching_facts.append(fact)
             facts = matching_facts
-            training_facts = [
-                f for f in facts if f["context"]["purpose"] == "training_compute"
-            ]
-            llm_facts = [
-                f for f in facts if f["context"]["purpose"] != "training_compute"
-            ]
+            training_facts = [f for f in facts if f["context"]["purpose"] == "training_compute"]
+            llm_facts = [f for f in facts if f["context"]["purpose"] != "training_compute"]
             training_gpu_seconds = sum(
-                float((f.get("training_compute") or {}).get("gpu_seconds", 0.0))
-                for f in training_facts
+                float((f.get("training_compute") or {}).get("gpu_seconds", 0.0)) for f in training_facts
             )
-            training_steps = sum(
-                int((f.get("training_compute") or {}).get("train_steps", 0))
-                for f in training_facts
-            )
+            training_steps = sum(int((f.get("training_compute") or {}).get("train_steps", 0)) for f in training_facts)
             peak_vram_mb = max(
-                [
-                    float((f.get("training_compute") or {}).get("peak_vram_mb", 0.0))
-                    for f in training_facts
-                ],
+                [float((f.get("training_compute") or {}).get("peak_vram_mb", 0.0)) for f in training_facts],
                 default=0.0,
             )
             cost, complete_cost, missing_cost, complete_cost_records = Decimal(0), Decimal(0), 0, 0
             for fact in llm_facts:
                 value = fact[self.cost_basis if self.cost_basis == "estimate" else "provider_cost"]
-                if (
-                    value is None
-                    or value.get("currency") != self.currency
-                    or value.get("amount") is None
-                ):
+                if value is None or value.get("currency") != self.currency or value.get("amount") is None:
                     missing_cost += 1
                 else:
                     cost += Decimal(value["amount"])
@@ -448,8 +413,7 @@ class UsageMeter:
                 effective_cost_limit=str(self.cost_limit)
                 if self.cost_limit is not None and not self.cost_limit_ignored_reason
                 else None,
-                cost_limit_ignored=self.cost_limit is not None
-                and bool(self.cost_limit_ignored_reason),
+                cost_limit_ignored=self.cost_limit is not None and bool(self.cost_limit_ignored_reason),
                 cost_unavailable=bool(self.cost_limit_ignored_reason) or missing_cost > 0,
                 cost_limit_ignored_reason=self.cost_limit_ignored_reason,
                 training_gpu_seconds=training_gpu_seconds,

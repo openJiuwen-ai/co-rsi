@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Opt-in pinned Jiuwen smoke with a loopback model double, never a real API.
 
@@ -13,9 +12,9 @@ import re
 import sys
 import threading
 import uuid
+from contextlib import ExitStack
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from contextlib import ExitStack
 
 from corsi.adapters.workers.continuous_session.manager import read_json
 from corsi.contracts.interfaces import OptimizeContext
@@ -41,9 +40,7 @@ def exercise(root, source, core, *, image=None):
                 return content_text(envelope["content"])
             return content
         if isinstance(content, list):
-            return "\n".join(
-                content_text(part.get("text", "")) for part in content if isinstance(part, dict)
-            )
+            return "\n".join(content_text(part.get("text", "")) for part in content if isinstance(part, dict))
         return ""
 
     class Provider(BaseHTTPRequestHandler):
@@ -143,8 +140,11 @@ def exercise(root, source, core, *, image=None):
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     names = (
-        "CORSI_FAKE_KEY", "CORSI_FAKE_BASE", "CORSI_BROKER_URL",
-        "CORSI_BROKER_SECRET_FILE", "CORSI_EXECUTION_ID",
+        "CORSI_FAKE_KEY",
+        "CORSI_FAKE_BASE",
+        "CORSI_BROKER_URL",
+        "CORSI_BROKER_SECRET_FILE",
+        "CORSI_EXECUTION_ID",
     )
     old = {name: os.environ.get(name) for name in names}
     os.environ.update(
@@ -156,16 +156,19 @@ def exercise(root, source, core, *, image=None):
         mutator_type, sandbox, python = ContinuousSessionMutator, {}, sys.executable
         if image:
             from corsi.substrate.sandbox.experiment_broker import ExperimentBroker
-            from tests.support.sandbox_broker import SECRET, service
             from tests.support.container_resources import address
+            from tests.support.sandbox_broker import SECRET, service
 
-            llm = address(dict(
-                api_key="local-test-only", base_url=os.environ["CORSI_FAKE_BASE"],
-                model_name="local-fake-model",
-            ))
-            broker = ExperimentBroker(root / "broker", SECRET, {
-                "local-fake-model": dict(llm=llm, max_calls=40, timeout=120)
-            }, [image])
+            llm = address(
+                dict(
+                    api_key="local-test-only",
+                    base_url=os.environ["CORSI_FAKE_BASE"],
+                    model_name="local-fake-model",
+                )
+            )
+            broker = ExperimentBroker(
+                root / "broker", SECRET, {"local-fake-model": dict(llm=llm, max_calls=40, timeout=120)}, [image]
+            )
             auth = root / "broker-auth"
             auth.write_text(SECRET)
             os.environ.update(
@@ -222,30 +225,17 @@ def exercise(root, source, core, *, image=None):
                         ctx,
                     )
                 finally:
-                    (root / f"turn-{index}-artifacts.json").write_text(
-                        json.dumps(records, indent=2)
-                    )
-                assert (
-                    view.read_bytes("main.py")
-                    == f"def solve():\n    return {index + 1}\n# {nonce}\n".encode()
-                )
+                    (root / f"turn-{index}-artifacts.json").write_text(json.dumps(records, indent=2))
+                assert view.read_bytes("main.py") == f"def solve():\n    return {index + 1}\n# {nonce}\n".encode()
             continuity = records.get("session-continuity")
             assert isinstance(continuity, dict), f"Missing session-continuity for turn {index}"
             evidence.append(continuity)
         state = read_json(root / "conversation/session.json")
         assert state["status"] == "ready" and state["sequence"] == 2
-        assert (
-            evidence[0]["native_session_id"]
-            == evidence[1]["native_session_id"]
-            == state["native_session_id"]
-        )
+        assert evidence[0]["native_session_id"] == evidence[1]["native_session_id"] == state["native_session_id"]
         assert evidence[0]["resumed"] is False and evidence[1]["resumed"] is True
         second_messages = json.dumps(
-            next(
-                c["messages"]
-                for c in calls
-                if f"NATIVE_TURN_2_{nonce}" in json.dumps(c["messages"])
-            )
+            next(c["messages"] for c in calls if f"NATIVE_TURN_2_{nonce}" in json.dumps(c["messages"]))
         )
         assert f"NATIVE_TURN_1_{nonce}" in second_messages
         assert f"NATIVE_ASSISTANT_TURN_1_{nonce}" in second_messages
@@ -290,9 +280,7 @@ def test_pinned_jiuwenswarm_process_preserves_history_and_parent(tmp_path):
 
     if os.environ.get("CORSI_NATIVE_SESSION_SMOKE") != "1":
         pytest.skip("requires pinned Jiuwen/Core and an offline runtime with dependencies")
-    exercise(
-        tmp_path, Path(os.environ["CORSI_NATIVE_SWARM"]), Path(os.environ["CORSI_NATIVE_CORE"])
-    )
+    exercise(tmp_path, Path(os.environ["CORSI_NATIVE_SWARM"]), Path(os.environ["CORSI_NATIVE_CORE"]))
 
 
 def test_pinned_jiuwenswarm_broker_preserves_two_turn_history(tmp_path):
@@ -310,4 +298,4 @@ if __name__ == "__main__":
     root.mkdir(parents=True, exist_ok=False)
     result = exercise(root, Path(sys.argv[2]).resolve(), Path(sys.argv[3]).resolve())
     (root / "result.json").write_text(json.dumps(result, indent=2))
-    sys.stdout.write(json.dumps(result, indent=2) + "\n")
+    sys.stdout.write(json.dumps(result, indent=2) + "\n")  # noqa: TID251 -- CLI JSON result

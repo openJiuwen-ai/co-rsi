@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Terminal-round evidence projection and recoverable experience persistence."""
 
@@ -18,9 +17,7 @@ from corsi.substrate.storage.experience import fact_summary, render_history
 
 
 def history(kernel):
-    return tuple(
-        row["event"]["experience"] for row in kernel.archive.query(kind="experience_recorded")
-    )
+    return tuple(row["event"]["experience"] for row in kernel.archive.query(kind="experience_recorded"))
 
 
 def project(kernel):
@@ -91,9 +88,7 @@ def evidence_for(kernel, event, *, parent_val_evaluation=None):
                 facts = EvaluationRecorder(kernel.archive).load(reused["evaluation_id"])
         if facts:
             report = facts[-1]["report"]
-            visible = {
-                k: report[k] for k in ("evaluation_id", "split", "metrics", "complete", "coverage")
-            }
+            visible = {k: report[k] for k in ("evaluation_id", "split", "metrics", "complete", "coverage")}
             visible["conditions_id"] = hashlib.sha256(
                 json.dumps(report["conditions"], sort_keys=True).encode()
             ).hexdigest()
@@ -148,11 +143,7 @@ def record_terminal(kernel, event, *, parent_val_evaluation=None, respect_run_st
                         scope_id=execution_id,
                     ),
                 )
-            stop_options = (
-                dict(deadline=kernel.deadline, cancelled=kernel.cancelled)
-                if respect_run_stop
-                else {}
-            )
+            stop_options = dict(deadline=kernel.deadline, cancelled=kernel.cancelled) if respect_run_stop else {}
             result = kernel.executor.execute(
                 execution_id,
                 spec,

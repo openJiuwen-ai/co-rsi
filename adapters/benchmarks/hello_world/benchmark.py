@@ -17,13 +17,18 @@ class HelloWorld:
     grading_timeout = 10
     metrics = {
         "correct": dict(
-            metric("Correct", "Correctness according to the selected answer protocol.",
-                   failure_score=0),
+            metric("Correct", "Correctness according to the selected answer protocol.", failure_score=0),
             zero_is_failure=True,
         ),
-        "tokens": metric("Tokens", "Known tokens observed during candidate execution.",
-                         failure_score=0, unit="token", direction="minimize",
-                         source="observed_execution_tokens", format="integer"),
+        "tokens": metric(
+            "Tokens",
+            "Known tokens observed during candidate execution.",
+            failure_score=0,
+            unit="token",
+            direction="minimize",
+            source="observed_execution_tokens",
+            format="integer",
+        ),
     }
     grader_id = "hello-world:exact-v1"
 
@@ -40,9 +45,14 @@ class HelloWorld:
         public = {"prompt": "请仅输出 Hello World"}
         task = Task("hello-world", digest(encode(public)), "test", public)
         tasks = [asdict(task)]
-        answers = {task.task_id: dict(
-            content_id=task.content_id, split=task.split, expected="Hello World", grading="exact",
-        )}
+        answers = {
+            task.task_id: dict(
+                content_id=task.content_id,
+                split=task.split,
+                expected="Hello World",
+                grading="exact",
+            )
+        }
         private = context.write_json("private/hello-world-answer.json", answers)
         runtime_id = digest(encode(dict(tasks=tasks, answers_sha256=private["sha256"])))
         private_artifacts = [private]
@@ -76,15 +86,9 @@ class HelloWorld:
         try:
             references = load_json_strict(self.context.read_artifact(self.answers))
         except (OSError, ValueError) as exc:
-            raise AdapterError(
-                f"Private grading artifact changed or is invalid: {exc}", fatal=True
-            ) from exc
+            raise AdapterError(f"Private grading artifact changed or is invalid: {exc}", fatal=True) from exc
         reference = references.get(task.task_id)
-        if (
-            reference is None
-            or reference["content_id"] != task.content_id
-            or reference["split"] != task.split
-        ):
+        if reference is None or reference["content_id"] != task.content_id or reference["split"] != task.split:
             raise AdapterError("Grading task identity mismatch", fatal=True)
         answer = result.get("answer")
         if result["status"] != "completed" or not isinstance(answer, str):

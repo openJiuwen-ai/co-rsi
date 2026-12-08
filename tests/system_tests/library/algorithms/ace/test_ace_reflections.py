@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Offline and online ACE consume committed reflection artifacts when reopened."""
 
@@ -17,8 +16,8 @@ from corsi.substrate.evaluation.evaluation_records import EvaluationRecorder
 from corsi.substrate.storage.archive import Archive
 from corsi.substrate.storage.snapshot_store import FileRules, SnapshotStore
 from library.algorithms.ace.operators._shared.ace.playbook import MARKER
-from tests.system_tests.library.algorithms.ace.ace_recipe import ace_recipe
 from tests.support.paths import PROJECT
+from tests.system_tests.library.algorithms.ace.ace_recipe import ace_recipe
 
 
 @pytest.mark.usefixtures("direct_evaluation")
@@ -83,9 +82,7 @@ def test_offline_ace_tallies_committed_reflection_and_reopens_without_calls(reci
         selected = terminal["candidate"]["snapshot_id"]
         assert run.version_state()["current_version"] == selected
         assert run.version_state()["selected_version"] is None
-        response = OrchestrationRuntime(run._kernel).artifact(
-            f"{curate}:optimize", "mutation-response", required=True
-        )
+        response = OrchestrationRuntime(run._kernel).artifact(f"{curate}:optimize", "mutation-response", required=True)
         assert json.loads(response["content"])["operations"] == [
             dict(type="ADD", section="general", content="Check edge cases")
         ]
@@ -97,7 +94,7 @@ def test_offline_ace_tallies_committed_reflection_and_reopens_without_calls(reci
         assert result["selected_version"] == selected
         assert run._kernel.archive.get(f"{curate}:terminal")["event"] == terminal
     assert model_log.read_bytes() == activated_messages
-    assert calls_log.read_bytes().splitlines()[:len(activated_targets)] == activated_targets
+    assert calls_log.read_bytes().splitlines()[: len(activated_targets)] == activated_targets
     store = SnapshotStore(directory, FileRules(lambda _: True, "method-test"))
     content = store.load(selected).files[path].content.decode()
     assert "Check edge cases" in content
@@ -109,7 +106,7 @@ def test_offline_ace_tallies_committed_reflection_and_reopens_without_calls(reci
     assert b"[ACE: curate]" in messages[1]
     assert result["usage"]["known_tokens"] == 30 * len(messages)
     target_calls = calls_log.read_bytes().splitlines()
-    assert target_calls[:len(target_prefix)] == target_prefix
+    assert target_calls[: len(target_prefix)] == target_prefix
     calls = [json.loads(line) for line in target_calls]
     expected_calls = {
         (root, "val"): 1,
@@ -132,11 +129,18 @@ def test_online_ace_retries_train_with_committed_legacy_reflection(recipe_config
     write_artifact = Archive.write_json_artifact
 
     def write_legacy_identity(archive, relative, content):
-        if (isinstance(content, dict) and content.get("stage") == "diagnose"
-                and {"input", "implementation"} <= content.keys()):
-            content = dict(content, implementation=dict(
-                content["implementation"], source_sha256=old_digest,
-            ))
+        if (
+            isinstance(content, dict)
+            and content.get("stage") == "diagnose"
+            and {"input", "implementation"} <= content.keys()
+        ):
+            content = dict(
+                content,
+                implementation=dict(
+                    content["implementation"],
+                    source_sha256=old_digest,
+                ),
+            )
         return write_artifact(archive, relative, content)
 
     directory = tmp_path / "run"
@@ -164,7 +168,7 @@ def test_online_ace_retries_train_with_committed_legacy_reflection(recipe_config
             archive = run._kernel.archive
             saved = {}
             identity_id = f"runtime:call:{key}:identity"
-            identity_ref, = archive.get(identity_id)["event"]["artifacts"]
+            (identity_ref,) = archive.get(identity_id)["event"]["artifacts"]
             identity_path = directory / identity_ref["path"]
             assert json.loads(identity_path.read_bytes())["implementation"]["source_sha256"] == old_digest
             for record_id in (identity_id, f"{key}:call-result"):
@@ -175,7 +179,7 @@ def test_online_ace_retries_train_with_committed_legacy_reflection(recipe_config
 
             previous_terminal = journal.get(f"call:{key}:terminal")
             assert previous_terminal["status"] == "completed"
-            reflection_path, = (path for path in saved if path.name == "ace-reflection.json")
+            (reflection_path,) = (path for path in saved if path.name == "ace-reflection.json")
             first_reflection = json.loads(saved[reflection_path])["reflection"]
             assert first_reflection
 
@@ -187,6 +191,7 @@ def test_online_ace_retries_train_with_committed_legacy_reflection(recipe_config
     assert len(previous_targets) == 1 and json.loads(previous_targets[0])["score"] == 0
     with resume_run(directory) as run:
         archive, journal = run._kernel.archive, run._kernel.journal
+
         def checkpoint(label):
             if label == "ace:activated" and archive.get(f"{curate}:activate"):
                 raise InterruptedError("first curation activated")
@@ -220,11 +225,9 @@ def test_online_ace_retries_train_with_committed_legacy_reflection(recipe_config
     assert messages[:1] == previous and len(messages) == 3
     assert b"[ACE: reflect]" in messages[1]
     evidence = json.loads(json.loads(messages[1])[1]["content"])["evidence"]
-    item, = json.loads(evidence)
+    (item,) = json.loads(evidence)
     assert item["task_id"] == "train-0"
-    assert item["input"]["prompt"] == (
-        f"REFLECTION FROM THE PREVIOUS ATTEMPT:\n{first_reflection}\nQuestion 0"
-    )
+    assert item["input"]["prompt"] == (f"REFLECTION FROM THE PREVIOUS ATTEMPT:\n{first_reflection}\nQuestion 0")
     assert b"[ACE: curate]" in messages[2]
     curation = json.loads(json.loads(messages[2])[1]["content"])
     assert curation["evidence"] == evidence

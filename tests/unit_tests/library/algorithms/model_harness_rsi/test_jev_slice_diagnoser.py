@@ -53,7 +53,6 @@ def _make_rollout_item(
     }
 
 
-
 def test_jev_slice_diagnoser_enables_cost_aware_rl_plan(tmp_path: Path) -> None:
     baseline_path = tmp_path / "no_jev_train_baseline.json"
     baseline_path.write_text(
@@ -87,4 +86,3 @@ def test_jev_slice_diagnoser_enables_cost_aware_rl_plan(tmp_path: Path) -> None:
     assert plan["method"] == "jev_candidate_rl"
     assert plan["trace_bridge_count"] >= 1
     assert "candidate_rewards" in plan["trace_bridge_samples"][0]
-

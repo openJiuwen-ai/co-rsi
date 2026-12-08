@@ -199,9 +199,7 @@ class DecontaminationGuard:
                 removed_ids.append(sample_id)
             else:
                 clean.append(row)
-        canonical_bytes = json.dumps(
-            clean, sort_keys=True, separators=(",", ":"), ensure_ascii=False
-        ).encode("utf-8")
+        canonical_bytes = json.dumps(clean, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
         dataset_sha256 = hashlib.sha256(canonical_bytes).hexdigest()
         receipt = DecontaminationReceipt(
             checked_count=len(records),

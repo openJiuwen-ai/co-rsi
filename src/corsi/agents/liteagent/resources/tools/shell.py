@@ -17,15 +17,17 @@ TOOLS = [
             "properties": {
                 "command": {"type": "string", "description": "Script for the platform shell."},
                 "cwd": {
-                    "type": "string", "description": "Working directory, relative to"
-                    " the task directory by default.",
+                    "type": "string",
+                    "description": "Working directory, relative to the task directory by default.",
                 },
                 "timeout": {
-                    "type": "number", "exclusiveMinimum": 0,
+                    "type": "number",
+                    "exclusiveMinimum": 0,
                     "description": "Time limit in seconds. Defaults to 60.",
                 },
             },
-            "required": ["command"], "additionalProperties": False,
+            "required": ["command"],
+            "additionalProperties": False,
         },
     },
 ]
@@ -58,15 +60,24 @@ async def shell(args, invocation):
     expired = False
     try:
         await process.execute(
-            _arguments(command), b"", cwd=work, env=os.environ.copy(),
-            timeout=seconds, merge_stderr=True, output_limit=32768,
+            _arguments(command),
+            b"",
+            cwd=work,
+            env=os.environ.copy(),
+            timeout=seconds,
+            merge_stderr=True,
+            output_limit=32768,
         )
     except TimeoutError:
         expired = True
     if process.cleanup_error:
         raise RuntimeError(f"Shell cleanup failed: {process.cleanup_error}")
-    return json.dumps({
-        "exit_code": process.process.returncode, "timed_out": expired,
-        "truncated": process.stdout_truncated,
-        "output": process.stdout.decode("utf-8", errors="replace"),
-    }, ensure_ascii=False)
+    return json.dumps(
+        {
+            "exit_code": process.process.returncode,
+            "timed_out": expired,
+            "truncated": process.stdout_truncated,
+            "output": process.stdout.decode("utf-8", errors="replace"),
+        },
+        ensure_ascii=False,
+    )

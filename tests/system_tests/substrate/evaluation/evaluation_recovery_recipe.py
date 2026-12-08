@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Shared test components for evaluation recovery fixtures."""
 
@@ -16,9 +15,7 @@ def recipe(tmp_path, *, failure_policy="score", retries=2, count=3):
     config["target"]["adapter"]["config"].update(
         max_tokens=16, max_retry_tokens=64, failure_policy=failure_policy, max_turns=1, timeout=30
     )
-    config["evaluation"].update(
-        execution_timeout=35, recovery=dict(max_retries=retries, initial_delay=0, max_delay=0)
-    )
+    config["evaluation"].update(execution_timeout=35, recovery=dict(max_retries=retries, initial_delay=0, max_delay=0))
     test = path.parent / "tasks/test.jsonl"
     test.write_text(
         "".join(

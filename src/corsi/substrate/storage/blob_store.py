@@ -53,9 +53,7 @@ def validate_lightweight_model_workspace(files: Mapping[str, FileState | bytes])
             )
         if rel_path.endswith("checkpoint_ref.json"):
             if len(raw) > MAX_CHECKPOINT_REF_BYTES:
-                raise LightweightSnapshotViolation(
-                    f"{rel_path!r} ({len(raw)} bytes) exceeds ModelRef pointer cap"
-                )
+                raise LightweightSnapshotViolation(f"{rel_path!r} ({len(raw)} bytes) exceeds ModelRef pointer cap")
             ModelRef.from_bytes(raw)
 
 
@@ -81,7 +79,7 @@ def _directory_manifest_and_digest(source_dir: Path) -> tuple[str, int, list[tup
         data = full.read_bytes()
         total_bytes += len(data)
         file_sha = hashlib.sha256(data).hexdigest()
-        hasher.update(f"{rel}\0{len(data)}\0{file_sha}\n".encode("utf-8"))
+        hasher.update(f"{rel}\0{len(data)}\0{file_sha}\n".encode())
     return hasher.hexdigest(), total_bytes, entries
 
 
@@ -150,9 +148,7 @@ class BlobStore:
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 data = full.read_bytes()
                 dest.write_bytes(data)
-                manifest_files[rel] = dict(
-                    size=len(data), sha256=hashlib.sha256(data).hexdigest()
-                )
+                manifest_files[rel] = dict(size=len(data), sha256=hashlib.sha256(data).hexdigest())
             manifest = dict(
                 schema_version=1,
                 blob_sha256=digest,
@@ -239,9 +235,7 @@ class ReadOnlyModelCatalog:
     ) -> None:
         self._entries = tuple(entries)
         self._by_id = {entry.model_ref.model_id: entry for entry in self._entries}
-        self._by_snapshot = {
-            entry.snapshot_id: entry for entry in self._entries if entry.snapshot_id is not None
-        }
+        self._by_snapshot = {entry.snapshot_id: entry for entry in self._entries if entry.snapshot_id is not None}
         self._blob_store = blob_store
 
     def list_entries(self, *, promoted_only: bool = False) -> tuple[ModelCatalogEntry, ...]:
@@ -263,18 +257,12 @@ class ReadOnlyModelCatalog:
         include_unpromoted: bool = True,
     ) -> tuple[ModelCatalogEntry, ...]:
         """Pick distinct historical models maximizing specialized slice coverage for merging."""
-        pool = [
-            e
-            for e in self._entries
-            if (include_unpromoted or e.promoted) and e.model_ref.slice_scores_summary
-        ]
+        pool = [e for e in self._entries if (include_unpromoted or e.promoted) and e.model_ref.slice_scores_summary]
         if not pool or top_k <= 0:
             return ()
         selected: list[ModelCatalogEntry] = []
         seen_ids: set[str] = set()
-        target_slices = list(slice_keys) or sorted(
-            {k for e in pool for k in e.model_ref.slice_scores_summary}
-        )
+        target_slices = list(slice_keys) or sorted({k for e in pool for k in e.model_ref.slice_scores_summary})
         for skey in target_slices:
             ranked = sorted(
                 pool,

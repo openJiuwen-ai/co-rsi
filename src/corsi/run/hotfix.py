@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Validate and enqueue component patches without taking ownership of a running run."""
 
@@ -60,7 +59,8 @@ def _effective(identity, revisions):
         payload = request["changes"]
         for role, binding in payload.get("operators", {}).items():
             config["orchestrator"]["operators"][role] = {
-                key: copy.deepcopy(value) for key, value in binding.items() if key != "retry_safe"}
+                key: copy.deepcopy(value) for key, value in binding.items() if key != "retry_safe"
+            }
         if "recipe_loop" in payload:
             config["loop"] = copy.deepcopy(payload["recipe_loop"])
         workers.update(copy.deepcopy(payload.get("workers", {})))
@@ -94,17 +94,24 @@ def _validate(config, workers, patch, directory, overrides=()):
         if set(changes) & set(fixed):
             raise ValueError("Operator implementation is fixed by this orchestrator")
         for role, value in changes.items():
-            config["orchestrator"]["operators"][role] = _binding(
-                config["orchestrator"]["operators"][role], value)
+            config["orchestrator"]["operators"][role] = _binding(config["orchestrator"]["operators"][role], value)
             changed_roles.add(role)
     if "loop" in sections:
         loop = sections["loop"]
-        allowed = {"max_attempts", "stage_timeout", "stage_overrides", "max_retries",
-                   "total_timeout", "budget", "concurrency"}
+        allowed = {
+            "max_attempts",
+            "stage_timeout",
+            "stage_overrides",
+            "max_retries",
+            "total_timeout",
+            "budget",
+            "concurrency",
+        }
         if not isinstance(loop, dict) or set(loop) - allowed:
             raise ValueError("Hotfix loop accepts resource limits only")
-        if "budget" in loop and (not isinstance(loop["budget"], dict)
-                                 or set(loop["budget"]) - {"token_limit", "cost_limit"}):
+        if "budget" in loop and (
+            not isinstance(loop["budget"], dict) or set(loop["budget"]) - {"token_limit", "cost_limit"}
+        ):
             raise ValueError("Hotfix cannot change pricing, currency or cost basis")
         config["loop"] = merge(config["loop"], loop)
     optimize_worker = workers.get("optimize", original["worker"])
@@ -129,8 +136,9 @@ def _validate(config, workers, patch, directory, overrides=()):
             changes["operators"][role] = dict(binding, retry_safe=info["retry_safe"])
 
     if "worker" in sections:
-        shared, _ = normalize_worker_binding(_worker_binding(original["worker"], sections["worker"]),
-                                            recipe=normalized, base_dir=directory)
+        shared, _ = normalize_worker_binding(
+            _worker_binding(original["worker"], sections["worker"]), recipe=normalized, base_dir=directory
+        )
         selected = dict({role: shared for role in consumers if role not in overrides}, **selected)
         if shared != original["worker"]:
             changes["shared_worker"] = shared
@@ -138,7 +146,8 @@ def _validate(config, workers, patch, directory, overrides=()):
     for role, patch_worker in selected.items():
         old = workers.get(role, original["worker"])
         worker, worker_info = normalize_worker_binding(
-            _worker_binding(old, patch_worker), recipe=normalized, base_dir=directory)
+            _worker_binding(old, patch_worker), recipe=normalized, base_dir=directory
+        )
         operator_info = resolved.implementations[f"orchestrator.operators.{role}"]
         backend = operator_info.get("required_worker_backend")
         if backend is not None and worker_info.get("worker_backend") != backend:
@@ -222,8 +231,9 @@ def submit(directory, patch, *, reason="", expected_revision=None):
             raise ValueError("Hotfix revision changed; inspect current revisions and retry")
         config, workers, overrides = _effective(identity, revisions)
         changes = _validate(config, workers, patch, directory, overrides)
-        value = dict(revision=len(revisions) + 1, created_at=datetime.now(UTC).isoformat(),
-                     reason=reason, changes=changes)
+        value = dict(
+            revision=len(revisions) + 1, created_at=datetime.now(UTC).isoformat(), reason=reason, changes=changes
+        )
         durable_publish(root / f"request-{value['revision']:08d}.json", encode_json(value))
         return dict(status="queued", run_id=identity["run_id"], **value)
 

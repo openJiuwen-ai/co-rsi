@@ -74,12 +74,9 @@ def _parser():
     }
     descriptions = {
         "prepare": "Prepare an Experiment or Recipe without running evolution or evaluation.",
-        "run": "Start from an Experiment YAML or Recipe, or resume"
-        " from saved inputs in the original directory.",
-        "evaluate": "Evaluate the initial snapshot of an Experiment"
-        " or a snapshot already recorded in a run.",
-        "report": "Read committed results by default. Use one of"
-        " the report modes to publish or compare results.",
+        "run": "Start from an Experiment YAML or Recipe, or resume from saved inputs in the original directory.",
+        "evaluate": "Evaluate the initial snapshot of an Experiment or a snapshot already recorded in a run.",
+        "report": "Read committed results by default. Use one of the report modes to publish or compare results.",
     }
     examples = {
         "prepare": (
@@ -120,19 +117,15 @@ def _parser():
         ),
     }
     output_help = {
-        "prepare": "Directory for prepared inputs. Use a new or empty"
-        " directory, or the original path with --resume.",
+        "prepare": "Directory for prepared inputs. Use a new or empty directory, or the original path with --resume.",
         "run": (
-            "Experiment output or direct Recipe run directory. "
-            "With --resume, reuse the exact original --output path."
+            "Experiment output or direct Recipe run directory. With --resume, reuse the exact original --output path."
         ),
         "evaluate": (
-            "Baseline Experiment output or the existing Experiment or Recipe directory "
-            "that contains the snapshot."
+            "Baseline Experiment output or the existing Experiment or Recipe directory that contains the snapshot."
         ),
         "report": (
-            "Experiment or Recipe run directory. "
-            "For --index, use a parent directory or a single managed Experiment."
+            "Experiment or Recipe run directory. For --index, use a parent directory or a single managed Experiment."
         ),
     }
     resume_help = {
@@ -160,8 +153,7 @@ def _parser():
                 "--config",
                 type=Path,
                 help=(
-                    config_help + " Evaluates the initial snapshot on"
-                    " Test, including for evolution YAML."
+                    config_help + " Evaluates the initial snapshot on Test, including for evolution YAML."
                     if name == "evaluate"
                     else config_help
                 ),
@@ -177,9 +169,7 @@ def _parser():
                 help="Use cached Experiment data only. Model access follows the configuration.",
             )
         if name == "evaluate":
-            command.add_argument(
-                "--snapshot", help="Recorded snapshot ID. Pass with --split and --evaluation-id."
-            )
+            command.add_argument("--snapshot", help="Recorded snapshot ID. Pass with --split and --evaluation-id.")
             command.add_argument(
                 "--split",
                 choices=("train", "val", "test", "gate", "sealed"),
@@ -228,14 +218,11 @@ def _parser():
     inputs = doctor.add_mutually_exclusive_group()
     inputs.add_argument("--recipe", type=Path, help="Path to a complete Recipe YAML.")
     inputs.add_argument("--experiment", type=Path, help=config_help)
-    doctor.add_argument(
-        "--active", action="store_true", help="Run a local process supervision self-check."
-    )
+    doctor.add_argument("--active", action="store_true", help="Run a local process supervision self-check.")
     doctor.add_argument(
         "--components",
         action="store_true",
-        help="Run the local self-check and validate"
-        " components selected by the input configuration.",
+        help="Run the local self-check and validate components selected by the input configuration.",
     )
     doctor.add_argument(
         "--deep",
@@ -245,21 +232,15 @@ def _parser():
     doctor.add_argument(
         "--probe-model",
         action="store_true",
-        help="Send one small request to a configured OpenAI-compatible Chat Completions model. "
-        "May incur charges.",
+        help="Send one small request to a configured OpenAI-compatible Chat Completions model. May incur charges.",
     )
-    doctor.add_argument(
-        "--strict", action="store_true", help="Treat warnings as a failing exit status."
-    )
+    doctor.add_argument("--strict", action="store_true", help="Treat warnings as a failing exit status.")
     doctor.add_argument(
         "--offline",
         action="store_true",
-        help="Require Experiment dataset files to be available"
-        " locally. Does not disable --probe-model.",
+        help="Require Experiment dataset files to be available locally. Does not disable --probe-model.",
     )
-    doctor.add_argument(
-        "--image", help="Existing local image required by --deep. The probe does not pull images."
-    )
+    doctor.add_argument("--image", help="Existing local image required by --deep. The probe does not pull images.")
     doctor.add_argument(
         "--model-ref",
         help="Configuration path of the model to probe. Requires --probe-model. "
@@ -281,8 +262,7 @@ def _parser():
         "setup": "Prepare a managed environment for a supported backend.",
     }
     agent_descriptions = {
-        "check": "Check the framework and selected backend. ready:"
-        " true means local checks passed. No model is called.",
+        "check": "Check the framework and selected backend. ready: true means local checks passed. No model is called.",
         "plan": "Print the resolved Experiment configuration"
         " and source digests. No data is downloaded "
         "and no model is called.",
@@ -294,9 +274,7 @@ def _parser():
         if name == "plan":
             action.add_argument("--config", required=True, type=Path, help=config_help)
             continue
-        backends = tuple(
-            key for key, value in HARNESSES.items() if name != "setup" or value.environment_setup
-        )
+        backends = tuple(key for key, value in HARNESSES.items() if name != "setup" or value.environment_setup)
         backend_default = backends[0] if name == "setup" and backends else "liteagent"
         action.add_argument(
             "--backend",
@@ -315,17 +293,14 @@ def _parser():
                 "--directory",
                 required=True,
                 type=Path,
-                help="Destination for the backend environment."
-                " An existing matching setup is verified.",
+                help="Destination for the backend environment. An existing matching setup is verified.",
             )
             action.add_argument(
                 "--source-cache",
                 type=Path,
                 help="Directory containing cached backend source checkouts.",
             )
-            action.add_argument(
-                "--offline", action="store_true", help="Use cached sources and dependencies only."
-            )
+            action.add_argument("--offline", action="store_true", help="Use cached sources and dependencies only.")
     return parser
 
 
@@ -351,8 +326,7 @@ def _model_environment(command):
     from dotenv import dotenv_values
 
     path = os.environ.get("CORSI_MODEL_ENV_FILE")
-    values = dotenv_values(path or ".env",
-        interpolate=False) if path or Path(".env").is_file() else {}
+    values = dotenv_values(path or ".env", interpolate=False) if path or Path(".env").is_file() else {}
     added = {}
     for key, value in values.items():
         if value is None or key in os.environ:
@@ -377,9 +351,9 @@ def _print_plan(result):
     _write_line(f"Experiment: {config.get('name', 'unnamed')}")
     benchmark = config.get("benchmark") or {}
     if isinstance(benchmark, dict) and benchmark.get("name"):
-        _write_line("Benchmark: " + " / ".join(
-            str(benchmark[key]) for key in ("name", "source", "scoring") if key in benchmark
-        ))
+        _write_line(
+            "Benchmark: " + " / ".join(str(benchmark[key]) for key in ("name", "source", "scoring") if key in benchmark)
+        )
     for role, options in result["roles"].items():
         _write_line(f"{role.title()} Harness: {options['backend']} ({options['execution']})")
         if options["image"]:
@@ -401,8 +375,7 @@ def _print_plan(result):
     if effective.get("orchestrator_use"):
         _write_line("Orchestrator: " + effective["orchestrator_use"])
     for stage, operator in effective.get("operators", {}).items():
-        label = (operator.get("use") or operator.get("name")) if isinstance(operator,
-            dict) else operator
+        label = (operator.get("use") or operator.get("name")) if isinstance(operator, dict) else operator
         _write_line(f"  {stage}: {label}")
     _write_line("Model calls: 0")
     _write_line("Use --format json for the resolved configuration and source digests.")
@@ -418,10 +391,7 @@ def _clean(value):
     if isinstance(value, str):
         return _redact(value)
     if isinstance(value, dict):
-        return {
-            _redact(key) if isinstance(key, str) else key: _clean(item)
-            for key, item in value.items()
-        }
+        return {_redact(key) if isinstance(key, str) else key: _clean(item) for key, item in value.items()}
     if isinstance(value, (list, tuple)):
         return [_clean(item) for item in value]
     return value
@@ -440,10 +410,13 @@ def doctor_exit_code(result, *, strict=False):
 
 def _execute(args, cancelled):
     if args.command == "meta-agent":
+        import time
+
+        import yaml
+
         from corsi.run.meta_agent.controller import Monitor
         from corsi.substrate.yaml_config import load_configuration
-        import time
-        import yaml
+
         try:
             config = load_configuration(args.config.read_bytes())
             monitor = Monitor(args.output, args.workspace, config)
@@ -455,12 +428,13 @@ def _execute(args, cancelled):
                     return result, 0
                 deadline = time.monotonic() + monitor.config["interval"]
                 while not cancelled() and time.monotonic() < deadline:
-                    time.sleep(min(.5, max(0, deadline - time.monotonic())))
+                    time.sleep(min(0.5, max(0, deadline - time.monotonic())))
             return dict(status="monitor_stopped"), 130
         except (ValueError, OSError, yaml.YAMLError) as exc:
             raise CliConfigurationError(str(exc)) from exc
     if args.command == "hotfix":
         import yaml
+
         from corsi.run.hotfix import inspect, submit
         from corsi.substrate.yaml_config import load_configuration
 
@@ -468,8 +442,7 @@ def _execute(args, cancelled):
             if args.patch is None:
                 return inspect(args.output), 0
             patch = load_configuration(args.patch.read_bytes())
-            return submit(args.output, patch, reason=args.reason,
-                          expected_revision=args.expected_revision), 0
+            return submit(args.output, patch, reason=args.reason, expected_revision=args.expected_revision), 0
         except (ValueError, OSError, yaml.YAMLError) as exc:
             raise CliConfigurationError(str(exc)) from exc
     if args.command == "checkpoint":
@@ -481,8 +454,12 @@ def _execute(args, cancelled):
         try:
             if args.checkpoint_action == "list":
                 return catalog.history(args.source), 0
-            selection = dict(source_run_id=args.source_run_id, node_id=args.node_id,
-                             checkpoint_id=args.checkpoint_id, snapshot_id=args.snapshot_id)
+            selection = dict(
+                source_run_id=args.source_run_id,
+                node_id=args.node_id,
+                checkpoint_id=args.checkpoint_id,
+                snapshot_id=args.snapshot_id,
+            )
             overrides = None
             if args.override:
                 loader = ConfigurationLoader(args.override.read_text())
@@ -491,8 +468,12 @@ def _execute(args, cancelled):
                 finally:
                     loader.dispose()
             operation = getattr(branch, args.checkpoint_action)
-            options = dict(output=args.output, selection=selection, overrides=overrides,
-                           base_dir=args.override.parent if args.override else None)
+            options = dict(
+                output=args.output,
+                selection=selection,
+                overrides=overrides,
+                base_dir=args.override.parent if args.override else None,
+            )
             if args.checkpoint_action == "create":
                 options["cancelled"] = cancelled
             return operation(args.source, **options), 0
@@ -586,9 +567,7 @@ def _validate_args(parser, args):
             if not all(option and option.strip() for option in explicit):
                 parser.error("explicit evaluation requires --snapshot, --split and --evaluation-id")
             if args.config or args.resume:
-                parser.error(
-                    "explicit evaluation uses the existing output without --config or --resume"
-                )
+                parser.error("explicit evaluation uses the existing output without --config or --resume")
         elif not (args.config or args.resume):
             parser.error("baseline evaluation requires --config or --resume")
     if args.command in ("prepare", "run"):
@@ -655,11 +634,7 @@ def main(argv=None):
                             operation=args.command,
                             exit_code=2,
                             checks=host_checks()
-                            + [
-                                check(
-                                    "config.data", "fail", _redact(str(exc)), kind="configuration"
-                                )
-                            ],
+                            + [check("config.data", "fail", _redact(str(exc)), kind="configuration")],
                         ),
                         ensure_ascii=False,
                     )
@@ -703,10 +678,7 @@ def main(argv=None):
     result = _clean(result)
     if args.command == "doctor" and args.format == "text":
         for item in result["checks"]:
-            _write_line(
-                f"{item['status'].upper():7} {item['id']}"
-                f" [{item.get('mode', 'static')}]: {item['reason']}"
-            )
+            _write_line(f"{item['status'].upper():7} {item['id']} [{item.get('mode', 'static')}]: {item['reason']}")
             if item.get("remediation") and item["status"] in ("fail", "warn", "blocked"):
                 _write_line("        " + item["remediation"])
         return code

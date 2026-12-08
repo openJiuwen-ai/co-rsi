@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Complete epoch coverage, deterministic recovery, and YAML compilation."""
 
@@ -27,9 +26,7 @@ def test_invalid_training_rejected_before_execution(tmp_path, training):
 
 def test_yaml_derives_attempts_and_refuses_truncation(tmp_path):
     config = tmp_path / "experiment.yaml"
-    write_config(
-        config, dataset="sampled", overrides=dict(training=dict(num_epochs=2, batch_size=10))
-    )
+    write_config(config, dataset="sampled", overrides=dict(training=dict(num_epochs=2, batch_size=10)))
     frozen = load_experiment(config)["config"]
     assert frozen["loop"]["max_attempts"] == 8
     assert frozen["orchestrator"]["operators"]["rollout"]["name"] == "EpochBatchSampler"

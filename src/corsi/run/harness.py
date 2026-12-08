@@ -20,8 +20,7 @@ from corsi.agents.registry import component, harness, load_managed_environment, 
 ACE_REFLECTION_GRADER = ("library.algorithms.ace.reflection_grading", "ACEReflectionBenchmark")
 
 
-def _runtime(backend, source_dir, python_executable, environment, cancelled, *,
-    container_only=False):
+def _runtime(backend, source_dir, python_executable, environment, cancelled, *, container_only=False):
     selected = harness(backend)
     if container_only and selected.external:
         return selected, {}
@@ -43,9 +42,7 @@ def _runtime(backend, source_dir, python_executable, environment, cancelled, *,
             native["environment"] = str(Path(environment).resolve())
     else:
         if source_dir is not None or python_executable is not None:
-            raise ValueError(
-                "Bundled harness uses its registered resources and current interpreter"
-            )
+            raise ValueError("Bundled harness uses its registered resources and current interpreter")
         native = {}
     return selected, native
 
@@ -55,8 +52,7 @@ def effective_worker(backend, options=None, *, operators=None):
     options = options or {}
     if "type" in options:
         raise ValueError(
-            "agent.worker.type refers to the retired FlashRSI"
-            " Worker; select a Harness with agent.worker.backend"
+            "agent.worker.type refers to the retired FlashRSI Worker; select a Harness with agent.worker.backend"
         )
     from corsi.run.native_methods import is_liteagent_editor
 
@@ -74,22 +70,14 @@ def effective_worker(backend, options=None, *, operators=None):
 def container_only_target(config, worker=None):
     agent = config["agent"]
     backend = agent["backend"]
-    if (
-        not harness(backend).external
-        or not agent["target"].get("container_image")
-        or config.get("transfer_from")
-    ):
+    if not harness(backend).external or not agent["target"].get("container_image") or config.get("transfer_from"):
         return False
     orchestrator = config["orchestrator"]
     if orchestrator["use"] == "evaluation":
         return True
     if worker is None:
         worker = worker_selection(agent, orchestrator["operators"])
-    return bool(
-        worker.get("container_image")
-        or worker.get("environment")
-        or worker["backend"] != backend
-    )
+    return bool(worker.get("container_image") or worker.get("environment") or worker["backend"] != backend)
 
 
 def legacy_container_environment(agent):
@@ -112,9 +100,7 @@ def worker_image(agent, backend):
     if options.get("container_image") is not None or options.get("environment") is not None:
         return options.get("container_image")
     target_image = agent["target"].get("container_image")
-    if target_image not in (
-        "corsi-corsi:latest", "corsi-jiuwenswarm:latest", "corsi-codex:latest"
-    ):
+    if target_image not in ("corsi-corsi:latest", "corsi-jiuwenswarm:latest", "corsi-codex:latest"):
         return None
     target = agent["backend"]
     if harness(target).external:
@@ -136,8 +122,7 @@ def configure_recipe_editor(recipe, operators):
     optimize = operators.get("optimize")
     if not isinstance(client, dict):
         return
-    if (client.get("module"), client.get("name")) != ("corsi.adapters.workers.client",
-        "AgentClient"):
+    if (client.get("module"), client.get("name")) != ("corsi.adapters.workers.client", "AgentClient"):
         return
     if not isinstance(optimize, dict) or not is_liteagent_editor(optimize):
         return
@@ -158,8 +143,7 @@ def worker_selection(agent, operators):
         options["execution"] = jiuwen_worker_execution(options.get("execution"), local=local)
         if options["execution"] == "broker":
             if options.get("environment") is not None:
-                raise ValueError("JiuwenSwarm Broker Worker uses its"
-                " Task image, not a host environment")
+                raise ValueError("JiuwenSwarm Broker Worker uses its Task image, not a host environment")
             image = image or JIUWEN_WORKER_IMAGE
     if options.get("execution") in ("broker", "container") and not image:
         raise ValueError("Container Worker requires a container image")
@@ -183,8 +167,7 @@ def worker_configuration(backend, native, options, *, cancelled=None, operators=
         options["worker_execution"] = execution
         if execution == "broker":
             if options.get("environment") is not None:
-                raise ValueError("JiuwenSwarm Broker Worker uses its"
-                " Task image, not a host environment")
+                raise ValueError("JiuwenSwarm Broker Worker uses its Task image, not a host environment")
             options["container_image"] = options.get("container_image") or JIUWEN_WORKER_IMAGE
             return worker, dict(options, backend=actual_backend, **worker["options"])
     if "container_image" in options and options["container_image"] is None:
@@ -226,9 +209,9 @@ def validate_evolution_profile(agent, policy, *, operators=None):
     worker_backend = effective_worker(agent["backend"], worker, operators=operators)["backend"]
     broker_worker = worker.get("container_image") and harness(worker_backend).broker_worker
     if worker_backend == "jiuwenswarm":
-        broker_worker = jiuwen_worker_execution(
-            worker.get("execution"), local=worker.get("environment") is not None
-        ) == "broker"
+        broker_worker = (
+            jiuwen_worker_execution(worker.get("execution"), local=worker.get("environment") is not None) == "broker"
+        )
     if not broker_worker and worker.get("max_turns") != 1:
         raise ValueError("Resource evolution uses a one-turn text Worker")
     strategy = policy["strategy"]
@@ -248,7 +231,8 @@ def bind_scoped_filter(operators, backend):
         ("library.algorithms.ahe.operators.filter.ahe_manifest_filter", "AHEManifestFilter"),
     }
     if (module, filter_binding.get("name")) in resource_bindings or filter_binding.get("use") in (
-        "resource_guard", "ahe_manifest_filter",
+        "resource_guard",
+        "ahe_manifest_filter",
     ):
         options = filter_binding.get("config", {})
         filter_binding["config"] = dict(options, backend=backend)
@@ -260,7 +244,8 @@ def bind_target_scoped_filter(target, operators):
 
     adapter = reference(target["adapter"])
     if (adapter["module"], adapter["name"]) == (
-        "corsi.adapters.targets.harness.agent", "AgentTarget",
+        "corsi.adapters.targets.harness.agent",
+        "AgentTarget",
     ):
         bind_scoped_filter(operators, adapter["config"].get("backend", "liteagent"))
 
@@ -273,9 +258,7 @@ def _recipe(backend, selected, native, profile, grading, *, cancelled=None):
     scope, operators = compile_policy(
         scope_profile,
         selected.no_access,
-        resource_declaration(
-            selected, profile.get("components"), profile=profile.get("resources", "text")
-        ),
+        resource_declaration(selected, profile.get("components"), profile=profile.get("resources", "text")),
         instruction_file=selected.instruction_file,
         evolution_paths=selected.evolution_paths,
         backend=backend,
@@ -307,15 +290,11 @@ def _recipe(backend, selected, native, profile, grading, *, cancelled=None):
             source="source",
             include=["**"],
             exclude=[],
-            adapter=component(
-                selected.target, target_configuration(backend, native, profile["target"])
-            ),
+            adapter=component(selected.target, target_configuration(backend, native, profile["target"])),
         ),
         worker=recipe_worker,
         scope=scope,
-        orchestrator=dict(
-            profile.get("orchestrator", dict(use="default", config={})), operators=operators
-        ),
+        orchestrator=dict(profile.get("orchestrator", dict(use="default", config={})), operators=operators),
         loop=deepcopy(profile["loop"]),
         evaluation=dict(deepcopy(profile["evaluation"]), **grading),
     )
@@ -325,9 +304,7 @@ def resource_declaration(selected, explicit=None, *, profile="text"):
     if selected.resource_key == "jiuwenswarm" and selected.resource_categories:
         from corsi.agents.jiuwenswarm import resource_components, validate_components
 
-        explicit = validate_components(
-            explicit if explicit is not None else resource_components(profile), profile
-        )
+        explicit = validate_components(explicit if explicit is not None else resource_components(profile), profile)
     return backend_rules(selected, explicit)
 
 
@@ -357,8 +334,7 @@ def prepare_profile(
     plan = profile["dataset_plan"]
     verify_dataset_inputs(plan)
     selected, native = _runtime(
-        backend, source_dir, python_executable, environment, cancelled,
-        container_only=container_only
+        backend, source_dir, python_executable, environment, cancelled, container_only=container_only
     )
     root = Path(destination).resolve()
     root.mkdir(parents=True, exist_ok=False)
@@ -367,22 +343,20 @@ def prepare_profile(
         if callable(materialize):
             name = plan["data"].get("benchmark", experiment_name(benchmark))
             cache = dataset_cache or Path.home() / ".cache/corsi" / name
-            materialize(deepcopy(plan), dict(
-                root=root, cache=Path(cache), offline=offline, cancelled=cancelled,
-            ))
+            materialize(
+                deepcopy(plan),
+                dict(
+                    root=root,
+                    cache=Path(cache),
+                    offline=offline,
+                    cancelled=cancelled,
+                ),
+            )
     resource_profile = profile.get("resources", "text")
-    resource_options = (
-        {"profile": resource_profile}
-        if backend == "jiuwenswarm" or resource_profile != "text"
-        else {}
-    )
-    resource_options.update({
-        key: profile["target"][key] for key in selected.resource_target_options
-    })
+    resource_options = {"profile": resource_profile} if backend == "jiuwenswarm" or resource_profile != "text" else {}
+    resource_options.update({key: profile["target"][key] for key in selected.resource_target_options})
     source = resolve(selected.resources)(root / "source", **resource_options)
-    _freeze_declaration(
-        source, selected, profile.get("components"), profile=profile.get("resources", "text")
-    )
+    _freeze_declaration(source, selected, profile.get("components"), profile=profile.get("resources", "text"))
     instruction = selected.instruction_file
     if profile["loop"]["max_attempts"] and (profile.get("evolution") or {}).get("strategy") in (
         "gepa",
@@ -400,9 +374,7 @@ def prepare_profile(
             if selections.get("prompts", {}).get("system", instruction) != instruction:
                 raise ValueError("Target instruction_file differs from the selected system prompt")
     if not selected.preserve_instruction or profile["system_prompt"]:
-        (source / (instruction or "prompts/system.md")).write_text(
-            profile["system_prompt"] + "\n", encoding="utf-8"
-        )
+        (source / (instruction or "prompts/system.md")).write_text(profile["system_prompt"] + "\n", encoding="utf-8")
     recipe = _recipe(
         backend,
         selected,

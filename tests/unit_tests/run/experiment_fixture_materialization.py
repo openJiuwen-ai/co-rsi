@@ -19,17 +19,11 @@ def portable_experiment(resolved, destination):
     agent = config["agent"]
     selected = harness(agent["backend"])
     if config["schema_version"] != 3:
-        scope_profile = (
-            dict(config, evolution=None)
-            if config["orchestrator"]["use"] == "evaluation"
-            else config
-        )
+        scope_profile = dict(config, evolution=None) if config["orchestrator"]["use"] == "evaluation" else config
         _, operators = compile_policy(
             scope_profile,
             selected.no_access,
-            resource_declaration(
-                selected, agent.get("components"), profile=agent.get("resources", "text")
-            ),
+            resource_declaration(selected, agent.get("components"), profile=agent.get("resources", "text")),
             instruction_file=selected.instruction_file,
             evolution_paths=selected.evolution_paths,
             backend=agent["backend"],

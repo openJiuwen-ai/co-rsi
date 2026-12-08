@@ -86,9 +86,7 @@ class Controller:
 
 def run_match(request):
     node = node_executable()
-    version = subprocess.run(
-        [node, "--version"], capture_output=True, text=True, timeout=5, check=True
-    ).stdout.strip()
+    version = subprocess.run([node, "--version"], capture_output=True, text=True, timeout=5, check=True).stdout.strip()
     parts = version.lstrip("v").split(".")
     major = int(parts[0]) if parts[0].isdigit() else 0
     if major < 22 or (major == 22 and int(parts[1]) < 13):
@@ -98,17 +96,20 @@ def run_match(request):
     if not isinstance(roster, list) or len(roster) != 4:
         raise ValueError(roster_error)
     for player in roster:
-        if (not isinstance(player, dict) or not isinstance(player.get("id"), str)
-                or not isinstance(player.get("source"), str)):
+        if (
+            not isinstance(player, dict)
+            or not isinstance(player.get("id"), str)
+            or not isinstance(player.get("source"), str)
+        ):
             raise ValueError(roster_error)
     if len({p["id"] for p in roster}) != 4:
         raise ValueError(roster_error)
     arena = Arena(request["seed"], **request.get("rules", {}))
     output = Path(request["output"])
     output.mkdir(parents=True, exist_ok=True)
-    capture = request.get('capture', 'training')
-    recording = capture != 'result'
-    training = capture == 'training'
+    capture = request.get("capture", "training")
+    recording = capture != "result"
+    training = capture == "training"
     controllers, frames = [], [arena.frame()] if recording else []
     trace = output / "training.jsonl"
     try:
@@ -118,17 +119,21 @@ def run_match(request):
             reply = host.call(
                 dict(
                     source=player["source"],
-                    action_space=json.loads((Path(__file__).with_name("game.json")).read_text())[
-                        "action_space"
-                    ],
+                    action_space=json.loads((Path(__file__).with_name("game.json")).read_text())["action_space"],
                     seed=(arena.seed + 1) * 65537 + seat,
                 )
             )
             if reply.get("ready") is not True:
                 arena.lock(seat, reply.get("error", "initialization_failed"))
         with (trace if training else Path(os.devnull)).open("w", encoding="utf-8") as log:
-            log.write(json.dumps(dict(type="metadata", rules_version=RULES_VERSION,
-                                     seed=arena.seed, roster=[p["id"] for p in roster])) + "\n")
+            log.write(
+                json.dumps(
+                    dict(
+                        type="metadata", rules_version=RULES_VERSION, seed=arena.seed, roster=[p["id"] for p in roster]
+                    )
+                )
+                + "\n"
+            )
             count = 0
             while not arena.reason:
                 observations = arena.begin_tick()
@@ -158,10 +163,7 @@ def run_match(request):
                 arena.advance(actions)
                 if recording and (arena.tick % 2 == 0 or arena.reason):
                     frames.append(arena.frame())
-            log.write(
-                json.dumps(dict(type="outcome", standings=arena.standings(), reason=arena.reason))
-                + "\n"
-            )
+            log.write(json.dumps(dict(type="outcome", standings=arena.standings(), reason=arena.reason)) + "\n")
             log.write(json.dumps(dict(type="export_complete", decisions=count)) + "\n")
         standings = {roster[row["seat"]]["id"]: row for row in arena.standings()}
         result = dict(
@@ -173,10 +175,7 @@ def run_match(request):
             complete=True,
             reason=arena.reason,
             duration_ticks=arena.tick,
-            roster=[
-                dict(id=p["id"], source_sha256=hashlib.sha256(p["source"].encode()).hexdigest())
-                for p in roster
-            ],
+            roster=[dict(id=p["id"], source_sha256=hashlib.sha256(p["source"].encode()).hexdigest()) for p in roster],
             standings=standings,
             frames=frames,
             events=arena.events,

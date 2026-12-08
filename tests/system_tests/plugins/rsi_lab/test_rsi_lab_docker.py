@@ -22,9 +22,7 @@ from tests.support.paths import PROJECT
 from tests.support.recipe import make_config
 
 IMAGE = os.environ.get("CORSI_LAB_TEST_IMAGE")
-pytestmark = pytest.mark.skipif(
-    not IMAGE, reason="Set CORSI_LAB_TEST_IMAGE for real Docker Lab acceptance"
-)
+pytestmark = pytest.mark.skipif(not IMAGE, reason="Set CORSI_LAB_TEST_IMAGE for real Docker Lab acceptance")
 
 
 def wait_for(check, timeout=70):
@@ -43,9 +41,7 @@ def test_concurrent_interrupt_resume_and_cold_gateway_view(tmp_path, monkeypatch
         pytest.fail("CORSI_LAB_TEST_IMAGE is set but the Docker CLI was not found")
     docker = str(Path(executable).absolute())
 
-    spec = importlib.util.spec_from_file_location(
-        "lab_docker_api", PROJECT / "plugins/rsi-lab/tools/rsi_lab_api.py"
-    )
+    spec = importlib.util.spec_from_file_location("lab_docker_api", PROJECT / "plugins/rsi-lab/tools/rsi_lab_api.py")
     api = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(api)
     core = api.load_core()
@@ -54,9 +50,7 @@ def test_concurrent_interrupt_resume_and_cold_gateway_view(tmp_path, monkeypatch
     root.mkdir()
     for name in ("src", "config", "adapters"):
         (root / name).symlink_to(PROJECT / name, target_is_directory=True)
-    shutil.copytree(
-        PROJECT / "library", root / "library", ignore=shutil.ignore_patterns("__pycache__")
-    )
+    shutil.copytree(PROJECT / "library", root / "library", ignore=shutil.ignore_patterns("__pycache__"))
     shutil.copy(
         Path(__file__).with_name("docker_acceptance_components.py"),
         root / "library/rsi_lab_acceptance.py",
@@ -76,9 +70,7 @@ def test_concurrent_interrupt_resume_and_cold_gateway_view(tmp_path, monkeypatch
     module = "library.rsi_lab_acceptance"
     config["target"]["adapter"] = dict(module=module, name="Target")
     config["evaluation"]["benchmark"] = dict(module=module, name="Benchmark")
-    config["worker"] = dict(
-        client=dict(module=module, name="OfflineModel"), provider="test", model_name="offline-lab"
-    )
+    config["worker"] = dict(client=dict(module=module, name="OfflineModel"), provider="test", model_name="offline-lab")
     config["orchestrator"]["use"] = "lab_acceptance"
     config["orchestrator"]["config"] = dict(directory="/work/controls", serial=False)
     config["orchestrator"]["operators"]["diagnose"] = dict(module=module, name="Diagnose")
@@ -167,8 +159,7 @@ print(json.dumps(api.dispatch('GET','/api/run',body=dict(root=sys.argv[2],name=s
         assert completed["result"]["reason"] == "attempt_limit"
         assert call_result("A") == first_a
         invocations = [
-            json.loads(line)["marker"]
-            for line in (run_root / "controls/invocations.jsonl").read_text().splitlines()
+            json.loads(line)["marker"] for line in (run_root / "controls/invocations.jsonl").read_text().splitlines()
         ]
         assert invocations.count("A") == 1 and invocations.count("B") == 2
         report = subprocess.run(

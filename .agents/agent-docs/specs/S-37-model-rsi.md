@@ -36,6 +36,6 @@ Optimize 通过受管 Trainer 生成权重。候选快照保存权重引用及�
 
 训练计量分别记录 GPU 秒数、训练步数及显存峰值，LLM 用量继续记录 Token 与费用。`loop.budget.gpu_hours_limit` 约束已记录的 GPU 时间，CPU 便携 JEV 的 GPU 时间为零。
 
-验证入口见[模型闭环](../../../tests/system_tests/library/algorithms/model_harness_rsi/test_model_rsi_closed_loop.py)、[训练回执回放](../../../tests/system_tests/kernel/test_model_trainer_receipt_replay.py)及[后端协议测试](../../../tests/system_tests/adapters/trainers/test_causal_verl_bridge.py)。
+验证入口见[模型闭环](../../../tests/system_tests/library/algorithms/model_harness_rsi/test_model_rsi_closed_loop.py)、[训练回执回放](../../../tests/unit_tests/kernel/test_bound_trainer_receipt_replay.py)及[后端协议测试](../../../tests/system_tests/adapters/trainers/test_causal_verl_bridge.py)。
 
 算法的 JEV 策略由 `library/algorithms/model_harness_rsi/` 维护。联合消融、单模型评估和外部后端 smoke 入口归入 `experiments/model_harness_rsi/`。[公开联合案例](../../../examples/jev_model_rsi/README.md)

@@ -32,4 +32,3 @@ def test_blind_slice_diagnostics_flags_lower_kl_with_hard_accuracy_regression():
     assert row.overfit_warning is True
     assert row.flipped_pass_to_fail == ("p-6", "p-7")
     assert row.never_solved_ids == ("p-8", "p-9")
-

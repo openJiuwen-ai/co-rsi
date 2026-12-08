@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Offline error/protocol checks; these do not execute or simulate JiuwenSwarm."""
 
@@ -122,9 +121,7 @@ class AdapterRecoveryTests(unittest.TestCase):
                     "modes": {"agent": {"memory": {}}},
                     "auto_recap": {},
                 }
-                (source / "jiuwenswarm/resources/config.yaml").write_text(
-                    yaml.safe_dump(template), encoding="utf-8"
-                )
+                (source / "jiuwenswarm/resources/config.yaml").write_text(yaml.safe_dump(template), encoding="utf-8")
                 candidate = root / "candidate"
                 (candidate / "config").mkdir(parents=True)
                 (candidate / "prompts").mkdir()
@@ -154,9 +151,7 @@ class AdapterRecoveryTests(unittest.TestCase):
                         audit = list(working.glob("jw_*/adapter_result.json"))
                         self.assertEqual(len(audit), 1)
                         self.assertEqual(
-                            json.loads(audit[0].read_text(encoding="utf-8"))["usage"][
-                                "total_tokens"
-                            ],
+                            json.loads(audit[0].read_text(encoding="utf-8"))["usage"]["total_tokens"],
                             7,
                         )
                     else:

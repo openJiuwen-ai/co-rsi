@@ -15,8 +15,8 @@ from corsi.reports import reading_view as view
 from corsi.substrate.reporting import read_report as public_report
 from corsi.substrate.storage.archive import Archive, ArchiveError
 from corsi.substrate.storage.snapshot_store import FileRules, SnapshotStore, build_snapshot
-from tests.unit_tests.reports.pair_conditions import identity, score_conditions
 from tests.support.paths import PROJECT
+from tests.unit_tests.reports.pair_conditions import identity, score_conditions
 
 
 @pytest.fixture
@@ -54,17 +54,26 @@ def test_cli_reads_committed_declared_metric_and_unknown_usage_without_grader(re
     publish(root)
     conditions = score_conditions(elapsed=True)
     prepared = dict(
-        conditions, grader_id=conditions["grader"], runtime_id=conditions["runtime"],
-        execution={}, grading={"private_fixture": "NEVER_RENDER"},
+        conditions,
+        grader_id=conditions["grader"],
+        runtime_id=conditions["runtime"],
+        execution={},
+        grading={"private_fixture": "NEVER_RENDER"},
     )
     del prepared["grader"], prepared["runtime"]
     with view.reading_scope():
         partial = view.read_report(root)
         assert partial["benchmark"] == {} and partial["task_counts"] is None
-        journal.put("recipe:benchmark", dict(
-            schema_version=2, conditions=prepared, public_artifacts=[], private_artifacts=[],
-            tasks=[dict(task_id="one", content_id="one", split="val", public_input={})],
-        ))
+        journal.put(
+            "recipe:benchmark",
+            dict(
+                schema_version=2,
+                conditions=prepared,
+                public_artifacts=[],
+                private_artifacts=[],
+                tasks=[dict(task_id="one", content_id="one", split="val", public_input={})],
+            ),
+        )
         assert view.read_report(root) == partial
     assert view.read_report(root)["benchmark"]["primary_metric"] == "elapsed"
     snapshot = ledger.query(kind="snapshot_recorded")[0]["event"]["snapshot"]["snapshot_id"]
@@ -108,12 +117,13 @@ def test_cli_reads_committed_declared_metric_and_unknown_usage_without_grader(re
     )
     result = subprocess.run(
         [sys.executable, "-m", "corsi", "report", "--output", str(root), "--format", "json"],
-        check=True, capture_output=True, text=True, env=os.environ.copy(),
+        check=True,
+        capture_output=True,
+        text=True,
+        env=os.environ.copy(),
     )
     report = json.loads(result.stdout)
-    assert report["evaluations"][0]["formatted_metrics"] == {
-        "elapsed": {"label": "Elapsed", "value": "3 s"}
-    }
+    assert report["evaluations"][0]["formatted_metrics"] == {"elapsed": {"label": "Elapsed", "value": "3 s"}}
     assert report["usage"]["known_tokens"] == 12 and report["usage"]["incomplete_usage"] == 2
     assert report["usage_context"]["deterministic_grading_records"] == 1
     assert report["usage_context"]["incomplete_usage"] == 1 and "NEVER_RENDER" not in result.stdout
@@ -121,9 +131,15 @@ def test_cli_reads_committed_declared_metric_and_unknown_usage_without_grader(re
 
 def test_public_read_rejects_previous_record_format(recorded):
     root, _, _ = recorded
-    (root / "run-format.json").write_text(json.dumps(dict(
-        schema_version=1, record_format="recipe-v1-orchestrator", framework_version="fixture",
-    )))
+    (root / "run-format.json").write_text(
+        json.dumps(
+            dict(
+                schema_version=1,
+                record_format="recipe-v1-orchestrator",
+                framework_version="fixture",
+            )
+        )
+    )
     with pytest.raises(ValueError, match="record_format"):
         public_report(root)
 

@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Task-independent artifact diagnosis over existing managed model/Agent calls."""
 
@@ -7,12 +6,12 @@ from dataclasses import dataclass, field, replace
 
 from corsi.contracts.validation import InvalidOperatorOutput
 from corsi.substrate.configuration import fields
+from library.common.operators._artifact_task import TaskAgentIsolation, context
 from library.common.operators._task_function import (
     bind_task_function,
     normalize_task_parameters,
     task_function_dependencies,
 )
-from library.common.operators._artifact_task import TaskAgentIsolation, context
 from library.common.operators.diagnose.agentic_diagnoser import AgenticDiagnoser
 from library.common.operators.diagnose.llm_diagnoser import LLMDiagnoser
 
@@ -38,8 +37,12 @@ class ArtifactDiagnoser(LLMDiagnoser):
         result = fields(
             config,
             dict(
-                history_enabled=False, history_max_queries=8, history_max_chars=12000,
-                function=None, parameters={}, output_retries=0,
+                history_enabled=False,
+                history_max_queries=8,
+                history_max_chars=12000,
+                function=None,
+                parameters={},
+                output_retries=0,
             ),
         )
         normalize_task_parameters(result, base_dir)
@@ -56,11 +59,7 @@ class ArtifactDiagnoser(LLMDiagnoser):
         self.parameters = {} if parameters is None else parameters
         if function is None and self.parameters:
             raise ValueError("Diagnosis parameters require a task function")
-        self.function = (
-            bind_task_function(function, self.parameters, None, None)
-            if function is not None
-            else None
-        )
+        self.function = bind_task_function(function, self.parameters, None, None) if function is not None else None
         if type(output_retries) is not int or not 0 <= output_retries <= 3:
             raise ValueError("output_retries must be an integer in [0, 3]")
         self.output_retries = output_retries
@@ -73,9 +72,7 @@ class ArtifactDiagnoser(LLMDiagnoser):
         if not checks or "acceptance checks" in result.summary.lower():
             return result
         bullets = "\n".join(f"- {check}" for check in checks)
-        return replace(
-            result, summary=f"{result.summary.rstrip()}\n\nAcceptance checks:\n{bullets}\n"
-        )
+        return replace(result, summary=f"{result.summary.rstrip()}\n\nAcceptance checks:\n{bullets}\n")
 
     def diagnose(self, parent, rollout, ctx):
         if rollout["split"] != "train" or rollout["snapshot_id"] != parent.snapshot_id:
@@ -102,9 +99,7 @@ class ArtifactDiagnoser(LLMDiagnoser):
         while True:
             call_ctx = ctx
             if retry and ctx.record is not None:
-                call_ctx = replace(
-                    ctx, record=lambda key, value, n=retry: ctx.record(f"retry-{n}-{key}", value)
-                )
+                call_ctx = replace(ctx, record=lambda key, value, n=retry: ctx.record(f"retry-{n}-{key}", value))
             try:
                 return LLMDiagnoser.diagnose(bound, parent, rollout, call_ctx)
             except InvalidOperatorOutput:

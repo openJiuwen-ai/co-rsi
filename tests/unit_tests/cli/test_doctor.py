@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Doctor CLI read-only operation, validation and exit codes."""
 
@@ -56,8 +55,7 @@ def test_cli_model_probe_requires_one_selection(tmp_path, capsys):
     assert main(["doctor", "--recipe", str(path), "--probe-model", "--format", "json"]) == 2
     result = json.loads(capsys.readouterr().out)
     assert any(
-        c["id"] == "model.credentials" and c["mode"] == "active" and c["status"] == "fail"
-        for c in result["checks"]
+        c["id"] == "model.credentials" and c["mode"] == "active" and c["status"] == "fail" for c in result["checks"]
     )
 
 
@@ -70,10 +68,14 @@ def test_components_accept_method_owned_ahe_gate(tmp_path, capsys):
         operators=dict(
             rollout=dict(use="full_or_random_sampler"),
             diagnose=dict(use="ahe_debugger"),
-            optimize=dict(use="ahe_agentic_mutator", config=dict(
-                objective="Improve the test solver", optimization_object=dict(kind="harness"),
-                agent=dict(backend="command", command=sys.executable, stdin=True),
-            )),
+            optimize=dict(
+                use="ahe_agentic_mutator",
+                config=dict(
+                    objective="Improve the test solver",
+                    optimization_object=dict(kind="harness"),
+                    agent=dict(backend="command", command=sys.executable, stdin=True),
+                ),
+            ),
             filter=dict(use="ahe_manifest_filter"),
         ),
     )
@@ -88,6 +90,7 @@ def test_components_accept_method_owned_ahe_gate(tmp_path, capsys):
     assert main(["doctor", "--recipe", str(path), "--components", "--format", "json"]) == 2
     rejected = json.loads(capsys.readouterr().out)
     assert any(c["id"] == "config.data" and "fixed" in c["reason"] for c in rejected["checks"])
+
 
 @pytest.mark.usefixtures("local_component_checks")
 def test_preparation_environment_failure_has_no_business_writes(tmp_path, monkeypatch):

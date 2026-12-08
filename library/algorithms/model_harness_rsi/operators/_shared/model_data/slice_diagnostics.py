@@ -122,12 +122,7 @@ def compute_blind_slice_diagnostics(
 
         delta_acc = acc_mean - (sum(prev_accs) / len(prev_accs)) if prev_accs else 0.0
         delta_kl = kl_mean - (sum(prev_kls) / len(prev_kls)) if prev_kls else 0.0
-        overfit = bool(
-            detect_overfit_warning
-            and prev_accs
-            and delta_kl < -1e-4
-            and delta_acc < -0.01
-        )
+        overfit = bool(detect_overfit_warning and prev_accs and delta_kl < -1e-4 and delta_acc < -0.01)
         rows.append(
             SliceDiagnosticRow(
                 slice_key=slice_key,

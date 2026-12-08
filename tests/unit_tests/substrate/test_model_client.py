@@ -43,10 +43,7 @@ def test_release_client_configuration_and_messages_are_adapted_without_network(m
         == "response"
     )
     assert captured["client"].max_retries == 0 and captured["client"].timeout == 12
-    assert (
-        captured["request"].model_name == "configured-model"
-        and captured["request"].max_tokens == 150
-    )
+    assert captured["request"].model_name == "configured-model" and captured["request"].max_tokens == 150
     assert isinstance(captured["messages"][0], llm.SystemMessage)
     assert isinstance(captured["messages"][1], llm.UserMessage)
 

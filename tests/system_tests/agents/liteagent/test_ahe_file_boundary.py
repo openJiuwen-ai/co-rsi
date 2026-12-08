@@ -12,14 +12,10 @@ from corsi.adapters.workers.client import AgentClient
 from corsi.substrate.process.supervision import ProcessRun, process_alive
 from tests.support.liteagent_http import provider
 
-pytestmark = pytest.mark.skipif(
-    os.name != "posix", reason="Real managed LiteAgent process acceptance uses POSIX"
-)
+pytestmark = pytest.mark.skipif(os.name != "posix", reason="Real managed LiteAgent process acceptance uses POSIX")
 
 
-def test_ahe_file_tools_reject_absolute_traversal_and_symlink_reads_before_valid_edit(
-    tmp_path, monkeypatch
-):
+def test_ahe_file_tools_reject_absolute_traversal_and_symlink_reads_before_valid_edit(tmp_path, monkeypatch):
     canary = tmp_path / "external-private.txt"
     secret = "AHE_STAGE_EXTERNAL_CANARY_7fd32b"
     canary.write_text(secret, encoding="utf-8")
@@ -61,9 +57,7 @@ def test_ahe_file_tools_reject_absolute_traversal_and_symlink_reads_before_valid
 
     def reply(response):
         request = calls[-1]
-        assert secret not in json.dumps(request["messages"]), (
-            "A stage-external file reached the model"
-        )
+        assert secret not in json.dumps(request["messages"]), "A stage-external file reached the model"
         names = {tool["function"]["name"] for tool in request.get("tools", [])}
         assert names == {"list_files", "read_file", "write_file"}
         previous = [message for message in request["messages"] if message["role"] == "tool"]
@@ -134,9 +128,7 @@ def test_ahe_file_tools_reject_absolute_traversal_and_symlink_reads_before_valid
     assert result["error"] is None and result["agent_usage"]["complete"] is True
     assert result["files"] == {"prompts/system.md": changed_prompt.encode()}
     assert canary.read_text(encoding="utf-8") == secret
-    observed = [
-        message["content"] for message in calls[-1]["messages"] if message["role"] == "tool"
-    ]
+    observed = [message["content"] for message in calls[-1]["messages"] if message["role"] == "tool"]
     assert len(observed) == 6
     assert all("error:" in text for text in observed[:3])
     assert f"Invalid candidate resource path: {paths['absolute']}" in observed[0]

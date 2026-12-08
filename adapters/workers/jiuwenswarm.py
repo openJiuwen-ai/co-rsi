@@ -44,10 +44,8 @@ def normalize_worker_execution(config):
     declared = config.get("worker_execution")
     execution = jiuwen_worker_execution(
         declared,
-        local=not config.get("container_image") and any(
-            config.get(key) is not None
-            for key in ("environment", "source_dir", "python_executable")
-        ),
+        local=not config.get("container_image")
+        and any(config.get(key) is not None for key in ("environment", "source_dir", "python_executable")),
     )
     config = dict(config, worker_execution=execution)
     broker_worker = execution == "broker"
@@ -66,8 +64,7 @@ def normalize_worker_execution(config):
 class JiuwenSwarmWorker:
     """ask/edit prototype. Staging is not a substitute for A's ScopeGuard or OS isolation."""
 
-    def __init__(self, llm_config, *, source_dir, python_executable=None, max_turns=7, timeout=220,
-                 allow_create=False):
+    def __init__(self, llm_config, *, source_dir, python_executable=None, max_turns=7, timeout=220, allow_create=False):
         validate_execution_options(llm_config, max_turns, timeout)
         validate_model_options(llm_config)
         self.llm_config = dict(llm_config)
@@ -142,9 +139,11 @@ class JiuwenSwarmWorker:
                     " write_file: read existing targets first, "
                     "make only the requested changes, then read back to verify. "
                     "Do not invent extra mathematical rules. Do not use shell or delegate. "
-                    + ("You may create requested files. Deletion"
-                    " is unsupported; report it explicitly.\n"
-                     if self.allow_create else "Do not create or delete files.\n"),
+                    + (
+                        "You may create requested files. Deletion is unsupported; report it explicitly.\n"
+                        if self.allow_create
+                        else "Do not create or delete files.\n"
+                    ),
                     encoding="utf-8",
                 )
                 working = Path(stage) if stage is not None else root / "w"
@@ -243,8 +242,7 @@ class JiuwenSwarmBrokerWorker(ContainerWorker, JiuwenSwarmAdapter):
 
         options.setdefault("runtime_identity", release_identity())
         if any(options.get(key) is not None for key in ("source_dir", "python_executable")):
-            raise ValueError("JiuwenSwarm Broker Worker uses its"
-            " Task image, not host backend paths")
+            raise ValueError("JiuwenSwarm Broker Worker uses its Task image, not host backend paths")
         if options.get("prompt_profile") not in (None, "native"):
             raise ValueError("JiuwenSwarm Worker requires its trusted native profile")
         super().__init__(llm_config, **options)
@@ -267,9 +265,6 @@ def execute_worker(payload, question, working, metadata, timeout):
         timeout=timeout,
         allow_create=True,
     )
-    output = asyncio.run(worker.invoke_task(
-        question, working if payload["worker_operation"] == "edit" else None
-    ))
+    output = asyncio.run(worker.invoke_task(question, working if payload["worker_operation"] == "edit" else None))
     record = worker.records[-1]
-    return dict(output=output, steps=record["steps"], usage=asdict(record["usage"]),
-        error=record["error"])
+    return dict(output=output, steps=record["steps"], usage=asdict(record["usage"]), error=record["error"])

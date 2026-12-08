@@ -28,9 +28,7 @@ class BuiltinTests(unittest.TestCase):
                 self.subTest(max_turns=limit),
                 provider(transform=emit_tool_marker_first) as (config, requests),
             ):
-                result = asyncio.run(
-                    LiteAgent({"llm": config, "max_turns": limit}).run("Answer")
-                )
+                result = asyncio.run(LiteAgent({"llm": config, "max_turns": limit}).run("Answer"))
                 self.assertEqual(len(requests), limit)
                 self.assertEqual(result.status, "error" if limit == 1 else "finished")
                 if limit == 2:
@@ -62,9 +60,7 @@ class BuiltinTests(unittest.TestCase):
             source = materialize(Path(temporary) / "source")
             result = dict(original, answer={"text": "42"})
             (source / "runtime/agent.py").write_text(
-                "import json\nasync def run(**request):\n    return json.loads("
-                + repr(json.dumps(result))
-                + ")\n",
+                "import json\nasync def run(**request):\n    return json.loads(" + repr(json.dumps(result)) + ")\n",
                 encoding="utf-8",
             )
             response = asyncio.run(LiteAgent({"source_dir": str(source)}).run("Answer"))
@@ -122,8 +118,7 @@ class BuiltinTests(unittest.TestCase):
             "reasoning",
             "unknown_extension",
         ):
-            with self.subTest(field=field), patch("corsi.agents.liteagent"
-            ".runtime.process.ProcessRun") as process:
+            with self.subTest(field=field), patch("corsi.agents.liteagent.runtime.process.ProcessRun") as process:
                 with self.assertRaisesRegex(ValueError, "supported provider extension"):
                     LiteAgent({"llm": {"extra_body": {field: "override"}}})
                 process.assert_not_called()
@@ -134,15 +129,17 @@ class BuiltinTests(unittest.TestCase):
             with self.subTest(status=status), TemporaryDirectory() as folder:
                 source = materialize(Path(folder) / "candidate")
                 agent = source / "agent.yaml"
-                agent.write_text(agent.read_text().replace("tools: [shell]",
-                    "tools: [web_search, web_fetch]"))
+                agent.write_text(agent.read_text().replace("tools: [shell]", "tools: [web_search, web_fetch]"))
                 documents = []
 
                 def document_response(body, *, document_status=status):
                     if "query" in body:
-                        return 200, {"overall_success": True, "items": [
-                            {"title": "Evidence", "url": "https://fixture.invalid/article"},
-                        ]}
+                        return 200, {
+                            "overall_success": True,
+                            "items": [
+                                {"title": "Evidence", "url": "https://fixture.invalid/article"},
+                            ],
+                        }
                     return document_status, {"overall_success": True, "semanticDocument": page}
 
                 def reply(response, *, request_numbers):
@@ -155,11 +152,20 @@ class BuiltinTests(unittest.TestCase):
                         return
                     response["choices"][0].update(
                         finish_reason="tool_calls",
-                        message=dict(role="assistant", content=None, tool_calls=[
-                            dict(id=name, type="function", function=dict(
-                                name=name, arguments=json.dumps(args),
-                            )),
-                        ]),
+                        message=dict(
+                            role="assistant",
+                            content=None,
+                            tool_calls=[
+                                dict(
+                                    id=name,
+                                    type="function",
+                                    function=dict(
+                                        name=name,
+                                        arguments=json.dumps(args),
+                                    ),
+                                ),
+                            ],
+                        ),
                     )
 
                 with provider(
@@ -169,19 +175,23 @@ class BuiltinTests(unittest.TestCase):
                 ) as (llm, calls):
                     base = urlsplit(llm["base_url"])
                     endpoint = urlunsplit(
-                        (base.scheme, base.netloc, posixpath.join(base.path, "document"),
-                            base.query, base.fragment)
+                        (base.scheme, base.netloc, posixpath.join(base.path, "document"), base.query, base.fragment)
                     )
-                    result = asyncio.run(LiteAgent(dict(
-                        source_dir=source, max_turns=3, max_calls=3, llm=llm,
-                        web=dict(search_url=endpoint, fetch_url=endpoint,
-                            api_key="fixture-document-key"),
-                    )).run("Find and read a source"))
+                    result = asyncio.run(
+                        LiteAgent(
+                            dict(
+                                source_dir=source,
+                                max_turns=3,
+                                max_calls=3,
+                                llm=llm,
+                                web=dict(search_url=endpoint, fetch_url=endpoint, api_key="fixture-document-key"),
+                            )
+                        ).run("Find and read a source")
+                    )
                 self.assertEqual(result.status, "finished", result.error_message)
                 self.assertEqual(len(calls), 3)
                 self.assertEqual([row["role"] for row in result.audit["records"]], ["primary"] * 3)
-                definitions = {row["function"]["name"]: row["function"] for row
-                    in calls[0]["tools"]}
+                definitions = {row["function"]["name"]: row["function"] for row in calls[0]["tools"]}
                 self.assertEqual(set(definitions), {"web_search", "web_fetch", "read_skill"})
                 self.assertEqual(set(definitions["web_fetch"]["parameters"]["properties"]), {"url"})
                 self.assertEqual(documents[1][0]["url"], "https://fixture.invalid/article")
@@ -190,8 +200,7 @@ class BuiltinTests(unittest.TestCase):
                 self.assertIn("https://fixture.invalid/article", results[0])
                 if status == 200:
                     self.assertEqual(len(results[1]), 16000)
-                    self.assertTrue(results[1].startswith("证")
-                        and results[1].endswith("[Page text truncated]"))
+                    self.assertTrue(results[1].startswith("证") and results[1].endswith("[Page text truncated]"))
                 else:
                     self.assertIn("Tool web_fetch error:", results[1])
                     self.assertIn("503", results[1])
@@ -199,18 +208,22 @@ class BuiltinTests(unittest.TestCase):
 
     def test_gateway_declines_retries_after_provider_failure(self):
         with provider(failures=1, failure_status=502) as (llm, requests):
-            result = asyncio.run(LiteAgent({
-                "llm": {**llm, "llm_max_retries": 2}, "max_turns": 3,
-            }).run("Answer 42"))
+            result = asyncio.run(
+                LiteAgent(
+                    {
+                        "llm": {**llm, "llm_max_retries": 2},
+                        "max_turns": 3,
+                    }
+                ).run("Answer 42")
+            )
         self.assertEqual(result.status, "error")
         self.assertEqual(result.output, "")
         self.assertIn("Model HTTP 502", result.error_message)
-        request, = requests
-        record, = result.audit["records"]
+        (request,) = requests
+        (record,) = result.audit["records"]
         self.assertTrue(request["_test_path"].endswith("/chat/completions"))
         self.assertFalse(request.get("stream", False))
-        self.assertEqual((record["status_code"], record["response_mode"], record["usage"]),
-                         (502, "json", None))
+        self.assertEqual((record["status_code"], record["response_mode"], record["usage"]), (502, "json", None))
         self.assertTrue(result.audit["violations"])
 
     def test_chat_transport_returns_success_events_for_explicit_and_auto(self):
@@ -222,28 +235,30 @@ class BuiltinTests(unittest.TestCase):
         ):
             with self.subTest(protocol=protocol), provider() as (llm, requests):
                 result = asyncio.run(
-                    LiteAgent({"llm": {
-                        **llm,
-                        "model_name": model,
-                        "model_api": protocol,
-                        "max_tokens": 37,
-                        "extra_body": {
-                            "top_k": 9,
-                            "chat_template_kwargs": {"enable_thinking": False},
-                        },
-                    }}).run("Answer 42")
+                    LiteAgent(
+                        {
+                            "llm": {
+                                **llm,
+                                "model_name": model,
+                                "model_api": protocol,
+                                "max_tokens": 37,
+                                "extra_body": {
+                                    "top_k": 9,
+                                    "chat_template_kwargs": {"enable_thinking": False},
+                                },
+                            }
+                        }
+                    ).run("Answer 42")
                 )
-            self.assertEqual(
-                (result.status, result.output), ("finished", "42"), result.error_message
-            )
-            request, = requests
+            self.assertEqual((result.status, result.output), ("finished", "42"), result.error_message)
+            (request,) = requests
             self.assertTrue(request["_test_path"].endswith(endpoint))
             self.assertEqual(request["model"], model)
             self.assertEqual(request["model"], result.usage["model_calls"][0]["model"])
             self.assertEqual(request.get("max_output_tokens", request.get("max_tokens")), 37)
             self.assertEqual(request["top_k"], 9)
             if protocol == "chat_completions":
-                record, = result.audit["records"]
+                (record,) = result.audit["records"]
                 self.assertFalse(request.get("stream", False))
                 self.assertEqual((record["status_code"], record["response_mode"]), (200, "json"))
                 self.assertEqual(record["usage"]["total_tokens"], 6)

@@ -22,9 +22,7 @@ def test_worker_cancel_keeps_trusted_attempts_and_discards_edits(tmp_path):
             release.wait(15)
 
     async def edit(worker):
-        operation = asyncio.create_task(worker.aedit(
-            tmp_path, "edit", ScopeSpec(["editable.txt"], [], [])
-        ))
+        operation = asyncio.create_task(worker.aedit(tmp_path, "edit", ScopeSpec(["editable.txt"], [], [])))
         try:
             assert await asyncio.to_thread(held.wait, 15)
             operation.cancel()
@@ -32,6 +30,7 @@ def test_worker_cancel_keeps_trusted_attempts_and_discards_edits(tmp_path):
                 await operation
         finally:
             release.set()
+
     with provider(editing=True, transform=delay) as (config, calls):
         worker = LiteAgentWorker(config, timeout=30)
         asyncio.run(edit(worker))

@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Trusted command payloads under the existing ProcessExecutor lifecycle."""
 
@@ -60,9 +59,7 @@ class Command:
             path = root / name
             candidates = sorted(path.rglob("*")) if path.is_dir() else [path]
             for item in candidates:
-                if item.is_symlink() or any(
-                    p.is_symlink() for p in item.parents if p != root.parent
-                ):
+                if item.is_symlink() or any(p.is_symlink() for p in item.parents if p != root.parent):
                     raise ValueError("Sandbox result contains links")
                 if item.is_file():
                     with item.open("rb") as stream:

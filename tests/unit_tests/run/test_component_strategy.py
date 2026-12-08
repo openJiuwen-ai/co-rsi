@@ -13,9 +13,6 @@ def test_public_yaml_strategy_and_full_epoch(tmp_path):
     assert config["loop"]["max_attempts"] == 2
     assert "reflection_minibatch_size" not in config["evolution"]
     scope, operators = compile_policy(config, [], config["agent"]["components"])
-    assert (
-        operators["diagnose"]["name"] == "ComponentDiagnose"
-        and operators["optimize"]["name"] == "ComponentOptimize"
-    )
+    assert operators["diagnose"]["name"] == "ComponentDiagnose" and operators["optimize"]["name"] == "ComponentOptimize"
     assert "runtime/agent.py" in scope["editable"]
     assert operators["filter"]["name"] == "ResourceGuard"

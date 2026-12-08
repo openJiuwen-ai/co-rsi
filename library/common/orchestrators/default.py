@@ -53,9 +53,7 @@ class DefaultOrchestrator:
                     Stage(event["stage"]) if "stage" in event else None,
                 )
             )
-            runtime.commit_round(
-                "default", index, dict(versions=versions, history=history), versions
-            )
+            runtime.commit_round("default", index, dict(versions=versions, history=history), versions)
         return runtime.finish(runtime.stop_reason() or "attempt_limit", versions)
 
     @staticmethod
@@ -79,9 +77,7 @@ class DefaultOrchestrator:
             stage_input=runtime.rollout_input(attempt, parent, ctx),
         )
         common = dict(attempt=attempt, parent=parent, ctx=ctx)
-        diagnosis = runtime.call(
-            ops.diagnose, key=f"{attempt}:diagnose", stage_input=dict(common, report=report)
-        )
+        diagnosis = runtime.call(ops.diagnose, key=f"{attempt}:diagnose", stage_input=dict(common, report=report))
         mutation = runtime.call(
             ops.optimize,
             key=f"{attempt}:optimize",
@@ -99,9 +95,7 @@ class DefaultOrchestrator:
             stage_input=dict(common, mutation=mutation, report=report, history=tuple(history)),
         )
         if not check.accepted:
-            runtime.finish_attempt(
-                attempt, "rejected_filter", check.reason, parent=parent, candidate=candidate
-            )
+            runtime.finish_attempt(attempt, "rejected_filter", check.reason, parent=parent, candidate=candidate)
             return
         if candidate is None:
             runtime.finish_attempt(attempt, "no_change", "No actual diff", parent=parent)

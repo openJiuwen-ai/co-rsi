@@ -21,9 +21,7 @@ class SplitDataset:
         if source != self.source and not (source == "local" and self.local):
             raise ValueError("Benchmark source differs from registration")
         if set(config) - {"source", "manifest"} or "manifest" not in config:
-            raise ValueError(
-                "A Benchmark Recipe requires a manifest; use Experiment to sample data"
-            )
+            raise ValueError("A Benchmark Recipe requires a manifest; use Experiment to sample data")
         resolved = dict(manifest=config["manifest"])
         if source != self.source:
             resolved["source"] = source
@@ -76,12 +74,12 @@ class SplitDataset:
         elif full_pool(counts):
             if not self.supports_full_pool:
                 raise ValueError("This benchmark does not support full-pool sampling")
-        elif not isinstance(counts, dict) or set(counts) != {"train", "val", "test"} or any(
-            type(count) is not int or count < 1 for count in counts.values()
+        elif (
+            not isinstance(counts, dict)
+            or set(counts) != {"train", "val", "test"}
+            or any(type(count) is not int or count < 1 for count in counts.values())
         ):
-            raise ValueError(
-                "Benchmark counts must be three positive integers or all for every split"
-            )
+            raise ValueError("Benchmark counts must be three positive integers or all for every split")
         if type(config.get("seed")) is not int:
             raise ValueError("Benchmark seed must be an integer")
         return True
@@ -103,17 +101,28 @@ class SplitDataset:
         if config.get("source", self.source) == "local":
             options["splits"] = config["splits"]
             manifest, _ = data.build_local(
-                options["splits"], self.scoring, cancelled=context["cancelled"],
+                options["splits"],
+                self.scoring,
+                cancelled=context["cancelled"],
             )
             if {**dict.fromkeys(data.SPLITS, 0), **manifest["counts"]} != config["counts"]:
                 raise ValueError("Local QA counts differ from the supplied JSONL files")
-            definition = dict(kind="qa_splits", benchmark=context["benchmark"], files={},
-                              inputs=manifest["inputs"], counts=manifest["counts"])
+            definition = dict(
+                kind="qa_splits",
+                benchmark=context["benchmark"],
+                files={},
+                inputs=manifest["inputs"],
+                counts=manifest["counts"],
+            )
         else:
             definition = data.definition()
-        return dict(data=definition, options=options, generated_resources=[
-            dict(field="manifest", path="dataset/manifest.json", kind="file"),
-        ])
+        return dict(
+            data=definition,
+            options=options,
+            generated_resources=[
+                dict(field="manifest", path="dataset/manifest.json", kind="file"),
+            ],
+        )
 
     def materialize_dataset(self, plan, context):
         data = self.data
@@ -121,12 +130,12 @@ class SplitDataset:
         destination = context["root"] / "dataset"
         if "splits" in options:
             manifest, payloads = data.build_local(
-                options["splits"], options["scoring"], cancelled=context["cancelled"],
+                options["splits"],
+                options["scoring"],
+                cancelled=context["cancelled"],
             )
             if manifest["inputs"] != plan["data"]["inputs"]:
                 raise ValueError("Local QA input changed after planning")
             return data.write_local_dataset(destination, manifest, payloads)
-        raw = data.sources(
-            context["cache"], offline=context["offline"], cancelled=context["cancelled"]
-        )
+        raw = data.sources(context["cache"], offline=context["offline"], cancelled=context["cancelled"])
         return data.write_dataset(destination, raw, **options)

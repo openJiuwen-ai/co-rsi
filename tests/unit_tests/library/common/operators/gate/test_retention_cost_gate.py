@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 import pytest
 
@@ -22,14 +21,9 @@ pytestmark = pytest.mark.unit
         ((1, 1), (3, 3), 0, 1, 2, False),
     ],
 )
-def test_each_gate_constraint_is_independent(
-    scores, costs, min_gain, retention, max_cost, accepted
-):
+def test_each_gate_constraint_is_independent(scores, costs, min_gain, retention, max_cost, accepted):
     gate = RetentionCostGate("target_cost", 1, retention, min_gain, max_cost)
-    assert (
-        gate.decide(report("child", scores, costs, "val"), report(split="val"), CTX).accepted
-        is accepted
-    )
+    assert gate.decide(report("child", scores, costs, "val"), report(split="val"), CTX).accepted is accepted
 
 
 def test_empty_solved_set_and_missing_cost():

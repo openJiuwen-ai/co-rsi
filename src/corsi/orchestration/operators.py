@@ -40,9 +40,7 @@ class OperatorBindings:
         self._stage_scope_guard = ScopeGuard(scope_spec) if scope_spec is not None else None
         raw_scope_override = dataclasses.asdict(scope_spec) if scope_spec is not None else None
         bind = partial(BoundOperator, managed_inputs=True, scope_spec=raw_scope_override)
-        self.select = bind(
-            "select", self._select, self._validate_select, role=self._roles.get("select")
-        )
+        self.select = bind("select", self._select, self._validate_select, role=self._roles.get("select"))
         self.rollout = bind(
             "rollout",
             self._rollout,
@@ -50,9 +48,7 @@ class OperatorBindings:
             self._complete_rollout,
             role=self._roles.get("rollout"),
         )
-        self.diagnose = bind(
-            "diagnose", self._diagnose, self._validate_diagnose, role=self._roles.get("diagnose")
-        )
+        self.diagnose = bind("diagnose", self._diagnose, self._validate_diagnose, role=self._roles.get("diagnose"))
         self.optimize = bind(
             "optimize",
             self._optimize,
@@ -67,9 +63,7 @@ class OperatorBindings:
         )
         self.mutate = self.optimize
         self.guardrail = self.filter
-        self.gate = bind(
-            "gate", self._gate, lambda v, i: validate_decision(v), role=self._roles.get("gate")
-        )
+        self.gate = bind("gate", self._gate, lambda v, i: validate_decision(v), role=self._roles.get("gate"))
 
     @property
     def scope_guard(self):
@@ -90,14 +84,16 @@ class OperatorBindings:
 
     @staticmethod
     def _rollout(item):
-        return item["attempt"], [VersionSummary(item["parent"]), item["tasks"],
-                                 item["cached"], item["ctx"]], None
+        return item["attempt"], [VersionSummary(item["parent"]), item["tasks"], item["cached"], item["ctx"]], None
 
     @staticmethod
     def _validate_rollout(value, item):
-        return validate_rollout_plan(value, parent_id=item["parent"],
-                                    train_task_ids=tuple(t.task_id for t in item["tasks"]),
-                                    cached_results=item["cached"])
+        return validate_rollout_plan(
+            value,
+            parent_id=item["parent"],
+            train_task_ids=tuple(t.task_id for t in item["tasks"]),
+            cached_results=item["cached"],
+        )
 
     def _complete_rollout(self, plan, item, key):
         kernel = self.kernel
@@ -109,8 +105,9 @@ class OperatorBindings:
                 raise ValueError("Rollout plan differs from supplied evaluation coverage")
         elif plan.reuse_result_id is not None:
             report = EvaluationRecorder(kernel.archive).load(plan.reuse_result_id)[-1]["report"]
-            kernel.journal.put(f"{key}:reference", dict(run_id=kernel.archive.run_id,
-                                                      evaluation_id=plan.reuse_result_id))
+            kernel.journal.put(
+                f"{key}:reference", dict(run_id=kernel.archive.run_id, evaluation_id=plan.reuse_result_id)
+            )
             # Preserve the established reference consumed by history queries.
             if key == f"{item['attempt']}:rollout":
                 kernel.journal.put(
@@ -118,8 +115,7 @@ class OperatorBindings:
                     dict(run_id=kernel.archive.run_id, evaluation_id=plan.reuse_result_id),
                 )
         else:
-            evaluation_id = (f"{item['attempt']}:train" if key == f"{item['attempt']}:rollout"
-                             else f"{key}:train")
+            evaluation_id = f"{item['attempt']}:train" if key == f"{item['attempt']}:rollout" else f"{key}:train"
             report = kernel.evaluate(
                 item.get("evaluation_id", evaluation_id),
                 item["parent"],
@@ -142,9 +138,7 @@ class OperatorBindings:
         parent = self.kernel.snapshots.load(item["parent"])
         view = self.kernel.snapshots.view(parent, self.scope_guard)
         report = item["report"]
-        validate_train_feedback(
-            report, parent_id=parent.snapshot_id, conditions=report["conditions"]
-        )
+        validate_train_feedback(report, parent_id=parent.snapshot_id, conditions=report["conditions"])
         limited = getattr(
             operator_class(self.kernel.operators[self._role("diagnose")]),
             "train_only_context",
@@ -155,9 +149,7 @@ class OperatorBindings:
             branches, views, indices = [], [], {}
             for row in item["joint_branches"]:
                 source = self.kernel.snapshots.load(row["parent"])
-                validate_train_feedback(
-                    row["report"], parent_id=source.snapshot_id, conditions=report["conditions"]
-                )
+                validate_train_feedback(row["report"], parent_id=source.snapshot_id, conditions=report["conditions"])
                 if source.snapshot_id not in indices:
                     indices[source.snapshot_id] = len(views)
                     views.append(self.kernel.snapshots.view(source, self.scope_guard))
@@ -179,17 +171,11 @@ class OperatorBindings:
             compact = tuple(
                 ScopeView(
                     branch_view.snapshot_id,
-                    {
-                        path: content
-                        for path, content in branch_view.files.items()
-                        if path not in shared
-                    },
+                    {path: content for path, content in branch_view.files.items() if path not in shared},
                 )
                 for branch_view in views
             )
-            inputs.update(
-                joint_branches=branches, joint_parent_views=compact, joint_shared_context=True
-            )
+            inputs.update(joint_branches=branches, joint_parent_views=compact, joint_shared_context=True)
         ctx = DiagnoseContext(
             call_id=item["attempt"],
             config=self._operator_config(item, "diagnose"),
@@ -258,8 +244,11 @@ class OperatorBindings:
         feedback = validation_feedback if item.get("group_validation") else operator_feedback
         report = feedback(item["report"])
         context = FilterContext(
-            call_id=item["attempt"], config=item["ctx"].config, inputs=inputs,
-            scope=kernel.scope.spec, history=kernel.change_history(item["history"]),
+            call_id=item["attempt"],
+            config=item["ctx"].config,
+            inputs=inputs,
+            scope=kernel.scope.spec,
+            history=kernel.change_history(item["history"]),
         )
         return item["attempt"], [parent_view, candidate_view, diff, report, context], parent
 
@@ -274,7 +263,8 @@ class OperatorBindings:
         refs = item.get("comparison_versions")
         if refs is None:
             refs = (
-                kernel.journal.get("run")["root_id"], item["parent"],
+                kernel.journal.get("run")["root_id"],
+                item["parent"],
                 *screened_versions(item["history"]),
             )
         refs = tuple(dict.fromkeys((*refs, *item.get("screened_siblings", ()))))
@@ -282,7 +272,8 @@ class OperatorBindings:
         paths = item.get("comparison_paths")
         obj = (
             kernel.operators[self._role("optimize")].get("config", {}).get("optimization_object", {})
-            if paths is None else {}
+            if paths is None
+            else {}
         )
         paths = obj.get("paths", paths)
         if paths is None:
@@ -298,36 +289,29 @@ class OperatorBindings:
                 result[path] = content
             return result
 
-        return dict(
-            candidate_values=values(candidate), reference_values=[values(view) for view in views]
-        )
+        return dict(candidate_values=values(candidate), reference_values=[values(view) for view in views])
 
     def _gate(self, item):
         child, parent = item["child_report"], item["parent_report"]
         feedback = validation_feedback
         if item.get("full_feedback", False):
-            validate_train_feedback(
-                parent, parent_id=item["parent"], conditions=parent["conditions"]
-            )
-            validate_train_feedback(
-                child, parent_id=child["snapshot_id"], conditions=parent["conditions"]
-            )
+            validate_train_feedback(parent, parent_id=item["parent"], conditions=parent["conditions"])
+            validate_train_feedback(child, parent_id=child["snapshot_id"], conditions=parent["conditions"])
             if not parent["complete"] or not child["complete"]:
                 raise InvalidEvaluationResult("Train Gate requires complete comparable feedback")
             feedback = operator_feedback
         context = item["ctx"]
-        gate_context = GateContext(
-            call_id=context.call_id, config=context.config, inputs=context.inputs
-        )
+        gate_context = GateContext(call_id=context.call_id, config=context.config, inputs=context.inputs)
         args = [feedback(child), feedback(parent), gate_context]
         paired = self.kernel.config.get("pairwise")
         if paired is not None:
             # Optional pairwise port: one journaled comparison per attempt before the formal Gate.
             report = self.kernel.pairwise(
-                item["attempt"], item["parent"], child["snapshot_id"],
+                item["attempt"],
+                item["parent"],
+                child["snapshot_id"],
                 gates=dict(candidate_gate=args[0], parent_gate=args[1]),
             )
             if paired["gate_method"] == "decide_paired":
                 args = [args[0], args[1], report, args[2]]
         return item["attempt"], args, None
-

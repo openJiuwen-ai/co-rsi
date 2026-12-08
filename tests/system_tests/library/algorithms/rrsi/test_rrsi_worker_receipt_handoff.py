@@ -32,9 +32,7 @@ def test_worker_receipt_feeds_structured_diagnosis_and_rrsi_proposal(tmp_path, m
                     candidate = json.loads(line)
                 except ValueError:
                     continue
-                if isinstance(candidate, dict) and any(
-                    k in candidate for k in ("rollout", "evolution", "edits")
-                ):
+                if isinstance(candidate, dict) and any(k in candidate for k in ("rollout", "evolution", "edits")):
                     payload = candidate
         assert payload is not None, requests[-1]["messages"]
         payloads.append(payload)
@@ -60,9 +58,7 @@ def test_worker_receipt_feeds_structured_diagnosis_and_rrsi_proposal(tmp_path, m
                 ]
             )
         else:
-            answer = dict(
-                accept=True, reason="one reusable fixture mechanism", components=["prompt"]
-            )
+            answer = dict(accept=True, reason="one reusable fixture mechanism", components=["prompt"])
         response["choices"][0]["message"]["content"] = json.dumps(answer)
 
     with provider(transform=transform) as (llm, recorded):
@@ -109,9 +105,9 @@ def test_worker_receipt_feeds_structured_diagnosis_and_rrsi_proposal(tmp_path, m
             with pytest.raises(InterruptedError, match="filter:committed"):
                 run.run()
             assert (
-                OrchestrationRuntime(run._kernel).artifact(
-                    "attempt-0:diagnose", "diagnosis-response"
-                )["agent_usage"]["complete"]
+                OrchestrationRuntime(run._kernel).artifact("attempt-0:diagnose", "diagnosis-response")["agent_usage"][
+                    "complete"
+                ]
                 is True
             )
             assert run._kernel.journal.get("call:attempt-0:gate:identity") is None

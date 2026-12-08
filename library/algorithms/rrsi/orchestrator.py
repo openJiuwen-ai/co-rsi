@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """RRSI rounds using the public orchestration runtime and managed operators."""
 
@@ -8,14 +7,13 @@ import json
 import math
 import statistics
 from dataclasses import replace
-from pathlib import Path
 
 from corsi.contracts.models import AttemptStatus, AttemptSummary, Stage
 from corsi.contracts.validation import InvalidEvaluationResult, InvalidOperatorOutput
 from corsi.kernel.execution.supervisor import ExecutionFailed
 from corsi.substrate.metering.llm_meter import BudgetExhausted
 from corsi.substrate.storage.snapshot_store import ScopeViolation
-from library.algorithms.rrsi.config import normalize_config, normalize_search, validate_loop
+from library.algorithms.rrsi.config import normalize_config, normalize_search
 from library.algorithms.rrsi.operators._rrsi import (
     REJECTION_REASON_LIMIT,
     directives,
@@ -56,9 +54,7 @@ def _record_experience(runtime, decision):
     for entry in decision["outcomes"]:
         event = runtime.terminal(entry["attempt_id"])
         if event is not None:
-            runtime.record_experience(
-                event, parent_val_evaluation=plan["incumbent_evaluation"], respect_run_stop=True
-            )
+            runtime.record_experience(event, parent_val_evaluation=plan["incumbent_evaluation"], respect_run_stop=True)
 
 
 def _project(runtime, decision):
@@ -122,9 +118,7 @@ def _history(runtime, decisions):
                     hypothesis=edit["hypothesis"],
                     path=edit["operation"]["path"],
                     delta_score=measured["score"] - parent["score"] if measured else None,
-                    delta_cost=(measured["cost"] - parent["cost"]) / parent["cost"]
-                    if measured
-                    else None,
+                    delta_cost=(measured["cost"] - parent["cost"]) / parent["cost"] if measured else None,
                     won=entry["attempt_id"] == decision["winner_attempt"],
                     outcome=event["status"],
                 )
@@ -156,9 +150,7 @@ def _rejected_edits(runtime, attempt, parent_id, candidate_id, feedback):
     edits = validate_edits(proposal["edits"], feedback)
     if not edits:
         raise InvalidOperatorOutput("Rejected candidate requires declared edits")
-    return edits, dict(
-        stage="filter", reason=screen["reason"], reason_truncated=screen["reason_truncated"]
-    )
+    return edits, dict(stage="filter", reason=screen["reason"], reason_truncated=screen["reason_truncated"])
 
 
 def _attempt(runtime, attempt, incumbent, history, context, parent_evaluation):
@@ -168,9 +160,7 @@ def _attempt(runtime, attempt, incumbent, history, context, parent_evaluation):
     choice = runtime.call(
         ops.select,
         key=f"{attempt}:select",
-        stage_input=dict(
-            attempt=attempt, versions=runtime.versions([incumbent]), history=history, ctx=ctx
-        ),
+        stage_input=dict(attempt=attempt, versions=runtime.versions([incumbent]), history=history, ctx=ctx),
     )
     parent = choice.parent_id
     report = runtime.call(
@@ -179,9 +169,7 @@ def _attempt(runtime, attempt, incumbent, history, context, parent_evaluation):
         stage_input=runtime.rollout_input(attempt, parent, ctx),
     )
     common = dict(attempt=attempt, parent=parent, ctx=ctx)
-    diagnosis = runtime.call(
-        ops.diagnose, key=f"{attempt}:diagnose", stage_input=dict(common, report=report)
-    )
+    diagnosis = runtime.call(ops.diagnose, key=f"{attempt}:diagnose", stage_input=dict(common, report=report))
     mutation = runtime.call(
         ops.optimize,
         key=f"{attempt}:optimize",
@@ -209,16 +197,12 @@ def _attempt(runtime, attempt, incumbent, history, context, parent_evaluation):
         stage_input=dict(common, ctx=guard_ctx, mutation=mutation, report=report, history=history),
     )
     if not check.accepted:
-        runtime.finish_attempt(
-            attempt, "rejected_filter", check.reason, parent=parent, candidate=candidate
-        )
+        runtime.finish_attempt(attempt, "rejected_filter", check.reason, parent=parent, candidate=candidate)
         return None
     parent_report = runtime.evaluation_report(parent_evaluation)
     if parent_report["snapshot_id"] != parent or parent_report["split"] != "val":
         raise InvalidEvaluationResult("Parent evaluation is not the frozen incumbent measurement")
-    child_report, parent_report = runtime.gate_reports(
-        attempt, parent, candidate, parent_report=parent_report
-    )
+    child_report, parent_report = runtime.gate_reports(attempt, parent, candidate, parent_report=parent_report)
     gate_ctx = replace(
         ctx,
         config=dict(
@@ -233,9 +217,7 @@ def _attempt(runtime, attempt, incumbent, history, context, parent_evaluation):
     decision = runtime.call(
         ops.gate,
         key=f"{attempt}:gate",
-        stage_input=dict(
-            common, ctx=gate_ctx, child_report=child_report, parent_report=parent_report
-        ),
+        stage_input=dict(common, ctx=gate_ctx, child_report=child_report, parent_report=parent_report),
     )
     return dict(
         status="promoted" if decision.accepted else "rejected_gate",
@@ -378,9 +360,7 @@ def run_rrsi(runtime, root, baseline, config):
                     details = copy.deepcopy(plan["feedback"])
                     details["candidate_slot"] = slot
                     details["reserved_exploration"] = bool(
-                        details["stalled"]
-                        and details["untried"]
-                        and slot >= count - config["exploration_slots"]
+                        details["stalled"] and details["untried"] and slot >= count - config["exploration_slots"]
                     )
                     state = dict(
                         config=config,
@@ -395,9 +375,7 @@ def run_rrsi(runtime, root, baseline, config):
                     )
                     runtime.start(attempt, round_number=t + 1)
                     try:
-                        result = _attempt(
-                            runtime, attempt, incumbent, history, context, incumbent_report
-                        )
+                        result = _attempt(runtime, attempt, incumbent, history, context, incumbent_report)
                     except BudgetExhausted as exc:
                         return finish(str(exc))
                     except (
@@ -421,9 +399,7 @@ def run_rrsi(runtime, root, baseline, config):
                             )
                     else:
                         eid = f"{attempt}:candidate-val"
-                        measured = measurement(
-                            runtime.evaluation_report(eid), config, metric, direction
-                        )
+                        measured = measurement(runtime.evaluation_report(eid), config, metric, direction)
                         proposal = _artifact(runtime, attempt, "optimize", "mutation-metadata")
                         screen = _artifact(runtime, attempt, "filter", "filter-metadata")
                         novelty = len(
@@ -432,9 +408,7 @@ def run_rrsi(runtime, root, baseline, config):
                         )
                         admission = judge(measured, current, best, delta, novelty, config)
                         if not admission["accepted"]:
-                            result.update(
-                                status="rejected_gate", reason=json.dumps(admission, sort_keys=True)
-                            )
+                            result.update(status="rejected_gate", reason=json.dumps(admission, sort_keys=True))
                         entry = dict(
                             attempt_id=attempt,
                             result=result,

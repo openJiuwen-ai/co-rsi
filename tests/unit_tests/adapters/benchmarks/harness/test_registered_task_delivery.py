@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Pinned archive and local split preparation, private grading and Task payloads."""
 
@@ -7,13 +6,12 @@ import json
 import pytest
 
 from corsi.adapters.benchmarks import binding
-from corsi.substrate.preparation import ScoringContext
 from corsi.kernel.execution.supervisor import decode, encode
 from corsi.substrate.evaluation.evaluator import Evaluator, Task
-from tests.unit_tests.adapters.benchmarks.aime.test_aime_scenario import aime_source as aime_source
-from tests.support.benchmark_sources import searchqa_source
+from corsi.substrate.preparation import ScoringContext
+from tests.support.benchmark_sources import searchqa_source as searchqa_source
 from tests.support.formal_agent_components_fixtures import ArtifactSink
-
+from tests.unit_tests.adapters.benchmarks.aime.test_aime_scenario import aime_source as aime_source
 
 CONTEXT = {
     "hotpotqa": ("hotpot_answer_em_f1", "HotpotQA", "Hotpot article: First hop. Second hop."),
@@ -30,13 +28,19 @@ def context_row(name, split):
     context = CONTEXT[name][2]
     if name == "hotpotqa":
         return dict(
-            _id=split, question=question, answer=answer,
+            _id=split,
+            question=question,
+            answer=answer,
             context=[["Hotpot article", ["First hop. ", "Second hop."]]],
         ), [answer]
     if name == "musique":
         return dict(
-            id=split, question=question, answer=answer, answer_aliases=[alias],
-            answerable=True, paragraphs=[dict(title="Places", paragraph_text="First hop. A\u2028B.")],
+            id=split,
+            question=question,
+            answer=answer,
+            answer_aliases=[alias],
+            answerable=True,
+            paragraphs=[dict(title="Places", paragraph_text="First hop. A\u2028B.")],
             question_decomposition=[dict(question="PRIVATE_DECOMPOSITION")],
         ), [answer, alias]
     return dict(qid=split, question=question, context=context, answers=[answer, alias]), [answer, alias]
@@ -59,16 +63,17 @@ def grade(grader, prepared, task, answer):
 
         def execute(self, snapshot_id, task, *, timeout):
             return dict(
-                status="completed", elapsed=0, output=None, answer=answer,
-                token_usage=dict(provider="fixture", model="fixture",
-                                 usage=dict(input_tokens=2, output_tokens=1)),
+                status="completed",
+                elapsed=0,
+                output=None,
+                answer=answer,
+                token_usage=dict(provider="fixture", model="fixture", usage=dict(input_tokens=2, output_tokens=1)),
             )
 
     conditions = prepared["conditions"]
     conditions["grading_metering"] = dict(mode="none", no_model=True)
     evaluator = Evaluator((task,), AnswerTarget(), grader, [].append, prepared=prepared)
-    report = evaluator.evaluate(run_id="fixture", evaluation_id="test",
-                                snapshot_id="root", split="test")
+    report = evaluator.evaluate(run_id="fixture", evaluation_id="test", snapshot_id="root", split="test")
     (item,) = report["items"]
     assert item["status"] == "graded", item
     return item["scores"]
@@ -80,7 +85,10 @@ def grade(grader, prepared, task, answer):
     + [(name, data[1]) for name, data in CONTEXT.items()],
 )
 def test_registered_dataset_delivers_public_task_and_scores_private_reference(
-    name, implementation, tmp_path, request,
+    name,
+    implementation,
+    tmp_path,
+    request,
 ):
     reference = {"use": name}
     if name == "searchqa":
@@ -105,7 +113,8 @@ def test_registered_dataset_delivers_public_task_and_scores_private_reference(
     if name != "hello_world":
         plan = provider.plan_dataset(options, dict(benchmark=name, cancelled=lambda: False))
         provider.materialize_dataset(
-            plan, dict(root=tmp_path, cache=cache, offline=True, cancelled=lambda: False),
+            plan,
+            dict(root=tmp_path, cache=cache, offline=True, cancelled=lambda: False),
         )
     reference["config"] = options
     recipe_reference = binding.experiment_binding(reference)
@@ -120,7 +129,11 @@ def test_registered_dataset_delivers_public_task_and_scores_private_reference(
     task = tasks["test"]
 
     context = ScoringContext(
-        prepared, config, directory=tmp_path / "runtime", run_id="fixture", root_id="root",
+        prepared,
+        config,
+        directory=tmp_path / "runtime",
+        run_id="fixture",
+        root_id="root",
     )
     grader = binding.create_instance(benchmark, prepared, context)
     answers = prepared["conditions"]["grading"]["answers"]
@@ -135,14 +148,18 @@ def test_registered_dataset_delivers_public_task_and_scores_private_reference(
     elif name == "aime":
         year, identity = task.task_id.split(":")
         assert year == "aime2026"
-        row = next(row for row in map(json.loads, (raw / f"{year}.jsonl").read_text().splitlines())
-                   if str(row["id"]) == identity)
+        row = next(
+            row
+            for row in map(json.loads, (raw / f"{year}.jsonl").read_text().splitlines())
+            if str(row["id"]) == identity
+        )
         prompt = row["problem"] + "\n\nSolve the problem. End with the integer answer from 0 to 999 in \\boxed{...}."
         answer, protocol = f"Reasoning 999. \\boxed{{{row['answer']}}}", "aime"
         assert str(private["expected"]) == row["answer"]
     elif name == "searchqa":
-        row = next(row for row in map(json.loads, (raw / "test.jsonl").read_text().splitlines())
-                   if row["id"] == task.task_id)
+        row = next(
+            row for row in map(json.loads, (raw / "test.jsonl").read_text().splitlines()) if row["id"] == task.task_id
+        )
         prompt, answer, protocol = row["input"], row["answers"][-1], "skillopt_hard_f1"
         assert json.loads(private["expected"]) == row["answers"]
     else:

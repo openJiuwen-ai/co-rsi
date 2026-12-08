@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Recipe configuration, assembly and persistent execution contracts."""
 
@@ -6,7 +5,6 @@ import json
 from pathlib import Path
 
 import pytest
-import yaml
 
 from corsi.kernel import assembly
 from corsi.kernel.assembly import create_run, resume_run
@@ -51,9 +49,7 @@ def test_full_pipeline_resume_saved_inputs_and_closed_handle(recipe_config, tmp_
     assert after["evaluations"] == before["evaluations"]
     assert len((tmp_path / "model.jsonl").read_text().splitlines()) == 1
     assert len((tmp_path / "prepare.log").read_text().splitlines()) == 1
-    events = [
-        json.loads(line)["event"] for line in (directory / "archive.jsonl").read_text().splitlines()
-    ]
+    events = [json.loads(line)["event"] for line in (directory / "archive.jsonl").read_text().splitlines()]
     assert len({e["record_id"] for e in events}) == len(events)
     for path in directory.rglob("*"):
         if path.is_file():

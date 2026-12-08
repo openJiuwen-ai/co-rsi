@@ -17,9 +17,7 @@ from tests.support.codex_provider import events, provider, serve, wire_events
 
 
 def received_events(response):
-    return [
-        json.loads(line[6:]) for line in response.text.splitlines() if line.startswith("data: ")
-    ]
+    return [json.loads(line[6:]) for line in response.text.splitlines() if line.startswith("data: ")]
 
 
 def test_responses_tool_roundtrip_through_gateway(tmp_path):
@@ -62,10 +60,7 @@ def test_responses_tool_roundtrip_through_gateway(tmp_path):
         assert "VERSIONED_CODEX_INSTRUCTION" in json.dumps(requests[0][1])
         returned = [v for v in requests[1][1]["input"] if v.get("type") == "function_call_output"]
         assert returned and "LOCAL_TOOL_EVIDENCE_731" in json.dumps(returned)
-        assert all(
-            r["usage"]["total_tokens"] == 23 and r["terminal_usage"]
-            for r in gateway.audit["records"]
-        )
+        assert all(r["usage"]["total_tokens"] == 23 and r["terminal_usage"] for r in gateway.audit["records"])
         assert all(r[1]["max_output_tokens"] == 2048 for r in requests)
         assert all(r[1]["model"] == "DeepSeek-test" for r in requests)
 
@@ -173,9 +168,7 @@ def test_gateway_preserves_failure_terminal_and_usage(tmp_path, kind, details):
             tmp_path / "audit",
         )
         with serve(handler(gateway)) as routed:
-            response = httpx.post(
-                f"{routed}/responses", json=dict(input=[], stream=True), timeout=10
-            )
+            response = httpx.post(f"{routed}/responses", json=dict(input=[], stream=True), timeout=10)
         assert response.status_code == 200
         assert received_events(response) == [terminal]
         assert requests == [
@@ -193,9 +186,7 @@ def test_gateway_preserves_failure_terminal_and_usage(tmp_path, kind, details):
 
 
 @pytest.mark.parametrize("upstream_status", [307, 401, 429, 502, 503])
-def test_gateway_preserves_non_success_http_status_without_retry_or_redirect(
-    tmp_path, upstream_status
-):
+def test_gateway_preserves_non_success_http_status_without_retry_or_redirect(tmp_path, upstream_status):
     import httpx
 
     def rejected(http):
@@ -217,17 +208,13 @@ def test_gateway_preserves_non_success_http_status_without_retry_or_redirect(
             tmp_path / "audit",
         )
         with serve(handler(gateway)) as routed:
-            response = httpx.post(
-                f"{routed}/responses", json=dict(input=[], stream=True), timeout=10
-            )
+            response = httpx.post(f"{routed}/responses", json=dict(input=[], stream=True), timeout=10)
         assert response.status_code == upstream_status
         assert response.json() == {"error": {"message": "Upstream model request failed"}}
         assert [path for path, _ in requests] == ["/v1/responses"]
         (record,) = json.loads(gateway.audit_path.read_bytes())["records"]
         assert record["status_code"] == upstream_status
-        assert (
-            record["error"] == f"Model HTTP {upstream_status}" and record["terminal_usage"] is False
-        )
+        assert record["error"] == f"Model HTTP {upstream_status}" and record["terminal_usage"] is False
         assert record["usage"] is None
         assert_stopped_with_saved_audit(gateway)
         assert len(requests) == 1
@@ -362,7 +349,6 @@ def test_transport_failure_stops_before_reconnect(tmp_path, monkeypatch, failure
     assert gateway.audit["stopped"] and len(connections) == 1
 
 
-
 def assert_stopped_with_saved_audit(gateway):
     before = json.loads(gateway.audit_path.read_bytes())
     assert before["stopped"] and gateway.audit["stopped"]
@@ -414,19 +400,20 @@ def test_failed_request_stops_dispatch_and_preserves_audit(tmp_path, fault):
             audit_path,
         )
         status, _ = gateway.invoke(dict(input=[], stream=True))
-        record, = json.loads(audit_path.read_bytes())["records"]
+        (record,) = json.loads(audit_path.read_bytes())["records"]
         assert status == 502 and record["error"]
         assert record["usage"] is None and not record.get("terminal_usage")
         assert_stopped_with_saved_audit(gateway)
         assert len(requests) == 1
 
 
-
 def test_unexplained_contradictory_terminal_retains_bill_without_output_limit(tmp_path):
     terminal = dict(
         type="response.completed",
         response=dict(
-            id="test", status="incomplete", incomplete_details=None,
+            id="test",
+            status="incomplete",
+            incomplete_details=None,
             usage=dict(input_tokens=20, output_tokens=3, total_tokens=23),
         ),
     )
@@ -434,7 +421,8 @@ def test_unexplained_contradictory_terminal_retains_bill_without_output_limit(tm
         gateway = ResponsesGateway(
             dict(
                 llm=dict(model_name="test", api_key="fixture", base_url=url, max_tokens=16),
-                max_calls=3, timeout=5,
+                max_calls=3,
+                timeout=5,
             ),
             tmp_path / "audit.json",
         )
@@ -443,7 +431,7 @@ def test_unexplained_contradictory_terminal_retains_bill_without_output_limit(tm
         assert json.loads(response)["type"] == "response.failed"
         status, response = gateway.invoke(dict(input=[], stream=True))
         assert status == 400 and json.loads(response)["error"]["code"] == "upstream_protocol_error"
-        record, = gateway.audit["records"]
+        (record,) = gateway.audit["records"]
         assert record["finish_reason"] == "upstream_protocol_error"
         assert record["response_status"] == "incomplete" and record["incomplete_details"] is None
         assert record["usage"]["total_tokens"] == 23

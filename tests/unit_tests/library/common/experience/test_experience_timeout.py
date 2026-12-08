@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Experience must survive rejection/recovery and actually reach the next mutator."""
 
@@ -25,9 +24,7 @@ def test_timeout_preserves_failed_terminal_and_uses_factual_summary(tmp_path, mo
     from tests.support.operator_pipeline import spec
 
     kernel, root = make(tmp_path, mode)
-    kernel.experience = dict(
-        kernel.experience, operator=spec(__name__, "SlowExperience"), timeout=0.2
-    )
+    kernel.experience = dict(kernel.experience, operator=spec(__name__, "SlowExperience"), timeout=0.2)
     kernel.journal.event("attempt-0:start", "attempt_started", attempt_id="attempt-0")
     kernel.record_terminal("attempt-0", "failed", "PRIVATE_DIAGNOSTIC", parent=root.snapshot_id)
     recover_history(kernel)

@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Apply an evidence-backed component patch within the edit budget."""
 
@@ -6,8 +5,8 @@ from collections.abc import Mapping
 
 from corsi.contracts.interfaces import OptimizeOperator
 from library.algorithms.model_harness_rsi.operators._shared.component_strategy import _Config
-from library.common.operators._shared.file_operations import FileOperationError
 from library.algorithms.model_harness_rsi.operators.diagnose.component_rca import _context
+from library.common.operators._shared.file_operations import FileOperationError
 from library.common.operators.optimize._component_patch import _Patch
 from library.common.operators.optimize.targeted_component_mutator import TargetedComponentMutator
 
@@ -23,8 +22,7 @@ class ComponentOptimize(_Config, OptimizeOperator):
         raw_inputs = getattr(ctx, "inputs", None)
         handoff = (
             dict(raw_inputs.get("coevolution_handoff"))
-            if isinstance(raw_inputs, Mapping)
-            and isinstance(raw_inputs.get("coevolution_handoff"), Mapping)
+            if isinstance(raw_inputs, Mapping) and isinstance(raw_inputs.get("coevolution_handoff"), Mapping)
             else None
         )
         directive = ""
@@ -42,9 +40,7 @@ class ComponentOptimize(_Config, OptimizeOperator):
 
         last_exc: Exception | None = None
         for retry_idx in range(2):
-            patch = _Patch(
-                candidate, self.policy["edit_budget"], agent_validator=self.validate_resource
-            )
+            patch = _Patch(candidate, self.policy["edit_budget"], agent_validator=self.validate_resource)
             retry_directive = directive
             if retry_idx > 0 and last_exc is not None:
                 retry_directive = (
@@ -66,9 +62,7 @@ class ComponentOptimize(_Config, OptimizeOperator):
                         "component-patch-retry-succeeded",
                         dict(attempt=retry_idx + 1, changed_paths=changed),
                     )
-                ctx.record(
-                    "component-patch", dict(operations=patch.operations, changed_paths=changed)
-                )
+                ctx.record("component-patch", dict(operations=patch.operations, changed_paths=changed))
                 return
             except FileOperationError as exc:
                 last_exc = exc

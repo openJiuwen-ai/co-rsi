@@ -1,5 +1,6 @@
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Complete correctness and final-byte receipts with a local grader double."""
+
 import json
 from types import SimpleNamespace
 
@@ -62,9 +63,7 @@ def test_public_suite_uses_official_no_perf_and_returns_failure_logs(session, mo
         commands.append(argv)
         reports = next((service.benchmark.directory / "grading-workspaces").iterdir()) / "reports"
         (reports / "cann_correctness_eval_test.json").write_text(json.dumps(official_report()))
-        return dict(
-            code=0, timed_out=False, stdout="[staged_eval] stage 2/3: correctness", stderr=""
-        )
+        return dict(code=0, timed_out=False, stdout="[staged_eval] stage 2/3: correctness", stderr="")
 
     monkeypatch.setattr(grading.client, "run", execute)
     value = validate_suite(service.benchmark, pack(service.workspace / "project"), timeout=30)
@@ -87,18 +86,17 @@ def test_final_receipt_requires_full_suite_and_is_invalidated_by_source_edits(se
     monkeypatch.setattr(
         "adapters.benchmarks.cannbench.measurements.public_validation.validate_suite",
         lambda *a, **k: dict(
-            available=True, complete=True, operator_matches=True,
-            build_status="passed", correctness_status="passed",
+            available=True,
+            complete=True,
+            operator_matches=True,
+            build_status="passed",
+            correctness_status="passed",
         ),
     )
     receipt = service.call("validate_public", {})
     assert receipt["delivery_source_sha256"]
     check_delivery(service, delivered, "public")
-    assert any(
-        row["result"].get("complete")
-        for key, row in records.items()
-        if key.startswith("profiling-probe-")
-    )
+    assert any(row["result"].get("complete") for key, row in records.items() if key.startswith("profiling-probe-"))
     with pytest.raises(InvalidOperatorOutput):
         check_delivery(
             service,
@@ -109,21 +107,22 @@ def test_final_receipt_requires_full_suite_and_is_invalidated_by_source_edits(se
 
 def test_failed_public_build_preserves_public_diagnostics(session, monkeypatch):
     from corsi.contracts.benchmark import AdapterError
+
     service, _, _ = session
 
     def fail(*args, **kwargs):
         raise AdapterError(
             "Official evaluation compilation failed",
-            facts={"public_feedback": {
-                "compile_log": "kernel.cpp:7: error: unknown Foo",
-                "evaluation": {"build_status": "failed"},
-                "failure_log": {"stage": "compile", "text": "unknown Foo", "available": True},
-            }},
+            facts={
+                "public_feedback": {
+                    "compile_log": "kernel.cpp:7: error: unknown Foo",
+                    "evaluation": {"build_status": "failed"},
+                    "failure_log": {"stage": "compile", "text": "unknown Foo", "available": True},
+                }
+            },
         )
 
-    monkeypatch.setattr(
-        "adapters.benchmarks.cannbench.measurements.public_validation.validate_suite", fail
-    )
+    monkeypatch.setattr("adapters.benchmarks.cannbench.measurements.public_validation.validate_suite", fail)
     value = service.call("validate_public", {})
     assert value["build_status"] == "failed"
     assert "kernel.cpp:7" in value["public_feedback"]["compile_log"]
@@ -132,9 +131,7 @@ def test_failed_public_build_preserves_public_diagnostics(session, monkeypatch):
 
 
 @pytest.mark.parametrize("notes_only", [False, True])
-def test_empty_or_notes_only_delivery_cannot_bypass_public_receipt(
-    session, monkeypatch, notes_only
-):
+def test_empty_or_notes_only_delivery_cannot_bypass_public_receipt(session, monkeypatch, notes_only):
     service, _, records = session
     files = dict(service.original)
     if notes_only:
@@ -147,17 +144,16 @@ def test_empty_or_notes_only_delivery_cannot_bypass_public_receipt(
         path = service.workspace / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(raw)
-    monkeypatch.setattr("adapters.benchmarks.cannbench.measurements.public_validation.validate_suite",
-        lambda *a, **k: dict(available=True, complete=True, operator_matches=True,
-                            build_status="passed", correctness_status="passed"))
+    monkeypatch.setattr(
+        "adapters.benchmarks.cannbench.measurements.public_validation.validate_suite",
+        lambda *a, **k: dict(
+            available=True, complete=True, operator_matches=True, build_status="passed", correctness_status="passed"
+        ),
+    )
     service.call("validate_public", {})
     if notes_only:
         with pytest.raises(InvalidOperatorOutput, match="No source change"):
             check_delivery(service, files, "public")
     else:
         check_delivery(service, files, "public")
-    assert any(
-        row["result"].get("complete")
-        for key, row in records.items()
-        if key.startswith("profiling-probe-")
-    )
+    assert any(row["result"].get("complete") for key, row in records.items() if key.startswith("profiling-probe-"))

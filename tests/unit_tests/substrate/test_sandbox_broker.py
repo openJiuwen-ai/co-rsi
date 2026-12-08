@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Broker protocol, ownership and crash windows; does not prove Docker isolation."""
 
@@ -67,10 +66,7 @@ def test_roundtrip_keeps_socket_and_key_out_of_task_and_cleans(broker):
     assert result["cleanup_confirmed"] and result["result"]["exit_code"] == 0
     assert not broker.engine.resources
     assert ("GET", "/images/registry.example%2Fteam%2Ftask%3Av1/json", None) in broker.engine.calls
-    created = [
-        (urlsplit(path), body) for _, path, body in broker.engine.calls
-        if path.startswith("/containers/create")
-    ]
+    created = [(urlsplit(path), body) for _, path, body in broker.engine.calls if path.startswith("/containers/create")]
     (gateway_path, gateway), (task_path, task) = created
     assert gateway_path.path == task_path.path == "/containers/create"
     task_name = task["HostConfig"]["NetworkMode"].removesuffix("-network")
@@ -82,9 +78,7 @@ def test_roundtrip_keeps_socket_and_key_out_of_task_and_cleans(broker):
     assert "gateway-only-secret" not in json.dumps(task)
     assert not task["HostConfig"].get("Binds") and not task.get("Volumes")
     assert task["HostConfig"]["NetworkMode"].endswith("-network")
-    assert "gateway-only-secret" not in "".join(
-        p.read_text() for p in broker.directory.glob("*.json")
-    )
+    assert "gateway-only-secret" not in "".join(p.read_text() for p in broker.directory.glob("*.json"))
 
 
 def test_repeated_create_reuses_resource_and_conflicting_body_fails(broker):

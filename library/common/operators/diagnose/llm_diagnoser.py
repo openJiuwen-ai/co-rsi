@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Produce validated, evidence-linked observations and root-cause hypotheses."""
 
@@ -94,9 +93,7 @@ def parse_diagnosis(content, parent, rollout, components):
             }:
                 raise ValueError("Invalid finding fields")
             for key in ("observation", "hypothesis", "insufficient_evidence"):
-                if not isinstance(item[key], str) or (
-                    key != "insufficient_evidence" and not item[key].strip()
-                ):
+                if not isinstance(item[key], str) or (key != "insufficient_evidence" and not item[key].strip()):
                     raise ValueError(f"Invalid {key}")
             for key, permitted in allowed.items():
                 refs = item[key]
@@ -105,9 +102,7 @@ def parse_diagnosis(content, parent, rollout, components):
                 unique_refs = set(refs)
                 if len(refs) != len(unique_refs) or not unique_refs <= permitted:
                     raise ValueError(f"Invalid {key} references")
-            findings.append(
-                DiagnosticFinding(**{k: tuple(v) if k in allowed else v for k, v in item.items()})
-            )
+            findings.append(DiagnosticFinding(**{k: tuple(v) if k in allowed else v for k, v in item.items()}))
         return DiagnosisReport(parent.snapshot_id, value["summary"], tuple(findings))
     except (ValueError, TypeError, KeyError) as exc:
         raise InvalidOperatorOutput(f"Invalid structured diagnosis: {exc}") from exc
@@ -130,9 +125,7 @@ class LLMDiagnoser(DiagnoseOperator):
         cls(**result)
         return result
 
-    def __init__(
-        self, components, history_enabled=False, history_max_queries=8, history_max_chars=12000
-    ):
+    def __init__(self, components, history_enabled=False, history_max_queries=8, history_max_chars=12000):
         from library.common.operators.optimize.targeted_component_mutator import validate_components
 
         self.components = validate_components(components)
@@ -162,10 +155,7 @@ class LLMDiagnoser(DiagnoseOperator):
 
     def diagnose(self, parent, rollout, ctx):
         extra = self.prepare_input(parent, rollout, ctx)
-        files = {
-            path: content.decode("utf-8", errors="replace")
-            for path, content in parent.files.items()
-        }
+        files = {path: content.decode("utf-8", errors="replace") for path, content in parent.files.items()}
         data = dict(files=files, rollout=rollout, components=self.components)
         data.update(extra)
         if self.history_enabled:
@@ -186,9 +176,7 @@ class LLMDiagnoser(DiagnoseOperator):
                 requests = response["history_queries"]
                 valid_batch = isinstance(requests, list) and 0 < len(requests) <= remaining
                 if set(response) != {"history_queries"} or not valid_batch:
-                    raise InvalidOperatorOutput(
-                        "Invalid history query batch or exhausted history budget"
-                    )
+                    raise InvalidOperatorOutput("Invalid history query batch or exhausted history budget")
                 for request in requests:
                     result = ctx.history.query(request)
                     row = dict(request=request, response=result)

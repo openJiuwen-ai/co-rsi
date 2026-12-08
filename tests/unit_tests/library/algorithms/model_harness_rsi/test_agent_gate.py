@@ -4,7 +4,9 @@ from corsi.contracts.interfaces import GateContext
 from library.algorithms.model_harness_rsi.operators.gate.agent_gate import AgentGate
 
 
-def _val_report(scores: list[int], tokens: float, *, usage_complete: bool = True, statuses: list[str] | None = None) -> dict:
+def _val_report(
+    scores: list[int], tokens: float, *, usage_complete: bool = True, statuses: list[str] | None = None
+) -> dict:
     statuses = statuses or ["graded"] * len(scores)
     return {
         "split": "val",
@@ -16,7 +18,6 @@ def _val_report(scores: list[int], tokens: float, *, usage_complete: bool = True
             for i, (sc, st) in enumerate(zip(scores, statuses, strict=True))
         ],
     }
-
 
 
 def test_agent_gate_recovered_usage_opt_in_preserves_ungraded_rejection() -> None:
@@ -39,7 +40,6 @@ def test_agent_gate_recovered_usage_opt_in_preserves_ungraded_rejection() -> Non
     )
     assert opt_in_gate.decide(cand_recovered, parent, None).accepted is True
     assert opt_in_gate.decide(cand_failed, parent, None).accepted is False
-
 
 
 def test_agent_gate_gain_token_ratio_cap_scales_only_on_strong_gains() -> None:
@@ -65,7 +65,6 @@ def test_agent_gate_gain_token_ratio_cap_scales_only_on_strong_gains() -> None:
     assert gate.decide(over_cap, parent, None).accepted is False
 
 
-
 def test_agent_gate_leap_retention_allows_one_regression_on_cold_start() -> None:
     gate = AgentGate(
         require_strict_improvement=True,
@@ -89,8 +88,6 @@ def test_agent_gate_leap_retention_allows_one_regression_on_cold_start() -> None
     assert gate.decide(small_gain_miss, parent, None).accepted is False
 
 
-
-
 def test_gate_m_to_h_pareto_tie_requires_handoff_retention_and_token_cut() -> None:
     gate = AgentGate(
         require_strict_improvement=True,
@@ -103,9 +100,7 @@ def test_gate_m_to_h_pareto_tie_requires_handoff_retention_and_token_cut() -> No
     parent = _val_report([1, 0], 1000)
     qualifying = _val_report([1, 0], 800)
     inactive = GateContext(call_id="gate")
-    active = GateContext(
-        call_id="gate", inputs={"coevolution_handoff": {"m_to_h_pruning_active": True}}
-    )
+    active = GateContext(call_id="gate", inputs={"coevolution_handoff": {"m_to_h_pruning_active": True}})
 
     assert gate.decide(qualifying, parent, inactive).accepted is False
     assert gate.decide(_val_report([1, 0], 900), parent, active).accepted is False

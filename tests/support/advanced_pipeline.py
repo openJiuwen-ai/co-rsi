@@ -22,12 +22,7 @@ class Target(BaseTarget):
         # The fixture's target output depends on the actual immutable candidate.
         value = 2 if b"return 2" in source else 1
         with (directory / "target-calls.jsonl").open("a") as stream:
-            stream.write(
-                json.dumps(
-                    dict(snapshot=snapshot_id, task=task.task_id, repetition=task.repetition)
-                )
-                + "\n"
-            )
+            stream.write(json.dumps(dict(snapshot=snapshot_id, task=task.task_id, repetition=task.repetition)) + "\n")
         return dict(status="completed", output=value, elapsed=0.01)
 
 
@@ -59,23 +54,15 @@ class OfflineModel(BaseModel):
                 ],
             )
         else:
-            response = dict(
-                operations=[
-                    dict(op="write", path="solver.py", content="def solve():\n    return 2\n")
-                ]
-            )
-        return SimpleNamespace(
-            content=json.dumps(response), usage_metadata=Usage(), response_model="offline"
-        )
+            response = dict(operations=[dict(op="write", path="solver.py", content="def solve():\n    return 2\n")])
+        return SimpleNamespace(content=json.dumps(response), usage_metadata=Usage(), response_model="offline")
 
 
 def advanced_config(config):
     config = copy.deepcopy(config)
     module = "tests.support.advanced_pipeline"
     config["target"]["adapter"] = dict(module=module, name="Target")
-    config["evaluation"]["benchmark"] = dict(
-        module=module, name="Benchmark", config=dict(log="prepare.log")
-    )
+    config["evaluation"]["benchmark"] = dict(module=module, name="Benchmark", config=dict(log="prepare.log"))
     config["worker"]["client"] = dict(module=module, name="OfflineModel")
     components = {"solver": ["solver.py"]}
     config["orchestrator"]["operators"] = dict(

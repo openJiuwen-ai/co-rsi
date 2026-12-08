@@ -30,9 +30,7 @@ def bench(tmp_path):
         accept = i < 3
         pid = f"P{i}"
         body = "Method and results sentence. " * (800 if accept else 50)
-        (root / "iclr_parsed" / f"{pid}.txt").write_text(
-            f"Title {i}\n\nAbstract\n{body}\n", encoding="utf-8"
-        )
+        (root / "iclr_parsed" / f"{pid}.txt").write_text(f"Title {i}\n\nAbstract\n{body}\n", encoding="utf-8")
         rows.append(
             {
                 "paper_id": pid,
@@ -64,8 +62,7 @@ def test_manifest_split_and_probes(bench):
     ident = _jsonl(bench / "probe_identity.jsonl")
     assert len(ident) == 4
     assert all(
-        p["parent_snapshot_id"] != p["candidate_snapshot_id"]
-        and p["parent_sha256"] == p["candidate_sha256"]
+        p["parent_snapshot_id"] != p["candidate_snapshot_id"] and p["parent_sha256"] == p["candidate_sha256"]
         for p in ident
     )
     assert len(_jsonl(bench / "probe_cross.jsonl")) == 2

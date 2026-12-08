@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Resource policy, edits, Train projection and frozen resource integrity."""
 
@@ -13,8 +12,8 @@ from corsi.substrate.storage.scope_guard import ScopeGuard
 from corsi.substrate.storage.snapshot_store import FileRules, SnapshotStore, build_snapshot
 from library.common.operators.diagnose.resource_evolution import SkillFastDiagnose
 from library.common.operators.optimize.resource_evolution import SkillFastOptimize
-from tests.unit_tests.library.common.operators.resource_responses import Model, context, edit
 from tests.support.liteagent_http import provider
+from tests.unit_tests.library.common.operators.resource_responses import Model, context, edit
 
 
 def test_reflection_merge_rank_keeps_train_only_and_unique_artifacts(tmp_path):
@@ -38,11 +37,7 @@ def test_reflection_merge_rank_keeps_train_only_and_unique_artifacts(tmp_path):
                 calls=[
                     dict(
                         stage="execute",
-                        result=dict(
-                            output=dict(
-                                task_prompt="TRAIN_PUBLIC", answer="response", private="TEST_SECRET"
-                            )
-                        ),
+                        result=dict(output=dict(task_prompt="TRAIN_PUBLIC", answer="response", private="TEST_SECRET")),
                     )
                 ],
             )
@@ -75,7 +70,8 @@ def test_reflection_rejects_failed_liteagent_receipt(tmp_path, monkeypatch, faul
     root = store.save(build_snapshot({"skills/main.md": FileState(b"Initial")}))
     parent = store.view(root, ScopeGuard(ScopeSpec(["skills/**"])))
     train = dict(
-        split="train", snapshot_id=root.snapshot_id,
+        split="train",
+        snapshot_id=root.snapshot_id,
         items=[dict(task_id="train-0", status="graded", scores={"correct": 0})],
     )
     records = {}
@@ -88,17 +84,17 @@ def test_reflection_rejects_failed_liteagent_receipt(tmp_path, monkeypatch, faul
             response.pop("usage")
             choice["message"]["content"] = patch
         else:
-            choice.update(
-                finish_reason="content_filter", message={"role": "assistant", "content": None}
-            )
+            choice.update(finish_reason="content_filter", message={"role": "assistant", "content": None})
 
     with provider(transform=transform) as (llm, requests):
         monkeypatch.setenv("OPENAI_API_KEY", llm["api_key"])
         monkeypatch.setenv("OPENAI_BASE_URL", llm["base_url"])
         monkeypatch.setenv("WORKER_MODEL_NAME", "worker-test")
         client = AgentClient(
-            model_env="WORKER_MODEL_NAME", model_api="chat_completions",
-            max_turns=1, llm_max_retries=1,
+            model_env="WORKER_MODEL_NAME",
+            model_api="chat_completions",
+            max_turns=1,
+            llm_max_retries=1,
         )
         with pytest.raises(InvalidOperatorOutput, match=reason):
             SkillFastDiagnose().diagnose(parent, train, context(client, records))

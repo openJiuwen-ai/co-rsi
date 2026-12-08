@@ -27,8 +27,11 @@ def lab(tmp_path, monkeypatch):
                 "schema_version": 1,
                 "name": "searchqa-pilot",
                 "agent": {"backend": "liteagent"},
-                "benchmark": {"use": "searchqa", "variant": "skillopt-hard-f1",
-                              "config": {"counts": {"train": 8, "val": 4, "test": 4}}},
+                "benchmark": {
+                    "use": "searchqa",
+                    "variant": "skillopt-hard-f1",
+                    "config": {"counts": {"train": 8, "val": 4, "test": 4}},
+                },
                 "loop": {"max_attempts": 3, "budget": {"token_limit": 10000}},
             }
         ),
@@ -78,9 +81,7 @@ def lab(tmp_path, monkeypatch):
             workspace = directory / "workspace"
             assert (workspace / ".agents/skills/corsi-experiment/SKILL.md").is_file()
             data = json.loads((workspace / "catalog.json").read_text(encoding="utf-8"))
-            assert {"experiments/searchqa/pilot.yaml", "artifact:paper"} == {
-                row["path"] for row in data["templates"]
-            }
+            assert {"experiments/searchqa/pilot.yaml", "artifact:paper"} == {row["path"] for row in data["templates"]}
             text = (directory / "request.txt").read_text(encoding="utf-8")
             if previous is None:
                 assert action == "run" and "测试请求" in text
@@ -160,9 +161,7 @@ def test_feedback_reuses_the_native_task_and_invalidates_the_old_review(lab):
     _, launches, request, agent_returns = lab
     original = agent_returns({"base": "experiments/searchqa/pilot.yaml", "max_attempts": 1})
     assert original["can_revise"]
-    revised = agent_returns(
-        {"base": "experiments/searchqa/pilot.yaml", "max_attempts": 2}, original
-    )
+    revised = agent_returns({"base": "experiments/searchqa/pilot.yaml", "max_attempts": 2}, original)
     assert revised["id"] == original["id"]
     assert revised["revision"] == 2
     assert revised["summary"]["max_attempts"] == 2

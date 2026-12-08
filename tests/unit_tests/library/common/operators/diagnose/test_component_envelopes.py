@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Component response envelopes retain schema, privacy and atomic edit checks."""
 
@@ -44,20 +43,14 @@ def test_native_diagnosis_uses_mapping_keys_and_complete_json_envelopes(tmp_path
             ],
         )
     )
-    reply = (
-        body
-        if envelope == "plain"
-        else ("```json\n" if envelope == "json_fence" else "```\n") + body + "\n```"
-    )
+    reply = body if envelope == "plain" else ("```json\n" if envelope == "json_fence" else "```\n") + body + "\n```"
     model, recorded = Model([reply]), {}
     rollout = dict(
         split="train",
         snapshot_id=root.snapshot_id,
         items=[dict(task_id="train-1", status="graded", scores=dict(correct=0), calls=[])],
     )
-    diagnosis = ComponentDiagnose(**config()).diagnose(
-        store.view(root, scope), rollout, context(model, recorded)
-    )
+    diagnosis = ComponentDiagnose(**config()).diagnose(store.view(root, scope), rollout, context(model, recorded))
     assert diagnosis.findings[0].components == ("code",)
     sent = model.requests[0]["messages"][0]["content"]
     assert 'exact component name from: ["code", "config", "tool"]' in sent
@@ -67,9 +60,7 @@ def test_native_diagnosis_uses_mapping_keys_and_complete_json_envelopes(tmp_path
     assert recorded["diagnosis-input"]["messages"][0]["content"] in sent
 
 
-@pytest.mark.parametrize(
-    "bad", ["path_component", "unknown_component", "private_task", "prose", "duplicate_key"]
-)
+@pytest.mark.parametrize("bad", ["path_component", "unknown_component", "private_task", "prose", "duplicate_key"])
 def test_native_diagnosis_envelope_does_not_repair_invalid_references_or_json(tmp_path, bad):
     store, root, scope = workspace(tmp_path)
     item = dict(
@@ -122,7 +113,7 @@ def test_a_targeted_patch_is_bounded_and_atomic(tmp_path, fence):
         ComponentOptimize(**config(edit_budget=4)).optimize(candidate, diagnosis, ctx)
         assert candidate.read_bytes("runtime/agent.py") == b"answer = 'new'\n"
 
-    request, = model.requests
+    (request,) = model.requests
     data = json.loads(request["messages"][1]["content"])
     assert data["targets"] == ["runtime/agent.py"] and data["history"] == []
     assert "GATE_PRIVATE_FEEDBACK" not in json.dumps(request)
@@ -147,9 +138,7 @@ def test_a_targeted_patch_is_bounded_and_atomic(tmp_path, fence):
 )
 def test_patch_envelope_does_not_repair_invalid_output(tmp_path, bad, error_type, reason):
     store, root, scope = workspace(tmp_path)
-    body = json.dumps(
-        dict(operations=[dict(op="write", path="runtime/agent.py", content="changed")])
-    )
+    body = json.dumps(dict(operations=[dict(op="write", path="runtime/agent.py", content="changed")]))
     if bad == "prose":
         body = "Here is a patch:\n" + body
     if bad == "duplicate_key":

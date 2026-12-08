@@ -1,5 +1,6 @@
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Load-aware NPU dispatch without reservations or occupancy locks."""
+
 import re
 import shlex
 
@@ -51,9 +52,7 @@ def parse_status(text):
         if values:
             utilization, _, _, used, total = map(float, values.groups())
             if 0 <= utilization <= 100 and 0 <= used <= total and total > 0:
-                rows.append(
-                    dict(device=current, utilization=utilization, free_memory_mb=total - used)
-                )
+                rows.append(dict(device=current, utilization=utilization, free_memory_mb=total - used))
         current = None
     if not rows:
         raise AdapterError("NPU status has no usable utilization/HBM rows", fatal=True)
@@ -63,6 +62,7 @@ def parse_status(text):
 def query_status(config, *, timeout):
     from adapters.benchmarks.cannbench.client import _ssh
     from corsi.substrate.process.command import bash_command, run
+
     command = "npu-smi info"
     if config["kind"] == "ssh":
         result = _ssh(config, command, timeout=timeout)
@@ -89,10 +89,16 @@ def dispatch_plan(config, requests, *, timeout):
         phase = occurrence.get(group, 0)
         occurrence[group] = phase + 1
         device = available[slot % len(available)]
-        result.append(dict(
-            device=device["device"], wave=slot // len(available), phase=phase,
-            policy="least_busy", observed_load=device, group=group,
-        ))
+        result.append(
+            dict(
+                device=device["device"],
+                wave=slot // len(available),
+                phase=phase,
+                policy="least_busy",
+                observed_load=device,
+                group=group,
+            )
+        )
     return result
 
 
@@ -121,8 +127,8 @@ def isolated_command(command, values):
     # An administrator's global grading lock would serialize all cards. Only
     # remove the known evaluator-lock wrapper; other commands remain intact.
     evaluator_lock = (
-        r'''\bflock\s+-w\s+[0-9]+\s+(?:'[^']*evaluation\.lock'|'''
-        r'''"[^"]*evaluation\.lock"|[^\s;&|]*evaluation\.lock)\s+'''
+        r"""\bflock\s+-w\s+[0-9]+\s+(?:'[^']*evaluation\.lock'|"""
+        r""""[^"]*evaluation\.lock"|[^\s;&|]*evaluation\.lock)\s+"""
     )
     command = re.sub(evaluator_lock, "", command)
     project = shlex.quote(values["project"])
@@ -131,7 +137,8 @@ def isolated_command(command, values):
         f"python3 -c {shlex.quote(_VENV_SETUP)} {project}/.corsi-eval-venv && "
         f"source {project}/.corsi-eval-venv/bin/activate && "
         f"python3 -c {shlex.quote(_OPP_SETUP)} {project}/.corsi-opp && "
-        f"export ASCEND_OPP_PATH={project}/.corsi-opp && unset ASCEND_CUSTOM_OPP_PATH && ")
+        f"export ASCEND_OPP_PATH={project}/.corsi-opp && unset ASCEND_CUSTOM_OPP_PATH && "
+    )
     return command.replace(entry, bootstrap + entry, 1)
 
 

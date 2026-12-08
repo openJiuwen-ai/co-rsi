@@ -10,11 +10,11 @@ import yaml
 
 from corsi.agents.registry import HARNESSES
 from corsi.run.experiment_run import execute
+from tests.support.liteagent_http import provider
 from tests.support.liteagent_search import offline_scene as offline_scene
+from tests.support.synthetic_dataset import install_synthetic_dataset, set_offline_models
 from tests.unit_tests.run.experiment_configurations import configuration, entry, write_single_config
 from tests.unit_tests.run.experiment_fixture_materialization import write_fixture
-from tests.support.liteagent_http import provider
-from tests.support.synthetic_dataset import install_synthetic_dataset, set_offline_models
 
 pytestmark = pytest.mark.usefixtures("local_component_checks")
 
@@ -88,9 +88,7 @@ def test_zero_attempt_ahe_runs_only_frozen_test(tmp_path, monkeypatch):
     )
     # The selected evaluation mode never loads an unused Worker.
     document["agent"]["worker"] = {"backend": "absent-worker"}
-    document["recipe"] = (
-        "absent-method.yaml"  # The legacy converter discards this unused reference.
-    )
+    document["recipe"] = "absent-method.yaml"  # The legacy converter discards this unused reference.
     path = tmp_path / "evaluation.yaml"
     write_single_config(path, document)
     root = tmp_path / "evaluation"

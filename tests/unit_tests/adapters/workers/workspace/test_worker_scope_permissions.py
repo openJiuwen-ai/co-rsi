@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Worker staging enforces readonly precedence before dispatch and writeback."""
 
@@ -25,9 +24,7 @@ def test_worker_overlap_default_deny_and_hidden_files(tmp_path):
         assert record["editable_paths"] == ["edit.txt"]
         (stage / "edit.txt").write_text("changed")
 
-    assert asyncio.run(edit_existing(tmp_path, "", scope, record, invoke, lambda: [])) == [
-        "edit.txt"
-    ]
+    assert asyncio.run(edit_existing(tmp_path, "", scope, record, invoke, lambda: [])) == ["edit.txt"]
     assert (tmp_path / "edit.txt").read_text() == "changed"
     assert (tmp_path / "private.txt").read_text() == "private.txt"
     assert (tmp_path / "unmatched.txt").read_text() == "unmatched.txt"

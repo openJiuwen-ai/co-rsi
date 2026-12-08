@@ -22,15 +22,21 @@ def _execute_task(options, question, source, working, private, artifact):
     if operation == "ask":
         working.mkdir(exist_ok=True)
     return execute_sdk_task(
-        options, question, source if operation is None else None, working, artifact,
+        options,
+        question,
+        source if operation is None else None,
+        working,
+        artifact,
     )
 
 
 def run_pinned_task():
-    run_prepared_task(_execute_task, preflight=partial(_task_options, source_build=False),
-                      error_label="CodexTaskSetupError")
+    run_prepared_task(
+        _execute_task, preflight=partial(_task_options, source_build=False), error_label="CodexTaskSetupError"
+    )
 
 
 def run_source_task():
-    run_prepared_task(_execute_task, preflight=partial(_task_options, source_build=True),
-                      error_label="CodexTaskSetupError")
+    run_prepared_task(
+        _execute_task, preflight=partial(_task_options, source_build=True), error_label="CodexTaskSetupError"
+    )

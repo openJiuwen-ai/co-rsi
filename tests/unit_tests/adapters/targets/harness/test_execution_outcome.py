@@ -62,26 +62,24 @@ class FormalAgentComponents(unittest.TestCase):
 
     def benchmark(self):
         scene = PROJECT / "tests/fixtures/harness/tasks"
-        config = ReferenceAnswerBenchmark.resolve_config(
-            dict(train="train.jsonl", val="val.jsonl"), base_dir=scene
-        )
+        config = ReferenceAnswerBenchmark.resolve_config(dict(train="train.jsonl", val="val.jsonl"), base_dir=scene)
         prepared = ReferenceAnswerBenchmark.prepare(config, ArtifactSink(self.root))
         context = ScoringContext(
-            prepared, config, directory=self.root, run_id="test-run", root_id="root",
+            prepared,
+            config,
+            directory=self.root,
+            run_id="test-run",
+            root_id="root",
         )
         return prepared, ReferenceAnswerBenchmark.create(prepared, context)
 
     def target_call(self, *, unknown=False, error=None, cancel=False):
         store = SnapshotStore(self.root, FileRules(lambda _: True, "test"))
         parent = store.save(build_snapshot({"prompts/system.md": FileState(b"parent")}))
-        child = store.save(
-            build_snapshot({"prompts/system.md": FileState(b"candidate")}, parent=parent)
-        )
+        child = store.save(build_snapshot({"prompts/system.md": FileState(b"candidate")}, parent=parent))
         target = SnapshotHarness(self.root, "test-run", {})
         task = Task("public-task", "content", "train", dict(prompt="question"))
-        usage = UsageStats(
-            prompt_tokens=3, completion_tokens=2, total_tokens=5, llm_calls=1, usage_unknown=unknown
-        )
+        usage = UsageStats(prompt_tokens=3, completion_tokens=2, total_tokens=5, llm_calls=1, usage_unknown=unknown)
         observed = {}
 
         def run(adapter, resources, prompt, working, ctx=None):
@@ -142,7 +140,7 @@ class FormalAgentComponents(unittest.TestCase):
         self.assertIsInstance(error, AdapterError)
         self.assertTrue(error.cancelled)
         self.assertEqual(error.facts["token_usage"]["usage"]["output_tokens"], 2)
-        artifact, = error.facts["artifacts"]
+        (artifact,) = error.facts["artifacts"]
         path = self.root / artifact["path"]
         self.assertTrue(path.is_file(), f"Cancelled target output is missing: {path}")
         self.assertEqual(json.loads(path.read_bytes()), error.facts["output"])

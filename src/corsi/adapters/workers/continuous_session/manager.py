@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Host-owned, fail-closed conversation checkpoints for supervised mutations."""
 
@@ -149,11 +148,7 @@ class SessionLease:
 
     def validate_delivery(self) -> dict:
         receipt = self.load_receipt()
-        if (
-            not receipt
-            or receipt.get("status") != "completed"
-            or receipt.get("safe_to_resume") is not True
-        ):
+        if not receipt or receipt.get("status") != "completed" or receipt.get("safe_to_resume") is not True:
             raise ValueError("Agent delivery has no verified stopped-session receipt")
         session = receipt.get("native_session_id")
         previous = self.turn["previous_session_id"]
@@ -172,16 +167,12 @@ class SessionLease:
             receipt = None
         previous = self.turn["previous_session_id"]
         session = receipt.get("native_session_id") if receipt else None
-        session_valid = (
-            isinstance(session, str) and bool(session) and (previous is None or previous == session)
-        )
+        session_valid = isinstance(session, str) and bool(session) and (previous is None or previous == session)
         safe_pre_dispatch = bool(
             receipt and receipt.get("dispatched") is False and receipt.get("safe_to_resume") is True
         )
         safe_stopped = bool(receipt and receipt.get("safe_to_resume") is True and session_valid)
-        invalid_success = success and not (
-            receipt and receipt.get("status") == "completed" and safe_stopped
-        )
+        invalid_success = success and not (receipt and receipt.get("status") == "completed" and safe_stopped)
         if invalid_success:
             success = False
         ready = safe_stopped or safe_pre_dispatch

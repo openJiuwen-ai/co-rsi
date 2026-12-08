@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """AHE manifest delivery layered onto the existing supervised Agentic Mutator."""
 
@@ -49,9 +48,7 @@ class AHEAgenticMutator(AgenticMutator):
                 raise ManifestError("the harness was left unchanged")
             if any(candidate.access(p) != "editable" for p in changed):
                 raise ManifestError("edit changed a non-editable path")
-            manifest = parse_manifest(
-                agent_reply(state, log, self.config["max_log_bytes"])
-            )
+            manifest = parse_manifest(agent_reply(state, log, self.config["max_log_bytes"]))
         except ManifestError as exc:
             ctx.record("ahe-declined", dict(problem=str(exc)))
             return before
@@ -74,9 +71,7 @@ def runtime_path(path):
     }
     return (
         any(
-            p in ignored
-            or p == ".env"
-            or (p.startswith(".env.") and p not in {".env.example", ".env.template"})
+            p in ignored or p == ".env" or (p.startswith(".env.") and p not in {".env.example", ".env.template"})
             for p in parts
         )
         or parts[0] in {"logs", "runs"}
@@ -98,9 +93,7 @@ def parse_manifest(reply):
     if not isinstance(value, dict):
         raise ManifestError("manifest must be an object")
     evidence = value.get("failure_evidence")
-    if not isinstance(evidence, list) or any(
-        not isinstance(s, str) or not s.strip() for s in evidence
-    ):
+    if not isinstance(evidence, list) or any(not isinstance(s, str) or not s.strip() for s in evidence):
         raise ManifestError("failure_evidence must be a list of nonempty strings")
     for name in ("root_cause", "targeted_fix"):
         if not isinstance(value.get(name), str) or not value[name].strip():
@@ -153,11 +146,7 @@ def agent_reply(state, log, limit):
         if not isinstance(value, dict):
             continue
         item = value.get("item", {})
-        if (
-            isinstance(item, dict)
-            and item.get("type") == "agent_message"
-            and isinstance(item.get("text"), str)
-        ):
+        if isinstance(item, dict) and item.get("type") == "agent_message" and isinstance(item.get("text"), str):
             messages.append(item["text"])
         message = value.get("message", {})
         if isinstance(message, dict) and message.get("role") == "assistant":
@@ -166,11 +155,7 @@ def agent_reply(state, log, limit):
                 messages.append(content)
             elif isinstance(content, list):
                 messages.append(
-                    "\n".join(
-                        p["text"]
-                        for p in content
-                        if isinstance(p, dict) and isinstance(p.get("text"), str)
-                    )
+                    "\n".join(p["text"] for p in content if isinstance(p, dict) and isinstance(p.get("text"), str))
                 )
         if isinstance(value.get("output"), str):
             messages.append(value["output"])

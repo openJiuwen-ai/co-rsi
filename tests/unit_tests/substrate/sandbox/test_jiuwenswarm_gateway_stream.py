@@ -45,9 +45,7 @@ def incremental_provider(*, terminal=True, usage=True):
                     dict(
                         id="incremental",
                         model="local-model",
-                        choices=[
-                            dict(index=0, delta=dict(content="EARLY_TOKEN"), finish_reason=None)
-                        ],
+                        choices=[dict(index=0, delta=dict(content="EARLY_TOKEN"), finish_reason=None)],
                     )
                 )
                 assert release.wait(5), "Test did not release the upstream terminal"
@@ -63,9 +61,7 @@ def incremental_provider(*, terminal=True, usage=True):
                 finished.set()
 
     service = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    thread = threading.Thread(
-        target=service.serve_forever, kwargs=dict(poll_interval=0.01), daemon=True
-    )
+    thread = threading.Thread(target=service.serve_forever, kwargs=dict(poll_interval=0.01), daemon=True)
     thread.start()
     try:
         yield (
@@ -114,10 +110,7 @@ def test_downstream_first_delta_precedes_upstream_terminal_and_is_counted_once(t
         with open_stream(url) as response:
             assert response.headers["Content-Type"] == "text/event-stream"
             prefix = first_event(response)
-            assert (
-                not release.is_set()
-                and gateway.audit["records"][0]["error"] == "incomplete model request"
-            )
+            assert not release.is_set() and gateway.audit["records"][0]["error"] == "incomplete model request"
             release.set()
             result = read_chat_stream(BytesIO(prefix + response.read()), 1)
         assert result["choices"][0]["message"]["content"] == "EARLY_TOKEN"
@@ -142,9 +135,7 @@ def test_downstream_stream_options_fail_closed_without_dispatch(tmp_path, option
         gateway.config.update(upstream_stream=True, downstream_sse=True)
         data = body(stream=True, stream_options=options)
         with pytest.raises(urllib.error.HTTPError) as error:
-            urllib.request.urlopen(
-                urllib.request.Request(f"{url}/v1/chat/completions", json.dumps(data).encode())
-            )
+            urllib.request.urlopen(urllib.request.Request(f"{url}/v1/chat/completions", json.dumps(data).encode()))
         assert error.value.code == 403 and requests == [] and gateway.audit["records"] == []
 
 
@@ -184,10 +175,7 @@ def test_downstream_json_fallback_records_real_response_mode(tmp_path):
         with open_stream(url) as response:
             result = read_chat_stream(response, 1)
         assert result["choices"][0]["message"]["content"] == "42" and result["usage"] == USAGE
-        assert (
-            requests[0]["stream"] is False
-            and gateway.audit["records"][0]["response_mode"] == "json"
-        )
+        assert requests[0]["stream"] is False and gateway.audit["records"][0]["response_mode"] == "json"
 
 
 def test_pinned_probe_disabled_controls_cannot_override_trusted_reasoning(tmp_path):
@@ -230,9 +218,7 @@ def test_pinned_probe_disabled_controls_cannot_override_trusted_reasoning(tmp_pa
         ({"thinking": {"type": "disabled"}, "enable_thinking": True}, True),
     ],
 )
-def test_native_probe_controls_are_narrow_and_disabled_on_default_gateway(
-    tmp_path, control, enabled
-):
+def test_native_probe_controls_are_narrow_and_disabled_on_default_gateway(tmp_path, control, enabled):
     from tests.support.gateway_provider import call
 
     with provider() as (llm, requests), server(tmp_path, llm) as (gateway, url):
@@ -276,19 +262,14 @@ def test_worker_settlement_timeout_freezes_unknown_audit_without_waiting_for_pro
             disconnect(response)
         assert time.monotonic() - started < 1 and not release.is_set()
         assert audit["settlement_complete"] is False and audit["settlement_pending"] == 1
-        assert (
-            audit["records"][0]["usage"] is None
-            and audit["records"][0]["error_kind"] == "unsettled"
-        )
+        assert audit["records"][0]["usage"] is None and audit["records"][0]["error_kind"] == "unsettled"
         frozen = json.dumps(audit, sort_keys=True)
         release.set()
         assert finished.wait(1) and len(requests) == 1
         assert json.dumps(audit, sort_keys=True) == frozen
 
 
-def test_settlement_between_dispatch_guard_and_post_never_reconnects_or_changes_audit(
-    tmp_path, monkeypatch
-):
+def test_settlement_between_dispatch_guard_and_post_never_reconnects_or_changes_audit(tmp_path, monkeypatch):
     from corsi.substrate.sandbox.gateways.chat import Gateway
 
     entered, release = threading.Event(), threading.Event()

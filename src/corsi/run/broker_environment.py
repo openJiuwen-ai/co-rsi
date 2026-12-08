@@ -19,9 +19,7 @@ NATIVE_TYPES = {
     ("corsi.adapters.targets.harness.agent", "AgentTarget"),
     WORKER_TYPE,
 }
-CONTINUOUS_SESSION = (
-    "library.common.operators.optimize.continuous_session_mutator", "ContinuousSessionMutator"
-)
+CONTINUOUS_SESSION = ("library.common.operators.optimize.continuous_session_mutator", "ContinuousSessionMutator")
 
 BROKER_ENV = "CORSI_BROKER_URL", "CORSI_BROKER_SECRET_FILE"
 _CONNECTION_POLICY = ContextVar("corsi_broker_connection_policy", default=None)
@@ -36,9 +34,7 @@ def hotfix_environment(kernel, role):
     key = role, revision
     binding = kernel.operators[role]
     worker = kernel.round_configuration.worker(role) if role in ("diagnose", "optimize", "filter") else None
-    config = dict(orchestrator=dict(operators={role: binding}),
-                  worker=worker,
-                  loop=dict(max_attempts=1))
+    config = dict(orchestrator=dict(operators={role: binding}), worker=worker, loop=dict(max_attempts=1))
     selected = list(requirements(config))
     if not selected:
         return None
@@ -54,8 +50,7 @@ def hotfix_environment(kernel, role):
     external = any(current_environment) and current_environment != policy.get("local_environment")
     if pinned is not None and external:
         raise ValueError(
-            "Resume requires the recorded local Broker. "
-            "Unset CORSI_BROKER_URL and CORSI_BROKER_SECRET_FILE."
+            "Resume requires the recorded local Broker. Unset CORSI_BROKER_URL and CORSI_BROKER_SECRET_FILE."
         )
     if external:
         client = external_client()
@@ -65,11 +60,12 @@ def hotfix_environment(kernel, role):
         return cache[key]
     # Policy and provenance are independent of the initial Target's gateway;
     # changing optimizer credentials must never reconfigure Target evaluation.
-    url, secret, provenance = prepare(*local_request(selected), pinned=pinned,
-                                      offline=policy.get("offline", False), cancelled=kernel.cancelled)
+    url, secret, provenance = prepare(
+        *local_request(selected), pinned=pinned, offline=policy.get("offline", False), cancelled=kernel.cancelled
+    )
     if pinned is None:
         durable_publish(root / path, encode_json(provenance))
-    environment = dict(zip(BROKER_ENV, (url, str(secret))))
+    environment = dict(zip(BROKER_ENV, (url, str(secret)), strict=False))
     cache[key] = environment
     kernel.hotfix_environments = cache
     return environment
@@ -162,16 +158,14 @@ def gateway_policy(selected):
         if endpoint.scheme not in ("http", "https") or not endpoint.hostname:
             raise ValueError("Broker model gateway requires an HTTP(S) base URL")
         if endpoint.hostname in {"localhost", "127.0.0.1", "::1"}:
-            raise ValueError("Set a model base URL reachable from"
-            " Docker, such as host.docker.internal")
+            raise ValueError("Set a model base URL reachable from Docker, such as host.docker.internal")
         llm.update(max_tokens=65536, reasoning_effort=options.get("reasoning_effort"))
         model = llm["model_name"]
         entry = dict(llm=llm, max_calls=cap, timeout=900)
         if model in gateways:
             current = gateways[model]
             if any(current[key] != value for key, value in entry.items()):
-                raise ValueError("One Broker model name cannot select"
-                " different credential or reasoning policies")
+                raise ValueError("One Broker model name cannot select different credential or reasoning policies")
         else:
             current = gateways[model] = entry
         if options.get("backend") == "liteagent" and not options.get("worker"):
@@ -250,13 +244,11 @@ def check_external_budgets(client, selected):
     if not required_capabilities(selected) <= set(capabilities):
         raise ValueError(capability_error)
     worker_limits = health.get("gateway_worker_max_calls", {})
-    if any(options.get("worker") for options, _ in selected) and not isinstance(worker_limits,
-        dict):
+    if any(options.get("worker") for options, _ in selected) and not isinstance(worker_limits, dict):
         raise ValueError("External Broker returned invalid Worker call budgets")
     for options, _ in selected:
         model = options.get("model") or os.environ.get(options.get("model_env", "MODEL_NAME"))
-        limit = worker_limits.get(model,
-            limits.get(model)) if options.get("worker") else limits.get(model)
+        limit = worker_limits.get(model, limits.get(model)) if options.get("worker") else limits.get(model)
         if type(limit) is not int or limit <= 0:
             raise ValueError("External Broker has no call budget for the selected model")
         check_task_budget(options, limit)
@@ -282,21 +274,27 @@ def readiness(config, *, offline, cancelled):
         client = external_client()
         if client:
             check_external_budgets(client, selected)
-            return [check(
-                "broker.readiness", "pass",
-                "External Broker authenticated; selected call budgets valid",
-            )]
+            return [
+                check(
+                    "broker.readiness",
+                    "pass",
+                    "External Broker authenticated; selected call budgets valid",
+                )
+            ]
         from corsi.substrate.sandbox.local_broker import prepare
 
         ready = prepare(*local_request(selected), offline=offline, probe=True, cancelled=cancelled)
     except (OSError, ValueError, RuntimeError, KeyError, TypeError) as exc:
         return [check("broker.readiness", "fail", "Manual setup required", remediation=str(exc))]
-    return [check(
-        "broker.readiness",
-        "pass" if ready else "warn",
-        "Shared Broker is ready" if ready else "CO-RSI will prepare matching images"
-        " and a Broker on first execution",
-    )]
+    return [
+        check(
+            "broker.readiness",
+            "pass" if ready else "warn",
+            "Shared Broker is ready"
+            if ready
+            else "CO-RSI will prepare matching images and a Broker on first execution",
+        )
+    ]
 
 
 @contextmanager
@@ -322,8 +320,7 @@ def _connection(config, root, *, offline, cancelled, path):
     pinned = json.loads(read_regular(root, path)) if (root / path).exists() else None
     if pinned is not None and any(os.environ.get(name) for name in BROKER_ENV):
         raise ValueError(
-            "Resume requires the recorded local Broker. "
-            "Unset CORSI_BROKER_URL and CORSI_BROKER_SECRET_FILE."
+            "Resume requires the recorded local Broker. Unset CORSI_BROKER_URL and CORSI_BROKER_SECRET_FILE."
         )
     client = external_client()
     if client:

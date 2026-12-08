@@ -1,10 +1,10 @@
 """Read committed progress; spectator/Test data never enters diagnosis feedback."""
+
+import hashlib
 import json
 import math
-import hashlib
-from pathlib import Path
 
-from corsi.checkpoint.catalog import open_source, candidates, committed
+from corsi.checkpoint.catalog import candidates, committed, open_source
 from corsi.run import hotfix
 from corsi.substrate.storage._archive_storage import artifact_digest, read_regular
 from corsi.views import records
@@ -115,9 +115,12 @@ def successful_rounds(completed):
 def prompt_evidence(directory, archive, store, history, view, effective):
     binding = effective["orchestrator"]["operators"]["optimize"]
     if (binding.get("module"), binding.get("name")) != (
-        "library.common.operators.optimize.meta_prompt_repair", "MetaPromptRepair"):
+        "library.common.operators.optimize.meta_prompt_repair",
+        "MetaPromptRepair",
+    ):
         return {}
     from library.common.operators.optimize.meta_prompt_repair import PATH
+
     baseline = next((e for e in view.get("evaluations", []) if e["evaluation_id"] == "baseline"), None)
     if baseline is None:
         return {}
@@ -146,21 +149,36 @@ def prompt_evidence(directory, archive, store, history, view, effective):
                 continue
             # Evaluation conditions contain (id, content digest), not public inputs.
             # Read the committed preparation and select Train before constructing evidence.
-            tasks = {t["task_id"]: t for t in committed(archive, "recipe:benchmark")["tasks"]
-                     if t["split"] == "train"}
+            tasks = {t["task_id"]: t for t in committed(archive, "recipe:benchmark")["tasks"] if t["split"] == "train"}
             membership = dict(report["conditions"]["tasks"])
             for item in report.get("items", [])[:2]:
                 if tasks[item["task_id"]]["content_id"] != membership[item["task_id"]]:
                     raise ValueError("Train feedback task identity mismatch")
-                output = next((c["result"].get("output", {}) for c in item.get("calls", [])
-                               if c.get("stage") == "execute" and isinstance(c.get("result"), dict)), {})
+                output = next(
+                    (
+                        c["result"].get("output", {})
+                        for c in item.get("calls", [])
+                        if c.get("stage") == "execute" and isinstance(c.get("result"), dict)
+                    ),
+                    {},
+                )
                 prompt = tasks[item["task_id"]]["public_input"].get("prompt", "")
-                feedback.append(dict(task_id=item["task_id"], input=prompt[:2000] + prompt[-2000:],
-                                     answer=str(output.get("answer", ""))[:600], scores=item.get("scores", {})))
+                feedback.append(
+                    dict(
+                        task_id=item["task_id"],
+                        input=prompt[:2000] + prompt[-2000:],
+                        answer=str(output.get("answer", ""))[:600],
+                        scores=item.get("scores", {}),
+                    )
+                )
         if feedback:
             break
-    return dict(prompt=dict(path=PATH, snapshot_id=snapshot, sha256=hashlib.sha256(raw).hexdigest(),
-                            content=raw.decode("utf-8")), train_feedback=feedback)
+    return dict(
+        prompt=dict(
+            path=PATH, snapshot_id=snapshot, sha256=hashlib.sha256(raw).hexdigest(), content=raw.decode("utf-8")
+        ),
+        train_feedback=feedback,
+    )
 
 
 def observe(directory, metric, now):
@@ -198,13 +216,22 @@ def observe(directory, metric, now):
     detail_fields = ("record_id", "stage", "status", "reason", "failure_kind")
     for event in failure_rows[-20:]:
         details.append({key: event.get(key) for key in detail_fields})
-    return dict(run_id=identity["run_id"], effective=effective, revision=len(revisions),
-                **prompt_evidence(directory, archive, store, history, view, effective),
-                requests=revisions, pins=control["rounds"],
-                cursor=progress[-1]["sequence"] if progress else 0,
-                failures=failures, failure_details=details, rounds=[r["round"] for r in completed], scores=scores,
-                failure_revisions=failure_revisions(failure_rows, all_rounds, control["rounds"]),
-                successful_rounds=successful_rounds(completed),
-                active=any(t > now for t in deadlines), overdue=any(t <= now for t in deadlines),
-                uncertain=unknown or bool(view.get("error")),
-                terminal=archive.get("runtime:run:finished") is not None)
+    return dict(
+        run_id=identity["run_id"],
+        effective=effective,
+        revision=len(revisions),
+        **prompt_evidence(directory, archive, store, history, view, effective),
+        requests=revisions,
+        pins=control["rounds"],
+        cursor=progress[-1]["sequence"] if progress else 0,
+        failures=failures,
+        failure_details=details,
+        rounds=[r["round"] for r in completed],
+        scores=scores,
+        failure_revisions=failure_revisions(failure_rows, all_rounds, control["rounds"]),
+        successful_rounds=successful_rounds(completed),
+        active=any(t > now for t in deadlines),
+        overdue=any(t <= now for t in deadlines),
+        uncertain=unknown or bool(view.get("error")),
+        terminal=archive.get("runtime:run:finished") is not None,
+    )

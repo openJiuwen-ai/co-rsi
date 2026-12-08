@@ -100,4 +100,3 @@ def test_model_recipe_optimizer_stratified_sampling_and_synthesis_fallback():
     assert len(synth) == 1
     assert synth[0]["category"] == "D2"
     assert synth[0]["source"] == "worker_llm_synthesis"
-

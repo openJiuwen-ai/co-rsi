@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """CANNBench scenario wiring: prepare, init, run and report without NPU or model."""
 
@@ -10,9 +9,7 @@ import pytest
 
 from tests.unit_tests.adapters.benchmarks.cannbench.product_inputs import make_dataset
 
-pytestmark = pytest.mark.skipif(
-    os.name != "posix", reason="Formal execution requires the POSIX process owner"
-)
+pytestmark = pytest.mark.skipif(os.name != "posix", reason="Formal execution requires the POSIX process owner")
 
 
 @pytest.mark.usefixtures("local_component_checks")
@@ -55,9 +52,7 @@ def test_generated_stub_recipe_loads_and_baseline_is_idempotent(tmp_path, monkey
 
     archive = (directory / "archive.jsonl").read_text(encoding="utf-8")
     records = [json.loads(line) for line in archive.splitlines() if line.strip()]
-    evaluations = [
-        record["event"] for record in records if record["event"]["kind"] == "evaluation_recorded"
-    ]
+    evaluations = [record["event"] for record in records if record["event"]["kind"] == "evaluation_recorded"]
     assert [event["evaluation_id"] for event in evaluations] == ["baseline"]
     gate = evaluations[0]
     assert gate["snapshot"]["snapshot_id"] == root_id

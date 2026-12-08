@@ -65,10 +65,10 @@
 
 | PR 差异 | CI 选择的范围 |
 | --- | --- |
-| 全部是平台识别的文档变更，例如只改 `docs/testing.md` | 跳过 Python 测试。 |
-| 只改仓库级 `.agents/skills/`，或同时改平台识别的文档 | 跳过产品 Python 测试。技能自带的脚本和用例按改动单独验证。 |
-| 修改生产代码、运行时交付的技能或产品测试辅助代码 | 运行全部 UT。 |
-| 同时或单独新增、修改、重命名 ST 测试文件 | 运行全部 UT，并运行变更后的 ST 测试文件。已删除的 ST 只记录路径。 |
+| 只改文档，例如 `docs/testing.md` | 运行基础清单和文档 UT，生成 pytest 报告。 |
+| 只改仓库级 `.agents/skills/` | 运行基础清单。技能自带的脚本和用例按改动单独验证。 |
+| 修改生产代码、运行时交付的技能或产品测试辅助代码 | 逐文件选例，运行基础与关联 UT；任一文件缺少关联则运行全部 UT。 |
+| 同时或单独新增、修改、重命名 ST 测试文件 | 仅改 ST 时 CI 运行基础 UT；同时改产品代码时按产品差异选 UT。本地运行变更后的 ST。 |
 
 重命名涉及新旧两个路径。仓库级技能目录之外的 Git 文件类型变化会触发 UT。差异为空或无法确认受测提交时，检查报错。
 
@@ -77,6 +77,21 @@ pytest 的失败或收集错误导致 CI 失败。因环境条件跳过的用例
 ```bash
 uv run --all-extras pytest -n 2 --dist=worksteal tests/unit_tests/
 ```
+
+### 预览与执行 PR UT
+
+在仓库根目录运行。工作区模式读取相对 `HEAD` 的已暂存、未暂存和未忽略的新文件。指定 `--base` 和 `--head` 时，`--preview` 只比较两个提交，`--run` 要求当前 HEAD 等于受测提交，并把工作区变动一起纳入选例。
+
+```bash
+uv run --all-extras python scripts/select_ut.py --preview
+uv run --all-extras python scripts/select_ut.py --run
+uv run --all-extras python scripts/select_ut.py --preview --base "$PR_BASE_SHA" --head "$PR_TESTED_SHA"
+uv run --all-extras python scripts/select_ut.py --check-rules
+```
+
+`Candidate UT` 列出合并后的候选，前面的明细保留逐文件入选理由。`Execution targets` 是实际门禁范围。触发全量 UT 时，日志列出文件和回退原因。`Local ST` 列出本地需运行的变更 ST。CI 执行 UT，本地 `--run` 同时执行选中的 UT 和变更 ST。工作区规则校验会在规则或已登记目标受影响时定向收集。历史预览读取指定提交的文件和规则。回放早于选例器上线的 PR 时，在提交模式追加 `--replay`，用当前规则分析旧提交的文件。要验证登记的测试文件能否收集到用例，在历史检出目录放入用于回放的入口和规则，再运行 `--check-rules`。
+
+仓库中的规则组为正式配方、注册加载、随包资源及子进程入口补充候选依据。普通 Python 依赖由选例器按镜像路径和导入关系分析。具体适配器位于 `adapters/`，公共绑定与派发位于 `src/corsi/adapters/`，两者对应的 UT 均位于 `tests/unit_tests/adapters/`。迁移实现时，按实际加载路径更新动态规则。镜像构建、前端交互及真实后端行为仍按各自的验证入口检查。基础测试文件和功能组以[选例规则](../scripts/ut_selection.json)为准。
 
 受影响 ST 的补验依据见[全仓测试规范](../docs/testing.md#按变更选测并核对-ci-覆盖)。RSI Lab 的 JavaScript 命令见[按场景查找](#按场景查找)。
 

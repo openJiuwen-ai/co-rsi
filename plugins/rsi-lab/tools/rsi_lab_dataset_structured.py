@@ -40,10 +40,7 @@ def _supports_source(source, local):
 
 
 def supports(staged, source, local):
-    return (
-        _supports_source(source, local)
-        and (staged / "config/legacy/harness/liteagent-runtime.yaml").is_file()
-    )
+    return _supports_source(source, local) and (staged / "config/legacy/harness/liteagent-runtime.yaml").is_file()
 
 
 def read_sample(source, local):
@@ -150,11 +147,7 @@ def _path(path):
         isinstance(path, list)
         and len(path) <= 12
         and all(
-            part is None
-            or isinstance(part, str)
-            and bool(part)
-            or type(part) is int
-            and 0 <= part < 10000
+            part is None or isinstance(part, str) and bool(part) or type(part) is int and 0 <= part < 10000
             for part in path
         )
     )
@@ -191,8 +184,7 @@ def _plan(path):
         return None
     required = {"train", "validation", "test", "seed", "score", "rows", "prompt", "answer"}
     invalid = "通用接入配置的评分、字段路径、划分或种子无效"
-    if not isinstance(plan, dict) or set(plan) - required - {"join",
-        "expand"} or required - set(plan):
+    if not isinstance(plan, dict) or set(plan) - required - {"join", "expand"} or required - set(plan):
         raise ValueError(invalid)
     for split in ("train", "validation", "test"):
         count = plan[split]
@@ -208,9 +200,7 @@ def _plan(path):
     prompt, expand, join = plan["prompt"], plan.get("expand", {}), plan.get("join")
     if not isinstance(prompt, dict) or not prompt or not isinstance(expand, dict):
         raise ValueError("需要有效的公开字段映射")
-    if not all(
-        _path(path) and path for path in (*prompt.values(), *expand.values(), plan["answer"])
-    ):
+    if not all(_path(path) and path for path in (*prompt.values(), *expand.values(), plan["answer"])):
         raise ValueError("公开字段与私有答案必须指向具体字段")
     if any(path[0] != "row" for path in expand.values()):
         raise ValueError("展开字段必须指向原始记录")
@@ -324,11 +314,7 @@ def _render(data, source, local, plan):
         prompt = (
             "\n\n".join(
                 f"{label}: "
-                + (
-                    value
-                    if isinstance(value, str)
-                    else json.dumps(value, ensure_ascii=False, sort_keys=True)
-                )
+                + (value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, sort_keys=True))
                 for label, value in fields.items()
             )
             + "\n\n"
@@ -365,9 +351,7 @@ def build(core, root, staged, dataset, slug, source, local, mapping):
         payload = json.dumps(value, ensure_ascii=False).encode("utf-8")
         (data / f"{name}.json").write_bytes(payload)
         source_hashes[name] = hashlib.sha256(payload).hexdigest()
-    (data.parent / "mapping.yaml").write_text(
-        json.dumps(plan, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
+    (data.parent / "mapping.yaml").write_text(json.dumps(plan, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
     package = staged / "adapters" / "benchmarks" / slug
     package.mkdir()
@@ -377,7 +361,8 @@ def build(core, root, staged, dataset, slug, source, local, mapping):
     label, description = _SCORE[plan["score"]]
     (package / "benchmark.py").write_text(
         template.replace("@SCORE@", repr(plan["score"]))
-        .replace("@LABEL@", repr(label)).replace("@DESCRIPTION@", repr(description)),
+        .replace("@LABEL@", repr(label))
+        .replace("@DESCRIPTION@", repr(description)),
         encoding="utf-8",
     )
     baseline = core.framework_json(
@@ -389,9 +374,7 @@ def build(core, root, staged, dataset, slug, source, local, mapping):
             benchmark=dict(
                 module=f"adapters.benchmarks.{slug}.benchmark",
                 name="StructuredCall",
-                config=dict(
-                    source_dir="data", source_hashes=source_hashes, counts=counts, seed=plan["seed"]
-                ),
+                config=dict(source_dir="data", source_hashes=source_hashes, counts=counts, seed=plan["seed"]),
             ),
         ),
     )

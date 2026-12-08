@@ -17,17 +17,11 @@ def validate_reference(reference):
     if set(reference) - (fields | common):
         raise ValueError("Benchmark reference requires either use/variant or module/name")
     required = ("use",) if named else ("module", "name")
-    if any(
-        not isinstance(reference.get(key), str) or not reference[key].strip() for key in required
-    ):
+    if any(not isinstance(reference.get(key), str) or not reference[key].strip() for key in required):
         raise ValueError("Benchmark reference requires either use/variant or module/name")
-    if not named and any(
-        not all(part.isidentifier() for part in reference[key].split(".")) for key in required
-    ):
+    if not named and any(not all(part.isidentifier() for part in reference[key].split(".")) for key in required):
         raise ValueError("Benchmark module and name must be dotted Python identifiers")
-    if "variant" in reference and (
-        not isinstance(reference["variant"], str) or not reference["variant"].strip()
-    ):
+    if "variant" in reference and (not isinstance(reference["variant"], str) or not reference["variant"].strip()):
         raise ValueError("Benchmark variant must be a nonempty string")
     if not isinstance(reference.get("config", {}), dict):
         raise ValueError("Benchmark config must be a mapping")
@@ -64,9 +58,7 @@ def create_instance(benchmark, prepared, context):
     """Bind a runtime instance of the selected Benchmark."""
     instance = benchmark.create(prepared, context)
     if not isinstance(instance, benchmark) or not callable(getattr(instance, "grade", None)):
-        raise ValueError(
-            "Benchmark.create must return an instance of the selected Benchmark with grade"
-        )
+        raise ValueError("Benchmark.create must return an instance of the selected Benchmark with grade")
     return instance
 
 

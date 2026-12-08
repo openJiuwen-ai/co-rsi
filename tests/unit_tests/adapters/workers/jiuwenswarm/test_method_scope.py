@@ -45,9 +45,7 @@ def test_untyped_liteagent_worker_preserves_jiuwen_existing_file_scope(tmp_path,
 
     worker = BreakingWorker({})
     with pytest.raises(ValueError):
-        asyncio.run(
-            worker.aedit(root, "edit the instruction", ScopeSpec(["prompts/system.md"], [], []))
-        )
+        asyncio.run(worker.aedit(root, "edit the instruction", ScopeSpec(["prompts/system.md"], [], [])))
     changed = "unexpected.txt" if operation == "add" else "prompts/system.md"
     assert worker.records[-1]["staged_changed_paths"] == [changed]
     assert prompt.read_bytes() == b"initial instruction" and not (root / "unexpected.txt").exists()

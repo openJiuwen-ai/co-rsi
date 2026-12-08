@@ -40,10 +40,17 @@ def test_isolated_entry_uses_snapshot_import_layout(tmp_path, has_layout_marker)
 """
     )
     events = []
-    result = asyncio.run(execute_candidate(
-        root, "snapshot question", working, {"timeout": 30},
-        model_address="http://localhost", task_token="test-token", on_event=events.append,
-    ))
+    result = asyncio.run(
+        execute_candidate(
+            root,
+            "snapshot question",
+            working,
+            {"timeout": 30},
+            model_address="http://localhost",
+            task_token="test-token",
+            on_event=events.append,
+        )
+    )
     assert result.error_message is None
     assert result.output == "package:snapshot question"
     assert result.trace_events == events == [{"kind": "run_end"}]

@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Declarations and relative paths through the public Doctor and Recipe entry points."""
 
@@ -14,9 +13,7 @@ from tests.support.recipe_components import Target
 
 def recipe(tmp_path, name, config):
     value = make_config(tmp_path)
-    value["target"]["adapter"] = dict(
-        module=__name__, name=name, config=config
-    )
+    value["target"]["adapter"] = dict(module=__name__, name=name, config=config)
     path = tmp_path / "recipe.yaml"
     path.write_text(yaml.safe_dump(value))
     return path
@@ -66,9 +63,7 @@ def test_default_does_not_claim_component_inputs_checked(tmp_path):
     result = diagnose(recipe=path)
     assert not failed(result["checks"])
     assert any(
-        c["id"] == "input.resources"
-        and c["status"] == "skip"
-        and "not been declared" in c["reason"]
+        c["id"] == "input.resources" and c["status"] == "skip" and "not been declared" in c["reason"]
         for c in result["checks"]
     )
 

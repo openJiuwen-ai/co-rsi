@@ -16,8 +16,8 @@ from corsi.agents.jiuwenswarm import materialize_smoke
 from corsi.agents.jiuwenswarm.runner import JiuwenSwarmAdapter
 from corsi.substrate.sandbox.docker_api import DockerAPI
 from corsi.substrate.sandbox.payload import stdout_bytes
-from tests.system_tests.agents.jiuwenswarm.jiuwenswarm_broker import assert_removed, jiuwenswarm_broker
 from tests.support.liteagent_http import provider
+from tests.system_tests.agents.jiuwenswarm.jiuwenswarm_broker import assert_removed, jiuwenswarm_broker
 
 pytestmark = pytest.mark.skipif(
     not os.environ.get("CORSI_JIUWEN_TASK_IMAGE"),
@@ -48,8 +48,7 @@ def adapter(scene, **options):
 
 
 @pytest.mark.parametrize("frozen", [False, True], ids=["current", "baseline-frozen"])
-def test_real_jiuwen_broker_prompt_answer_usage_and_cleanup(candidate, tmp_path, monkeypatch,
-    frozen):
+def test_real_jiuwen_broker_prompt_answer_usage_and_cleanup(candidate, tmp_path, monkeypatch, frozen):
     from corsi.agents.jiuwenswarm import baseline_runtime_identity, normalize_options
 
     image = None
@@ -59,10 +58,14 @@ def test_real_jiuwen_broker_prompt_answer_usage_and_cleanup(candidate, tmp_path,
         if not image:
             pytest.skip("Set CORSI_JIUWEN_BASELINE_TASK_IMAGE to the e79e6b48 Task image")
         old = baseline_runtime_identity()
-        binding = normalize_options(dict(
-            runtime_identity=old, container_image=image,
-            model_only_network=True, trusted_model_gateway=True,
-        ))
+        binding = normalize_options(
+            dict(
+                runtime_identity=old,
+                container_image=image,
+                model_only_network=True,
+                trusted_model_gateway=True,
+            )
+        )
         assert binding["runtime_identity"] == old
         options["runtime_identity"] = binding["runtime_identity"]
     marker = "JIUWEN_PUBLIC_CONTEXT_45bf"
@@ -71,28 +74,17 @@ def test_real_jiuwen_broker_prompt_answer_usage_and_cleanup(candidate, tmp_path,
         provider(host="0.0.0.0") as (llm, calls),
         jiuwenswarm_broker(tmp_path, monkeypatch, llm, image=image) as scene,
     ):
-        output, trace, usage, error = adapter(scene, **options).run_task(
-            candidate, marker, tmp_path / "unused"
-        )
+        output, trace, usage, error = adapter(scene, **options).run_task(candidate, marker, tmp_path / "unused")
         assert error is None and output.strip() == "42", error
         assert any(
-            marker in json.dumps(call["messages"])
-            and "JIUWEN_SYSTEM_f3d1" in json.dumps(call["messages"])
+            marker in json.dumps(call["messages"]) and "JIUWEN_SYSTEM_f3d1" in json.dumps(call["messages"])
             for call in calls
         )
-        assert calls and all(
-            call["stream"] and call["stream_options"]["include_usage"] for call in calls
-        )
-        assert (
-            usage.llm_calls == len(calls)
-            and usage.total_tokens == 6 * len(calls)
-            and not usage.usage_unknown
-        )
+        assert calls and all(call["stream"] and call["stream_options"]["include_usage"] for call in calls)
+        assert usage.llm_calls == len(calls) and usage.total_tokens == 6 * len(calls) and not usage.usage_unknown
         audit = next(row for row in trace if row["type"] == "trusted_model_gateway")
         assert len(audit["records"]) == len(calls) and audit["max_calls"] == 10
-        assert all(
-            row["error"] is None and row["response_mode"] == "sse" for row in audit["records"]
-        )
+        assert all(row["error"] is None and row["response_mode"] == "sse" for row in audit["records"])
         native = [row["record"] for row in trace if row["type"] == "upstream_record"]
         assert any(row.get("type") == "result" and row["status"] == "completed" for row in native)
         task = next(row for row in trace if row["type"] == "task_container")
@@ -100,16 +92,12 @@ def test_real_jiuwen_broker_prompt_answer_usage_and_cleanup(candidate, tmp_path,
         assert_removed(task["resources"])
 
 
-def test_real_jiuwen_broker_model_failure_keeps_unknown_usage_and_cleans(
-    candidate, tmp_path, monkeypatch
-):
+def test_real_jiuwen_broker_model_failure_keeps_unknown_usage_and_cleans(candidate, tmp_path, monkeypatch):
     with (
         provider(host="0.0.0.0", failures=1, failure_status=401) as (llm, calls),
         jiuwenswarm_broker(tmp_path, monkeypatch, llm) as scene,
     ):
-        output, trace, usage, error = adapter(scene).run_task(
-            candidate, "Reply with 42.", tmp_path / "unused"
-        )
+        output, trace, usage, error = adapter(scene).run_task(candidate, "Reply with 42.", tmp_path / "unused")
         assert error and output == ""
         assert len(calls) == usage.llm_calls == 1 and usage.usage_unknown
         audit = next(row for row in trace if row["type"] == "trusted_model_gateway")
@@ -120,9 +108,7 @@ def test_real_jiuwen_broker_model_failure_keeps_unknown_usage_and_cleans(
         assert_removed(task["resources"])
 
 
-def test_production_jiuwen_task_has_no_host_secrets_or_direct_model_route(
-    candidate, tmp_path, monkeypatch
-):
+def test_production_jiuwen_task_has_no_host_secrets_or_direct_model_route(candidate, tmp_path, monkeypatch):
     entered, release = threading.Event(), threading.Event()
 
     def pause(response):
@@ -132,24 +118,18 @@ def test_production_jiuwen_task_has_no_host_secrets_or_direct_model_route(
 
     canary = tmp_path / ("controller-only-" + uuid.uuid4().hex)
     canary.write_text("CONTROLLER_PRIVATE_CANARY")
-    scope = dict(
-        run_id="jiuwen-isolation-" + uuid.uuid4().hex, execution_id=uuid.uuid4().hex, task_id="one"
-    )
+    scope = dict(run_id="jiuwen-isolation-" + uuid.uuid4().hex, execution_id=uuid.uuid4().hex, task_id="one")
     with (
         provider(host="0.0.0.0", transform=pause) as (llm, calls),
         jiuwenswarm_broker(tmp_path, monkeypatch, llm) as scene,
         ThreadPoolExecutor(max_workers=1) as pool,
     ):
-        future = pool.submit(
-            adapter(scene).run_task, candidate, "Reply with 42.", tmp_path / "unused", scope
-        )
+        future = pool.submit(adapter(scene).run_task, candidate, "Reply with 42.", tmp_path / "unused", scope)
         try:
             until = time.monotonic() + 100
             while not entered.wait(0.1):
                 if future.done():
-                    pytest.fail(
-                        "Task failed before the isolation probe: " + str(future.result()[-1])
-                    )
+                    pytest.fail("Task failed before the isolation probe: " + str(future.result()[-1]))
                 assert time.monotonic() < until, "Jiuwen Task did not reach the local provider"
             _, record = scene.broker._load(scope["run_id"], scope["execution_id"])
             info = scene.broker._owned(record, "task")
@@ -158,13 +138,15 @@ def test_production_jiuwen_task_has_no_host_secrets_or_direct_model_route(
                 raise AssertionError("Jiuwen Task has an unexpected filesystem mount")
             environment = info["Config"].get("Env", [])
             env_text = json.dumps(environment)
-            contains_private_config = any(marker in env_text for marker in (
-                llm["api_key"], "CORSI_GATEWAY_CONFIG=", "CORSI_BROKER_SECRET_FILE=",
-            ))
-            if contains_private_config or (
-                "OPENAI_API_KEY=tas"
-                "k-local-placeholder"
-            ) not in environment:
+            contains_private_config = any(
+                marker in env_text
+                for marker in (
+                    llm["api_key"],
+                    "CORSI_GATEWAY_CONFIG=",
+                    "CORSI_BROKER_SECRET_FILE=",
+                )
+            )
+            if contains_private_config or ("OPENAI_API_KEY=task-local-placeholder") not in environment:
                 raise AssertionError("Jiuwen Task environment boundary failed")
             networks = info["NetworkSettings"]["Networks"]
             assert list(networks) == [record["resources"]["network"]]
@@ -180,8 +162,10 @@ def test_production_jiuwen_task_has_no_host_secrets_or_direct_model_route(
             code = "import json,os,socket\nspec=json.loads(" + repr(json.dumps(spec)) + ")\n"
             code += "results={'paths_absent':all(not os.path.exists(p) for p in spec['paths'])}\n"
             code += "for index,port in enumerate(spec['ports']):\n"
-            code += (" try:\n  connection=socket.create_connection((spec['host'],port),timeout=1)\n"
-                "  connection.close()\n  blocked=False\n")
+            code += (
+                " try:\n  connection=socket.create_connection((spec['host'],port),timeout=1)\n"
+                "  connection.close()\n  blocked=False\n"
+            )
             code += " except OSError:\n  blocked=True\n"
             code += " results['route_'+str(index)+'_blocked']=blocked\nprint(json.dumps(results))\n"
             engine = DockerAPI()
@@ -195,14 +179,10 @@ def test_production_jiuwen_task_has_no_host_secrets_or_direct_model_route(
                     Cmd=["/opt/corsi-env/bin/python", "-B", "-c", code],
                 ),
             )
-            raw = engine.request(
-                "POST", f"/exec/{execution['Id']}/start", dict(Detach=False, Tty=False)
-            )
+            raw = engine.request("POST", f"/exec/{execution['Id']}/start", dict(Detach=False, Tty=False))
             ended = engine.json("GET", f"/exec/{execution['Id']}/json")
             assert ended["Running"] is False and ended["ExitCode"] == 0
-            assert json.loads(stdout_bytes(raw)) == dict(
-                paths_absent=True, route_0_blocked=True, route_1_blocked=True
-            )
+            assert json.loads(stdout_bytes(raw)) == dict(paths_absent=True, route_0_blocked=True, route_1_blocked=True)
         finally:
             release.set()
         output, trace, usage, error = future.result(timeout=120)
@@ -211,9 +191,7 @@ def test_production_jiuwen_task_has_no_host_secrets_or_direct_model_route(
         assert_removed(next(row for row in trace if row["type"] == "task_container")["resources"])
 
 
-def test_cancelled_jiuwenswarm_task_preserves_pending_gateway_fact_and_cleans(
-    candidate, tmp_path, monkeypatch
-):
+def test_cancelled_jiuwenswarm_task_preserves_pending_gateway_fact_and_cleans(candidate, tmp_path, monkeypatch):
     entered, release = threading.Event(), threading.Event()
 
     def pause(response):
@@ -222,9 +200,7 @@ def test_cancelled_jiuwenswarm_task_preserves_pending_gateway_fact_and_cleans(
 
     scopes = tmp_path / "sandbox-scopes"
     monkeypatch.setenv("CORSI_SANDBOX_SCOPES", str(scopes))
-    identity = dict(
-        run_id="jiuwen-cancel-" + uuid.uuid4().hex, execution_id=uuid.uuid4().hex, task_id="one"
-    )
+    identity = dict(run_id="jiuwen-cancel-" + uuid.uuid4().hex, execution_id=uuid.uuid4().hex, task_id="one")
     with (
         provider(host="0.0.0.0", transform=pause) as (llm, calls),
         jiuwenswarm_broker(tmp_path, monkeypatch, llm) as scene,
@@ -232,9 +208,7 @@ def test_cancelled_jiuwenswarm_task_preserves_pending_gateway_fact_and_cleans(
 
         async def exercise():
             task = asyncio.create_task(
-                adapter(scene).arun_task(
-                    candidate, "Never accept a late answer.", tmp_path / "unused", identity
-                )
+                adapter(scene).arun_task(candidate, "Never accept a late answer.", tmp_path / "unused", identity)
             )
             try:
                 assert await asyncio.to_thread(entered.wait, 100), "No local model request started"

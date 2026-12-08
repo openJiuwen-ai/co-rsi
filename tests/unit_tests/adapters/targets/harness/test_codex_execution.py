@@ -19,15 +19,13 @@ def test_retired_snapshot_rejected_before_model_dispatch(tmp_path):
     (candidate / "python_core/loop.py").write_text("legacy candidate")
     with provider([events("unexpected")]) as (url, requests):
         with pytest.raises(ValueError, match="Python-core Codex snapshots are retired"):
-            CodexAdapter(
-                dict(model_name="test", api_key="test", base_url=url)
-            ).run_task(candidate, "run selected version", tmp_path)
+            CodexAdapter(dict(model_name="test", api_key="test", base_url=url)).run_task(
+                candidate, "run selected version", tmp_path
+            )
         assert not requests
 
 
-def test_public_agent_target_uses_codex_candidates_and_rejects_invalid_resources(
-    tmp_path, monkeypatch
-):
+def test_public_agent_target_uses_codex_candidates_and_rejects_invalid_resources(tmp_path, monkeypatch):
     pytest.importorskip("openai_codex")
     from types import SimpleNamespace
 
@@ -45,9 +43,7 @@ def test_public_agent_target_uses_codex_candidates_and_rejects_invalid_resources
     )
 
     monkeypatch.setenv("MODEL_NAME", "fixture-codex")
-    config = load_experiment("builtin:hello_world/codex.yaml")[
-        "config"
-    ]["agent"]["target"]
+    config = load_experiment("builtin:hello_world/codex.yaml")["config"]["agent"]["target"]
     target = AgentTarget(tmp_path / "run", "codex-snapshots", dict(config, backend="codex"))
     store = SnapshotStore(tmp_path / "run", FileRules(lambda _: True, "codex-test"))
     source = materialize_benchmark(tmp_path / "seed")
@@ -80,20 +76,15 @@ def test_public_agent_target_uses_codex_candidates_and_rejects_invalid_resources
                     allow_web_search=adapter.allow_web_search,
                     _isolated_task=True,
                 )
-                answer, steps, _, error = await inner.arun_task(resources, question, working,
-                    context)
+                answer, steps, _, error = await inner.arun_task(resources, question, working, context)
                 return answer, steps, collect_usage(gateway.audit["records"]), error
 
         monkeypatch.setattr(broker_target, "run_task", local_broker)
         for label in ("A", "B"):
             files = {
-                p.relative_to(source).as_posix(): FileState(p.read_bytes())
-                for p in source.rglob("*")
-                if p.is_file()
+                p.relative_to(source).as_posix(): FileState(p.read_bytes()) for p in source.rglob("*") if p.is_file()
             }
-            files[harness("codex").instruction_file] = FileState(
-                ("NATIVE_VERSION_" + label).encode()
-            )
+            files[harness("codex").instruction_file] = FileState(("NATIVE_VERSION_" + label).encode())
             target.validate_candidate(files)
             snapshot = store.save(build_snapshot(files))
             result = target.execute(snapshot.snapshot_id, task, timeout=15)
@@ -101,9 +92,7 @@ def test_public_agent_target_uses_codex_candidates_and_rejects_invalid_resources
             assert result["output"]["answer"] == "VERSION_" + label
             assert result["token_usage"]["complete"]
             assert "NATIVE_VERSION_" + label in json.dumps(requests[-1][1])
-            assert not any(
-                t["type"] in ("web_search", "web_search_preview") for t in requests[-1][1]["tools"]
-            )
+            assert not any(t["type"] in ("web_search", "web_search_preview") for t in requests[-1][1]["tools"])
         assert len(requests) == 2
         with store.edit(snapshot, ScopeGuard(ScopeSpec(["config.toml"]))) as candidate:
             (candidate.path / "config.toml").write_text('model = "unauthorized"')

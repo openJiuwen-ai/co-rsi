@@ -22,9 +22,13 @@ class ContainerWorker:
     def liteagent(cls, llm, config):
         worker = cls()
         worker.__dict__.update(
-            name="liteagent", llm_config=llm, timeout=config["timeout"],
-            container_image=config["container_image"], max_turns=config["max_turns"],
-            max_calls=config.get("max_calls"), upstream_stream=config.get("upstream_stream", False),
+            name="liteagent",
+            llm_config=llm,
+            timeout=config["timeout"],
+            container_image=config["container_image"],
+            max_turns=config["max_turns"],
+            max_calls=config.get("max_calls"),
+            upstream_stream=config.get("upstream_stream", False),
         )
         return worker
 
@@ -47,13 +51,21 @@ class ContainerWorker:
 
     async def _invoke(self, stage, prompt, record):
         call = external_agent_call.get()
-        context = dict(run_id=call[0], task_id=call[1], execution_id=call[1]) if call else {
-            "run_id": os.environ.get("CORSI_WORKER_RUN_ID", "standalone-worker"),
-        }
+        context = (
+            dict(run_id=call[0], task_id=call[1], execution_id=call[1])
+            if call
+            else {
+                "run_id": os.environ.get("CORSI_WORKER_RUN_ID", "standalone-worker"),
+            }
+        )
         try:
             answer, steps, usage, error = await run_task(
-                self, stage, prompt, context,
-                worker_operation=record["operation"], worker_scope=record.get("editable_rules"),
+                self,
+                stage,
+                prompt,
+                context,
+                worker_operation=record["operation"],
+                worker_scope=record.get("editable_rules"),
             )
         except asyncio.CancelledError as exc:
             partial = getattr(exc, "target_result", None)
@@ -79,11 +91,13 @@ class ContainerWorker:
     async def aedit(self, checkout_dir, instruction, scope):
         record = self._record("edit")
         return await edit_scoped(
-            checkout_dir, instruction, scope, record,
+            checkout_dir,
+            instruction,
+            scope,
+            record,
             lambda stage, prompt: self._invoke(stage, prompt, record),
             lambda: [self.llm_config.get("api_key"), self.llm_config.get("base_url")],
         )
-
 
 
 def restore_workspace(root, files):

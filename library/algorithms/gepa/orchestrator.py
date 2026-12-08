@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Population search policy composed from managed operator calls."""
 
@@ -40,7 +39,8 @@ class PopulationOrchestrator:
             versions, history = state["versions"], state["history"]
         inherited = runtime.inherited_metric_calls()
         reason = "metric_budget"
-        for step in runtime.rounds("population", step, limit=iterations):
+        rounds = runtime.rounds("population", step, limit=iterations)
+        for step in rounds:
             attempt = f"attempt-{step}"
             event = runtime.terminal(attempt)
             if event is None:
@@ -72,9 +72,7 @@ class PopulationOrchestrator:
                     Stage(event["stage"]) if "stage" in event else None,
                 )
             )
-            runtime.commit_round(
-                "population", step, dict(versions=versions, history=history), versions
-            )
+            runtime.commit_round("population", step, dict(versions=versions, history=history), versions)
             step += 1
         else:
             reason = "attempt_limit" if step == config.get("max_iterations") else "epoch_limit"
@@ -87,10 +85,7 @@ class PopulationOrchestrator:
         runtime.record(
             "population:finished",
             dict(
-                population=[
-                    dict(snapshot_id=v.snapshot_id, score=v.val_score, per_task=v.per_task)
-                    for v in summaries
-                ],
+                population=[dict(snapshot_id=v.snapshot_id, score=v.val_score, per_task=v.per_task) for v in summaries],
                 selected_version=best.snapshot_id,
                 metric_calls=inherited + runtime.metric_calls(),
                 reason=reason,
@@ -108,9 +103,7 @@ class PopulationOrchestrator:
     @staticmethod
     def attempt(runtime, attempt, versions, history, step, config):
         ctx = runtime.context(attempt)
-        ctx = replace(
-            ctx, config=dict(ctx.config, population=json.dumps(config), seed=config["seed"] + step)
-        )
+        ctx = replace(ctx, config=dict(ctx.config, population=json.dumps(config), seed=config["seed"] + step))
         ops = runtime.operators
         choice = runtime.call(
             ops.select,
@@ -139,9 +132,7 @@ class PopulationOrchestrator:
             ctx,
             config=dict(
                 ctx.config,
-                train_inputs=json.dumps(
-                    {t.task_id: t.public_input for t in runtime.tasks if t.split == "train"}
-                ),
+                train_inputs=json.dumps({t.task_id: t.public_input for t in runtime.tasks if t.split == "train"}),
             ),
         )
         diagnosis = runtime.call(
@@ -171,9 +162,7 @@ class PopulationOrchestrator:
             ),
         )
         if not check.accepted:
-            runtime.finish_attempt(
-                attempt, "rejected_filter", check.reason, parent=parent, candidate=candidate
-            )
+            runtime.finish_attempt(attempt, "rejected_filter", check.reason, parent=parent, candidate=candidate)
             return
         child_report, parent_report = runtime.gate_reports(
             attempt, parent, candidate, parent_report=runtime.validation_report(parent)

@@ -16,8 +16,7 @@ def test_compile_log_is_bounded_redacted_and_rejects_symlinks(tmp_path, monkeypa
 
     monkeypatch.setenv("CORSI_CANNBENCH_PASSWORD", "secret123")
     path = tmp_path / "_compile.log"
-    path.write_bytes(b"x" * (COMPILE_LOG_BYTES + 10) +
-                     b"\n/private/build/kernel.cpp:7: error: secret123\n")
+    path.write_bytes(b"x" * (COMPILE_LOG_BYTES + 10) + b"\n/private/build/kernel.cpp:7: error: secret123\n")
     value = compile_log_tail({"kind": "local"}, str(tmp_path), timeout=5)
     assert len(value.encode()) <= COMPILE_LOG_BYTES
     assert "kernel.cpp:7: error:" in value
@@ -41,9 +40,7 @@ def test_public_feedback_does_not_leak_outputs_raw_errors_or_unknown_cases(monke
                         elapsed_us=2.0,
                         speedup=1.5,
                         perf_score=0.7,
-                        accuracy=dict(
-                            passed=False, metadata=dict(max_diff=0.01, expected=[123456])
-                        ),
+                        accuracy=dict(passed=False, metadata=dict(max_diff=0.01, expected=[123456])),
                         error_msg="private golden=123456",
                         _perf_result=dict(secret="not public"),
                     ),
@@ -58,10 +55,7 @@ def test_public_feedback_does_not_leak_outputs_raw_errors_or_unknown_cases(monke
         dict(
             code=1,
             timed_out=False,
-            stderr=(
-                "/private/ws/kernel.cpp:12:3: error: unknown "
-                "type secret123\nexpected tensor=[123456]"
-            ),
+            stderr=("/private/ws/kernel.cpp:12:3: error: unknown type secret123\nexpected tensor=[123456]"),
             stdout="private",
         ),
         {"level1/exp_1": dict(dtype=["float32"], input_shape=[[32]])},
@@ -88,7 +82,7 @@ def test_public_failure_logs_keep_stack_and_metrics_without_private_payload(monk
     monkeypatch.setenv("CORSI_CANNBENCH_PASSWORD", "secret123")
     task = SimpleNamespace(public_input=dict(spec_dir="level1/exp", official_name="Exp"))
     message = (
-        'Traceback (most recent call last):\n  File '
+        "Traceback (most recent call last):\n  File "
         '"/remote/project/wrapper.py", line 17, in forward\n'
         "RuntimeError: ACL error code is 507035 secret123\nexpected=[987654]\n"
         "output=tensor([987654])\nprivate checker payload"
@@ -99,8 +93,10 @@ def test_public_failure_logs_keep_stack_and_metrics_without_private_payload(monk
         error_msg=message,
     )
     if stage == "correctness":
-        case.update(error_msg="精度不达标: MERE(0.5) >= threshold(0.001)\nexpected=[987654]",
-                    accuracy=dict(passed=False, metadata=dict(max_diff=0.5, mismatch_count=12)))
+        case.update(
+            error_msg="精度不达标: MERE(0.5) >= threshold(0.001)\nexpected=[987654]",
+            accuracy=dict(passed=False, metadata=dict(max_diff=0.5, mismatch_count=12)),
+        )
     report = dict(operators=[dict(rel_path="level1/exp", operator="Exp", cases=[case])])
     value = public_feedback(
         report,
@@ -139,7 +135,8 @@ def test_official_product_grade_projects_cases_and_compile_failure(tmp_path, mon
         "cases:\n- case_id: 1\n  input_shape: [[32]]\n  dtype: [float32]\n"
     )
     config = CannBench.resolve_config(
-        dict(variant="fixed-operator",
+        dict(
+            variant="fixed-operator",
             dataset_root=str(dataset),
             operators=["level1/exp"],
             train=1,
@@ -175,8 +172,7 @@ def test_official_product_grade_projects_cases_and_compile_failure(tmp_path, mon
     def execute(*args, **kwargs):
         if mode == "compile_failure":
             directory = next((run_dir / "grading-workspaces").iterdir()) / "project"
-            (directory / "_compile.log").write_text(
-                "building source\nkernel.cpp:7: error: unknown type Foo\n")
+            (directory / "_compile.log").write_text("building source\nkernel.cpp:7: error: unknown type Foo\n")
         if mode == "success":
             directory = next((run_dir / "grading-workspaces").iterdir()) / "reports"
             report = dict(
@@ -202,9 +198,13 @@ def test_official_product_grade_projects_cases_and_compile_failure(tmp_path, mon
                 ],
             )
             (directory / "cann_final_eval_test.json").write_text(json.dumps(report))
-        return dict(code=0 if mode == "success" else 1, timed_out=False,
-                    stdout="[staged_eval] compile rejected:" if mode == "compile_failure" else "",
-                    stderr="kernel.cpp:7: error: unknown type Foo\nprivate output")
+        return dict(
+            code=0 if mode == "success" else 1,
+            timed_out=False,
+            stdout="[staged_eval] compile rejected:" if mode == "compile_failure" else "",
+            stderr="kernel.cpp:7: error: unknown type Foo\nprivate output",
+        )
+
     monkeypatch.setattr(cannbench.client, "run", execute)
     if mode == "success":
         result = benchmark.grade(task, output, timeout=30)
@@ -220,4 +220,3 @@ def test_official_product_grade_projects_cases_and_compile_failure(tmp_path, mon
         assert "building source" in exc.value.facts["public_feedback"]["compile_log"]
         assert exc.value.facts["public_feedback"]["evaluation"]["build_status"] == "failed"
         assert "compilation failed" in str(exc.value)
-

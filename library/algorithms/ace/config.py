@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """ACE configuration validation."""
 
@@ -41,9 +40,7 @@ def normalize_ace(config):
     if result["max_steps"] is not None:
         integer(result["max_steps"], "max_steps", 1)
     integer(result["seed"], "seed")
-    if type(result["success_threshold"]) not in (int, float) or not math.isfinite(
-        result["success_threshold"]
-    ):
+    if type(result["success_threshold"]) not in (int, float) or not math.isfinite(result["success_threshold"]):
         raise ConfigurationError("success_threshold", "Expected a finite threshold")
     return result
 
@@ -58,7 +55,5 @@ def prepare(config, *, operators, tasks, **requirements):
         for t in tasks
         if t.split == "train"
     ):
-        raise ValueError(
-            "ACE retries require prompt/question tasks; otherwise set max_reflection_rounds=1"
-        )
+        raise ValueError("ACE retries require prompt/question tasks; otherwise set max_reflection_rounds=1")
     return config, {"ace": config}, False

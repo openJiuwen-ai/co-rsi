@@ -24,12 +24,7 @@ def test_rule1_lightweight_snapshot_guard_blocks_raw_weights_and_accepts_model_r
     )
 
     with pytest.raises(LightweightSnapshotViolation, match="safetensors"):
-        validate_lightweight_model_workspace(
-            {"model/model.safetensors": FileState(b"raw-weights")}
-        )
+        validate_lightweight_model_workspace({"model/model.safetensors": FileState(b"raw-weights")})
 
     with pytest.raises(LightweightSnapshotViolation, match="exceeds lightweight snapshot limit"):
-        validate_lightweight_model_workspace(
-            {"data_pool/huge_blob.dat": FileState(b"x" * (1024 * 1024 + 16))}
-        )
-
+        validate_lightweight_model_workspace({"data_pool/huge_blob.dat": FileState(b"x" * (1024 * 1024 + 16))})

@@ -65,8 +65,7 @@ def _finite(value):
 def validate_report(report: dict) -> None:
     """Validate identities and completeness independently of result order."""
     if report["split"] not in ("train", "val", "test") or not all(
-        isinstance(report[key], str) and report[key].strip()
-        for key in ("run_id", "evaluation_id", "snapshot_id")
+        isinstance(report[key], str) and report[key].strip() for key in ("run_id", "evaluation_id", "snapshot_id")
     ):
         raise ValueError("Invalid evaluation identity")
     conditions = report["conditions"]
@@ -83,15 +82,9 @@ def validate_report(report: dict) -> None:
     if conditions.get("primary_metric") not in conditions["metrics"]:
         raise ValueError("Evaluation primary metric is not declared by Benchmark")
     metering = conditions.get("grading_metering")
-    if (
-        not isinstance(metering, dict)
-        or metering.keys() != {"mode", "no_model"}
-    ):
+    if not isinstance(metering, dict) or metering.keys() != {"mode", "no_model"}:
         raise ValueError("Invalid evaluation grading metering")
-    if (
-        metering["mode"] not in ("none", "gateway", "external")
-        or not _is_bool(metering["no_model"])
-    ):
+    if metering["mode"] not in ("none", "gateway", "external") or not _is_bool(metering["no_model"]):
         raise ValueError("Invalid evaluation grading metering")
     if metering["mode"] != "none" and metering["no_model"]:
         raise ValueError("Invalid evaluation grading metering")
@@ -116,16 +109,12 @@ def validate_report(report: dict) -> None:
         ):
             raise ValueError("Invalid scores")
     failure_scores = conditions["failure_scores"]
-    expected_failures = {
-        name: metric["failure_score"] for name, metric in conditions["metrics"].items()
-    }
+    expected_failures = {name: metric["failure_score"] for name, metric in conditions["metrics"].items()}
     if failure_scores != expected_failures or not all(_finite(v) for v in failure_scores.values()):
         raise ValueError("Invalid failure scoring rule")
     for item in report["items"]:
         expected_source = "graded" if item["status"] == "graded" else "failure"
-        if set(item.get("scores", {})) != set(failure_scores) or not all(
-            _finite(v) for v in item["scores"].values()
-        ):
+        if set(item.get("scores", {})) != set(failure_scores) or not all(_finite(v) for v in item["scores"].values()):
             raise ValueError("Invalid item scores")
         if item.get("score_source") != expected_source:
             raise ValueError("Invalid score source")
@@ -143,10 +132,7 @@ def validate_report(report: dict) -> None:
         raise ValueError("Invalid attempted execution policy")
     complete = (
         bool(expected)
-        and (
-            not conditions.get("require_all_graded", False)
-            or all(i["status"] == "graded" for i in report["items"])
-        )
+        and (not conditions.get("require_all_graded", False) or all(i["status"] == "graded" for i in report["items"]))
         and (
             not conditions.get("require_all_attempted", False)
             or all(i["status"] in ("graded", "error") for i in report["items"])
@@ -175,8 +161,7 @@ def validate_report(report: dict) -> None:
     if report["denominator"] != denominator:
         raise ValueError("Invalid statistical denominator")
     if denominator and (
-        set(report["metrics"]) != set(conditions["metrics"])
-        or not all(_finite(v) for v in report["metrics"].values())
+        set(report["metrics"]) != set(conditions["metrics"]) or not all(_finite(v) for v in report["metrics"].values())
     ):
         raise ValueError("Invalid aggregate metrics")
 

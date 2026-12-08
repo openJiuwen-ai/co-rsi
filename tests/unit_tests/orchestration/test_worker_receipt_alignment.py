@@ -13,9 +13,7 @@ from tests.support.worker_receipts import ReceiptModel, complete_receipt
 pytestmark = pytest.mark.unit
 
 
-@pytest.mark.parametrize(
-    "fault", ["success", "top_failure", "child_failure", "incomplete", "truncated"]
-)
+@pytest.mark.parametrize("fault", ["success", "top_failure", "child_failure", "incomplete", "truncated"])
 def test_worker_receipt_decision_and_artifacts_agree_between_operator_paths(fault):
     import asyncio
 

@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Boundary cases from S_01; these do not stand in for substrate acceptance."""
 
@@ -31,9 +30,7 @@ def test_selection_preserves_eligible_result():
     assert validate_selection(result, (VersionSummary("parent", 0.5),)) is result
 
 
-@pytest.mark.parametrize(
-    "result", [None, "parent", {"parent_id": "parent"}, Selection(""), Selection(7)]
-)
+@pytest.mark.parametrize("result", [None, "parent", {"parent_id": "parent"}, Selection(""), Selection(7)])
 def test_selection_rejects_malformed_output(result):
     with pytest.raises(InvalidOperatorOutput):
         validate_selection(result, (VersionSummary("parent"),))
@@ -100,9 +97,7 @@ def test_reuse_requires_unique_available_result_for_parent_and_tasks(cache):
 @pytest.mark.parametrize("reference", ["", False, []])
 def test_invalid_reuse_reference(reference):
     with pytest.raises(InvalidOperatorOutput):
-        validate_rollout_plan(
-            RolloutPlan(("a",), reference), parent_id="parent", train_task_ids=("a",)
-        )
+        validate_rollout_plan(RolloutPlan(("a",), reference), parent_id="parent", train_task_ids=("a",))
 
 
 @pytest.mark.parametrize(
@@ -161,9 +156,7 @@ def test_probe_requests_cannot_expand_the_granted_scope(snapshot_id, task_ids):
 
 
 def test_probe_request_allows_only_granted_versions_and_tasks():
-    validate_probe_request(
-        "candidate", ("a",), allowed_snapshot_ids=("parent", "candidate"), train_task_ids=("a",)
-    )
+    validate_probe_request("candidate", ("a",), allowed_snapshot_ids=("parent", "candidate"), train_task_ids=("a",))
 
 
 def test_cache_subset_cannot_reuse_whole_report():

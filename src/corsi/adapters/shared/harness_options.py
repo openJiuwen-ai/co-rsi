@@ -14,14 +14,10 @@ def normalize_native(config, base_dir):
     backend = config.get("backend", "liteagent")
     selected = harness(backend)
     worker_execution = config.get("worker_execution")
-    if worker_execution is not None and (
-        backend != "jiuwenswarm" or worker_execution not in ("broker", "process")
-    ):
+    if worker_execution is not None and (backend != "jiuwenswarm" or worker_execution not in ("broker", "process")):
         raise ValueError("worker_execution requires JiuwenSwarm broker or process")
     paths = ("source_dir", "python_executable", "environment")
-    if backend == "jiuwenswarm" and worker_execution == "broker" and any(config.get(
-        key
-    ) is not None for key in paths):
+    if backend == "jiuwenswarm" and worker_execution == "broker" and any(config.get(key) is not None for key in paths):
         raise ValueError("JiuwenSwarm Broker Worker uses its Task image, not host backend paths")
     shared_keys = ("backend", "worker_execution", *paths)
     backend_options = {key: value for key, value in config.items() if key not in shared_keys}
@@ -37,10 +33,7 @@ def normalize_native(config, base_dir):
         if result[key] is not None:
             text(result[key], key)
             path = Path(result[key])
-            absolute = Path(
-                os.path.abspath(Path(base_dir or Path.cwd()) / path if not path.is_absolute()
-                    else path)
-            )
+            absolute = Path(os.path.abspath(Path(base_dir or Path.cwd()) / path if not path.is_absolute() else path))
             # Resolving a POSIX venv's python symlink selects the base interpreter
             # and silently loses all independently installed backend packages.
             result[key] = str(absolute if key == "python_executable" else absolute.resolve())
@@ -48,9 +41,7 @@ def normalize_native(config, base_dir):
         result.get("container_image") or (backend == "jiuwenswarm" and worker_execution == "broker")
     ):
         if result["source_dir"] is None or result["python_executable"] is None:
-            raise ValueError(
-                "External harness requires fixed source_dir and independent python_executable"
-            )
+            raise ValueError("External harness requires fixed source_dir and independent python_executable")
         if not selected.model_api and result["model_api"] != "auto":
             raise ValueError("Selected harness does not expose model_api")
     elif not selected.external and any(
@@ -90,9 +81,7 @@ def native_llm(config):
             if config.get("container_image") and config["backend"] != "liteagent"
             else config["model_api"]
         )
-        llm.update(
-            {key: config[key] for key in ("reasoning_effort", "llm_max_retries") if key in config}
-        )
+        llm.update({key: config[key] for key in ("reasoning_effort", "llm_max_retries") if key in config})
     return llm
 
 
@@ -106,21 +95,19 @@ def native_options(config):
 def default_execution_options(config):
     options = dict(max_turns=config["max_turns"], timeout=config["timeout"])
     execution_fields = (
-        "container_image", "enable_file_tools", "model_only_network", "trusted_model_gateway",
+        "container_image",
+        "enable_file_tools",
+        "model_only_network",
+        "trusted_model_gateway",
         "runtime_identity",
     )
     options.update({key: config[key] for key in execution_fields if key in config})
-    if config.get("upstream_stream") and (
-        config.get("trusted_model_gateway") or config["backend"] == "liteagent"
-    ):
+    if config.get("upstream_stream") and (config.get("trusted_model_gateway") or config["backend"] == "liteagent"):
         options["upstream_stream"] = True
-    if "max_calls" in config and (config.get("container_image") or config["backend"]
-        == "liteagent"):
+    if "max_calls" in config and (config.get("container_image") or config["backend"] == "liteagent"):
         options["max_calls"] = config["max_calls"]
     if harness(config["backend"]).external:
-        options.update(
-            source_dir=config["source_dir"], python_executable=config["python_executable"]
-        )
+        options.update(source_dir=config["source_dir"], python_executable=config["python_executable"])
         if config.get("container_image"):
             options.update(
                 max_calls=config.get("max_calls", config["max_turns"]),

@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Require primary gain, solved-task retention and an explicit target cost cap."""
 
@@ -40,34 +39,21 @@ class RetentionCostGate(GateOperator):
     def decide(self, candidate_val, parent_val, ctx):
         for report in (candidate_val, parent_val):
             if report["split"] != "val" or not report["complete"] or not report.get("items"):
-                raise InvalidOperatorOutput(
-                    "Retention requires complete per-task Validation scores"
-                )
+                raise InvalidOperatorOutput("Retention requires complete per-task Validation scores")
         if candidate_val["conditions"] != parent_val["conditions"]:
             raise InvalidOperatorOutput("Incomparable Validation conditions")
         metric = ctx.config.get("primary_metric")
         parent_solved = solved(parent_val, metric, self.success_threshold, direction(ctx))
         candidate_solved = solved(candidate_val, metric, self.success_threshold, direction(ctx))
-        retention = (
-            len(parent_solved & candidate_solved) / len(parent_solved) if parent_solved else 1.0
-        )
-        values = [
-            cost(r["metrics"], r["conditions"]["metrics"], self.cost_metric)
-            for r in (candidate_val, parent_val)
-        ]
+        retention = len(parent_solved & candidate_solved) / len(parent_solved) if parent_solved else 1.0
+        values = [cost(r["metrics"], r["conditions"]["metrics"], self.cost_metric) for r in (candidate_val, parent_val)]
         if values[0][1] != values[1][1]:
             raise InvalidOperatorOutput("Incomparable cost units")
         # Failure scoring is not a measurement of target cost.
-        if any(
-            item["status"] != "graded" for r in (candidate_val, parent_val) for item in r["items"]
-        ):
+        if any(item["status"] != "graded" for r in (candidate_val, parent_val) for item in r["items"]):
             raise InvalidOperatorOutput("Target cost is unavailable for failed evaluations")
         improvement = gain(candidate_val, parent_val, ctx)
-        accepted = (
-            improvement >= self.min_gain
-            and retention >= self.min_retention
-            and values[0][0] <= self.max_cost
-        )
+        accepted = improvement >= self.min_gain and retention >= self.min_retention and values[0][0] <= self.max_cost
         return Decision(
             accepted,
             f"gain={improvement}; retention={retention}; target_cost={values[0][0]} {values[0][1]}",

@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Pair audit results for verified, incompatible and ambiguous model identities."""
 
@@ -27,9 +26,7 @@ def report_fixture(reports):
     return final_report
 
 
-@pytest.mark.parametrize(
-    "identity", ["same", "different_model", "different_provider", "missing", "multiple"]
-)
+@pytest.mark.parametrize("identity", ["same", "different_model", "different_provider", "missing", "multiple"])
 def test_complete_pair_checks_recorded_actual_model_identity(tmp_path, monkeypatch, identity):
     from corsi.reports import verify_experiment_pair as tool
 
@@ -57,10 +54,7 @@ def test_complete_pair_checks_recorded_actual_model_identity(tmp_path, monkeypat
     def archived(root, _):
         files = comparison.tree(root.parent / "input/source")
         return SimpleNamespace(
-            files={
-                path: FileState(content, executable)
-                for path, (content, executable) in files.items()
-            }
+            files={path: FileState(content, executable) for path, (content, executable) in files.items()}
         )
 
     monkeypatch.setattr(tool, "snapshot", archived)
@@ -82,8 +76,6 @@ def test_frozen_pair_checks_source_actual_model_too(tmp_path, monkeypatch):
     reports = {baseline: finished(frozen=True), candidate: finished(0.75, frozen=True)}
     monkeypatch.setattr(tool, "final_report", report_fixture(reports))
     monkeypatch.setattr(tool, "read_report", lambda _: source_report)
-    monkeypatch.setattr(
-        comparison, "actual_target_models", lambda root, report: {("provider", report["model"])}
-    )
+    monkeypatch.setattr(comparison, "actual_target_models", lambda root, report: {("provider", report["model"])})
     with pytest.raises(ValueError, match="provider/model"):
         tool.verify(baseline, candidate, source_run=right["transfer_from"], require_complete=True)

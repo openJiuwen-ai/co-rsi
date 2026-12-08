@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Apply an evidence-backed component patch within the edit budget."""
 
@@ -17,9 +16,7 @@ class ComponentOptimize(_Config, OptimizeOperator):
         if not names:
             ctx.record("component-no-change", dict(reason="No grounded target component findings"))
             return
-        patch = _Patch(
-            candidate, self.policy["edit_budget"], agent_validator=self.validate_resource
-        )
+        patch = _Patch(candidate, self.policy["edit_budget"], agent_validator=self.validate_resource)
         TargetedComponentMutator(self.policy["objective"], mapping).optimize(
             patch, diagnosis, _context(ctx, patch_envelope=True)
         )

@@ -9,9 +9,9 @@ import yaml
 from corsi.run.experiment import load_experiment
 from corsi.run.experiment_run import execute
 from corsi.run.experiment_scope import query_experiment_scope
-from tests.unit_tests.run.experiment_configurations import configuration, write_single_config
-from tests.support.liteagent_search import offline_scene
+from tests.support.liteagent_search import offline_scene as offline_scene
 from tests.support.prompt_method import write_prompt_method_config
+from tests.unit_tests.run.experiment_configurations import configuration, write_single_config
 
 
 @pytest.mark.parametrize(
@@ -19,9 +19,7 @@ from tests.support.prompt_method import write_prompt_method_config
     [("gepa", "hotpotqa"), ("ace", "searchqa"), ("opro", "searchqa")],
 )
 @pytest.mark.usefixtures("configuration_checks")
-def test_prepare_freezes_method_operators_and_instruction_path(
-    tmp_path, monkeypatch, offline_scene, method, benchmark
-):
+def test_prepare_freezes_method_operators_and_instruction_path(tmp_path, monkeypatch, offline_scene, method, benchmark):
     config = write_prompt_method_config(tmp_path, monkeypatch, method, benchmark)
     root = tmp_path / "experiment"
     prepared, code = execute(root, config=config, offline=True, prepare_only=True)
@@ -62,7 +60,9 @@ def test_prepare_freezes_method_operators_and_instruction_path(
 
 @pytest.mark.usefixtures("configuration_checks")
 def test_zero_attempt_gepa_prepare_freezes_evaluation_only(
-    tmp_path, monkeypatch, offline_scene,
+    tmp_path,
+    monkeypatch,
+    offline_scene,
 ):
     from corsi.run import harness
 

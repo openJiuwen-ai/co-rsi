@@ -111,9 +111,7 @@ def test_missing_model_price_warns_and_allows_cost_policy_downgrade(tmp_path, ca
     config = make_config(tmp_path)
     prices = tmp_path / "prices.yaml"
     prices.write_text("unit: per_million_tokens\nproviders: {}\n")
-    config["loop"]["budget"] = dict(
-        cost_limit=1, token_limit=token_limit, currency="USD", price_file=str(prices)
-    )
+    config["loop"]["budget"] = dict(cost_limit=1, token_limit=token_limit, currency="USD", price_file=str(prices))
     path = tmp_path / "recipe.yaml"
     path.write_text(yaml.safe_dump(config))
     args = ["doctor", "--recipe", str(path), "--components", "--format", "json"]
@@ -199,9 +197,7 @@ def test_bad_data_does_not_run_scope_or_components(tmp_path, monkeypatch):
     path.write_text(yaml.safe_dump(data))
     from corsi.kernel.execution import preflight
 
-    monkeypatch.setattr(
-        preflight, "scope_self_check", lambda **kw: pytest.fail("Invalid data launched scope")
-    )
+    monkeypatch.setattr(preflight, "scope_self_check", lambda **kw: pytest.fail("Invalid data launched scope"))
     result = diagnose(recipe=path, components=True)
     from corsi.cli import doctor_exit_code
 

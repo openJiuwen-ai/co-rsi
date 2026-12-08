@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """LiteAgent receipts for success and HTTP failure in both request modes."""
 
@@ -25,13 +24,16 @@ def test_liteagent_gateway_receipt(tmp_path, upstream_stream, fail_first):
     with provider(failures=int(fail_first), failure_status=502) as (llm, requests):
         adapter = LiteAgentAdapter(
             dict(llm, model_api="chat_completions", llm_max_retries=2),
-            max_turns=2, max_calls=3, timeout=20,
-            trusted_model_gateway=upstream_stream, upstream_stream=upstream_stream,
+            max_turns=2,
+            max_calls=3,
+            timeout=20,
+            trusted_model_gateway=upstream_stream,
+            upstream_stream=upstream_stream,
         )
         answer, steps, usage, error = adapter.run_task(source, "Return only 42.", working)
     audit = next(step for step in steps if step["type"] == "trusted_model_gateway")
-    request, = requests
-    record, = audit["records"]
+    (request,) = requests
+    (record,) = audit["records"]
     assert request["_test_path"].endswith("/chat/completions")
     assert request.get("stream", False) is upstream_stream
     if upstream_stream:

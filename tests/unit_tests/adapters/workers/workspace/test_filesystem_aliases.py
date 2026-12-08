@@ -19,11 +19,7 @@ class AliasTests(unittest.TestCase):
             with self.subTest(worker=kind), TemporaryDirectory() as temporary:
                 root = Path(temporary).resolve()
                 (root / "editable.txt").write_text("original", encoding="utf-8")
-                worker = (
-                    LiteAgentWorker({})
-                    if kind == "liteagent"
-                    else JiuwenSwarmWorker({}, source_dir=root)
-                )
+                worker = LiteAgentWorker({}) if kind == "liteagent" else JiuwenSwarmWorker({}, source_dir=root)
                 invoke_name = "invoke_record" if kind == "liteagent" else "_invoke"
 
                 async def edit_stage(*args, **kwargs):
@@ -32,9 +28,7 @@ class AliasTests(unittest.TestCase):
 
                 original_write = Path.write_bytes
 
-                def fail_after_partial_write(
-                    path, content, *, root=root, original_write=original_write
-                ):
+                def fail_after_partial_write(path, content, *, root=root, original_write=original_write):
                     if path == root / "editable.txt":
                         original_write(path, b"partial")
                         raise OSError("injected partial write")
@@ -68,13 +62,10 @@ class AliasTests(unittest.TestCase):
             os.link(outside, checkout / "no_access.txt")
             for worker in self.workers(root):
                 with self.subTest(worker=type(worker).__name__):
-                    invoke_name = "invoke_record" if isinstance(worker,
-                        LiteAgentWorker) else "_invoke"
+                    invoke_name = "invoke_record" if isinstance(worker, LiteAgentWorker) else "_invoke"
                     with patch.object(worker, invoke_name, new_callable=AsyncMock) as invoke:
                         with self.assertRaisesRegex(ValueError, "Hard-linked"):
-                            worker.edit(
-                                checkout, "edit", ScopeSpec(["editable.txt"], [], ["no_access.txt"])
-                            )
+                            worker.edit(checkout, "edit", ScopeSpec(["editable.txt"], [], ["no_access.txt"]))
                         invoke.assert_not_awaited()
                     self.assertFalse(worker.records[-1]["committed"])
                     self.assertEqual(outside.read_text(), "original")
@@ -105,9 +96,7 @@ class AliasTests(unittest.TestCase):
                     self.subTest(worker=type(worker).__name__),
                     self.assertRaisesRegex(ValueError, "junction"),
                 ):
-                    worker.edit(
-                        candidate / "skills/calibration", "edit", ScopeSpec(["SKILL.md"], [], [])
-                    )
+                    worker.edit(candidate / "skills/calibration", "edit", ScopeSpec(["SKILL.md"], [], []))
 
 
 if __name__ == "__main__":

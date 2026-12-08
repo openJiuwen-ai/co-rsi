@@ -38,15 +38,11 @@ def build_verl_rollout_records(
 
         for turn in turns_sorted:
             if turn.get("prefix_continuity_valid") is False:
-                raise ValueError(
-                    f"Session {sid!r} turn {turn.get('turn_index')} failed ModelGateway tok_prefix check"
-                )
+                raise ValueError(f"Session {sid!r} turn {turn.get('turn_index')} failed ModelGateway tok_prefix check")
             p_ids = turn.get("prompt_token_ids")
             c_ids = turn.get("completion_token_ids")
             if not isinstance(p_ids, list) or not isinstance(c_ids, list) or not c_ids:
-                raise ValueError(
-                    f"Session {sid!r} turn {turn.get('turn_index')} lacks lossless token IDs"
-                )
+                raise ValueError(f"Session {sid!r} turn {turn.get('turn_index')} lacks lossless token IDs")
             decontam_text = prompt_text
             if not decontam_text and tokenizer is not None:
                 try:

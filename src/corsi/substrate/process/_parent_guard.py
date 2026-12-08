@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """POSIX process-group guard. A parent pipe must stay open for the entire call."""
 
@@ -22,9 +21,7 @@ def main():
     with lock as handle:
         if directory:
             fcntl.flock(handle, fcntl.LOCK_EX)
-            if (Path(directory) / "closed.json").exists() or (
-                Path(directory) / "stopping"
-            ).exists():
+            if (Path(directory) / "closed.json").exists() or (Path(directory) / "stopping").exists():
                 return 125
         child = subprocess.Popen(sys.argv[2:])
     while child.poll() is None:

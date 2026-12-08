@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Run and project a CANNBench job inside its existing Linux runtime image."""
 
@@ -55,11 +54,7 @@ _REASONS = {
 
 
 def _token(value):
-    return (
-        value
-        if isinstance(value, str) and re.fullmatch(r"[a-zA-Z0-9._:+/-]{1,150}", value)
-        else None
-    )
+    return value if isinstance(value, str) and re.fullmatch(r"[a-zA-Z0-9._:+/-]{1,150}", value) else None
 
 
 def _fields(row, fields):
@@ -70,8 +65,13 @@ def _progress(row):
     if not isinstance(row, dict):
         return None
     count_keys = (
-        "planned", "completed", "repetitions", "question_count",
-        "evaluated_questions", "valid_samples", "failed_samples",
+        "planned",
+        "completed",
+        "repetitions",
+        "question_count",
+        "evaluated_questions",
+        "valid_samples",
+        "failed_samples",
     )
     counts = {}
     for key in count_keys:
@@ -92,9 +92,7 @@ def _evaluation(row):
         if key in _METRICS and type(value) in (int, float) and math.isfinite(value)
     }
     snapshot = row.get("snapshot_id")
-    snapshot_id = (
-        snapshot if isinstance(snapshot, str) and re.fullmatch(r"[0-9a-f]{64}", snapshot) else None
-    )
+    snapshot_id = snapshot if isinstance(snapshot, str) and re.fullmatch(r"[0-9a-f]{64}", snapshot) else None
     return dict(
         _fields(row, ("evaluation_id", "split", "at", "attempt_id", "call_id")),
         snapshot_id=snapshot_id,
@@ -117,7 +115,7 @@ def _reason(row):
 
 
 def projection(run_dir, child_exited):
-    state = (records.summary(run_dir) if (run_dir / "archive.jsonl").is_file() else {})
+    state = records.summary(run_dir) if (run_dir / "archive.jsonl").is_file() else {}
     result = _result(state.get("result"))
     calls = [_fields(row, _CALL_FIELDS) for row in state.get("calls", [])]
     evaluations = [_evaluation(row) for row in state.get("evaluations", [])]
@@ -128,16 +126,22 @@ def projection(run_dir, child_exited):
         if key:
             row = state["attempts"][ident]
             stages = {stage: _token(status) for stage, status in row.get("stages", {}).items() if _token(stage)}
-            attempts[key] = dict(_fields(row, ("attempt_id", "started_at", "finished_at", "status")),
-                                 stages=stages, reason=_reason(row))
+            attempts[key] = dict(
+                _fields(row, ("attempt_id", "started_at", "finished_at", "status")), stages=stages, reason=_reason(row)
+            )
             order.append(key)
-    events = [
-        _fields(row, _EVENT_FIELDS) for row in state.get("events", []) if row.get("kind") in _EVENTS
-    ]
+    events = [_fields(row, _EVENT_FIELDS) for row in state.get("events", []) if row.get("kind") in _EVENTS]
     usage = state.get("usage") or {}
     usage_fields = (
-        "known_tokens", "known_token_records", "reported_tokens", "calls", "reported_complete",
-        "complete", "incomplete_usage", "unknown_call_counts", "unmetered",
+        "known_tokens",
+        "known_token_records",
+        "reported_tokens",
+        "calls",
+        "reported_complete",
+        "complete",
+        "incomplete_usage",
+        "unknown_call_counts",
+        "unmetered",
     )
     public_usage = {key: usage[key] for key in usage_fields if type(usage.get(key)) in (int, bool)}
     return dict(
@@ -161,9 +165,7 @@ def projection(run_dir, child_exited):
 def _publish(child_exited=False):
     value = projection(_RUN, child_exited)
     target = _PUBLIC / "state.json"
-    with tempfile.NamedTemporaryFile(
-        mode="w", encoding="utf-8", dir=_PUBLIC, delete=False
-    ) as stream:
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=_PUBLIC, delete=False) as stream:
         path = Path(stream.name)
         try:
             json.dump(value, stream, ensure_ascii=False, allow_nan=False)
@@ -177,13 +179,27 @@ def _publish(child_exited=False):
 def run_command(mode, rounds, settings, operators_config=False):
     command = ["/usr/local/bin/corsi-product", mode, "--run-dir", str(_RUN)]
     if mode == "run":
-        command += ["--project", "/inputs/initial.tar.gz", "--dataset-root", "/opt/private-bench",
-                    "--operator", settings.get("operator", "level1/exp"), "--grading-config", "/inputs/grading.yaml",
-                    "--max-attempts", rounds]
+        command += [
+            "--project",
+            "/inputs/initial.tar.gz",
+            "--dataset-root",
+            "/opt/private-bench",
+            "--operator",
+            settings.get("operator", "level1/exp"),
+            "--grading-config",
+            "/inputs/grading.yaml",
+            "--max-attempts",
+            rounds,
+        ]
         if settings.get("optimization_flow") == "tree_exploration":
-            command += ["--optimization-flow", "tree_exploration",
-                        "--exploration-workers", str(settings.get("exploration_workers", 4)),
-                        "--evaluation-workers", str(settings.get("evaluation_workers", 4))]
+            command += [
+                "--optimization-flow",
+                "tree_exploration",
+                "--exploration-workers",
+                str(settings.get("exploration_workers", 4)),
+                "--evaluation-workers",
+                str(settings.get("evaluation_workers", 4)),
+            ]
         if operators_config:
             command += ["--operators-config", "/inputs/operators.json"]
     return command
@@ -224,9 +240,7 @@ def run(mode, rounds):
 
 
 def export(snapshot, filename):
-    if not re.fullmatch("[a-f0-9]{64}", snapshot) or not re.fullmatch(
-        r"[a-zA-Z0-9_.-]+\.zip", filename
-    ):
+    if not re.fullmatch("[a-f0-9]{64}", snapshot) or not re.fullmatch(r"[a-zA-Z0-9_.-]+\.zip", filename):
         raise ValueError("Invalid export request")
     from examples.cannbench_operator.cannbench_product import export_product
 
@@ -253,4 +267,3 @@ if __name__ == "__main__":
         _publish()
     else:
         raise SystemExit("Invalid CANNBench action")
-

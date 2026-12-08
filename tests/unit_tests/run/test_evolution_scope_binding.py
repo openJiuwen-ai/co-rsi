@@ -46,13 +46,9 @@ def test_restricted_evolution_cannot_expand_reads_or_writes(tmp_path, override, 
 
 
 def test_registered_capability_is_required_even_for_a_valid_policy(monkeypatch, tmp_path):
-    monkeypatch.setitem(
-        HARNESSES, "jiuwenswarm", replace(harness("jiuwenswarm"), evolution_profiles=())
-    )
+    monkeypatch.setitem(HARNESSES, "jiuwenswarm", replace(harness("jiuwenswarm"), evolution_profiles=()))
     with pytest.raises(ValueError, match="not enabled for evolution"):
-        load_experiment(
-            write_config(tmp_path / "evolution.yaml", harness="jiuwenswarm", dataset="sampled")
-        )
+        load_experiment(write_config(tmp_path / "evolution.yaml", harness="jiuwenswarm", dataset="sampled"))
     baseline = configuration(mode="baseline", harness="jiuwenswarm", dataset="sampled")
     # V1 Task-only baselines may omit a policy. V2's static resource policy is
     # tested separately and must not relax this legacy capability boundary.
@@ -68,9 +64,7 @@ def test_registered_capability_is_required_even_for_a_valid_policy(monkeypatch, 
 
 
 def test_baseline_mode_cannot_enable_evolution_through_attempt_override(tmp_path):
-    path = write_config(
-        tmp_path / "invalid.yaml", mode="baseline", harness="jiuwenswarm", dataset="sampled"
-    )
+    path = write_config(tmp_path / "invalid.yaml", mode="baseline", harness="jiuwenswarm", dataset="sampled")
     value = yaml.safe_load(path.read_text())
     value["loop"]["max_attempts"] = 1
     path.write_text(yaml.safe_dump(value), encoding="utf-8")
@@ -86,9 +80,7 @@ def test_baseline_mode_cannot_enable_evolution_through_attempt_override(tmp_path
         {"prompt": ["prompts/system.md"], "config": ["agent.yaml"]},
     ],
 )
-def test_legacy_text_baseline_cannot_expand_the_trusted_resource_declaration(
-    tmp_path, declarations
-):
+def test_legacy_text_baseline_cannot_expand_the_trusted_resource_declaration(tmp_path, declarations):
     path = tmp_path / "invalid.yaml"
     write_config(path, mode="baseline", harness="jiuwenswarm", dataset="sampled")
     config = yaml.safe_load(path.read_text())
@@ -104,9 +96,7 @@ def test_legacy_text_baseline_cannot_expand_the_trusted_resource_declaration(
 def test_scope_compiles_editable_readonly_and_protected_resources():
     from corsi.run.evolution import compile_policy
 
-    declarations = {
-        "prompt": ["prompts/system.md"], "skill": ["skills/**"], "config": ["agent.yaml"]
-    }
+    declarations = {"prompt": ["prompts/system.md"], "skill": ["skills/**"], "config": ["agent.yaml"]}
     profile = dict(
         resources="resources",
         orchestrator=dict(use="default", operators={}),

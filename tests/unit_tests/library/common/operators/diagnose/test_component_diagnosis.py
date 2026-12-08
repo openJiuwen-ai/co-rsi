@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Reuse A's component operators through native protocol and resource scopes."""
 
@@ -55,9 +54,7 @@ def test_a_diagnosis_projects_train_and_expands_component_globs(tmp_path):
             )
         ],
     )
-    diagnosis = ComponentDiagnose(**config()).diagnose(
-        store.view(root, scope), report, context(model, recorded)
-    )
+    diagnosis = ComponentDiagnose(**config()).diagnose(store.view(root, scope), report, context(model, recorded))
     assert diagnosis.findings[0].components == ("code",)
     assert recorded["component-map"]["components"]["code"] == ["runtime/agent.py"]
     sent = json.dumps(model.requests)

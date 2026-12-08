@@ -18,9 +18,7 @@ EXTRA_BODY_FIELDS = frozenset(
 
 
 def validate_extra_body(value):
-    if not isinstance(value, Mapping) or any(
-        not isinstance(key, str) or key not in EXTRA_BODY_FIELDS for key in value
-    ):
+    if not isinstance(value, Mapping) or any(not isinstance(key, str) or key not in EXTRA_BODY_FIELDS for key in value):
         # Do not echo keys or values: configuration may contain credentials.
         raise ValueError("llm.extra_body must contain only supported provider extension fields")
 

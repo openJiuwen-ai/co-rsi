@@ -45,18 +45,19 @@ class TaskAudit:
                 value = redact(value, self.secrets)
                 event = value.get("event")
                 if (
-                    isinstance(event, dict) and isinstance(event.get("kind"), str)
-                    and event["kind"] not in {"model_usage", "trusted_model_gateway",
-                        "task_container"}
+                    isinstance(event, dict)
+                    and isinstance(event.get("kind"), str)
+                    and event["kind"] not in {"model_usage", "trusted_model_gateway", "task_container"}
                 ):
                     self.record(event)
                     if event.get("kind") == "run_start" and isinstance(event.get("question"), str):
-                        self.messages.append(dict(role="user", content=event["question"],
-                            recovered=True))
-                    elif (event["kind"] == "assistant" and not event.get("delegation_id")
-                          and isinstance(event.get("content"), str)):
-                        self.messages.append(dict(role="assistant", content=event["content"],
-                            recovered=True))
+                        self.messages.append(dict(role="user", content=event["question"], recovered=True))
+                    elif (
+                        event["kind"] == "assistant"
+                        and not event.get("delegation_id")
+                        and isinstance(event.get("content"), str)
+                    ):
+                        self.messages.append(dict(role="assistant", content=event["content"], recovered=True))
                 elif isinstance(value.get("result"), dict):
                     self.result = value["result"]
             except (TypeError, ValueError):
@@ -68,7 +69,6 @@ class TaskAudit:
         self.stream.flush()
         if self.on_event is not None:
             self.on_event(event)
-
 
 
 def read_broker_logs(encoded, *, interruption="interrupted"):
@@ -84,5 +84,4 @@ def read_broker_logs(encoded, *, interruption="interrupted"):
     result, events = read_event_frames(output, archived_key="corsi_liteagent_event")
     if not result:
         events.extend(interrupted_delegations(tuple(events), interruption))
-    return result, [dict(type="runtime_event", agent_id="liteagent", record=event)
-                    for event in events]
+    return result, [dict(type="runtime_event", agent_id="liteagent", record=event) for event in events]

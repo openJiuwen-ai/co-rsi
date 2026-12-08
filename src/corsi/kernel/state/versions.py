@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Shared projection separating search membership, current execution and delivery."""
 
@@ -16,8 +15,11 @@ def version_state(archive, *, events=None):
         if e["kind"] == "snapshot_recorded" and "attempt_id" not in e and current is None:
             current = e["snapshot"]["snapshot_id"]
             pool.append(current)
-        if (e["kind"] == "attempt_finished" and e["status"] in ("admitted", "updated", "promoted")
-                and not e.get("metadata", {}).get("evolution_round")):
+        if (
+            e["kind"] == "attempt_finished"
+            and e["status"] in ("admitted", "updated", "promoted")
+            and not e.get("metadata", {}).get("evolution_round")
+        ):
             pool.append(e["candidate"]["snapshot_id"])
         key = e.get("metadata", {}).get("key", "")
         if e["kind"] == "runtime_recorded" and key.startswith("evolution-round:") and key.endswith(":commit"):
@@ -43,14 +45,10 @@ def version_state(archive, *, events=None):
         final = archive.get("runtime:run:finished")
         if final is not None:
             ref = final["event"]["artifacts"][0]
-            selected = json.loads(read_regular(archive.directory, ref["path"])).get(
-                "selected_version"
-            )
+            selected = json.loads(read_regular(archive.directory, ref["path"])).get("selected_version")
             if not activated:
                 current = selected
-    return dict(
-        current_version=current, population=list(dict.fromkeys(pool)), selected_version=selected
-    )
+    return dict(current_version=current, population=list(dict.fromkeys(pool)), selected_version=selected)
 
 
 def activate(kernel, snapshot_id, key):

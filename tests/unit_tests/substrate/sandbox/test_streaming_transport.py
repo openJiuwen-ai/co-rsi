@@ -10,9 +10,7 @@ from tests.support.liteagent_http import provider
 
 def test_target_streaming_cannot_bypass_trusted_gateway():
     with pytest.raises(ValueError, match="requires the trusted gateway"):
-        SnapshotHarness.normalize_config(
-            dict(model_api="chat_completions", upstream_stream=True), base_dir=None
-        )
+        SnapshotHarness.normalize_config(dict(model_api="chat_completions", upstream_stream=True), base_dir=None)
 
 
 def test_gateway_streams_upstream_but_delivers_standard_completion(tmp_path):

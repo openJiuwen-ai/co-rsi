@@ -9,7 +9,6 @@ from pathlib import Path
 
 from corsi.contracts.benchmark import prepared_benchmark
 from corsi.substrate.configuration import ConfigurationError, fields, integer, text
-from corsi.substrate.storage._archive_storage import artifact_digest, encode_json
 
 HARNESS_JEV_CATEGORIES: tuple[str, ...] = (
     "tool_selection",
@@ -45,14 +44,9 @@ def _normalize_target_probs(raw_item: dict, n_cands: int) -> list[float]:
 def _normalize_official_record(row: dict, *, default_split: str | None = None) -> list[dict]:
     """Expand official `HarnessJevBench` / `DataJevBench` rows into canonical benchmark items."""
     # 1. Already in canonical/synthetic format (`candidates`+`target_probs`, or non-official prompt)
-    is_official_harness = isinstance(row.get("questions"), dict) and isinstance(
-        row.get("labels"), dict
-    )
+    is_official_harness = isinstance(row.get("questions"), dict) and isinstance(row.get("labels"), dict)
     is_official_data = (
-        "state" in row
-        and isinstance(row.get("question"), dict)
-        and "labels" in row
-        and "expected" in row
+        "state" in row and isinstance(row.get("question"), dict) and "labels" in row and "expected" in row
     )
     is_already_canonical = (
         not is_official_harness
@@ -74,11 +68,7 @@ def _normalize_official_record(row: dict, *, default_split: str | None = None) -
         base_id = str(row.get("id") or "hjb")
         meta = dict(row.get("metadata") or {})
         category = str(
-            meta.get("category")
-            or meta.get("family")
-            or meta.get("slice")
-            or meta.get("scenario")
-            or "harness_jev"
+            meta.get("category") or meta.get("family") or meta.get("slice") or meta.get("scenario") or "harness_jev"
         )
         for qid, q_obj in row["questions"].items():
             label_info = row["labels"].get(qid) or {}
@@ -174,7 +164,6 @@ def _load_jsonl_or_json(path: Path) -> list[dict]:
     raise ValueError(f"Unsupported JEV dataset format in {path}")
 
 
-
 class HarnessAndDataJevBenchmark:
     """Three-split JEV benchmark scoring hard accuracy, TV distance, KL loss, TIMR, and latency."""
 
@@ -242,9 +231,7 @@ class HarnessAndDataJevBenchmark:
             ("dev_pool_manifest",),
         )
         base = Path(base_dir)
-        cfg["dev_pool_manifest"] = str(
-            (base / text(cfg["dev_pool_manifest"], "dev_pool_manifest")).resolve()
-        )
+        cfg["dev_pool_manifest"] = str((base / text(cfg["dev_pool_manifest"], "dev_pool_manifest")).resolve())
         for opt_key in ("official_harness_jev_root", "official_data_jev_root"):
             if cfg[opt_key] is not None:
                 cfg[opt_key] = str((base / text(cfg[opt_key], opt_key)).resolve())
@@ -404,21 +391,15 @@ class HarnessAndDataJevBenchmark:
             if not (0 <= pred_idx < n_cands):
                 pred_idx = max(range(n_cands), key=clean_p.__getitem__)
             hard_acc = 1.0 if pred_idx == gold_idx else 0.0
-            tv_dist = 0.5 * sum(abs(p - q) for p, q in zip(clean_p, target_q))
+            tv_dist = 0.5 * sum(abs(p - q) for p, q in zip(clean_p, target_q, strict=False))
             eps = 1e-6
-            kl = sum(
-                q * math.log(max(q, eps) / max(p, eps))
-                for q, p in zip(target_q, clean_p)
-                if q > 0
-            )
+            kl = sum(q * math.log(max(q, eps) / max(p, eps)) for q, p in zip(target_q, clean_p, strict=False) if q > 0)
         else:
             hard_acc = 0.0
             tv_dist = 1.0
             kl = 10.0
 
-        latency_ms = float(
-            raw_out.get("latency_ms", float(output.get("elapsed", 0.0)) * 1000.0)
-        )
+        latency_ms = float(raw_out.get("latency_ms", float(output.get("elapsed", 0.0)) * 1000.0))
         scores = dict(
             hard_accuracy=hard_acc,
             soft_tv_distance=tv_dist,
@@ -445,7 +426,4 @@ class HarnessAndDataJevBenchmark:
         if not scores:
             return {}
         n = len(scores)
-        return {
-            metric_name: sum(float(row[metric_name]) for row in scores) / n
-            for metric_name in self.metrics
-        }
+        return {metric_name: sum(float(row[metric_name]) for row in scores) / n for metric_name in self.metrics}

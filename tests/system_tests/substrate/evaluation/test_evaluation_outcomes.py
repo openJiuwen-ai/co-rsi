@@ -7,8 +7,8 @@ import yaml
 from corsi.kernel.assembly import create_run
 from corsi.kernel.recipe import load_recipe
 from corsi.substrate.reporting import read_report
-from tests.system_tests.substrate.evaluation.evaluation_recovery_recipe import environment, recipe
 from tests.support.liteagent_http import provider
+from tests.system_tests.substrate.evaluation.evaluation_recovery_recipe import environment, recipe
 
 
 def test_transient_retry_keeps_unknown_usage_and_finishes(tmp_path, monkeypatch, direct_evaluation):
@@ -63,9 +63,7 @@ def test_authentication_failure_remains_fatal(tmp_path, monkeypatch, direct_eval
         assert report["evaluations"][0]["not_started"] == 1
 
 
-def test_run_budget_still_stops_without_fake_completed_score(
-    tmp_path, monkeypatch, direct_evaluation
-):
+def test_run_budget_still_stops_without_fake_completed_score(tmp_path, monkeypatch, direct_evaluation):
     path = recipe(tmp_path, count=2)
     config = yaml.safe_load(path.read_text())
     config["loop"]["budget"] = {"token_limit": 0}

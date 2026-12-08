@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Human diagnostics remain optional and cannot become execution decisions."""
 
@@ -22,22 +21,32 @@ def plan(root, repetitions=1):
     folder.mkdir(parents=True)
     event = dict(run_id=identity[0], record_id="first", kind="attempt_started")
     (run / "archive.jsonl").write_text(json.dumps(dict(sequence=1, event=event)) + "\n")
-    (folder / "0.json").write_text(json.dumps(dict(
-        kind="plan",
-        run_id=identity[0],
-        evaluation_id=identity[1],
-        split="test",
-        started_at=datetime.now(UTC).timestamp(),
-        conditions=dict(tasks=[["PRIVATE_TASK_1"], ["PRIVATE_TASK_2"]], repetitions=repetitions),
-    )))
+    (folder / "0.json").write_text(
+        json.dumps(
+            dict(
+                kind="plan",
+                run_id=identity[0],
+                evaluation_id=identity[1],
+                split="test",
+                started_at=datetime.now(UTC).timestamp(),
+                conditions=dict(tasks=[["PRIVATE_TASK_1"], ["PRIVATE_TASK_2"]], repetitions=repetitions),
+            )
+        )
+    )
     return folder
 
 
 def item(folder, sequence, task, repetition=0, status="graded"):
-    (folder / f"{sequence}.json").write_text(json.dumps(dict(
-        kind="item", run_id="run-id", evaluation_id="final",
-        item=dict(task_id=task, repetition=repetition, status=status, output="PRIVATE_ANSWER"),
-    )))
+    (folder / f"{sequence}.json").write_text(
+        json.dumps(
+            dict(
+                kind="item",
+                run_id="run-id",
+                evaluation_id="final",
+                item=dict(task_id=task, repetition=repetition, status=status, output="PRIVATE_ANSWER"),
+            )
+        )
+    )
 
 
 def test_progress_uses_durable_counts_without_exposing_tasks(tmp_path):
@@ -83,10 +92,19 @@ def test_grade_logs_cannot_advance_progress(tmp_path):
     plan(tmp_path)
     path = tmp_path / "run/logs/runtime.log"
     path.parent.mkdir()
-    path.write_text(json.dumps(dict(
-        source="corsi", event="evaluation_call_completed", evaluation_id="final",
-        stage="grade", task_id="PRIVATE_TASK_1", error=None,
-    )) + "\n")
+    path.write_text(
+        json.dumps(
+            dict(
+                source="corsi",
+                event="evaluation_call_completed",
+                evaluation_id="final",
+                stage="grade",
+                task_id="PRIVATE_TASK_1",
+                error=None,
+            )
+        )
+        + "\n"
+    )
     progress.poll()
     assert console.getvalue() == "[最终评测] · 划分 test · 已评 0/2 题\n"
 
@@ -145,7 +163,7 @@ def test_progress_does_not_split_streaming_secret_redaction(monkeypatch):
 
 def test_stage_progress_reaches_stderr_and_existing_log(tmp_path, capsys):
     with stage(tmp_path, "prepare"):
-        sys.stdout.write("private SDK output stays in log\n")
+        sys.stdout.write("private SDK output stays in log\n")  # noqa: TID251 -- exercise stdout capture
     err = capsys.readouterr().err
     assert "[数据准备] 开始" in err and "[数据准备] 结束" in err
     assert "private SDK" not in err
@@ -186,10 +204,7 @@ def test_candidate_reason_labels_keep_details_in_machine_exports():
     from corsi.reports.reading import decision_reason
 
     assert decision_reason("No actual diff") == "没有产生实际文件修改"
-    assert (
-        decision_reason("quality_ok=False; retention=0.6; token_ratio_ok=True")
-        == "未满足候选验收条件"
-    )
+    assert decision_reason("quality_ok=False; retention=0.6; token_ratio_ok=True") == "未满足候选验收条件"
     assert (
         decision_reason("quality_ok=True; retention=1.0; token_ratio_ok=True; mode=m_to_h_pareto_tie")
         == "满足候选验收条件"
@@ -239,8 +254,14 @@ def test_stage_view_preserves_formal_verdict_over_artifact(tmp_path):
     (tmp_path / "gate.json").write_bytes(data)
     reference = dict(path="gate.json", sha256=hashlib.sha256(data).hexdigest())
     view = RunContext(tmp_path)
-    event = dict(kind="stage_result", stage="gate", attempt_id="attempt-0",
-                 status="accepted", reason="committed verdict", artifacts=[reference])
+    event = dict(
+        kind="stage_result",
+        stage="gate",
+        attempt_id="attempt-0",
+        status="accepted",
+        reason="committed verdict",
+        artifacts=[reference],
+    )
     assert view.project(event)["status"] == "accepted"
     assert view.project(event)["reason"] == "committed verdict"
     legacy = view.project(dict(event, status="completed", reason=None))
@@ -250,8 +271,7 @@ def test_stage_view_preserves_formal_verdict_over_artifact(tmp_path):
 def test_failed_stage_and_attempt_keep_raw_diagnostics_off_terminal(tmp_path):
     output = io.StringIO()
     progress = Progress(tmp_path, "run", output)
-    fields = dict(attempt_id="attempt-1", status="failed", failure_kind="operator",
-                  reason="private provider output")
+    fields = dict(attempt_id="attempt-1", status="failed", failure_kind="operator", reason="private provider output")
     progress._formal(dict(kind="stage_result", stage="gate", **fields))
     progress._formal(dict(kind="attempt_finished", **fields))
     assert "private provider output" not in output.getvalue()

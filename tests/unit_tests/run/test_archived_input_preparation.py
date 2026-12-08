@@ -28,23 +28,18 @@ def test_prepare_inputs_from_committed_selection(tmp_path, monkeypatch, local_co
     monkeypatch.setenv("OPENAI_BASE_URL", "https://example.invalid/v1")
     monkeypatch.setenv("MODEL_NAME", "offline")
     options = dict(benchmark=dict(config=dict(counts=dict(train=2, val=1, test=1))))
-    baseline_config = write_config(
-        tmp_path / "baseline.yaml", method="gepa", mode="baseline", overrides=options
-    )
+    baseline_config = write_config(tmp_path / "baseline.yaml", method="gepa", mode="baseline", overrides=options)
     baseline = prepare_experiment(baseline_config, tmp_path / "baseline", offline=True)
     source = baseline.parent / "source"
     files = {
-        path.relative_to(source).as_posix(): FileState(
-            path.read_bytes(), executable=bool(path.stat().st_mode & 0o111)
-        )
-        for path in source.rglob("*") if path.is_file()
+        path.relative_to(source).as_posix(): FileState(path.read_bytes(), executable=bool(path.stat().st_mode & 0o111))
+        for path in source.rglob("*")
+        if path.is_file()
     }
     changes = {
         PROMPT: FileState(b"Follow the selected instruction.\n", executable=True),
         "skills/main/SKILL.md": FileState(b"Use the selected skill.\n"),
-        "agent.yaml": FileState(
-            files["agent.yaml"].content.replace(b"prompts/system.md", PROMPT.encode())
-        ),
+        "agent.yaml": FileState(files["agent.yaml"].content.replace(b"prompts/system.md", PROMPT.encode())),
     }
     resources = ["prompt", "skill", "config"]
     assert all(files.get(name) != state for name, state in changes.items())
@@ -56,20 +51,28 @@ def test_prepare_inputs_from_committed_selection(tmp_path, monkeypatch, local_co
     store.save(build_snapshot(dict(files, **{PROMPT: FileState(b"Unselected\n")}), parent=selected))
     archive = Archive(run, "source-run", snapshots={"source-run": store})
     journal = Journal(archive)
-    original = normalize_recipe(
-        yaml.safe_load(baseline.read_bytes()), base_dir=baseline.parent
-    ).config
+    original = normalize_recipe(yaml.safe_load(baseline.read_bytes()), base_dir=baseline.parent).config
     publish(run)
-    journal.put("recipe:identity", dict(
-        run_id="source-run", implementations={}, config=dict(
-            original,
-            loop=dict(original["loop"], max_attempts=1),
-            orchestrator=dict(use="population", operators=dict(optimize=dict(
-                module="library.algorithms.gepa.operators.optimize.gepa_instruction_mutator",
-                name="GEPAInstructionMutator",
-            ))),
+    journal.put(
+        "recipe:identity",
+        dict(
+            run_id="source-run",
+            implementations={},
+            config=dict(
+                original,
+                loop=dict(original["loop"], max_attempts=1),
+                orchestrator=dict(
+                    use="population",
+                    operators=dict(
+                        optimize=dict(
+                            module="library.algorithms.gepa.operators.optimize.gepa_instruction_mutator",
+                            name="GEPAInstructionMutator",
+                        )
+                    ),
+                ),
+            ),
         ),
-    ))
+    )
     journal.put("recipe:root", dict(root_id=root.snapshot_id))
     journal.put("run:finished", dict(reason="attempt_limit", selected_version=selected.snapshot_id))
 
@@ -84,9 +87,7 @@ def test_prepare_inputs_from_committed_selection(tmp_path, monkeypatch, local_co
         source_method="gepa",
         resources=resources,
         files={
-            name: dict(
-                sha256=hashlib.sha256(state.content).hexdigest(), executable=state.executable
-            )
+            name: dict(sha256=hashlib.sha256(state.content).hexdigest(), executable=state.executable)
             for name, state in exported.items()
         },
         removed=[],
@@ -94,7 +95,9 @@ def test_prepare_inputs_from_committed_selection(tmp_path, monkeypatch, local_co
     assert {key: provenance[key] for key in expected} == expected
     assert {name: exported[name] for name in changes} == changes
     assert set(exported) == {name for name in files if name.startswith(("skills/", "prompts/"))} | {
-        "agent.yaml", "skills/main/SKILL.md", PROMPT,
+        "agent.yaml",
+        "skills/main/SKILL.md",
+        PROMPT,
     }
     assert initial == files
 

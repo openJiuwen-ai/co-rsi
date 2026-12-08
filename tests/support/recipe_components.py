@@ -40,9 +40,7 @@ class Benchmark:
     grading_timeout = 5
     retry_safe = True
     grader_id, runtime_id = "recipe-test-grader", "recipe-test-runtime"
-    metrics = {
-        "score": dict(unit="count", direction="maximize", aggregation="mean", zero_is_failure=True)
-    }
+    metrics = {"score": dict(unit="count", direction="maximize", aggregation="mean", zero_is_failure=True)}
     failure_scores = None
 
     @classmethod
@@ -123,6 +121,4 @@ class OfflineModel:
                 }
             ]
         }
-        return SimpleNamespace(
-            content=json.dumps(response), usage_metadata=Usage(), response_model="offline"
-        )
+        return SimpleNamespace(content=json.dumps(response), usage_metadata=Usage(), response_model="offline")

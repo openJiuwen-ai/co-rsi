@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """RRSI example settings and the Recipe's single-controller contract."""
 
@@ -7,16 +6,14 @@ import yaml
 
 from corsi.kernel.assembly import create_run
 from corsi.kernel.recipe import RecipeError, normalize_recipe
-from tests.unit_tests.library.algorithms.rrsi.rrsi_recipe import recipe
 from tests.support.paths import PROJECT
+from tests.unit_tests.library.algorithms.rrsi.rrsi_recipe import recipe
 
 
 def test_rrsi_example_resolves_current_base_without_data_or_model_calls():
     from corsi.run.experiment import load_experiment
 
-    value = load_experiment(PROJECT / "examples/searchqa_harness/variants/liteagent-rrsi.yaml")[
-        "config"
-    ]
+    value = load_experiment(PROJECT / "examples/searchqa_harness/variants/liteagent-rrsi.yaml")["config"]
     assert value["loop"]["max_attempts"] == 4
     assert value["orchestrator"]["use"] == "rrsi"
     assert value["orchestrator"]["config"]["candidates_per_round"] == 2
@@ -34,15 +31,11 @@ def test_rrsi_rejects_a_legacy_second_controller_before_component_dispatch(tmp_p
 
 
 @pytest.mark.usefixtures("local_component_checks")
-def test_rrsi_rejects_continuous_mutator_without_proposal_evidence_before_dispatch(
-    tmp_path, monkeypatch
-):
+def test_rrsi_rejects_continuous_mutator_without_proposal_evidence_before_dispatch(tmp_path, monkeypatch):
     monkeypatch.setenv("CORSI_MODEL_API_KEY", "offline-test-placeholder")
     monkeypatch.setenv("CORSI_MODEL_BASE_URL", "http://127.0.0.1:1")
     value = recipe(tmp_path)
-    fragment = yaml.safe_load(
-        (PROJECT / "examples/jiuwenswarm_harness/continuous_session.yaml").read_text()
-    )
+    fragment = yaml.safe_load((PROJECT / "examples/jiuwenswarm_harness/continuous_session.yaml").read_text())
     optimize = fragment["orchestrator"]["operators"]["optimize"]
     optimize["config"]["session"].update(
         directory=str(tmp_path / "conversation"),

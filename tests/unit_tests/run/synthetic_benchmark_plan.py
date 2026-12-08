@@ -30,8 +30,7 @@ class SyntheticRegistration(Registration):
             data=dict(benchmark="synthetic", files={}),
             counts=config["counts"],
             generated_resources=[
-                dict(field=split, path=f"dataset/{split}.jsonl", kind="file")
-                for split in ("train", "val", "test")
+                dict(field=split, path=f"dataset/{split}.jsonl", kind="file") for split in ("train", "val", "test")
             ],
         )
 
@@ -44,10 +43,7 @@ class SyntheticRegistration(Registration):
                 dict(
                     task_id=f"{split}-{index}",
                     group=f"{split}-family-{index}",
-                    prompt=(
-                        f"{split.upper()}_QUESTION_{index}: "
-                        f"Reply with the required exact format."
-                    ),
+                    prompt=(f"{split.upper()}_QUESTION_{index}: Reply with the required exact format."),
                     expected="42",
                     grading="exact",
                 )
@@ -63,9 +59,9 @@ class SyntheticRegistration(Registration):
 def install_synthetic_benchmark(monkeypatch):
     """Use synthetic preparation and declare its actual generated inputs."""
     variants = BENCHMARKS["searchqa"]
-    monkeypatch.setitem(BENCHMARKS, "searchqa", {
-        protocol: SyntheticRegistration(**vars(entry)) for protocol, entry in variants.items()
-    })
+    monkeypatch.setitem(
+        BENCHMARKS, "searchqa", {protocol: SyntheticRegistration(**vars(entry)) for protocol, entry in variants.items()}
+    )
 
 
 def synthetic_source_plan(monkeypatch):

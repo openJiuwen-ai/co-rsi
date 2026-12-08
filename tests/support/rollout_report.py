@@ -6,12 +6,14 @@ import copy
 from corsi.contracts.benchmark import metric
 
 METRICS = {
-    "score": metric(
-        "Score", "Synthetic task score", unit="count", failure_score=0, format="number"
-    ),
+    "score": metric("Score", "Synthetic task score", unit="count", failure_score=0, format="number"),
     "target_cost": metric(
-        "Target cost", "Synthetic execution time", unit="ms", direction="minimize",
-        failure_score=0, format="number",
+        "Target cost",
+        "Synthetic execution time",
+        unit="ms",
+        direction="minimize",
+        failure_score=0,
+        format="number",
     ),
 }
 
@@ -44,9 +46,7 @@ def report(snapshot="parent", scores=(1, 0), costs=(2, 2), split="train"):
             metrics=copy.deepcopy(METRICS),
             grading_metering=dict(mode="none", no_model=True),
             execution_tokens_all_attempts=False,
-            failure_scores={
-                name: definition["failure_score"] for name, definition in METRICS.items()
-            },
+            failure_scores={name: definition["failure_score"] for name, definition in METRICS.items()},
             execution_timeout=5,
             grading_timeout=5,
         ),

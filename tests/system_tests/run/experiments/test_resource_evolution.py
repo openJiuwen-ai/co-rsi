@@ -16,11 +16,10 @@ from corsi.run.experiment import load_experiment
 from corsi.run.experiment_run import execute
 from corsi.run.resource_transfer import selected_resources
 from corsi.substrate.reporting import read_report
-from corsi.substrate.storage.snapshot_store import FileRules, SnapshotStore
-from tests.unit_tests.run.experiment_configurations import write_single_config
-from tests.unit_tests.run.synthetic_benchmark_plan import install_synthetic_benchmark
 from tests.support.liteagent_http import provider
 from tests.support.paths import PROJECT
+from tests.unit_tests.run.experiment_configurations import write_single_config
+from tests.unit_tests.run.synthetic_benchmark_plan import install_synthetic_benchmark
 
 
 @pytest.fixture
@@ -28,18 +27,14 @@ def offline_scene(monkeypatch):
     monkeypatch.setitem(
         HARNESSES,
         "liteagent",
-        replace(
-            HARNESSES["liteagent"], target="tests.unit_tests.agents.liteagent.local_execution:LocalTarget"
-        ),
+        replace(HARNESSES["liteagent"], target="tests.unit_tests.agents.liteagent.local_execution:LocalTarget"),
     )
     install_synthetic_benchmark(monkeypatch)
 
 
 @pytest.mark.usefixtures("local_component_checks")
 @pytest.mark.parametrize("kind", ["skill", "joint"])
-def test_public_resource_evolution_selected_audit_cost_and_resume(
-    tmp_path, monkeypatch, offline_scene, kind
-):
+def test_public_resource_evolution_selected_audit_cost_and_resume(tmp_path, monkeypatch, offline_scene, kind):
     worker_requests, requests = [], []
     marker = "EVOLVED_GENERAL_RULE"
     prompt_marker = "EVOLVED_SYSTEM_RULE"
@@ -53,34 +48,40 @@ def test_public_resource_evolution_selected_audit_cost_and_resume(
             assert "GATE_QUESTION" not in text and "TEST_QUESTION" not in text
             assert "TRAIN_QUESTION" in text
             if kind == "skill":
-                output = dict(edits=[dict(op="append", path="skills/main/SKILL.md",
-                    content=marker)])
+                output = dict(edits=[dict(op="append", path="skills/main/SKILL.md", content=marker)])
             else:
                 output = dict(
                     operations=[
                         dict(op="write", path="prompts/system.md", content=prompt_marker),
-                        dict(op="write", path="skills/main/SKILL.md",
-                             content="---\nname: main\ndescription"
-                             ": Evidence procedure\n---\n" + marker),
+                        dict(
+                            op="write",
+                            path="skills/main/SKILL.md",
+                            content="---\nname: main\ndescription: Evidence procedure\n---\n" + marker,
+                        ),
                     ]
                 )
             response["choices"][0]["message"]["content"] = json.dumps(output)
         elif not any(message["role"] == "tool" for message in request["messages"]):
             response["choices"][0].update(
                 finish_reason="tool_calls",
-                message={"role": "assistant", "content": None, "tool_calls": [{
-                    "id": "read", "type": "function",
-                    "function": {"name": "read_skill", "arguments": '{"skill":"main"}'},
-                }]},
+                message={
+                    "role": "assistant",
+                    "content": None,
+                    "tool_calls": [
+                        {
+                            "id": "read",
+                            "type": "function",
+                            "function": {"name": "read_skill", "arguments": '{"skill":"main"}'},
+                        }
+                    ],
+                },
             )
         else:
             saw_skill = any(
-                marker in message["content"] for message in request["messages"]
-                if message["role"] == "tool"
+                marker in message["content"] for message in request["messages"] if message["role"] == "tool"
             )
             saw_prompt = any(
-                prompt_marker in message["content"] for message in request["messages"]
-                if message["role"] == "system"
+                prompt_marker in message["content"] for message in request["messages"] if message["role"] == "system"
             )
             response["choices"][0]["message"]["content"] = (
                 "42" if saw_skill and (kind == "skill" or saw_prompt) else "wrong"
@@ -125,9 +126,7 @@ def test_public_resource_evolution_selected_audit_cost_and_resume(
                 scoped.setattr(AgentClient, "__init__", unexpected_worker)
                 with scoped.context() as interrupted:
                     interrupted.setattr(experiment_run, "prepare_validated_experiment", interrupt)
-                    assert main([
-                        "evaluate", "--config", str(config), "--output", str(baseline), "--offline"
-                    ]) == 1
+                    assert main(["evaluate", "--config", str(config), "--output", str(baseline), "--offline"]) == 1
                 assert not requests and not (baseline / "input").exists()
                 frozen = json.loads((baseline / "reports/experiment.json").read_text())
                 assert frozen["operation"] == "evaluate"
@@ -176,10 +175,7 @@ def test_public_resource_evolution_selected_audit_cost_and_resume(
         assert {c["component"] for c in detail["selected_changes"]} == (
             {"skill"} if kind == "skill" else {"skill", "prompt"}
         )
-        assert (
-            sum(v["known_tokens"] for v in detail["cost_groups"].values())
-            == result["usage"]["known_tokens"]
-        )
+        assert sum(v["known_tokens"] for v in detail["cost_groups"].values()) == result["usage"]["known_tokens"]
         assert detail["cost_groups"]["test"]["known_calls"] == 2
         if kind == "skill":
             count = len(requests)
@@ -187,56 +183,54 @@ def test_public_resource_evolution_selected_audit_cost_and_resume(
             assert code == 0 and resumed["metrics"] == result["metrics"] and len(requests) == count
             # Historical-root evaluation is independent of the resources edited.
             historical = [
-                "evaluate", "--output", str(root), "--snapshot", report["root_id"],
-                "--split", "val", "--evaluation-id", "historical-root-check",
+                "evaluate",
+                "--output",
+                str(root),
+                "--snapshot",
+                report["root_id"],
+                "--split",
+                "val",
+                "--evaluation-id",
+                "historical-root-check",
             ]
             assert main(historical) == 0 and len(requests) == count + 2
             assert main(historical) == 0 and len(requests) == count + 2
             updated = read_report(root / "run")
             assert updated["selected_version"] == report["selected_version"]
-            assert next(
-                e for e in updated["evaluations"] if e["evaluation_id"] == "historical-root-check"
-            )["snapshot_id"] == report["root_id"]
+            assert (
+                next(e for e in updated["evaluations"] if e["evaluation_id"] == "historical-root-check")["snapshot_id"]
+                == report["root_id"]
+            )
         requested = ["skill"] if kind == "skill" else ["prompt", "skill"]
         provenance, files, _ = selected_resources(root / "run", requested)
         assert provenance["selected_version"] == report["selected_version"]
-        assert files["skills/main/SKILL.md"].content.endswith(
-            marker.encode() + (b"\n" if kind == "skill" else b"")
-        )
+        assert files["skills/main/SKILL.md"].content.endswith(marker.encode() + (b"\n" if kind == "skill" else b""))
         if kind == "joint":
             assert files["prompts/system.md"].content == prompt_marker.encode()
     (graded_test_request,) = [
-        request for request in requests[evolution_request_start:]
+        request
+        for request in requests[evolution_request_start:]
         if request["model"] == "target-test"
-        and any(
-            "TEST_QUESTION" in message["content"] for message in request["messages"]
-            if message["role"] == "user"
-        )
+        and any("TEST_QUESTION" in message["content"] for message in request["messages"] if message["role"] == "user")
         and any(message["role"] == "tool" for message in request["messages"])
     ]
-    assert any(
-        marker in message["content"] for message in graded_test_request["messages"]
-        if message["role"] == "tool"
-    )
+    assert any(marker in message["content"] for message in graded_test_request["messages"] if message["role"] == "tool")
     if kind == "joint":
         assert any(
-            prompt_marker in message["content"] for message in graded_test_request["messages"]
+            prompt_marker in message["content"]
+            for message in graded_test_request["messages"]
             if message["role"] == "system"
         )
 
 
 @pytest.mark.usefixtures("direct_evaluation")
 @pytest.mark.parametrize("fault", ["invalid", "empty", "budget"])
-def test_resource_failure_is_visible_and_does_not_promote(
-    tmp_path, monkeypatch, offline_scene, fault
-):
+def test_resource_failure_is_visible_and_does_not_promote(tmp_path, monkeypatch, offline_scene, fault):
     requests = []
 
     def transform(response):
         if requests[-1]["model"] == "worker-test":
-            response["choices"][0]["message"]["content"] = (
-                "invalid" if fault == "invalid" else '{"edits":[]}'
-            )
+            response["choices"][0]["message"]["content"] = "invalid" if fault == "invalid" else '{"edits":[]}'
         else:
             response["choices"][0]["message"]["content"] = "wrong"
 

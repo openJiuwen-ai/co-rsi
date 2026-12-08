@@ -89,8 +89,12 @@ def _no_secrets(value, path=""):
 
 
 def load_recipe(
-    path: str | Path, *, validation_timeout: float = 20, registry: OperatorRegistry | None = None,
-    components: bool = True, cancelled=lambda: False
+    path: str | Path,
+    *,
+    validation_timeout: float = 20,
+    registry: OperatorRegistry | None = None,
+    components: bool = True,
+    cancelled=lambda: False,
 ) -> ResolvedRecipe:
     path = Path(path).resolve()
     try:
@@ -100,12 +104,15 @@ def load_recipe(
         raise RecipeError([dict(path="recipe", reason=reason)]) from None
     try:
         return normalize_recipe(
-            data, base_dir=path.parent, validation_timeout=validation_timeout, registry=registry,
-            components=components, cancelled=cancelled
+            data,
+            base_dir=path.parent,
+            validation_timeout=validation_timeout,
+            registry=registry,
+            components=components,
+            cancelled=cancelled,
         )
     except RecursionError:
-        raise RecipeError([dict(path="recipe", reason="Recursive YAML aliases"
-        " are unsupported")]) from None
+        raise RecipeError([dict(path="recipe", reason="Recursive YAML aliases are unsupported")]) from None
 
 
 def _resource(value, base, path):
@@ -163,9 +170,7 @@ def validate_operator_binding(value, *, partial=False, stage=None):
                 except ValueError as exc:
                     raise ConfigurationError("resource_validator", str(exc)) from None
         except ConfigurationError as exc:
-            raise ConfigurationError(
-                ".".join(filter(None, ("workspace", exc.path))), exc.reason
-            ) from None
+            raise ConfigurationError(".".join(filter(None, ("workspace", exc.path))), exc.reason) from None
     if isinstance(value, dict) and "use" in value:
         if "module" in value or "name" in value:
             raise ConfigurationError("use", "Use either use or module/name, not both")
@@ -222,9 +227,7 @@ class ComponentCheck:
             if kind == "client":
                 keywords = {"messages": []}
             if kind == "trainer":
-                keywords = dict(
-                    parent_ref=None, records=[], recipe_config=None, output_model_id=""
-                )
+                keywords = dict(parent_ref=None, records=[], recipe_config=None, output_model_id="")
             if kind == "pairwise":
                 keywords = {"context": {}}
             if kind != "benchmark":
@@ -245,9 +248,7 @@ class ComponentCheck:
                 if no_model is not True and no_model is not False:
                     raise ConfigurationError("", "Benchmark no_model must be a boolean")
             capabilities = getattr(cls, "required_capabilities", ())
-            if not isinstance(capabilities, (tuple, list)) or any(
-                not isinstance(v, str) for v in capabilities
-            ):
+            if not isinstance(capabilities, (tuple, list)) or any(not isinstance(v, str) for v in capabilities):
                 raise ConfigurationError("", "Invalid required_capabilities declaration")
             metering = reference.get("metering", getattr(cls, "metering", "none"))
             if metering not in ("gateway", "external", "none"):
@@ -286,9 +287,7 @@ class ComponentCheck:
                 info["worker_operations"] = sorted(set(operations))
             if not isinstance(info["retry_safe"], bool):
                 raise ConfigurationError("", "retry_safe must be boolean")
-            timeout_field = {"target": "execution_timeout", "benchmark": "grading_timeout"}.get(
-                kind
-            )
+            timeout_field = {"target": "execution_timeout", "benchmark": "grading_timeout"}.get(kind)
             if timeout_field:
                 if kind == "benchmark":
                     from corsi.contracts.benchmark import DEFAULT_GRADING_TIMEOUT
@@ -305,9 +304,7 @@ class ComponentCheck:
             return dict(error=dict(path=exc.path, reason=exc.reason))
         except Exception as exc:
             # Arbitrary constructor/import exceptions can contain configuration values.
-            return dict(
-                error=dict(path="", reason=f"Component check failed ({type(exc).__name__})")
-            )
+            return dict(error=dict(path="", reason=f"Component check failed ({type(exc).__name__})"))
 
 
 def _normalize_observability(config):
@@ -377,9 +374,7 @@ def _normalize_components(
     base = Path(base_dir).resolve()
 
     def target_fields():
-        t = fields(
-            config["target"], {"exclude": [], "context": None}, ("source", "include", "adapter")
-        )
+        t = fields(config["target"], {"exclude": [], "context": None}, ("source", "include", "adapter"))
         t["source"] = _resource(t["source"], base, "source")
         if t["context"] is None:
             t.pop("context")
@@ -459,9 +454,7 @@ def _normalize_components(
                     raise InvalidOperation
                 b["cost_limit"] = str(cost.normalize())
             except InvalidOperation:
-                raise ConfigurationError(
-                    "budget.cost_limit", "Expected a nonnegative decimal"
-                ) from None
+                raise ConfigurationError("budget.cost_limit", "Expected a nonnegative decimal") from None
         if b["cost_basis"] not in ("estimate", "provider"):
             raise ConfigurationError("budget.cost_basis", "Unknown cost basis")
         currency = b["currency"]
@@ -561,9 +554,7 @@ def _normalize_components(
     if trainer:
         references.append(("trainer", config, "trainer", "trainer"))
     if operators:
-        references.extend(
-            (f"operators.{k}", operators, k, (operator_kinds or {}).get(k, k)) for k in operators
-        )
+        references.extend((f"operators.{k}", operators, k, (operator_kinds or {}).get(k, k)) for k in operators)
     if experience:
         references.append(("experience.operator", experience, "operator", "experience"))
         if experience["model"]:
@@ -577,9 +568,7 @@ def _normalize_components(
 
     for path, parent, key, _kind in references:
         if parent is operators or (parent is experience and key == "operator"):
-            parent[key] = checked(
-                path, lambda p=parent, k=key, kind=_kind: _operator_reference(p[k], kind, registry)
-            )
+            parent[key] = checked(path, lambda p=parent, k=key, kind=_kind: _operator_reference(p[k], kind, registry))
         elif _kind == "benchmark":
             from corsi.adapters.benchmarks.binding import resolve_reference
 
@@ -646,33 +635,25 @@ def _normalize_components(
             implementations[path] = value["implementation"]
             resources[path] = value["input_resources"]
             required = set(value["implementation"]["required_capabilities"])
-            supported = (
-                {"model"}
-                if kind in ("optimize", "diagnose", "filter") and worker is not None
-                else set()
-            )
+            supported = {"model"} if kind in ("optimize", "diagnose", "filter") and worker is not None else set()
             if kind == "filter":
                 supported.add("probe")
             if kind == "optimize" and trainer is not None:
                 supported.add("trainer")
             if kind in ("optimize", "diagnose") and trainer is not None:
                 supported.add("model_catalog")
-            if kind == "optimize" and "edit" in implementations.get("worker.client", {}).get(
-                "worker_operations", ()
-            ):
+            if kind == "optimize" and "edit" in implementations.get("worker.client", {}).get("worker_operations", ()):
                 supported.add("worker_edit")
             if kind == "experience" and experience and experience["model"]:
                 supported.add("model")
             unused_optimize_model = (
-                kind == "optimize"
-                and required == {"model"}
-                and worker is None
-                and loop["max_attempts"] == 0
+                kind == "optimize" and required == {"model"} and worker is None and loop["max_attempts"] == 0
             )
             required_backend = value["implementation"].get("required_worker_backend")
-            if required_backend is not None and implementations.get("worker.client", {}).get(
-                "worker_backend"
-            ) != required_backend:
+            if (
+                required_backend is not None
+                and implementations.get("worker.client", {}).get("worker_backend") != required_backend
+            ):
                 errors.append(dict(path=path, reason=f"Requires a {required_backend} Worker"))
             if required - supported and not unused_optimize_model:
                 errors.append(dict(path=path, reason="Required capabilities are unavailable"))
@@ -680,9 +661,7 @@ def _normalize_components(
         try:
             executor.reconcile()
         except ExecutionUncertain:
-            raise ExecutionUncertain(
-                f"Component check termination is uncertain; evidence: {temporary}"
-            ) from None
+            raise ExecutionUncertain(f"Component check termination is uncertain; evidence: {temporary}") from None
         else:
             shutil.rmtree(temporary)
     if not errors:
@@ -692,10 +671,7 @@ def _normalize_components(
             errors.append(
                 dict(
                     path="operators.optimize",
-                    reason=(
-                        f"The selected Diagnose operator must provide"
-                        f" plan format {required!r} for Optimize"
-                    ),
+                    reason=(f"The selected Diagnose operator must provide plan format {required!r} for Optimize"),
                 )
             )
     if errors:
@@ -712,9 +688,7 @@ def _normalize_components(
             em["client"]["module"] == "corsi.substrate.metering.model_client"
             and em["model_name"] != em["client"]["config"]["model"]
         ):
-            raise RecipeError(
-                [dict(path="experience.model.model_name", reason="Must match client.config.model")]
-            )
+            raise RecipeError([dict(path="experience.model.model_name", reason="Must match client.config.model")])
     for key, path in (
         ("execution_timeout", "target.adapter"),
         ("grading_timeout", "evaluation.benchmark"),
@@ -738,13 +712,21 @@ def _normalize_components(
     return ResolvedRecipe(config, implementations, base_dir=base, input_resources=resources)
 
 
-def normalize_recipe(mapping, *, base_dir, validation_timeout=20, registry=None,
-                     components=True, cancelled=lambda: False, frozen=False):
+def normalize_recipe(
+    mapping, *, base_dir, validation_timeout=20, registry=None, components=True, cancelled=lambda: False, frozen=False
+):
     from corsi.orchestration.recipe import normalize_recipe as normalize_builtin_recipe
 
-    return normalize_builtin_recipe(mapping, base_dir=base_dir,
-        validation_timeout=validation_timeout, registry=registry, components=components,
-        cancelled=cancelled, normalize_components=_normalize_components, frozen=frozen)
+    return normalize_builtin_recipe(
+        mapping,
+        base_dir=base_dir,
+        validation_timeout=validation_timeout,
+        registry=registry,
+        components=components,
+        cancelled=cancelled,
+        normalize_components=_normalize_components,
+        frozen=frozen,
+    )
 
 
 def normalize_worker_binding(worker, *, recipe, base_dir):
@@ -755,4 +737,3 @@ def normalize_worker_binding(worker, *, recipe, base_dir):
     envelope.update(worker=worker, operators={})
     resolved = _normalize_components(envelope, base_dir=base_dir, required_operators=())
     return resolved.config["worker"], resolved.implementations.get("worker.client", {})
-

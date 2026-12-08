@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Read task-owned knowledge from the visible snapshot, never from host paths."""
 
@@ -34,9 +33,7 @@ def context(files):
         raise ValueError("Task context supports objective, agents, mode and num_agents")
     if task.get("mode", "joint") not in ("joint", "adversarial"):
         raise ValueError("Task mode must be joint or adversarial")
-    if "objective" in task and (
-        not isinstance(task["objective"], str) or not task["objective"].strip()
-    ):
+    if "objective" in task and (not isinstance(task["objective"], str) or not task["objective"].strip()):
         raise ValueError("Task objective must be nonempty text")
     return dict(task=task, knowledge=knowledge)
 
@@ -76,11 +73,7 @@ def roles(files, num_agents=None, access=None):
             raise ValueError("Each task agent needs id, editable and exactly one objective source")
         item = dict(item)
         name = item["id"]
-        if (
-            not isinstance(name, str)
-            or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", name)
-            or name in seen
-        ):
+        if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", name) or name in seen:
             raise ValueError("Agent IDs must be unique portable names")
         seen.add(name)
         if "objective_file" in item:
@@ -94,11 +87,7 @@ def roles(files, num_agents=None, access=None):
             not isinstance(patterns, list)
             or not patterns
             or any(
-                not isinstance(p, str)
-                or not p
-                or p.startswith("/")
-                or ".." in p.split("/")
-                or "\\" in p
+                not isinstance(p, str) or not p or p.startswith("/") or ".." in p.split("/") or "\\" in p
                 for p in patterns
             )
         ):

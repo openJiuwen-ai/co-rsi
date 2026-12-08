@@ -11,8 +11,8 @@ from corsi.agents.components import rules
 from corsi.agents.registry import harness
 from corsi.run.experiment import load_experiment, plan_experiment
 from corsi.run.harness import prepare_profile
-from tests.unit_tests.run.experiment_configurations import entry, write_config, write_single_config
 from tests.support.benchmark_sources import searchqa_source as searchqa_source_fixture
+from tests.unit_tests.run.experiment_configurations import entry, write_config, write_single_config
 
 __all__ = ["searchqa_source_fixture"]
 
@@ -23,9 +23,7 @@ DECLARATIONS = {"prompt": ["prompts/**"], "skill": ["skills/**"], "config": ["ag
 def test_baseline_keeps_the_approved_benchmark_protocol_and_explicit_transport(name, tmp_path):
     path = tmp_path / "baseline.yaml"
     path.write_text(
-        yaml.safe_dump(
-            entry(benchmark=name, mode="baseline", harness="jiuwenswarm", dataset="sampled")
-        ),
+        yaml.safe_dump(entry(benchmark=name, mode="baseline", harness="jiuwenswarm", dataset="sampled")),
         encoding="utf-8",
     )
     write_single_config(path, yaml.safe_load(path.read_text()))
@@ -57,17 +55,10 @@ def test_baseline_keeps_the_approved_benchmark_protocol_and_explicit_transport(n
     assert target["model_api"] == worker["model_api"] == "auto"
     assert target["model_env"] == "MODEL_NAME" and worker["model_env"] == "WORKER_MODEL_NAME"
     assert target["max_calls"] == 11 and worker["max_calls"] == 4
-    assert (
-        target["trusted_model_gateway"]
-        and target["model_only_network"]
-        and target["upstream_stream"]
-    )
+    assert target["trusted_model_gateway"] and target["model_only_network"] and target["upstream_stream"]
     assert target["container_image"] == "corsi-jiuwenswarm:latest"
     assert worker["upstream_stream"]
-    assert (
-        not {"container_image", "trusted_model_gateway", "model_only_network", "enable_file_tools"}
-        & worker.keys()
-    )
+    assert not {"container_image", "trusted_model_gateway", "model_only_network", "enable_file_tools"} & worker.keys()
 
 
 def _prepare(name, raw, data, tmp_path, monkeypatch):
@@ -87,9 +78,7 @@ def _prepare(name, raw, data, tmp_path, monkeypatch):
         python_executable=str(tmp_path / "native/venv/bin/python"),
     )
     # This checks preparation contracts; native environment/process acceptance is separate.
-    monkeypatch.setattr(
-        "corsi.agents.jiuwenswarm.environment.load_environment", lambda directory: native
-    )
+    monkeypatch.setattr("corsi.agents.jiuwenswarm.environment.load_environment", lambda directory: native)
     checked = []
 
     def check(directory, **kwargs):
@@ -102,12 +91,8 @@ def _prepare(name, raw, data, tmp_path, monkeypatch):
     def unexpected_call(*args, **kwargs):
         raise AssertionError("Dataset/resource preparation must not execute a model")
 
-    monkeypatch.setattr(
-        "corsi.agents.jiuwenswarm.runner.JiuwenSwarmAdapter.run_task", unexpected_call
-    )
-    monkeypatch.setattr(
-        "adapters.workers.jiuwenswarm.JiuwenSwarmWorker.aask", unexpected_call
-    )
+    monkeypatch.setattr("corsi.agents.jiuwenswarm.runner.JiuwenSwarmAdapter.run_task", unexpected_call)
+    monkeypatch.setattr("adapters.workers.jiuwenswarm.JiuwenSwarmWorker.aask", unexpected_call)
 
     destination = tmp_path / "prepared"
     plan = plan_experiment(config_path, destination)
@@ -139,12 +124,8 @@ def _prepare(name, raw, data, tmp_path, monkeypatch):
     binding = resolve_reference(recipe["evaluation"]["benchmark"])
     assert binding["module"] == f"adapters.benchmarks.{name}.benchmark"
     assert binding["config"] == {"manifest": "dataset/manifest.json"}
-    assert (
-        rules(yaml.safe_load((destination / "source/components.yaml").read_bytes())) == DECLARATIONS
-    )
-    assert (destination / "source/prompts/system.md").read_text(encoding="utf-8") == config[
-        "system_prompt"
-    ] + "\n"
+    assert rules(yaml.safe_load((destination / "source/components.yaml").read_bytes())) == DECLARATIONS
+    assert (destination / "source/prompts/system.md").read_text(encoding="utf-8") == config["system_prompt"] + "\n"
     options = plan["profile"]["dataset_plan"]["options"]
     if name in ("aime", "searchqa"):
         manifest, files, _ = data.build(raw, **options)
@@ -152,22 +133,16 @@ def _prepare(name, raw, data, tmp_path, monkeypatch):
         manifest, files, _ = data.build(raw, name=name, **options)
     assert json.loads((destination / "dataset/manifest.json").read_bytes()) == manifest
     for split in ("train", "val", "test"):
-        assert (destination / "dataset" / (split + ".jsonl")).read_bytes() == files[
-            split + ".jsonl"
-        ]
+        assert (destination / "dataset" / (split + ".jsonl")).read_bytes() == files[split + ".jsonl"]
 
 
-def test_aime_baseline_prepares_original_fixed_data_without_models(
-    aime_source, tmp_path, monkeypatch
-):
+def test_aime_baseline_prepares_original_fixed_data_without_models(aime_source, tmp_path, monkeypatch):
     from adapters.benchmarks.aime import data as aime_data
 
     _prepare("aime", aime_source, aime_data, tmp_path, monkeypatch)
 
 
-def test_searchqa_baseline_prepares_original_context_without_models(
-    searchqa_source, tmp_path, monkeypatch
-):
+def test_searchqa_baseline_prepares_original_context_without_models(searchqa_source, tmp_path, monkeypatch):
     from adapters.benchmarks.searchqa import data as searchqa_data
 
     _prepare("searchqa", searchqa_source, searchqa_data, tmp_path, monkeypatch)
@@ -183,9 +158,7 @@ def aime_source(tmp_path, monkeypatch):
     for year, count in ((2025, 8), (2026, 8)):
         payload = (
             b"\n".join(
-                data.encode(
-                    dict(id=i, problem=f"{year} problem {i}: what is {i}+1?", answer=str(i + 1))
-                )
+                data.encode(dict(id=i, problem=f"{year} problem {i}: what is {i}+1?", answer=str(i + 1)))
                 for i in range(count)
             )
             + b"\n"

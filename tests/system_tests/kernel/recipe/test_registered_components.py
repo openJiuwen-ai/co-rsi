@@ -13,21 +13,20 @@ import yaml
 
 import corsi
 from corsi.substrate.reporting import read_report
-from tests.unit_tests.run.experiment_profiles import write_experiment_profile
 from tests.support.liteagent_http import provider
 from tests.support.paths import PROJECT
+from tests.unit_tests.run.experiment_profiles import write_experiment_profile
 
 
 def test_registered_harness_and_benchmark_execute_without_dispatch_changes(tmp_path):
     # A private source copy represents adding entries to the actual catalogs,
     # including the supervised children. No monkeypatch-only parent registration.
     package = tmp_path / "src/corsi"
-    shutil.copytree(
-        Path(corsi.__file__).parent, package, ignore=shutil.ignore_patterns("__pycache__", "*.pyc")
-    )
+    shutil.copytree(Path(corsi.__file__).parent, package, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
     for name in ("library", "adapters"):
         shutil.copytree(
-            PROJECT / name, tmp_path / name,
+            PROJECT / name,
+            tmp_path / name,
             ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
         )
     benchmarks = tmp_path / "adapters/benchmarks"
@@ -44,18 +43,17 @@ def test_registered_harness_and_benchmark_execute_without_dispatch_changes(tmp_p
         )
     (benchmarks / "fixture_math.py").write_text(
         "from adapters.benchmarks.aime.data import definition, write_dataset\n"
-        'def sources(cache, **options):\n    assert'
+        "def sources(cache, **options):\n    assert"
         ' options["offline"]\n    return cache/"fixture"\n'
-        'import sys\nfrom adapters.benchmarks.split_dataset import SplitDataset\n'
-        'DATASET = SplitDataset(sys.modules[__name__])\n'
+        "import sys\nfrom adapters.benchmarks.split_dataset import SplitDataset\n"
+        "DATASET = SplitDataset(sys.modules[__name__])\n"
     )
     raw = tmp_path / "fixture"
     raw.mkdir()
     files = {}
     for year in (2025, 2026):
         payload = "".join(
-            json.dumps(dict(id=i, problem=f"{year} example {i}", answer=str(i))) + "\n"
-            for i in range(6)
+            json.dumps(dict(id=i, problem=f"{year} example {i}", answer=str(i))) + "\n" for i in range(6)
         ).encode()
         name = f"aime{year}.jsonl"
         (raw / name).write_bytes(payload)

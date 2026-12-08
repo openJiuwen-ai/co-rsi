@@ -12,8 +12,8 @@ from corsi.cli import main
 from corsi.kernel.assembly import create_run, resume_run
 from corsi.kernel.recipe import load_recipe
 from corsi.substrate.reporting import read_report
-from tests.unit_tests.agents.smoke_recipe import prepare
 from tests.support.liteagent_http import provider
+from tests.unit_tests.agents.smoke_recipe import prepare
 
 
 @pytest.mark.usefixtures("local_component_checks")
@@ -38,9 +38,7 @@ def test_public_run_final_audit_is_explicit_cumulative_and_idempotent(tmp_path, 
     def command(*flags):
         stdout, stderr = io.StringIO(), io.StringIO()
         with redirect_stdout(stdout), redirect_stderr(stderr):
-            code = main(
-                ["run", "--resume", "--output", str(tmp_path / "run"), "--format", "json", *flags]
-            )
+            code = main(["run", "--resume", "--output", str(tmp_path / "run"), "--format", "json", *flags])
         assert code == 0, stderr.getvalue()
         return json.loads(stdout.getvalue())
 

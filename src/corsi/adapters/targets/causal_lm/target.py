@@ -16,7 +16,8 @@ from typing import Any
 from corsi.contracts.model_rsi import ModelRef
 from corsi.substrate.configuration import ConfigurationError, fields, integer, number, text
 from corsi.substrate.evaluation.evaluator import AdapterError
-from corsi.substrate.sandbox.gateways.chat import Gateway as ModelGateway, handler as gateway_handler
+from corsi.substrate.sandbox.gateways.chat import Gateway as ModelGateway
+from corsi.substrate.sandbox.gateways.chat import handler as gateway_handler
 from corsi.substrate.storage.blob_store import BlobStore, validate_lightweight_model_workspace
 from corsi.substrate.storage.snapshot_store import FileRules, SnapshotStore
 
@@ -202,9 +203,7 @@ class LocalCausalChatTarget:
     def _execute_session(self, info, session_id, prompt, timeout):
         response = self._call_gateway(info["gateway_base_url"], session_id, prompt, timeout=timeout)
         audit = json.loads(Path(info["gateway_audit_path"]).read_text(encoding="utf-8"))
-        trajectories = [
-            row for row in audit.get("rl_trajectories", []) if row["session_id"] == session_id
-        ]
+        trajectories = [row for row in audit.get("rl_trajectories", []) if row["session_id"] == session_id]
         return response, trajectories
 
     def execute(self, snapshot_id: str, task, *, timeout: float) -> dict:

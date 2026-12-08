@@ -31,9 +31,7 @@ def lab(tmp_path, monkeypatch):
     (root / "config/official_cases.json").write_text(
         json.dumps(
             {
-                "artifacts": {
-                    "cannbench_operator": "examples/cannbench_operator/rsi-lab-artifact.yaml"
-                },
+                "artifacts": {"cannbench_operator": "examples/cannbench_operator/rsi-lab-artifact.yaml"},
             }
         )
     )
@@ -43,8 +41,12 @@ def lab(tmp_path, monkeypatch):
     )
     (scenario / "grading.ssh.yaml").write_text("eval: {timeout: 180}\n", encoding="utf-8")
     selections = {
-        "select": "greedy_best", "rollout": "full_or_random_sampler", "diagnose": "artifact_agent_diagnoser",
-        "optimize": "artifact_agent", "filter": "task_function_filter", "gate": "task_function_gate",
+        "select": "greedy_best",
+        "rollout": "full_or_random_sampler",
+        "diagnose": "artifact_agent_diagnoser",
+        "optimize": "artifact_agent",
+        "filter": "task_function_filter",
+        "gate": "task_function_gate",
     }
     (scenario / "operator_options.json").write_text(
         json.dumps({stage: {name: None} for stage, name in selections.items()})
@@ -78,10 +80,7 @@ def test_catalog_and_preflight_keep_missing_scene_visible(lab):
     request = dict(experiment=exp, run_name="cann-test", env_file=str(root / "untrusted.env"))
     plan = core.start_run(root, dict(request, dry_run=True))
     assert not plan["ready"] and "INITIAL_PROJECT" in plan["commands"][0]["display"]
-    assert (
-        not core.local_runs_dir(root).exists()
-        or not (core.local_runs_dir(root) / "cann-test").exists()
-    )
+    assert not core.local_runs_dir(root).exists() or not (core.local_runs_dir(root) / "cann-test").exists()
     with pytest.raises(core.LabError, match="缺少运行依赖"):
         core.start_run(root, dict(request, dry_run=False, confirm=True))
 
@@ -92,7 +91,9 @@ def test_launch_is_idempotent_and_detail_uses_public_projection(lab, monkeypatch
     profile.mkdir(parents=True)
     (profile / ".env.rsi-lab").write_text(
         "CANNBENCH_ROOT=bench\nCANN_RESOURCES_ROOT=res\nMODEL_CONFIG_DIR=model\n"
-        "SSH_KNOWN_HOSTS=hosts\nINITIAL_PROJECT=initial.tar.gz\n", encoding="utf-8")
+        "SSH_KNOWN_HOSTS=hosts\nINITIAL_PROJECT=initial.tar.gz\n",
+        encoding="utf-8",
+    )
     (profile / "credentials.env").write_text("CORSI_CANNBENCH_PASSWORD=never-public\n", encoding="utf-8")
     for folder in (
         "bench/tasks/level1/exp",
@@ -104,10 +105,22 @@ def test_launch_is_idempotent_and_detail_uses_public_projection(lab, monkeypatch
         "adapters",
     ):
         (root / folder).mkdir(parents=True)
-    scene_files = ("cannbench_product.py", "checks.py", "gate.py", "task/operators.yaml",
-                   "task/task.json", "task/KNOWLEDGE.md", "task/DIAGNOSIS.md", "task/IMPLEMENT.md")
-    for name in ("model/config.yaml", "hosts", "initial.tar.gz",
-        *("examples/cannbench_operator/" + p for p in scene_files)):
+    scene_files = (
+        "cannbench_product.py",
+        "checks.py",
+        "gate.py",
+        "task/operators.yaml",
+        "task/task.json",
+        "task/KNOWLEDGE.md",
+        "task/DIAGNOSIS.md",
+        "task/IMPLEMENT.md",
+    )
+    for name in (
+        "model/config.yaml",
+        "hosts",
+        "initial.tar.gz",
+        *("examples/cannbench_operator/" + p for p in scene_files),
+    ):
         (root / name).parent.mkdir(parents=True, exist_ok=True)
         (root / name).write_text("fixture", encoding="utf-8")
     commands = []
@@ -133,13 +146,19 @@ def test_launch_is_idempotent_and_detail_uses_public_projection(lab, monkeypatch
 
     run_root = Path(act["job"]["run_root"])
     (run_root / "logs").mkdir()
-    (run_root / "cannbench-public/state.json").write_text(json.dumps(dict(
-        run_id="saved-run", result=dict(selected_version="a" * 64),
-        evaluations=[
-            dict(snapshot_id="a" * 64, split="val", metrics={"score": 1.2, "correct": 1.0}, complete=True),
-            dict(snapshot_id="b" * 64, split="val", metrics={"score": 7}, complete=True),
-        ],
-    )), encoding="utf-8")
+    (run_root / "cannbench-public/state.json").write_text(
+        json.dumps(
+            dict(
+                run_id="saved-run",
+                result=dict(selected_version="a" * 64),
+                evaluations=[
+                    dict(snapshot_id="a" * 64, split="val", metrics={"score": 1.2, "correct": 1.0}, complete=True),
+                    dict(snapshot_id="b" * 64, split="val", metrics={"score": 7}, complete=True),
+                ],
+            )
+        ),
+        encoding="utf-8",
+    )
     detail = core.describe_run(root, "cann-test")
     assert detail["config"]["scenario"] == "cannbench_operator"
     assert detail["config"]["primary_metric"] == "score"

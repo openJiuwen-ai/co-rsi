@@ -8,9 +8,7 @@ from corsi.substrate.storage.snapshot_store import FileRules, SnapshotStore, bui
 from tests.unit_tests.examples.paper_refinement.seed_files import CASE, case_files
 
 RUN_ID = "run-paper-test"
-EXTRA = (
-    b"\n\\paragraph{Ablation.} We additionally report the latency at 8192 tokens in the appendix.\n"
-)
+EXTRA = b"\n\\paragraph{Ablation.} We additionally report the latency at 8192 tokens in the appendix.\n"
 
 
 def make_paper_run(tmp_path):

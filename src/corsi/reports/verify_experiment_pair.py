@@ -36,16 +36,12 @@ def final_report(directory, required):
         from corsi.run.native_methods import completed
 
         config = (
-            metadata(directory)["experiment"]["config"]
-            if (directory / "reports/experiment.json").is_file()
-            else None
+            metadata(directory)["experiment"]["config"] if (directory / "reports/experiment.json").is_file() else None
         )
         require(completed(report, config), "Run did not complete normally")
         test = [e for e in report["evaluations"] if e["split"] == "test"]
         require(
-            len(test) == 1
-            and test[0]["complete"]
-            and test[0]["snapshot_id"] == report["selected_version"],
+            len(test) == 1 and test[0]["complete"] and test[0]["snapshot_id"] == report["selected_version"],
             "Missing selected-version Test evaluation",
         )
     return report
@@ -60,12 +56,17 @@ def reference_scores(directory, checkout, config):
     name = benchmark["use"]
     dataset = registration(name, benchmark.get("variant")).dataset_provider()
     protocol = getattr(dataset, "scoring", None)
-    request = dict(directory=str(Path(directory).resolve()),
-                   benchmark=dict(name=name, scoring=protocol),
-                   prefix=PREFIX, separator=SEPARATOR)
+    request = dict(
+        directory=str(Path(directory).resolve()),
+        benchmark=dict(name=name, scoring=protocol),
+        prefix=PREFIX,
+        separator=SEPARATOR,
+    )
     result = subprocess.run(
         [sys.executable, "-I", str(worker), str(Path(checkout).resolve())],
-        input=json.dumps(request), capture_output=True, text=True,
+        input=json.dumps(request),
+        capture_output=True,
+        text=True,
     )
     if result.returncode:
         raise ValueError(result.stderr.strip() or "Reference scoring failed")
@@ -86,27 +87,17 @@ def verify(baseline, candidate, *, source_run=None, require_complete=False, flas
     else:
         provenance, initial, _ = transfer_inputs(candidate, right, source_run=source_run)
         require(a == initial, "Baseline differs from source initial resources")
-    reports = [
-        final_report(p, require_complete or flashrsi is not None) for p in (baseline, candidate)
-    ]
+    reports = [final_report(p, require_complete or flashrsi is not None) for p in (baseline, candidate)]
     from corsi.run.native_methods import completed
 
     def finished(report, config):
         if report is None or not completed(report, config):
             return False
         test = [evaluation for evaluation in report["evaluations"] if evaluation["split"] == "test"]
-        return (
-            len(test) == 1
-            and test[0]["complete"]
-            and test[0]["snapshot_id"] == report["selected_version"]
-        )
+        return len(test) == 1 and test[0]["complete"] and test[0]["snapshot_id"] == report["selected_version"]
 
-    comparison_ready = all(
-        finished(report, config) for report, config in zip(reports, configs, strict=True)
-    )
-    model_proof = dict(
-        actual_model_verified=False, actual_model_status="pending_completed_evaluations"
-    )
+    comparison_ready = all(finished(report, config) for report, config in zip(reports, configs, strict=True))
+    model_proof = dict(actual_model_verified=False, actual_model_status="pending_completed_evaluations")
     if comparison_ready:
         experiments = list(zip((baseline, candidate), reports, strict=True))
         if source_run is not None:
@@ -118,8 +109,7 @@ def verify(baseline, candidate, *, source_run=None, require_complete=False, flas
             summaries.append(dict(status="prepared"))
             continue
         require(
-            states(snapshot(directory / "run", report["root_id"]).files)
-            == tree(directory / "input/source"),
+            states(snapshot(directory / "run", report["root_id"]).files) == tree(directory / "input/source"),
             "Archived root differs from frozen input",
         )
         if source_run is not None:
@@ -166,9 +156,7 @@ def verify(baseline, candidate, *, source_run=None, require_complete=False, flas
         **model_proof,
         changed_input_files=sorted(k for k in set(a) | set(b) if a.get(k) != b.get(k)),
         source_selected_version=provenance["selected_version"] if provenance else None,
-        source_selected_initial=provenance["selected_version"] == provenance["root_id"]
-        if provenance
-        else None,
+        source_selected_initial=provenance["selected_version"] == provenance["root_id"] if provenance else None,
         source_historical_usage=read_report(source_run)["usage"] if provenance else None,
         experiments=summaries,
         stable_gain_demonstrated=False,
@@ -181,9 +169,7 @@ def main(argv=None):
     parser.add_argument("--candidate", required=True)
     parser.add_argument("--source-run")
     parser.add_argument("--require-complete", action="store_true")
-    parser.add_argument(
-        "--flashrsi", help="Optional local reference checkout for independent rescoring"
-    )
+    parser.add_argument("--flashrsi", help="Optional local reference checkout for independent rescoring")
     args = parser.parse_args(argv)
     try:
         result = verify(

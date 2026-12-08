@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Source preflight releases its process on timeout or cancellation."""
 
@@ -22,14 +21,10 @@ class SourcePreflightTests(unittest.IsolatedAsyncioTestCase):
             async def execute(self, command, payload, **options):
                 observed.append(self)
                 started.set()
-                return await super().execute(
-                    [sys.executable, "-c", "import time; time.sleep(60)"], payload, **options
-                )
+                return await super().execute([sys.executable, "-c", "import time; time.sleep(60)"], payload, **options)
 
         with TemporaryDirectory() as temporary, patch.object(jiuwen, "ProcessRun", SlowGit):
-            task = asyncio.create_task(
-                jiuwen.verify_source(Path(temporary), "pin", [], timeout=5 if cancel else 0.2)
-            )
+            task = asyncio.create_task(jiuwen.verify_source(Path(temporary), "pin", [], timeout=5 if cancel else 0.2))
             await asyncio.wait_for(started.wait(), 3)
             # This heartbeat must run while the Git stand-in is still waiting.
             await asyncio.sleep(0.05)

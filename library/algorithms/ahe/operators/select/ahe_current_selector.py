@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 from corsi.contracts.models import Selection
 from library.common.operators.select.greedy_best import GreedyBest

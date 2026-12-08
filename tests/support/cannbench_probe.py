@@ -1,5 +1,6 @@
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """CANNBench probe sessions and delivery receipt assertions."""
+
 import json
 import time
 from types import SimpleNamespace
@@ -16,20 +17,22 @@ from tests.unit_tests.adapters.benchmarks.cannbench.product_inputs import inputs
 @pytest.fixture(name="session")
 def probe_session_fixture(tmp_path):
     dataset, source, _ = inputs(tmp_path)
-    (dataset / 'tasks/level1/exp/cases.yaml').write_text('cases: [{case_id: 1}]')
-    files = {'project/' + p.relative_to(source).as_posix(): p.read_bytes()
-             for p in source.rglob('*') if p.is_file()}
-    files['project/csrc/op_kernel/kernel.cpp'] = b'old source'
-    files['context/task.json'] = b'{"objective":"preserve semantics"}'
-    root = tmp_path / 'session'
-    workspace, state = root / 'workspace', root / 'state'
+    (dataset / "tasks/level1/exp/cases.yaml").write_text("cases: [{case_id: 1}]")
+    files = {"project/" + p.relative_to(source).as_posix(): p.read_bytes() for p in source.rglob("*") if p.is_file()}
+    files["project/csrc/op_kernel/kernel.cpp"] = b"old source"
+    files["context/task.json"] = b'{"objective":"preserve semantics"}'
+    root = tmp_path / "session"
+    workspace, state = root / "workspace", root / "state"
     state.mkdir(parents=True)
     for name, data in files.items():
         path = workspace / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
-    candidate = SimpleNamespace(list_paths=lambda: tuple(files), read_bytes=files.__getitem__,
-        access=lambda p: 'readonly' if p.startswith('context/') else 'editable')
+    candidate = SimpleNamespace(
+        list_paths=lambda: tuple(files),
+        read_bytes=files.__getitem__,
+        access=lambda p: "readonly" if p.startswith("context/") else "editable",
+    )
     config = CannBench.resolve_config(
         dict(
             variant="fixed-operator",
@@ -45,9 +48,9 @@ def probe_session_fixture(tmp_path):
     )
     records = {}
     service = StageTools(workspace, root, candidate, config, files, records)
-    path = workspace / 'project/csrc/op_kernel/kernel.cpp'
-    path.write_bytes(b'improved source')
-    delivered = dict(files, **{'project/csrc/op_kernel/kernel.cpp': b'improved source'})
+    path = workspace / "project/csrc/op_kernel/kernel.cpp"
+    path.write_bytes(b"improved source")
+    delivered = dict(files, **{"project/csrc/op_kernel/kernel.cpp": b"improved source"})
     return service, delivered, records
 
 
@@ -65,11 +68,10 @@ class StageTools:
             root,
             self.max_bytes,
         )
-        self.bound = ToolSession(CannBench.stage_tools(config),
-                                 ["profile", "compare_sources", "validate_public"], self.context)
-        self.benchmark = CannBench(
-            root / "private-profiling", "optimize", config, "probe", "probe", "probe"
+        self.bound = ToolSession(
+            CannBench.stage_tools(config), ["profile", "compare_sources", "validate_public"], self.context
         )
+        self.benchmark = CannBench(root / "private-profiling", "optimize", config, "probe", "probe", "probe")
         self.benchmark.directory.mkdir()
 
     @property
@@ -83,8 +85,9 @@ class StageTools:
         self.bound.context = replace(self.context, workspace=workspace)
 
     def call(self, tool, arguments):
-        result = self.bound.dispatch(dict(method="tools/call", params=dict(
-            name="benchmark_" + tool, arguments=arguments)))
+        result = self.bound.dispatch(
+            dict(method="tools/call", params=dict(name="benchmark_" + tool, arguments=arguments))
+        )
         return json.loads(result["content"][0]["text"])
 
 
@@ -93,9 +96,7 @@ def check_delivery(service, files, policy="ablation"):
 
     receipts = [row for key, row in service.records.items() if key.endswith("-result")]
     parent = SimpleNamespace(files=service.original, snapshot_id="parent")
-    delivered = SimpleNamespace(
-        files=files, snapshot_id="parent" if files == service.original else "delivered"
-    )
+    delivered = SimpleNamespace(files=files, snapshot_id="parent" if files == service.original else "delivered")
     ctx = SimpleNamespace(inputs={"benchmark_tool_receipts": receipts})
     result = check_artifact(parent, delivered, None, None, ctx, validation=policy)
     if not result.accepted:

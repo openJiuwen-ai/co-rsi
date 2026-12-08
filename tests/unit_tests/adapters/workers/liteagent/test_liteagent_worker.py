@@ -84,11 +84,7 @@ class WorkerAuditTests(unittest.TestCase):
                 (root / name).write_text("original", encoding="utf-8")
             if mode == "success":
                 self.assertEqual(
-                    asyncio.run(
-                        worker.aedit(
-                            root, "edit", ScopeSpec(["editable.txt"], ["readonly.txt"], [])
-                        )
-                    ),
+                    asyncio.run(worker.aedit(root, "edit", ScopeSpec(["editable.txt"], ["readonly.txt"], []))),
                     ["editable.txt"],
                 )
                 self.assertEqual((root / "editable.txt").read_text(), "new")
@@ -96,11 +92,7 @@ class WorkerAuditTests(unittest.TestCase):
                 with self.assertRaises(
                     asyncio.CancelledError if mode == "cancel" else (RuntimeError, ValueError)
                 ) as caught:
-                    asyncio.run(
-                        worker.aedit(
-                            root, "edit", ScopeSpec(["editable.txt"], ["readonly.txt"], [])
-                        )
-                    )
+                    asyncio.run(worker.aedit(root, "edit", ScopeSpec(["editable.txt"], ["readonly.txt"], [])))
                 self.assertNotIn("test-secret", str(caught.exception))
                 self.assertEqual((root / "editable.txt").read_text(), "original")
             self.assertEqual((root / "readonly.txt").read_text(), "original")

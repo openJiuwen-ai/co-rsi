@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Incremental, read-only view of a run's committed facts and observations."""
 
@@ -32,9 +31,7 @@ class LiveRun:
             return
         snapshots = {}
         if (self.directory / "snapshots").is_dir():
-            snapshots[run_id] = SnapshotStore(
-                self.directory, FileRules(lambda _: True, "view"), create=False
-            )
+            snapshots[run_id] = SnapshotStore(self.directory, FileRules(lambda _: True, "view"), create=False)
         archive = Archive(self.directory, run_id, snapshots=snapshots, read_only=True)
         self.service = RunEvents(archive)
         self.observed = ObservationCursor(run_id)
@@ -83,16 +80,23 @@ class LiveRun:
             from corsi.views.records import page
 
             cursor = dict(
-                run_id=self.observed.run_id, stream="observations",
-                file=f"events-{self.observed.segment:08d}.jsonl", offset=self.observed.offset,
+                run_id=self.observed.run_id,
+                stream="observations",
+                file=f"events-{self.observed.segment:08d}.jsonl",
+                offset=self.observed.offset,
             )
             result = page(self.directory, stream="observations", cursor=cursor)
             observations.extend(result["events"])
             end = result["cursor"]
-            self.observed = ObservationCursor(
-                end["run_id"], segment=int(end["file"][7:15]), offset=end["offset"]
-            )
-        return formal, observations, evaluation_progress(
-            self.directory, self.service.archive.run_id,
-            references=self.evaluation_refs, cache=self.evaluations, history=True,
+            self.observed = ObservationCursor(end["run_id"], segment=int(end["file"][7:15]), offset=end["offset"])
+        return (
+            formal,
+            observations,
+            evaluation_progress(
+                self.directory,
+                self.service.archive.run_id,
+                references=self.evaluation_refs,
+                cache=self.evaluations,
+                history=True,
+            ),
         )

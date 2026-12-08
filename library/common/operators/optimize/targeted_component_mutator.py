@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Apply one structured text patch within diagnosed component paths."""
 
@@ -72,21 +71,14 @@ class TargetedComponentMutator(OptimizeOperator):
     def optimize(self, candidate, diagnosis, ctx):
         names = {name for finding in diagnosis.findings for name in finding.components}
         if not names or not names <= self.components.keys():
-            raise InvalidOperatorOutput(
-                "A structured diagnosis with known target components is required"
-            )
+            raise InvalidOperatorOutput("A structured diagnosis with known target components is required")
         editable = set()
         for name in names:
-            editable.update(
-                path for path in self.components[name] if candidate.access(path) == "editable"
-            )
+            editable.update(path for path in self.components[name] if candidate.access(path) == "editable")
         targets = sorted(editable)
         if not targets:
             raise InvalidOperatorOutput("No editable target component paths")
-        files = {
-            path: candidate.read_bytes(path).decode("utf-8", errors="replace")
-            for path in candidate.list_paths()
-        }
+        files = {path: candidate.read_bytes(path).decode("utf-8", errors="replace") for path in candidate.list_paths()}
         data = dict(
             objective=self.objective,
             targets=targets,

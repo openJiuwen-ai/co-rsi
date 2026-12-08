@@ -16,9 +16,7 @@ from corsi.substrate.yaml_config import load_configuration
 METHOD_STRATEGIES = dict(component="component_rca", gepa="gepa", ace="ace", opro="opro", ahe="ahe")
 MODES = frozenset(("baseline", "evolution", "transfer"))
 ALGORITHM_FIELDS = frozenset(("edit_budget", "max_evidence_chars"))
-RESOURCE_FIELDS = frozenset(
-    ("editable_components", "readonly_components", "modules", "objective")
-)
+RESOURCE_FIELDS = frozenset(("editable_components", "readonly_components", "modules", "objective"))
 EVALUATION_FIELDS = (
     "repetitions",
     "execution_timeout",
@@ -81,9 +79,7 @@ def _paths(value, owner, sources):
         worker = agent.get("worker")
         if isinstance(worker, dict) and worker.get("environment") is not None:
             worker["environment"] = str(_reference(worker["environment"], owner).resolve())
-    budget = (
-        value.get("loop", {}).get("budget", {}) if isinstance(value.get("loop", {}), dict) else {}
-    )
+    budget = value.get("loop", {}).get("budget", {}) if isinstance(value.get("loop", {}), dict) else {}
     if isinstance(budget, dict) and budget.get("price_file") is not None:
         budget["price_file"] = str(_reference(budget["price_file"], owner).resolve())
     benchmark = value.get("benchmark", {})
@@ -109,17 +105,13 @@ def _algorithm(fragment):
 def _runtime_patch(patch, *, benchmark=False):
     _keys(
         patch,
-        ("agent", "evaluation")
-        if benchmark
-        else ("agent", "evolution", "loop", "evaluation", "orchestrator"),
+        ("agent", "evaluation") if benchmark else ("agent", "evolution", "loop", "evaluation", "orchestrator"),
         "benchmark runtime patch" if benchmark else "method runtime patch",
     )
     if "agent" in patch:
         _keys(
             patch["agent"],
-            ("target", "worker")
-            if benchmark
-            else ("target", "worker", "resources", "components", "components_file"),
+            ("target", "worker") if benchmark else ("target", "worker", "resources", "components", "components_file"),
             "runtime Agent patch",
         )
         for role in ("target", "worker"):
@@ -194,9 +186,7 @@ def _limits(config):
 
     if full_pool(counts):
         return
-    per_task = (
-        evaluation.get("execution_timeout") or config["agent"]["target"].get("timeout", 120) + 120
-    )
+    per_task = evaluation.get("execution_timeout") or config["agent"]["target"].get("timeout", 120) + 120
     grading = evaluation.get("grading_timeout") or 10
     complete = max(counts.values()) * (per_task + grading) + 60
     if evaluation.get("total_timeout") is None:
@@ -239,9 +229,7 @@ def verify_frozen(resolved, config):
             or type(document.get("schema_version")) is not int
             or document["schema_version"] != schema
         ):
-            raise ExperimentError(
-                f"Frozen execution configuration must use schema_version: {schema}"
-            )
+            raise ExperimentError(f"Frozen execution configuration must use schema_version: {schema}")
     if version != 2:
         raw = json.dumps(wire, sort_keys=True, ensure_ascii=False, allow_nan=False).encode()
         expected = hashlib.sha256(raw).hexdigest()
@@ -275,19 +263,14 @@ def verify_frozen(resolved, config):
             if not isinstance(ref["path"], str) or not ref["path"]:
                 raise ExperimentError(source_error)
             checksum = ref["sha256"]
-            if (
-                not isinstance(checksum, str)
-                or not re.fullmatch("[0-9a-f]{64}", checksum)
-                or ref not in sources
-            ):
+            if not isinstance(checksum, str) or not re.fullmatch("[0-9a-f]{64}", checksum) or ref not in sources:
                 raise ExperimentError(source_error)
         mode = composition["mode"]
         if mode == "evolution":
             if (
                 wire.get("loop", {}).get("max_attempts", 0) <= 0
                 or wire.get("transfer_from")
-                or wire.get("evolution", {}).get("strategy")
-                != METHOD_STRATEGIES[composition["method_id"]]
+                or wire.get("evolution", {}).get("strategy") != METHOD_STRATEGIES[composition["method_id"]]
             ):
                 raise ExperimentError("Frozen evolution mode differs from its configuration")
         elif (
@@ -298,9 +281,7 @@ def verify_frozen(resolved, config):
             raise ExperimentError("Frozen zero-search mode differs from its configuration")
         expected = composition_sha(wire, composition)
     if resolved.get("sha256") != expected:
-        raise ExperimentError(
-            "Frozen experiment configuration or selection changed; use a new output directory"
-        )
+        raise ExperimentError("Frozen experiment configuration or selection changed; use a new output directory")
     # Interpret supported predecessor terms only after verifying their original
     # hash. Never substitute a newly computed canonical hash for stored identity.
     from corsi.compatibility import experiment as canonical_experiment
@@ -324,10 +305,7 @@ def validate_action(resolved, action):
         return True
     if action != "prepare" and action != ("run" if mode == "evolution" else "evaluate"):
         raise ExperimentError(
-            "Experiment mode "
-            + mode
-            + " requires corsi "
-            + ("run" if mode == "evolution" else "evaluate")
+            "Experiment mode " + mode + " requires corsi " + ("run" if mode == "evolution" else "evaluate")
         )
     return True
 
@@ -349,9 +327,7 @@ def _workspace_fragment(entry, fragment, role, mode):
                 from corsi.run.profiles import _SOURCE_ROOT
 
                 path = _SOURCE_ROOT / "config/legacy/workspace_experiment_fragments.json"
-                content = json.loads(path.read_text(encoding="utf-8")).get(
-                    fragment.relative_to(root).as_posix()
-                )
+                content = json.loads(path.read_text(encoding="utf-8")).get(fragment.relative_to(root).as_posix())
                 if content is not None:
                     return read_document(fragment, content=content.encode())
     return read_document(fragment)
@@ -378,11 +354,7 @@ def _compose_experiment(path, *, document=None, _raw=False):
         ),
         "composition entry",
     )
-    if (
-        type(entry.get("schema_version")) is not int
-        or entry["schema_version"] != 2
-        or entry.get("mode") not in MODES
-    ):
+    if type(entry.get("schema_version")) is not int or entry["schema_version"] != 2 or entry.get("mode") not in MODES:
         raise ExperimentError("Composition requires schema_version: 2 and a valid mode")
     if not isinstance(entry.get("name"), str) or not entry["name"].strip():
         raise ExperimentError("Experiment name is required")
@@ -396,9 +368,7 @@ def _compose_experiment(path, *, document=None, _raw=False):
         if fragment_path == entry_path:
             raise ExperimentError("Composition reference cycle")
         if "extends" in fragment:
-            raise ExperimentError(
-                "Composition fragments cannot contain extends or other references"
-            )
+            raise ExperimentError("Composition fragments cannot contain extends or other references")
         fragments[role] = fragment_path, fragment
         sources.append(source)
         refs[role] = source
@@ -427,9 +397,7 @@ def _compose_experiment(path, *, document=None, _raw=False):
         or base.get("training") is not None
     ):
         raise ExperimentError("Harness config must be a complete zero-search baseline skeleton")
-    if isinstance(base.get("evolution"), dict) and set(base["evolution"]) - (
-        RESOURCE_FIELDS | {"strategy"}
-    ):
+    if isinstance(base.get("evolution"), dict) and set(base["evolution"]) - (RESOURCE_FIELDS | {"strategy"}):
         raise ExperimentError("Harness baseline skeleton cannot define algorithm parameters")
     backend = base.get("agent", {}).get("backend")
     registered_harness(backend)
@@ -505,19 +473,20 @@ def _compose_experiment(path, *, document=None, _raw=False):
         if not isinstance(by_benchmark, dict):
             raise ExperimentError("Harness data variant benchmarks must be mappings")
         for allowed in by_benchmark.values():
-            if not isinstance(allowed, list) or not allowed or any(
-                not isinstance(item, str) or not item for item in allowed
+            if (
+                not isinstance(allowed, list)
+                or not allowed
+                or any(not isinstance(item, str) or not item for item in allowed)
             ):
                 raise ExperimentError("Harness supported variants must be a list of names")
     benchmark_config = config["benchmark"].get("config", {})
     source = benchmark_config.get(
-        "source", getattr(provider, "source", None),
+        "source",
+        getattr(provider, "source", None),
     )
     allowed = variants.get(source, {}).get(name)
     if allowed is not None and reference.get("variant") not in allowed:
-        raise ExperimentError(
-            f"Harness does not support Benchmark variant {reference.get('variant')!r}"
-        )
+        raise ExperimentError(f"Harness does not support Benchmark variant {reference.get('variant')!r}")
     overrides = canonical_experiment(entry.get("overrides", {}))
     _overrides(overrides)
     config = _merge(config, _paths(overrides, entry_path, sources))
@@ -544,18 +513,14 @@ def _compose_experiment(path, *, document=None, _raw=False):
             raise ExperimentError("orchestrator overrides require mode: evolution")
         # Retain the selected Task/resources/evaluation, but do not load a
         # search sampler or an Agent editor into an independent evaluation.
-        selected_agent = {
-            key: deepcopy(value) for key, value in config["agent"].items() if key != "worker"
-        }
+        selected_agent = {key: deepcopy(value) for key, value in config["agent"].items() if key != "worker"}
         config["agent"] = dict(selected_agent, worker=deepcopy(static["agent"]["worker"]))
         config["evolution"] = deepcopy(static.get("evolution"))
         config["orchestrator"] = deepcopy(static["orchestrator"])
         config["training"] = None
         config["loop"]["max_attempts"] = 0
         if mode == "transfer":
-            config["transfer_from"] = str(
-                _reference(entry.get("transfer_from"), entry_path).resolve()
-            )
+            config["transfer_from"] = str(_reference(entry.get("transfer_from"), entry_path).resolve())
             config["transfer_resources"] = deepcopy(entry.get("transfer_resources", selected_scope))
     config["name"] = entry["name"]
     composition = dict(mode=mode, method_id=method_id, harness_backend=backend, references=refs)
@@ -569,9 +534,7 @@ def _compose_experiment(path, *, document=None, _raw=False):
     from corsi.adapters.benchmarks.pinned_data import full_pool
 
     if full_pool(counts):
-        raise ExperimentError(
-            "Full-pool sampling requires the explicit V1 method entry and execution budgets"
-        )
+        raise ExperimentError("Full-pool sampling requires the explicit V1 method entry and execution budgets")
     resolved = _validate_config(config, entry_path, sources)
     resolved.update(schema_version=2, composition=composition)
     resolved["sha256"] = composition_sha(resolved["config"], composition)

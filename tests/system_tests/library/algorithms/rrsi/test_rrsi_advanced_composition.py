@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Offline mixed recipes preserve RRSI evidence, feedback and round decisions."""
 
@@ -31,10 +30,7 @@ def mixed_recipe(tmp_path, **worker_options):
 
 
 def payloads(tmp_path):
-    return [
-        json.loads(json.loads(line)[1]["content"])
-        for line in (tmp_path / "worker.jsonl").read_text().splitlines()
-    ]
+    return [json.loads(json.loads(line)[1]["content"]) for line in (tmp_path / "worker.jsonl").read_text().splitlines()]
 
 
 @pytest.mark.usefixtures("local_component_checks")
@@ -73,13 +69,10 @@ def test_mixed_rrsi_uses_findings_and_resumes_without_repeating_calls(tmp_path):
         assert journal.get("attempt-0:diagnose") == diagnosis
         assert journal.get("attempt-0:optimize") is None
         assert journal.get("rrsi:round-0:decision") is None
-        response = OrchestrationRuntime(run._kernel).artifact(
-            "attempt-0:diagnose", "diagnosis-response"
-        )
+        response = OrchestrationRuntime(run._kernel).artifact("attempt-0:diagnose", "diagnosis-response")
         assert response["agent_usage"]["complete"] is True
         workers = [
-            fact for fact in UsageRecorder(run._kernel.archive).facts()
-            if fact["context"]["purpose"] == "worker_usage"
+            fact for fact in UsageRecorder(run._kernel.archive).facts() if fact["context"]["purpose"] == "worker_usage"
         ]
         assert sorted(fact["context"]["stage"] for fact in workers) == ["diagnose", "optimize"]
         runtime = OrchestrationRuntime(run._kernel)
@@ -87,7 +80,8 @@ def test_mixed_rrsi_uses_findings_and_resumes_without_repeating_calls(tmp_path):
         sibling = "attempt-1"
         runtime.start(sibling)
         replayed = runtime.call(
-            runtime.operators.rollout, key=f"{sibling}:rollout",
+            runtime.operators.rollout,
+            key=f"{sibling}:rollout",
             stage_input=runtime.rollout_input(sibling, run.root_id, runtime.context(sibling)),
         )
         assert replayed["evaluation_id"] == first_rollout["evaluation_id"]
@@ -99,14 +93,16 @@ def test_mixed_rrsi_uses_findings_and_resumes_without_repeating_calls(tmp_path):
     assert diagnosis_request["rollout"]["items"][0]["task_id"] == "train"
     assert first_proposal["evolution"]["round"] == 0
     assert first_proposal["evolution"]["candidate_slot"] == 0
-    assert first_proposal["findings"] == [dict(
-        observation="Train score is below the fixture target",
-        hypothesis="Add one general verification step",
-        task_ids=["train"],
-        paths=["prompts/system.md"],
-        components=["prompt"],
-        insufficient_evidence="No causal execution trace",
-    )]
+    assert first_proposal["findings"] == [
+        dict(
+            observation="Train score is below the fixture target",
+            hypothesis="Add one general verification step",
+            task_ids=["train"],
+            paths=["prompts/system.md"],
+            components=["prompt"],
+            insufficient_evidence="No causal execution trace",
+        )
+    ]
     assert all(
         "private/answer" not in json.dumps(payload) and '"split": "test"' not in json.dumps(payload)
         for payload in (diagnosis_request, first_proposal)
@@ -119,9 +115,7 @@ def test_advanced_gate_and_kernel_rrsi_rules_both_apply(tmp_path):
     value = mixed_recipe(tmp_path)
     value["orchestrator"]["operators"]["gate"] = dict(
         use="retention_cost_gate",
-        config=dict(
-            cost_metric="tokens", success_threshold=0.75, min_retention=1, min_gain=0, max_cost=1000
-        ),
+        config=dict(cost_metric="tokens", success_threshold=0.75, min_retention=1, min_gain=0, max_cost=1000),
     )
     value["orchestrator"]["config"].update(beta0=0, beta1=0)
     with create_run(normalize_recipe(value, base_dir=tmp_path), run_dir=tmp_path / "run") as run:
@@ -145,9 +139,7 @@ def test_advanced_gate_and_kernel_rrsi_rules_both_apply(tmp_path):
 @pytest.mark.usefixtures("direct_evaluation")
 def test_rrsi_gate_domain_limits_remain_binding_with_advanced_diagnosis(tmp_path):
     value = mixed_recipe(tmp_path)
-    value["orchestrator"]["operators"]["gate"]["config"] = dict(
-        max_cost=110, min_retention=1, success_threshold=0.75
-    )
+    value["orchestrator"]["operators"]["gate"]["config"] = dict(max_cost=110, min_retention=1, success_threshold=0.75)
 
     def stop_at_first_outcome(label):
         if label == "rrsi:candidate:saved":
@@ -185,13 +177,11 @@ def test_invalid_native_diagnosis_never_reaches_mutation_or_gate(tmp_path):
                 assert run._kernel.journal.get(f"call:attempt-{index}:{stage}:identity") is None
             assert not run._kernel.archive.evaluation(f"attempt-{index}:candidate-val")
         worker_facts = [
-            fact for fact in UsageRecorder(run._kernel.archive).facts()
-            if fact["context"]["purpose"] == "worker_usage"
+            fact for fact in UsageRecorder(run._kernel.archive).facts() if fact["context"]["purpose"] == "worker_usage"
         ]
         assert len(worker_facts) == 2
         assert all(
-            fact["context"]["stage"] == "diagnose" and fact["usage"]["complete"] is False
-            for fact in worker_facts
+            fact["context"]["stage"] == "diagnose" and fact["usage"]["complete"] is False for fact in worker_facts
         )
     calls = payloads(tmp_path)
     assert len(calls) == 2 and all("rollout" in payload for payload in calls)

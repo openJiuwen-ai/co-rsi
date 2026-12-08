@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Resource policy, edits, Train projection and frozen resource integrity."""
 
@@ -35,9 +34,7 @@ def test_skill_edits_atomic_and_protect_guidance():
     with pytest.raises(ValueError, match="exactly once"):
         skill_patch.apply(
             original,
-            skill_patch.parse(
-                json.dumps(dict(edits=[edit(), edit(op="delete", target="missing")]))
-            ),
+            skill_patch.parse(json.dumps(dict(edits=[edit(), edit(op="delete", target="missing")]))),
             4,
         )
     assert original["skills/main.md"].startswith("Rule\n")
@@ -75,9 +72,7 @@ def test_joint_patch_changes_two_resources_and_rejects_no_access_batch(tmp_path)
     ]
     model = Model([json.dumps(dict(operations=operations))])
     with store.edit(root, scope) as candidate:
-        BoundedPatchOptimize().optimize(
-            candidate, DiagnosisReport(root.snapshot_id, "{}"), context(model, {})
-        )
+        BoundedPatchOptimize().optimize(candidate, DiagnosisReport(root.snapshot_id, "{}"), context(model, {}))
         result = store.create_candidate(root, candidate)
     assert result.snapshot.files["skills/main.md"].content == b"Skill"
     assert result.snapshot.files["prompts/system.md"].content == b"Prompt"
@@ -97,22 +92,13 @@ def test_joint_response_with_extra_closers_is_rejected_without_partial_write(tmp
 
     store = SnapshotStore(tmp_path / "run", FileRules(lambda _: True, "test"))
     root = store.save(
-        build_snapshot(
-            {"prompts/system.md": FileState(b"Initial"), "skills/main.md": FileState(b"Empty")}
-        )
+        build_snapshot({"prompts/system.md": FileState(b"Initial"), "skills/main.md": FileState(b"Empty")})
     )
     scope = ScopeGuard(ScopeSpec(["prompts/system.md", "skills/**"]))
-    response = (
-        json.dumps(
-            dict(operations=[dict(op="write", path="skills/main.md", content="general rule")])
-        )
-        + "]}"
-    )
+    response = json.dumps(dict(operations=[dict(op="write", path="skills/main.md", content="general rule")])) + "]}"
     model = Model([response])
     with store.edit(root, scope) as candidate:
         with pytest.raises(InvalidOperatorOutput, match="Extra data"):
-            BoundedPatchOptimize().optimize(
-                candidate, DiagnosisReport(root.snapshot_id, "{}"), context(model, {})
-            )
+            BoundedPatchOptimize().optimize(candidate, DiagnosisReport(root.snapshot_id, "{}"), context(model, {}))
         assert candidate.read_bytes("skills/main.md") == b"Empty"
     assert "balanced JSON object" in model.requests[0]["instruction"]

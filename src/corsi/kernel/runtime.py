@@ -114,16 +114,12 @@ class Kernel:
         from corsi.orchestration.assembly import operator_slots
         from library.common.orchestrators import legacy_flow
 
-        if orchestrator is not None and any(
-            v is not None for v in (multi_candidate, population, ace, ahe)
-        ):
+        if orchestrator is not None and any(v is not None for v in (multi_candidate, population, ace, ahe)):
             raise ValueError("Cannot combine orchestrator with legacy algorithm arguments")
         flow = (
             orchestrator
             if orchestrator is not None
-            else legacy_flow(
-                multi_candidate=multi_candidate, population=population, ace=ace, ahe=ahe
-            )
+            else legacy_flow(multi_candidate=multi_candidate, population=population, ace=ace, ahe=ahe)
         )
         configurable, fixed = operator_slots(flow["use"])
         required_roles = (set(configurable) & {stage.value for stage in Stage}) | set(fixed)
@@ -151,9 +147,7 @@ class Kernel:
             raise ValueError("Invalid recovery limit")
         from corsi.substrate.configuration import stage_overrides as normalize_overrides
 
-        overrides = normalize_overrides(
-            {} if stage_overrides is None else stage_overrides, stage_timeout
-        )
+        overrides = normalize_overrides({} if stage_overrides is None else stage_overrides, stage_timeout)
         if total_timeout is not None and (not math.isfinite(total_timeout) or total_timeout <= 0):
             raise ValueError("Invalid run timeout")
         if type(run_seed) is not int:
@@ -191,20 +185,14 @@ class Kernel:
                 cost_basis=meter.cost_basis,
                 price_file=str(meter.prices.path),
                 cost_limit_ignored_reason=meter.cost_limit_ignored_reason,
-                **(
-                    {"gpu_hours_limit": meter.gpu_hours_limit}
-                    if meter.gpu_hours_limit is not None
-                    else {}
-                ),
+                **({"gpu_hours_limit": meter.gpu_hours_limit} if meter.gpu_hours_limit is not None else {}),
             )
         )
         self.config = dict(
             implementation_id=implementation_id,
             primary_metric=primary_metric,
             run_seed=run_seed,
-            model=None
-            if model is None
-            else dict(model, client=implementation(model["client"], "invoke")),
+            model=None if model is None else dict(model, client=implementation(model["client"], "invoke")),
             operators={
                 k: implementation(
                     v,
@@ -263,9 +251,7 @@ class Kernel:
             gate_cls = operator_class(operators["gate"])
             self.config["pairwise"] = dict(
                 evaluator=implementation(copy.deepcopy(pairwise), "compare"),
-                gate_method="decide_paired"
-                if callable(getattr(gate_cls, "decide_paired", None))
-                else "decide",
+                gate_method="decide_paired" if callable(getattr(gate_cls, "decide_paired", None)) else "decide",
             )
         concurrency = {} if concurrency is None else concurrency
         from corsi.substrate.configuration import concurrency_options
@@ -276,9 +262,7 @@ class Kernel:
         from .scheduling import Coordinator
 
         saved_run = self.journal.get("run")
-        self.runtime_schema_version = (
-            1 if saved_run is None else saved_run["config"].get("runtime_schema_version", 0)
-        )
+        self.runtime_schema_version = 1 if saved_run is None else saved_run["config"].get("runtime_schema_version", 0)
         if self.runtime_schema_version:
             self.config["runtime_schema_version"] = self.runtime_schema_version
         if saved_run is not None and "concurrency" in saved_run["config"]:
@@ -318,9 +302,7 @@ class Kernel:
     def _stage(self, *args, **kwargs):
         return self.coordinator.run_calls([lambda: self._stage_steps(*args, **kwargs)])[0]
 
-    def operator_steps(
-        self, attempt, stage, args, validate, *, parent=None, call_key=None, role=None, scope_spec=None
-    ):
+    def operator_steps(self, attempt, stage, args, validate, *, parent=None, call_key=None, role=None, scope_spec=None):
         """Drive one bound operator through the managed stage scheduler."""
         return self._stage_steps(
             attempt, stage, args, validate, parent=parent, call_key=call_key, role=role, scope_spec=scope_spec
@@ -340,9 +322,7 @@ class Kernel:
     ):
         self.active_stage = stage
         role = role or stage
-        effective_scope_guard = (
-            ScopeGuard(ScopeSpec(**scope_spec)) if scope_spec is not None else self.scope
-        )
+        effective_scope_guard = ScopeGuard(ScopeSpec(**scope_spec)) if scope_spec is not None else self.scope
         effective_scope_dict = scope_spec if scope_spec is not None else self.config["scope"]
         key = call_key or f"{attempt}:{stage}"
         committed = self.journal.get(key)
@@ -359,22 +339,23 @@ class Kernel:
                             shutil.rmtree(path)
             return decode(committed["value"])
         emit("stage_started", attempt_id=attempt, stage=stage, call_id=key)
-        environment = (
-            self.component_environment(role) if hasattr(self, "component_environment") else None
-        )
+        environment = self.component_environment(role) if hasattr(self, "component_environment") else None
         # Initial bindings also get stable state storage. Keep this out of the
         # public call input identity so pre-hotfix archives remain replayable.
         if args and dataclasses.is_dataclass(args[-1]) and hasattr(args[-1], "config"):
             revision = self.round_configuration.components.get(role, 0)
             directory = self.archive.directory / "component-state" / role / str(revision)
             directory.mkdir(parents=True, exist_ok=True)
-            args = [*args[:-1], dataclasses.replace(args[-1], config=dict(
-                args[-1].config, component_state_dir=str(directory), component_revision=revision))]
+            args = [
+                *args[:-1],
+                dataclasses.replace(
+                    args[-1],
+                    config=dict(args[-1].config, component_state_dir=str(directory), component_revision=revision),
+                ),
+            ]
         probe_service = None
         history_service = None
-        if stage == "diagnose" and self.operators[role].get("config", {}).get(
-            "history_enabled", False
-        ):
+        if stage == "diagnose" and self.operators[role].get("config", {}).get("history_enabled", False):
             from corsi.kernel.state.history import HistoryService
 
             binding = self.operators[role]
@@ -390,19 +371,13 @@ class Kernel:
                     config=binding["config"],
                 )
         effective_timeout = (
-            self.config.get("stage_overrides", {})
-            .get(stage, {})
-            .get("timeout", self.config["stage_timeout"])
+            self.config.get("stage_overrides", {}).get(stage, {}).get("timeout", self.config["stage_timeout"])
         )
         timing = self.journal.get(f"{key}:deadline")
         if timing is None:
             previous = self.journal.get(f"{key}:start:0")
             started_at = time.time() if previous is None else previous.get("started_at")
-            if (
-                type(started_at) not in (int, float)
-                or not math.isfinite(started_at)
-                or started_at <= 0
-            ):
+            if type(started_at) not in (int, float) or not math.isfinite(started_at) or started_at <= 0:
                 # A completed, terminated result can still be committed; only
                 # new dispatch requires recoverable timing evidence.
                 started_at = None
@@ -425,9 +400,7 @@ class Kernel:
         if stage == "filter":
             from corsi.kernel.evaluation.probe import ProbeService
 
-            probe_service = ProbeService(
-                self, attempt, args[0].snapshot_id, args[1].snapshot_id, stage_deadline
-            )
+            probe_service = ProbeService(self, attempt, args[0].snapshot_id, args[1].snapshot_id, stage_deadline)
         for ordinal in range(self.config["max_retries"] + 1):
             execution_id = f"{self.archive.run_id}:{key}:{ordinal}"
             start_key = f"{key}:start:{ordinal}"
@@ -438,26 +411,18 @@ class Kernel:
                 if stage_deadline is None:
                     raise ExecutionUncertain("Stage start time cannot be established")
                 if time.time() >= stage_deadline:
-                    raise ExecutionFailed(
-                        dict(status="timeout", reason="Stage deadline reached", retryable=False)
-                    )
+                    raise ExecutionFailed(dict(status="timeout", reason="Stage deadline reached", retryable=False))
                 stop = self._stop()
                 if stop:
                     raise BudgetExhausted(stop)
                 if stage == "optimize":
-                    path = (
-                        self.archive.directory
-                        / "workspaces"
-                        / hashlib.sha256(execution_id.encode()).hexdigest()
-                    )
+                    path = self.archive.directory / "workspaces" / hashlib.sha256(execution_id.encode()).hexdigest()
                     path.parent.mkdir(exist_ok=True)
                     if path.exists():
                         shutil.rmtree(path)
                     with self.snapshots.edit(parent, effective_scope_guard) as source:
                         shutil.copytree(source.path, path)
-                    workspace = dict(
-                        path=str(path), parent_id=parent.snapshot_id, scope=effective_scope_dict
-                    )
+                    workspace = dict(path=str(path), parent_id=parent.snapshot_id, scope=effective_scope_dict)
                     if self.operators[role].get("workspace") is not None:
                         workspace["policy"] = self.operators[role]["workspace"]
                 started = self.journal.put(
@@ -510,36 +475,20 @@ class Kernel:
                                         call_id=key,
                                         attempt_id=attempt,
                                         execution_id=execution_id,
-                                        trace_id=hashlib.sha256(
-                                            self.archive.run_id.encode()
-                                        ).hexdigest()[:32],
-                                        span_id=hashlib.sha256(execution_id.encode()).hexdigest()[
-                                            :16
-                                        ],
-                                        parent_span_id=hashlib.sha256(
-                                            key.encode()
-                                        ).hexdigest()[:16],
+                                        trace_id=hashlib.sha256(self.archive.run_id.encode()).hexdigest()[:32],
+                                        span_id=hashlib.sha256(execution_id.encode()).hexdigest()[:16],
+                                        parent_span_id=hashlib.sha256(key.encode()).hexdigest()[:16],
                                     )
                                     if self.runtime_schema_version
                                     else None
                                 ),
                                 probe_service=probe_service,
-                                **(
-                                    {"history_service": history_service}
-                                    if history_service is not None
-                                    else {}
-                                ),
+                                **({"history_service": history_service} if history_service is not None else {}),
                                 workspace=workspace,
-                                model=self._model_configuration(
-                                    attempt, stage, parent, execution_id, role=role
-                                ),
+                                model=self._model_configuration(attempt, stage, parent, execution_id, role=role),
                                 **({"environment": environment} if environment else {}),
                                 **(
-                                    {
-                                        "trainer": self._trainer_configuration(
-                                            attempt, stage, parent, execution_id
-                                        )
-                                    }
+                                    {"trainer": self._trainer_configuration(attempt, stage, parent, execution_id)}
                                     if self.trainer is not None and stage in ("diagnose", "optimize")
                                     else {}
                                 ),
@@ -549,15 +498,11 @@ class Kernel:
                     )
                 )
             collect_usage(self.executor, self.archive, self.meter)
-            execution_path = (
-                self.executor.directory / hashlib.sha256(execution_id.encode()).hexdigest()
-            )
+            execution_path = self.executor.directory / hashlib.sha256(execution_id.encode()).hexdigest()
             artifacts = [
                 dict(
                     path=path.relative_to(self.archive.directory).as_posix(),
-                    sha256=artifact_digest(
-                        self.archive.directory, path.relative_to(self.archive.directory).as_posix()
-                    ),
+                    sha256=artifact_digest(self.archive.directory, path.relative_to(self.archive.directory).as_posix()),
                 )
                 for path in sorted((execution_path / "artifacts").glob("*.json"))
             ]
@@ -586,9 +531,7 @@ class Kernel:
                     raise BudgetExhausted(self._stop() or "cancelled")
                 can_retry = result.get("retryable") and self._can_retry_stage(role)
                 if can_retry and "timeout" not in (result.get("status"), result.get("reason")):
-                    can_retry = (
-                        time.time() < stage_deadline and ordinal < self.config["max_retries"]
-                    )
+                    can_retry = time.time() < stage_deadline and ordinal < self.config["max_retries"]
                 else:
                     can_retry = False
                 if can_retry:
@@ -631,15 +574,10 @@ class Kernel:
                             from corsi.substrate.storage.snapshot_store import actual_diff
 
                             before_vis = {
-                                p: parent.files[p]
-                                for p in self.scope.visible_paths(parent.files, warn=False)
+                                p: parent.files[p] for p in self.scope.visible_paths(parent.files, warn=False)
                             }
-                            after_vis = {
-                                p: files[p] for p in self.scope.visible_paths(files, warn=False)
-                            }
-                            root_violations = self.scope.violations(
-                                actual_diff(before_vis, after_vis)
-                            )
+                            after_vis = {p: files[p] for p in self.scope.visible_paths(files, warn=False)}
+                            root_violations = self.scope.violations(actual_diff(before_vis, after_vis))
                             if root_violations:
                                 raise ScopeViolation(
                                     tuple(v.path for v in root_violations),
@@ -709,21 +647,14 @@ class Kernel:
             raise InvalidOperatorOutput(f"Invalid candidate resources: {exc}") from exc
 
     def _gate_method(self, stage, role):
-        (
-            "Formal Gate uses decide_paired only when a pairwise port is "
-            "configured and implemented."
-        )
+        "Formal Gate uses decide_paired only when a pairwise port is configured and implemented."
         paired = self.config.get("pairwise")
         if stage == "gate" and paired is not None:
             if role == "gate":
                 return paired["gate_method"]
             if role.startswith("stage.") and role.endswith(".gate"):
                 gate_cls = operator_class(self.operators[role])
-                return (
-                    "decide_paired"
-                    if callable(getattr(gate_cls, "decide_paired", None))
-                    else "decide"
-                )
+                return "decide_paired" if callable(getattr(gate_cls, "decide_paired", None)) else "decide"
         return None
 
     def pairwise(self, attempt, parent_id, candidate_id, *, gates=None):
@@ -737,10 +668,7 @@ class Kernel:
         if committed is not None:
             return committed["report"]
         spec = self.config["pairwise"]["evaluator"]
-        timeout = (
-            decode(self.config["evaluation_options"]).get("grading_timeout")
-            or self.config["stage_timeout"]
-        )
+        timeout = decode(self.config["evaluation_options"]).get("grading_timeout") or self.config["stage_timeout"]
         context = dict(
             run_id=self.archive.run_id,
             attempt_id=attempt,
@@ -777,12 +705,8 @@ class Kernel:
             if not isinstance(report, dict) or not isinstance(report.get("outcome"), str):
                 raise InvalidEvaluationResult("Pairwise report requires a string outcome")
             usage = report.get("token_usage")
-            if usage is not None and (
-                not isinstance(usage, dict) or not {"usage", "provider", "model"} <= set(usage)
-            ):
-                raise InvalidEvaluationResult(
-                    "Pairwise token usage requires usage, provider and model"
-                )
+            if usage is not None and (not isinstance(usage, dict) or not {"usage", "provider", "model"} <= set(usage)):
+                raise InvalidEvaluationResult("Pairwise token usage requires usage, provider and model")
             if usage is not None and self.meter is not None:
                 from corsi.substrate.metering.llm_meter import CallContext
 
@@ -846,13 +770,23 @@ class Kernel:
         return self._evaluate(evaluation_id, snapshot_id, split, attempt, task_ids, **options)
 
     def _evaluate(
-        self, evaluation_id, snapshot_id, split, attempt=None, task_ids=None, **options,
+        self,
+        evaluation_id,
+        snapshot_id,
+        split,
+        attempt=None,
+        task_ids=None,
+        **options,
     ):
-        request = dict(evaluation_id=evaluation_id, snapshot_id=snapshot_id, split=split,
-                       attempt=attempt, task_ids=task_ids, **options)
-        limit = options.get("parallelism") or decode(self.config["evaluation_options"]).get(
-            "parallelism", 1
+        request = dict(
+            evaluation_id=evaluation_id,
+            snapshot_id=snapshot_id,
+            split=split,
+            attempt=attempt,
+            task_ids=task_ids,
+            **options,
         )
+        limit = options.get("parallelism") or decode(self.config["evaluation_options"]).get("parallelism", 1)
         return self._drive_evaluations([request], limit)[0]
 
     def evaluate_many(self, requests, *, parallelism):
@@ -866,24 +800,23 @@ class Kernel:
         Reports preserve input order. Duplicate IDs fail before any dispatch.
         """
         requests = [dict(request, parallelism=parallelism) for request in requests]
-        ids = [request['evaluation_id'] for request in requests]
+        ids = [request["evaluation_id"] for request in requests]
         if len(ids) != len(set(ids)):
-            raise ValueError('Evaluation batch IDs must be unique')
+            raise ValueError("Evaluation batch IDs must be unique")
         if (
             type(parallelism) is not int
             or parallelism < 1
             or parallelism > min(self.coordinator.call_limit, self.coordinator.execution_limit)
         ):
-            raise ValueError('Shared rollout parallelism exceeds managed capacity')
+            raise ValueError("Shared rollout parallelism exceeds managed capacity")
         return self._drive_evaluations(requests, parallelism)
 
     def _drive_evaluations(self, requests, limit):
         from corsi.kernel.evaluation.managed import plan_dispatch
+
         assignments = plan_dispatch(self, requests) if requests else None
         if assignments is None:
-            rows = [
-                {k: v for k, v in request.items() if k != "dispatch_group"} for request in requests
-            ]
+            rows = [{k: v for k, v in request.items() if k != "dispatch_group"} for request in requests]
             return self._drive_evaluation_wave(rows, limit)
         groups, reports = {}, [None] * len(requests)
         for index, (request, hint) in enumerate(zip(requests, assignments, strict=True)):
@@ -898,6 +831,7 @@ class Kernel:
 
     def _drive_evaluation_wave(self, requests, limit):
         from corsi.substrate.storage.run_events import event_context
+
         reports, pending, factories, contexts, generators = [None] * len(requests), [], [], [], []
         shared_stop = [False]
         try:
@@ -914,11 +848,7 @@ class Kernel:
                 contexts.extend(dict(event_context.get()) for _ in batch)
             # Flatten work, not reports: candidate tails can fill each other's
             # slots without nesting coordinators or creating scheduler threads.
-            items = (
-                self.coordinator.run_calls(factories, limit=limit, contexts=contexts)
-                if factories
-                else []
-            )
+            items = self.coordinator.run_calls(factories, limit=limit, contexts=contexts) if factories else []
             offset = 0
             for index, steps, count in pending:
                 try:
@@ -926,7 +856,7 @@ class Kernel:
                 except StopIteration as completed:
                     reports[index] = completed.value
                 else:
-                    raise RuntimeError('Evaluation yielded more than one item batch')
+                    raise RuntimeError("Evaluation yielded more than one item batch")
                 offset += count
             return reports
         finally:
@@ -934,9 +864,20 @@ class Kernel:
                 steps.close()
 
     def _evaluation_steps(
-        self, evaluation_id, snapshot_id, split, attempt=None, task_ids=None, *,
-        invocation=None, deadline=None, tasks_override=None, parallelism=None, _shared_stop=None,
-        evaluation_dispatch=None, accept_completed_on_stop=False,
+        self,
+        evaluation_id,
+        snapshot_id,
+        split,
+        attempt=None,
+        task_ids=None,
+        *,
+        invocation=None,
+        deadline=None,
+        tasks_override=None,
+        parallelism=None,
+        _shared_stop=None,
+        evaluation_dispatch=None,
+        accept_completed_on_stop=False,
     ):
         from corsi.checkpoint.state import report_for
         from corsi.kernel.evaluation.managed import ManagedEvaluation
@@ -958,9 +899,10 @@ class Kernel:
 
         def parallel_items(factories, *, limit):
             from corsi.substrate.storage.run_events import event_context
+
             context = dict(event_context.get())
-            return self.coordinator.run_calls(factories, limit=limit,
-                contexts=[context for _ in factories])
+            return self.coordinator.run_calls(factories, limit=limit, contexts=[context for _ in factories])
+
         evaluator = Evaluator(
             self.tasks if tasks_override is None else tasks_override,
             calls.target,
@@ -973,22 +915,29 @@ class Kernel:
             parallel_runner=parallel_items,
         )
         if _shared_stop is not None:
+
             def halt():
                 _shared_stop[0] = True
 
             evaluator.halt_callback = halt
-        options = decode(self.config['evaluation_options'])
+        options = decode(self.config["evaluation_options"])
         if parallelism is not None:
             if (
                 type(parallelism) is not int
                 or parallelism < 1
                 or parallelism > min(self.coordinator.call_limit, self.coordinator.execution_limit)
             ):
-                raise ValueError('Rollout parallelism exceeds the managed call/worker capacity')
+                raise ValueError("Rollout parallelism exceeds the managed call/worker capacity")
             options = dict(options, parallelism=parallelism)
         if invocation is None and tasks_override is None:
             inherited = report_for(
-                self.archive, evaluator, options, evaluation_id, snapshot_id, split, task_ids,
+                self.archive,
+                evaluator,
+                options,
+                evaluation_id,
+                snapshot_id,
+                split,
+                task_ids,
             )
             if inherited is not None:
                 return inherited
@@ -1004,9 +953,9 @@ class Kernel:
             cancelled=cancelled,
             **options,
         )
-        if any(
-            item.get("failure_kind") in ("configuration", "facility") for item in report["items"]
-        ) or any(call.get("fatal") for item in report["items"] for call in item["calls"]):
+        if any(item.get("failure_kind") in ("configuration", "facility") for item in report["items"]) or any(
+            call.get("fatal") for item in report["items"] for call in item["calls"]
+        ):
             raise RuntimeError(f"Shared evaluation facility failed: {evaluation_id}")
         if attempt is not None and not (accept_completed_on_stop and report["complete"]):
             stop = self._stop()
@@ -1041,9 +990,7 @@ class Kernel:
                     started_at=now,
                     deadline=initialization["deadline"]
                     if initialization is not None
-                    else (
-                        now + self.config["total_timeout"] if self.config["total_timeout"] else None
-                    ),
+                    else (now + self.config["total_timeout"] if self.config["total_timeout"] else None),
                 ),
             )
         elif any(initialized[k] != json.loads(json.dumps(v)) for k, v in identity.items()):
@@ -1161,8 +1108,11 @@ class Kernel:
             return facts[-1]["report"]
         initialized = self.journal.get("run")
         timeout = self.config["total_timeout"]
-        self.deadline = ((initialized["started_at"] + timeout if timeout is not None else None)
-                         if initialized is not None else initialization["deadline"])
+        self.deadline = (
+            (initialized["started_at"] + timeout if timeout is not None else None)
+            if initialized is not None
+            else initialization["deadline"]
+        )
         if self.meter is not None:
             self.meter.restore(UsageRecorder(self.archive).facts())
         self.executor.reconcile()
@@ -1233,22 +1183,16 @@ class Kernel:
                 score = reports[-1]["metrics"][metric]
             report = None
             if metric is not None:
-                report = EvaluationRecorder(self.archive).load(reports[-1]["evaluation_id"])[-1][
-                    "report"
-                ]
+                report = EvaluationRecorder(self.archive).load(reports[-1]["evaluation_id"])[-1]["report"]
             results.append(
                 VersionSummary(
                     snapshot_id,
                     score,
                     order,
-                    report["metrics"]
-                    if report and all(item["status"] == "graded" for item in report["items"])
-                    else {},
+                    report["metrics"] if report and all(item["status"] == "graded" for item in report["items"]) else {},
                     report["conditions"]["metrics"] if report else {},
                     conditions_id(report["conditions"]) if report else None,
-                    per_task=(
-                        task_scores(report, metric) if self.per_task_scores and report else {}
-                    ),
+                    per_task=(task_scores(report, metric) if self.per_task_scores and report else {}),
                 )
             )
         if self.trainer is not None:
@@ -1264,9 +1208,8 @@ class Kernel:
 
         trainer_cfg = (self.trainer or {}).get("config") or {}
         blob_dir = trainer_cfg.get("blob_store_dir") or str(self.archive.directory / "shared_blobs")
-        catalog_path = (
-            ((self.trainer or {}).get("runtime") or {}).get("model_catalog_path")
-            or str(self.archive.directory / "model_catalog.json")
+        catalog_path = ((self.trainer or {}).get("runtime") or {}).get("model_catalog_path") or str(
+            self.archive.directory / "model_catalog.json"
         )
         return ModelCatalog(catalog_path, blob_store=BlobStore(blob_dir))
 
@@ -1275,9 +1218,7 @@ class Kernel:
 
         if "model/checkpoint_ref.json" in root.files:
             ref = ModelRef.from_bytes(root.files["model/checkpoint_ref.json"].content)
-            self._model_catalog().register(
-                ref, snapshot_id=root.snapshot_id, promoted=True
-            )
+            self._model_catalog().register(ref, snapshot_id=root.snapshot_id, promoted=True)
 
     def _bind_candidate_model_snapshot(self, attempt, snapshot):
         from corsi.contracts.model_rsi import ModelRef
@@ -1310,17 +1251,11 @@ class Kernel:
             runtime_cfg["decontamination_index"] = decontam_path
         runtime_cfg.setdefault("directory", str(self.archive.directory))
         runtime_cfg.setdefault("run_id", self.archive.run_id)
-        runtime_cfg.setdefault(
-            "checkpoint_root", str(self.archive.directory / "trainer_checkpoints")
-        )
-        runtime_cfg.setdefault(
-            "model_catalog_path", str(self.archive.directory / "model_catalog.json")
-        )
+        runtime_cfg.setdefault("checkpoint_root", str(self.archive.directory / "trainer_checkpoints"))
+        runtime_cfg.setdefault("model_catalog_path", str(self.archive.directory / "model_catalog.json"))
         trainer_spec["runtime"] = runtime_cfg
         sealed_task_id_hashes = sorted(
-            hashlib.sha256(t.task_id.encode("utf-8")).hexdigest()[:24]
-            for t in self.tasks
-            if t.split in ("val", "test")
+            hashlib.sha256(t.task_id.encode("utf-8")).hexdigest()[:24] for t in self.tasks if t.split in ("val", "test")
         )
         budget = dict(self.config["budget"]) if self.config.get("budget") else {}
         return dict(
@@ -1352,9 +1287,7 @@ class Kernel:
             event = record["event"]
             if event.get("metadata", {}).get("invocation") == "manual":
                 continue
-            if event["snapshot"]["snapshot_id"] != parent_id or not event.get("metadata", {}).get(
-                "complete"
-            ):
+            if event["snapshot"]["snapshot_id"] != parent_id or not event.get("metadata", {}).get("complete"):
                 continue
             report = EvaluationRecorder(self.archive).load(event["evaluation_id"])[-1]["report"]
             conditions = report["conditions"]
@@ -1393,8 +1326,7 @@ class Kernel:
             stage == "filter"
             and model is not None
             and role in self.operators
-            and "model"
-            in getattr(operator_class(self.operators[role]), "required_capabilities", ())
+            and "model" in getattr(operator_class(self.operators[role]), "required_capabilities", ())
         )
         if (stage not in ("optimize", "diagnose") and not guarded_model) or model is None:
             return None
@@ -1447,9 +1379,7 @@ class Kernel:
             artifacts = []
             for ordinal in range(self.config["max_retries"] + 1):
                 for fact in ("start", "execution"):
-                    record = self.archive.get(
-                        f"runtime:{attempt}:{self.active_stage}:{fact}:{ordinal}"
-                    )
+                    record = self.archive.get(f"runtime:{attempt}:{self.active_stage}:{fact}:{ordinal}")
                     if record is not None:
                         artifacts.extend(record["event"]["artifacts"])
             self.journal.event(
@@ -1494,4 +1424,3 @@ class Kernel:
                 **extra,
             ),
         )
-

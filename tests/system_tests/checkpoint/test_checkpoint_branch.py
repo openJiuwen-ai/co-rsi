@@ -21,10 +21,12 @@ def test_checkpoint_commit_window_and_destination_conflict(recipe_config, tmp_pa
     source = tmp_path / "source"
     destination = tmp_path / "destination"
     recipe_config["orchestrator"]["operators"]["optimize"] = {
-        "module": "tests.support.workspace_edit", "name": "WorkspaceEdit",
+        "module": "tests.support.workspace_edit",
+        "name": "WorkspaceEdit",
     }
     recipe = normalize_recipe(recipe_config, base_dir=tmp_path)
     with create_run(recipe, run_dir=source) as run:
+
         def interrupt(label):
             if label == "checkpoint:before-commit":
                 raise InterruptedError("checkpoint artifact saved")
@@ -62,7 +64,9 @@ def test_checkpoint_commit_window_and_destination_conflict(recipe_config, tmp_pa
     assert not list(tmp_path.glob(".checkpoint-*"))
     converted = tmp_path / "converted"
     branch.create(
-        source, converted, selection=selection,
+        source,
+        converted,
+        selection=selection,
         overrides=dict(
             loop=dict(max_attempts=2),
             orchestrator=dict(
@@ -96,10 +100,12 @@ def test_storage_is_bound_to_selected_round(recipe_config, tmp_path):
     source = tmp_path / "long-run"
     recipe_config["loop"].update(max_attempts=5, total_timeout=None)
     recipe_config["orchestrator"]["operators"]["optimize"] = {
-        "module": "tests.support.workspace_edit", "name": "WorkspaceEdit",
+        "module": "tests.support.workspace_edit",
+        "name": "WorkspaceEdit",
     }
     (tmp_path / "seed/solver.py").write_text("def solve():\n    return 3\n")
     with create_run(normalize_recipe(recipe_config, base_dir=tmp_path), run_dir=source) as run:
+
         def interrupt(label):
             if label == "checkpoint:before-commit" and run._kernel.archive.get("checkpoint:round:3"):
                 raise InterruptedError("after three committed rounds")
@@ -128,4 +134,4 @@ def test_storage_is_bound_to_selected_round(recipe_config, tmp_path):
     fields = ("source_bytes", "estimated_copy_bytes", "initial_bytes", "initial_bytes_by_category")
     for measurement in (early_branch, late):
         values = {key: measurement[key] for key in fields}
-        sys.stdout.write(json.dumps(values, sort_keys=True) + "\n")
+        sys.stdout.write(json.dumps(values, sort_keys=True) + "\n")  # noqa: TID251 -- JSON storage metrics

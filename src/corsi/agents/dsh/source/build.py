@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """DSH-specific build entry for the pinned source release."""
 
@@ -11,8 +10,13 @@ from corsi.agents.node_source import candidate_artifact as build_candidate
 from corsi.agents.node_source import setup_environment as prepare_source
 
 RECIPE = NodeSourceRecipe(
-    "dsh", "DSH", "corsi-dsh-node-builder:0.2.2rc2",
-    Path(__file__).with_name("build.sh"), CORE_FILE, release_identity, load_environment,
+    "dsh",
+    "DSH",
+    "corsi-dsh-node-builder:0.2.2rc2",
+    Path(__file__).with_name("build.sh"),
+    CORE_FILE,
+    release_identity,
+    load_environment,
 )
 
 

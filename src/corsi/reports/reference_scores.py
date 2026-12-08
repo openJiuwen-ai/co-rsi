@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Rescore archived answers in a separate interpreter using a selected checkout."""
 
@@ -52,8 +51,9 @@ def json_lines(path):
 
 
 def archive_grader(checkout, name, scoring, year):
-    classes = dict(aime="AIME", searchqa="SearchQA", hotpotqa="HotpotQA",
-                   nq="NQ", triviaqa="TriviaQA", musique="MuSiQue")
+    classes = dict(
+        aime="AIME", searchqa="SearchQA", hotpotqa="HotpotQA", nq="NQ", triviaqa="TriviaQA", musique="MuSiQue"
+    )
     class_name = classes.get(name)
     require(class_name is not None, f"Unsupported reference benchmark: {name}")
     reference = importlib.import_module(f"flashrsi.benchmarks.{name}")
@@ -120,10 +120,7 @@ def rescore(directory, checkout, benchmark, prefix, separator):
     graders = {}
     checked, failures = 0, 0
     for folder in (directory / "run/evaluations").iterdir():
-        facts = [
-            json.loads(p.read_bytes())
-            for p in sorted(folder.glob("*.json"), key=lambda p: int(p.stem))
-        ]
+        facts = [json.loads(p.read_bytes()) for p in sorted(folder.glob("*.json"), key=lambda p: int(p.stem))]
         if not facts or facts[-1].get("kind") != "report":
             continue
         evaluation = facts[-1]["report"]
@@ -146,11 +143,7 @@ def rescore(directory, checkout, benchmark, prefix, separator):
             task = bench.archived_task(row, evaluation["split"])
             other = bench.grade((Trajectory(task=task, output=answer),))[0].metrics
             key = "hard" if scoring == "skillopt_hard_f1" else "exact_match"
-            expected = (
-                dict(correct=other["accuracy"])
-                if name == "aime"
-                else {k: other[k] for k in (key, "f1")}
-            )
+            expected = dict(correct=other["accuracy"]) if name == "aime" else {k: other[k] for k in (key, "f1")}
             require(
                 all(abs(item["scores"][k] - value) < 1e-12 for k, value in expected.items()),
                 "Reference score differs",
@@ -165,8 +158,13 @@ if __name__ == "__main__":
     try:
         # Reference packages may emit progress while loading or scoring.
         with redirect_stdout(sys.stderr):
-            result = rescore(Path(request["directory"]), Path(sys.argv[1]), request["benchmark"],
-                             request["prefix"], request["separator"])
+            result = rescore(
+                Path(request["directory"]),
+                Path(sys.argv[1]),
+                request["benchmark"],
+                request["prefix"],
+                request["separator"],
+            )
     except (ImportError, KeyError, OSError, ValueError) as exc:
         raise SystemExit(str(exc)) from exc
     json.dump(result, sys.stdout)

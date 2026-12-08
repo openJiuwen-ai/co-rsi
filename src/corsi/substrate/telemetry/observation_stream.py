@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Bounded best-effort telemetry, rotated independently of formal facts."""
 
@@ -67,9 +66,7 @@ class ObservationStream:
         import hashlib
 
         def identity(event):
-            return hashlib.sha256(
-                encode_json({k: v for k, v in event.items() if k != "observed_at"})
-            ).hexdigest()
+            return hashlib.sha256(encode_json({k: v for k, v in event.items() if k != "observed_at"})).hexdigest()
 
         if self._identities is None:
             self._identities = {}
@@ -84,16 +81,10 @@ class ObservationStream:
         key, digest = value.get("record_id"), identity(value)
         if key is not None and key in self._identities:
             if self._identities[key] != digest:
-                raise ValueError(
-                    f"Observation identity conflict: {value.get('execution_id')}: {key}"
-                )
+                raise ValueError(f"Observation identity conflict: {value.get('execution_id')}: {key}")
             return True
         payload = encode_json(value) + b"\n"
-        if (
-            self.failed
-            or len(payload) > self.queue_bytes
-            or self.pending_bytes + len(payload) > self.queue_bytes
-        ):
+        if self.failed or len(payload) > self.queue_bytes or self.pending_bytes + len(payload) > self.queue_bytes:
             self.dropped += 1
             self._status_dirty = True
             return False
@@ -101,10 +92,7 @@ class ObservationStream:
             self._identities[key] = digest
         self.pending.append(payload)
         self.pending_bytes += len(payload)
-        if (
-            len(self.pending) >= self.batch_size
-            or time.monotonic() - self.last_flush >= self.flush_interval
-        ):
+        if len(self.pending) >= self.batch_size or time.monotonic() - self.last_flush >= self.flush_interval:
             self.flush()
         return True
 
@@ -135,9 +123,7 @@ class ObservationStream:
                         if size:
                             stream.seek(-1, 2)
                             if stream.read(1) != b"\n":
-                                self.losses.append(
-                                    dict(segment=self.segment, reason="incomplete_tail", end=size)
-                                )
+                                self.losses.append(dict(segment=self.segment, reason="incomplete_tail", end=size))
                                 self.segment += 1
             while self.pending:
                 path = checked_path(self.directory, f"events-{self.segment:08d}.jsonl")
@@ -146,9 +132,7 @@ class ObservationStream:
                     self.segment += 1
                     continue
                 with path.open("ab") as stream:
-                    while self.pending and (
-                        not size or size + len(self.pending[0]) <= self.segment_bytes
-                    ):
+                    while self.pending and (not size or size + len(self.pending[0]) <= self.segment_bytes):
                         payload = self.pending[0]
                         if stream.write(payload) != len(payload):
                             raise OSError("Incomplete observation write")
@@ -161,9 +145,7 @@ class ObservationStream:
                     expired.unlink()
                     self._identities = None
             status_path = checked_path(self.directory, "status.json")
-            status_path.write_bytes(
-                encode_json(dict(run_id=self.run_id, dropped=self.dropped, losses=self.losses))
-            )
+            status_path.write_bytes(encode_json(dict(run_id=self.run_id, dropped=self.dropped, losses=self.losses)))
             self._status_dirty = False
             self.last_flush = time.monotonic()
         except (OSError, ValueError):
@@ -205,15 +187,11 @@ class ObservationStream:
                     if not line:
                         break
                     if not line.endswith(b"\n"):
-                        raise ObservationGap(
-                            f"Incomplete observation tail: {number}:{stream.tell() - len(line)}"
-                        )
+                        raise ObservationGap(f"Incomplete observation tail: {number}:{stream.tell() - len(line)}")
                     try:
                         value = json.loads(line)
                     except ValueError as exc:
-                        raise ObservationGap(
-                            f"Invalid observation bytes: {number}:{offset}"
-                        ) from exc
+                        raise ObservationGap(f"Invalid observation bytes: {number}:{offset}") from exc
                     if value.get("run_id") != self.run_id:
                         raise ObservationGap("Observation belongs to another run")
                     records.append(value)

@@ -118,9 +118,20 @@ addopts = "-ra --junitxml=.cache/validation/pytest.xml"
 [tool.ruff]
 target-version = "py311"
 line-length = 120
+include = ["*.py"]
+extend-exclude = ["./examples", "./experiments"]
+force-exclude = true
 
 [tool.ruff.lint]
-select = ["E4", "E7", "E9", "F", "B", "UP", "I"]
+select = ["E", "F", "B", "UP", "I", "PLR0916", "S607", "TID251"]
+preview = true
+explicit-preview-rules = true
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"sys.stdout.write".msg = "Use logging for diagnostics. Preserve stdout for explicit output protocols."
+
+[tool.ruff.lint.pylint]
+max-bool-expr = 3
 
 [tool.uv]
 # coverage 7.17.1 fails to combine worker data with SQLite < 3.34.

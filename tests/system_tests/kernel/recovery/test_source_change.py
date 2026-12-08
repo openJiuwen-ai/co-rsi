@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Committed Filter recovery across changes to imported implementation code."""
 
@@ -24,13 +23,10 @@ class SourceChangeResourceGuard(ResourceGuard):
 
 
 def prior_operator_dispatches(archive, stages):
-    prefixes = tuple(
-        f"attempt-0:{stage}:{phase}:"
-        for stage in stages
-        for phase in ("start", "execution")
-    )
+    prefixes = tuple(f"attempt-0:{stage}:{phase}:" for stage in stages for phase in ("start", "execution"))
     return [
-        row for row in archive.query(kind="runtime_recorded")
+        row
+        for row in archive.query(kind="runtime_recorded")
         if row["event"]["metadata"].get("key", "").startswith(prefixes)
     ]
 
@@ -87,7 +83,8 @@ def test_resume_reuses_filter_across_source_changes(recipe_config, tmp_path):
         changed_files.extend((changed, str(modified)))
     subprocess.run(
         [
-            sys.executable, "-c",
+            sys.executable,
+            "-c",
             """
 from importlib import import_module
 from pathlib import Path
@@ -103,7 +100,8 @@ for module, modified in zip(changed_files[::2], changed_files[1::2], strict=True
 with resume_run(Path(directory)) as run:
     assert run.run()["reason"] == "attempt_limit"
 """,
-            str(directory), *changed_files,
+            str(directory),
+            *changed_files,
         ],
         cwd=tmp_path,
         env=dict(os.environ, PYTHONPATH=os.pathsep.join(map(str, (overlay, PROJECT / "src", PROJECT)))),
@@ -114,11 +112,10 @@ with resume_run(Path(directory)) as run:
     assert {key: journal.get(key) for key in keys} == saved_calls
     assert prior_operator_dispatches(archive, stages) == dispatches
     current = archive.query(kind="evaluation_recorded")
-    assert current[:len(evaluations)] == evaluations
+    assert current[: len(evaluations)] == evaluations
     assert [
-        (row["event"]["evaluation_id"], row["event"]["purpose"],
-         row["event"]["snapshot"]["snapshot_id"])
-        for row in current[len(evaluations):]
+        (row["event"]["evaluation_id"], row["event"]["purpose"], row["event"]["snapshot"]["snapshot_id"])
+        for row in current[len(evaluations) :]
     ] == [
         ("attempt-0:parent-val", "val", root),
         ("attempt-0:candidate-val", "val", candidate),

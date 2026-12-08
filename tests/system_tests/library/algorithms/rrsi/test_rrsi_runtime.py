@@ -1,4 +1,3 @@
-# coding: utf-8
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Real managed processes and public Recipe assembly with a fake local Worker."""
 
@@ -14,11 +13,8 @@ from corsi.kernel.assembly import create_run, resume_run
 from corsi.kernel.execution.supervisor import decode
 from corsi.kernel.recipe import normalize_recipe
 from corsi.orchestration.runtime import OrchestrationRuntime
-from corsi.substrate.reporting import read_report
-from tests.unit_tests.library.algorithms.rrsi.rrsi_recipe import Benchmark, Target, recipe
-
-
 from tests.system_tests.library.algorithms.rrsi.rrsi_experience import configured, proposals
+from tests.unit_tests.library.algorithms.rrsi.rrsi_recipe import Benchmark, Target, recipe
 
 
 def test_cli_yaml_init_run_audit_and_report(tmp_path):
@@ -70,8 +66,7 @@ def test_critic_failure_happens_before_candidate_val(tmp_path):
         assert journal.get("call:attempt-0:gate:identity") is None
         assert journal.get("rrsi:attempt-0:outcome")["result"]["status"] == "failed"
     calls = [
-        json.loads(json.loads(line)[1]["content"])
-        for line in (tmp_path / "worker.jsonl").read_text().splitlines()
+        json.loads(json.loads(line)[1]["content"]) for line in (tmp_path / "worker.jsonl").read_text().splitlines()
     ]
     assert len(calls) == 2 and "evolution" in calls[0] and "edits" in calls[1]
 
@@ -96,22 +91,19 @@ def test_unknown_worker_usage_rejects_candidates_without_budget_stop(tmp_path):
             assert run._kernel.journal.get(f"call:attempt-{index}:filter:identity") is None
             assert run._kernel.journal.get(f"call:attempt-{index}:gate:identity") is None
         worker_facts = [
-            fact for fact in UsageRecorder(run._kernel.archive).facts()
-            if fact["context"]["purpose"] == "worker_usage"
+            fact for fact in UsageRecorder(run._kernel.archive).facts() if fact["context"]["purpose"] == "worker_usage"
         ]
         assert len(worker_facts) == 2
-        assert all(not fact["usage"]["complete"] and fact["context"]["stage"] == "optimize"
-                   for fact in worker_facts)
+        assert all(not fact["usage"]["complete"] and fact["context"]["stage"] == "optimize" for fact in worker_facts)
 
 
 @pytest.mark.usefixtures("direct_evaluation")
 @pytest.mark.parametrize(
-    "token_limit,complete", [(302, False), (303, True)],
+    "token_limit,complete",
+    [(302, False), (303, True)],
     ids=["budget-before-final-grade", "budget-after-final-grade"],
 )
-def test_calibration_reuses_only_unchanged_baseline_and_does_not_call_worker(
-    tmp_path, token_limit, complete
-):
+def test_calibration_reuses_only_unchanged_baseline_and_does_not_call_worker(tmp_path, token_limit, complete):
     value = recipe(tmp_path, attempts=2)
     value["orchestrator"]["config"].update(noise_band=None, calibration_repeats=3)
     value["evaluation"]["benchmark"].update(module=__name__, name="MeteredCalibrationBenchmark")
@@ -201,8 +193,7 @@ class MeteredCalibrationBenchmark(Benchmark):
         return dict(
             scores=super().grade(task, output, timeout=timeout)["scores"],
             artifacts=[],
-            token_usage=dict(provider="fixture", model="fixture",
-                             usage=dict(input_tokens=1, output_tokens=0)),
+            token_usage=dict(provider="fixture", model="fixture", usage=dict(input_tokens=1, output_tokens=0)),
         )
 
 
@@ -243,7 +234,8 @@ def test_critic_rejection_feedback_survives_into_next_round(tmp_path):
         saved = run._kernel.journal.get(round_key)
         assert saved["winner_attempt"] is None
         assert [item["result"]["status"] for item in saved["outcomes"]] == [
-            "rejected_filter", "rejected_filter",
+            "rejected_filter",
+            "rejected_filter",
         ]
 
     assert worker_log.read_bytes().startswith(first_requests)
@@ -359,9 +351,7 @@ def test_rrsi_with_observable_binary_keeps_resource_and_delivers_text_proposals(
         assert candidate.files["reference.bin"].content == root.files["reference.bin"].content == resource
     messages = [json.loads(line) for line in (tmp_path / "worker.jsonl").read_text().splitlines()]
     proposals = [
-        json.loads(message[1]["content"])
-        for message in messages
-        if "evolution" in json.loads(message[1]["content"])
+        json.loads(message[1]["content"]) for message in messages if "evolution" in json.loads(message[1]["content"])
     ]
     (payload,) = proposals
     assert next(f for f in payload["files"] if f["path"] == "reference.bin") == dict(

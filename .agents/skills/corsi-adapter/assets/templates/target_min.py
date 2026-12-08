@@ -22,9 +22,7 @@ class MinimalTarget:
     def execute(self, snapshot_id, task, *, timeout):
         if timeout <= 0:
             raise TimeoutError("Target deadline expired")
-        store = SnapshotStore(
-            self.directory, FileRules(lambda path: path == "answer.txt", "minimal-answer")
-        )
+        store = SnapshotStore(self.directory, FileRules(lambda path: path == "answer.txt", "minimal-answer"))
         snapshot = store.load(snapshot_id)
         return dict(
             status="completed",

@@ -66,8 +66,14 @@ def _extension_args(source, private):
 
 def _stage(source, private, tools_enabled):
     args = [
-        "--no-session", "--offline", "--no-approve", "--no-extensions", "--no-mcp",
-        "--no-skills", "--no-prompt-templates", "--no-context-files",
+        "--no-session",
+        "--offline",
+        "--no-approve",
+        "--no-extensions",
+        "--no-mcp",
+        "--no-skills",
+        "--no-prompt-templates",
+        "--no-context-files",
     ]
     receipts = []
     if source is not None:
@@ -85,7 +91,8 @@ def _verify(expected, runtime, env, timeout):
     expected_install = json.loads((INSTALL / "upstream.json").read_bytes())
     declared = json.loads((runtime / "package.json").read_bytes())
     if expected_install != expected or (declared["name"], declared["version"]) != (
-        expected["package"], expected["version"],
+        expected["package"],
+        expected["version"],
     ):
         raise ValueError("Pi installed package differs from the frozen release")
     cli = runtime / CLI
@@ -93,22 +100,25 @@ def _verify(expected, runtime, env, timeout):
         ([NODE, "--version"], "v" + expected["node_version"]),
         ([NODE, str(cli), "--version"], expected["version"]),
     ):
-        actual = subprocess.check_output(command, env=env, text=True,
-                                         timeout=min(timeout, 15), stderr=subprocess.PIPE).strip()
+        actual = subprocess.check_output(
+            command, env=env, text=True, timeout=min(timeout, 15), stderr=subprocess.PIPE
+        ).strip()
         if actual != want:
             raise ValueError("Pi CLI or Node version differs from the frozen release")
     return cli
 
 
-async def run_task(question, source, working, private, *, llm, expected, timeout, tools_enabled,
-    artifact=None):
+async def run_task(question, source, working, private, *, llm, expected, timeout, tools_enabled, artifact=None):
     answer, steps, error = "", [], None
     try:
         home = private / "pi"
         home.mkdir()
         env = {
-            "HOME": str(private), "PATH": "/usr/bin:/bin", "PI_CODING_AGENT_DIR": str(home),
-            "PI_OFFLINE": "1", "PI_TELEMETRY": "0",
+            "HOME": str(private),
+            "PATH": "/usr/bin:/bin",
+            "PI_CODING_AGENT_DIR": str(home),
+            "PI_OFFLINE": "1",
+            "PI_TELEMETRY": "0",
         }
         runtime = INSTALL / "node_modules" / release_identity()["package"]
         if artifact is not None:
@@ -118,23 +128,45 @@ async def run_task(question, source, working, private, *, llm, expected, timeout
         cli = _verify(expected, runtime, env, timeout)
         args, receipts = _stage(source, private, tools_enabled)
         provider = dict(
-            baseUrl=llm["base_url"], api="openai-completions", apiKey=llm["api_key"],
-            compat=dict(supportsStore=False, supportsDeveloperRole=False,
-                        supportsReasoningEffort=False, maxTokensField="max_tokens"),
+            baseUrl=llm["base_url"],
+            api="openai-completions",
+            apiKey=llm["api_key"],
+            compat=dict(
+                supportsStore=False,
+                supportsDeveloperRole=False,
+                supportsReasoningEffort=False,
+                maxTokensField="max_tokens",
+            ),
             models=[dict(id=llm["model_name"], input=["text"], maxTokens=llm["max_tokens"])],
         )
         (home / "models.json").write_text(json.dumps(dict(providers=dict(corsi=provider))))
-        steps.append(dict(type="runtime_identity", agent_id="pi", release=expected,
-                          cli_sha256=sha256_file(cli), node_sha256=sha256_file(Path(NODE)),
-                          artifact=artifact))
+        steps.append(
+            dict(
+                type="runtime_identity",
+                agent_id="pi",
+                release=expected,
+                cli_sha256=sha256_file(cli),
+                node_sha256=sha256_file(Path(NODE)),
+                artifact=artifact,
+            )
+        )
         argv = [
-            NODE, str(cli), *pi_json_arguments(llm["model_name"], "corsi"), *args,
-            "--", "CO-RSI task instruction follows.\n\n" + question,
+            NODE,
+            str(cli),
+            *pi_json_arguments(llm["model_name"], "corsi"),
+            *args,
+            "--",
+            "CO-RSI task instruction follows.\n\n" + question,
         ]
         process = ProcessRun()
         stdout, stderr = await process.execute(
-            argv, b"", cwd=working, env=env, timeout=timeout,
-            output_limit=8 * 1024 * 1024, fail_on_output_limit=True,
+            argv,
+            b"",
+            cwd=working,
+            env=env,
+            timeout=timeout,
+            output_limit=8 * 1024 * 1024,
+            fail_on_output_limit=True,
         )
         missing = [name for name, receipt in receipts if not Path(receipt).is_file()]
         if missing:
@@ -143,7 +175,8 @@ async def run_task(question, source, working, private, *, llm, expected, timeout
         steps.extend(dict(type="runtime_event", agent_id="pi", record=e) for e in events)
         if process.cleanup_error or not completion("pi", process.process.returncode, stdout):
             failures = [
-                row["message"].get("errorMessage") for row in events
+                row["message"].get("errorMessage")
+                for row in events
                 if isinstance(row.get("message"), dict) and row["message"].get("errorMessage")
             ]
             detail = failures[-1] if failures else stderr.decode(errors="replace")[-1200:]
@@ -154,6 +187,9 @@ async def run_task(question, source, working, private, *, llm, expected, timeout
     except Exception as failure:
         error = str(failure)
     receipt = dict(
-        output=answer, error=error, steps=steps, usage=asdict(UsageStats(usage_unknown=True)),
+        output=answer,
+        error=error,
+        steps=steps,
+        usage=asdict(UsageStats(usage_unknown=True)),
     )
     return receipt
