@@ -11,7 +11,8 @@
 - [Developing Co-RSI (Chinese)](zh/how-to/develop-corsi.md): algorithms, benchmarks and harnesses
 - [Install](en/how-to/install.md)
 - [Manage existing runs](en/how-to/manage-runs.md)
-- [Run in workswarm](en/how-to/run-in-workswarm.md)
+- [Run in the browser](en/how-to/run-in-browser.md)
+- [Optional WorkSwarm integration](en/how-to/run-in-workswarm.md)
 
 ## Reference
 

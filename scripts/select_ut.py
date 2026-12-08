@@ -32,7 +32,7 @@ DOC_FILES = {
     "agent-text-inventory.md",
     "tests/README.md",
 }
-CODE_ROOTS = ("src/corsi/", "library/", "adapters/", "examples/", "experiments/", "plugins/")
+CODE_ROOTS = ("src/corsi/", "library/", "adapters/", "examples/", "experiments/", "plugins/", "apps/")
 PYTEST = ("-m", "pytest", "-v", "-n", "2", "--dist=worksteal")
 RULE_FAILURE = 7
 

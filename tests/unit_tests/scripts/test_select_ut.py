@@ -2,6 +2,7 @@
 
 import json
 import logging
+import os
 import subprocess
 
 import pytest
@@ -130,12 +131,16 @@ def test_git_diff_uses_nul_paths_and_both_rename_sides(tmp_path):
     git("add", ".")
     git("commit", "-qm", "base")
     base = selection.resolve(tmp_path, "HEAD")
-    git("mv", "old file.py", "new\nfile.py")
+    # Windows disallows control characters in filenames; the parser still needs
+    # to preserve newline names reported by Git on platforms that support them.
+    renamed = "new file.py" if os.name == "nt" else "new\nfile.py"
+    assert selection.names(b"old file.py\0new\nfile.py\0") == ["old file.py", "new\nfile.py"]
+    git("mv", "old file.py", renamed)
     write(tmp_path, "edit.py", "value = 3\n")
     write(tmp_path, "untracked.py")
     assert set(selection.changes_for(tmp_path, None, None)) == {
         ("D", "old file.py"),
-        ("A", "new\nfile.py"),
+        ("A", renamed),
         ("M", "edit.py"),
         ("A", "untracked.py"),
     }
@@ -144,7 +149,7 @@ def test_git_diff_uses_nul_paths_and_both_rename_sides(tmp_path):
     head = selection.resolve(tmp_path, "HEAD")
     assert set(selection.changes_for(tmp_path, base, head)) == {
         ("D", "old file.py"),
-        ("A", "new\nfile.py"),
+        ("A", renamed),
         ("M", "edit.py"),
         ("A", "untracked.py"),
     }
@@ -168,7 +173,12 @@ def test_st_type_change_runs_only_base_in_ci_and_includes_st_locally(tmp_path, m
     write(tmp_path, "fixture.txt", "link target")
     write(tmp_path, selection.RULES, json.dumps({"base": [ut], "groups": {}}))
     (tmp_path / selection.ST).mkdir(parents=True)
-    (tmp_path / st).symlink_to("../../fixture.txt")
+    try:
+        (tmp_path / st).symlink_to("../../fixture.txt")
+    except OSError as error:
+        if getattr(error, "winerror", None) == 1314:
+            pytest.skip("Windows account has no symbolic-link privilege")
+        raise
     git("add", ".")
     git("commit", "-qm", "symlink")
     base = selection.resolve(tmp_path, "HEAD")
@@ -242,6 +252,7 @@ def test_duplicate_group_names_fail(tmp_path):
 
 
 def test_collection_and_real_execution_deduplicate(tmp_path):
+    write(tmp_path, "pytest.ini", "[pytest]\n")
     folder = selection.UT + "demo/"
     path = folder + "test_example.py"
     node = path + "::test_run[old]"
@@ -311,6 +322,16 @@ def test_gepa_recipe_change_selects_real_binding_test():
             "plugins/rsi-lab/tools/rsi_lab_native.py",
             "plugins/rsi_lab/test_persistent_session_lifecycle",
             "plugins/rsi_lab/test_plugin_integration",
+        ),
+        (
+            "apps/rsi_lab/tools/rsi_lab_core.py",
+            "plugins/rsi_lab/test_external_run_control",
+            "run/test_role_binding",
+        ),
+        (
+            "apps/rsi_lab/tools/rsi_lab_api.py",
+            "plugins/rsi_lab/test_artifact_jobs",
+            "agents/liteagent/test_resource_profiles",
         ),
         (
             "adapters/benchmarks/paper/judge/prompts/paper_scoring_rubric.md",

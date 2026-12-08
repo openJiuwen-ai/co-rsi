@@ -8,9 +8,28 @@
 
 const $ = (id) => document.getElementById(id);
 
+const labStorage = (() => {
+  const memory = new Map();
+  return {
+    getItem(key) {
+      if (memory.has(key)) return memory.get(key);
+      try { return localStorage.getItem(key); } catch { return null; }
+    },
+    setItem(key, value) {
+      memory.set(key, String(value));
+      try { localStorage.setItem(key, String(value)); } catch { /* Sandboxed host: keep page state in memory. */ }
+    },
+    removeItem(key) {
+      memory.set(key, null);
+      try { localStorage.removeItem(key); } catch { /* Sandboxed host: the in-memory removal still applies. */ }
+    },
+  };
+})();
+
 const STATUS = {
   running: ["运行中", "busy"],
   completed: ["已结束", "ok"],
+  archived: ["归档副本", "idle"],
   failed: ["失败", "bad"],
   stopped: ["已停止", "warn"],
   stopping: ["停止中", "warn"],
@@ -712,7 +731,7 @@ async function connect({ startup = false } = {}) {
     renderStatusMix({});
   }
   state.root = root;
-  localStorage.setItem("rsiLabRoot", root);
+  labStorage.setItem("rsiLabRoot", root);
   try {
     if (startup) $("startupStatus").textContent = "读取平台配置…";
     const payload = await api(`/api/bootstrap?root=${encodeURIComponent(root)}&light=1`);
@@ -1057,7 +1076,7 @@ async function importTemplate(file) {
   const button = $("templateImport");
   button.disabled = true;
   try {
-    if (!Array.isArray(state.catalog.method_templates)) throw new Error("请重启 WorkSwarm 加载新版 Gateway，再导入模板。");
+    if (!Array.isArray(state.catalog.method_templates)) throw new Error("请重新启动 Lab 服务以加载新版接口，再导入模板。");
     if (file.size > 256 * 1024) throw new Error("模板文件不能超过 256 KB。");
     const result = await post("/api/experiment", withRoot({
       action: "import-template", filename: file.name, content: await file.text(),
@@ -1235,7 +1254,7 @@ function applyMethod() {
   const cannParallel = base?.runner === "cannbench-product" && method?.id === "tree_exploration";
   $("cannParallelFields").hidden = !cannParallel;
   const description = method?.description || base?.description || "";
-  const gatewayHint = Array.isArray(state.catalog?.method_templates) ? "" : "重启 WorkSwarm 后可使用方法模板与 YAML 导入。";
+  const gatewayHint = Array.isArray(state.catalog?.method_templates) ? "" : "更新 Lab 服务后可使用方法模板与 YAML 导入。";
   const ahe = base?.method_availability?.ahe;
   const aheHint = base?.scope?.kind !== "frozen" && ahe?.available === false ? `AHE：${ahe.reason}` : "";
   $("methodDescription").textContent = [description, aheHint, gatewayHint].filter(Boolean).join(" ");
@@ -1414,7 +1433,7 @@ function defaultExperimentName() {
 function collectForm() {
   if (!$("baseSelect").value) throw new Error("请选择任务模板");
   if (!state.catalog?.scale_defaults) {
-    throw new Error("请重启 WorkSwarm 加载新版 Gateway，再使用新的运行规模。");
+    throw new Error("请重新启动 Lab 服务以加载新版接口，再使用新的运行规模。");
   }
   const base = currentBase();
   const operators = {};
@@ -1550,7 +1569,7 @@ async function openYamlEditor() {
   const button = $("yamlOpen");
   button.disabled = true;
   try {
-    if (!state.catalog?.yaml_editor) throw new Error("请退出并重新打开 WorkSwarm，以加载 YAML 编辑服务。");
+    if (!state.catalog?.yaml_editor) throw new Error("请重新启动 Lab 服务，以加载 YAML 编辑服务。");
     const root = state.root;
     const template = yamlTemplateSelection();
     const source = activeYaml();
@@ -1627,14 +1646,14 @@ async function createOnly() {
     const payload = experimentPayload();
     const result = await post("/api/experiment", payload);
     toast(`已生成 ${result.path}（展开链 ${result.chain.length} 层）`, "ok");
-    localStorage.setItem("rsiLabLastExperiment", result.path);
+    labStorage.setItem("rsiLabLastExperiment", result.path);
   } catch (error) {
     toast(error.message, "bad");
   }
 }
 
 function renderDatasetJob(job) {
-  const steps = {copy: "准备独立工作区", agent: "WorkSwarm 正在适配", "prepare-data": "下载并准备数据", validate: "验证数据集与 Experiment", validated: "验证通过，待启用", done: "已启用", cancelling: "正在取消", cancelled: "已取消"};
+  const steps = {copy: "准备独立工作区", agent: "Agent 正在适配", "prepare-data": "下载并准备数据", validate: "验证数据集与 Experiment", validated: "验证通过，待启用", done: "已启用", cancelling: "正在取消", cancelled: "已取消"};
   $("datasetStatus").textContent = job.error || [steps[job.step], job.validation].filter(Boolean).join(" · ");
   $("datasetStart").disabled = job.status === "running";
   $("datasetCancel").hidden = job.status !== "running";
@@ -1649,7 +1668,7 @@ function renderDatasetJob(job) {
   const session = $("datasetNative");
   session.hidden = !native.session_id;
   session.textContent = native.session_id ? [
-    `WorkSwarm 代码任务 ${native.title}`,
+    `Agent 代码任务 ${native.title}`,
     job.step === "agent" ? native.progress : "",
     native.tool_calls ? `${native.tool_calls} 次工具调用` : "",
   ].filter(Boolean).join(" · ") : "";
@@ -1657,7 +1676,7 @@ function renderDatasetJob(job) {
 }
 
 async function refreshDatasetJob() {
-  const id = localStorage.getItem(`rsiDatasetJob:${state.root}`);
+  const id = labStorage.getItem(`rsiDatasetJob:${state.root}`);
   if (!id || state.datasetLoading) return;
   state.datasetLoading = true;
   try {
@@ -1707,7 +1726,7 @@ async function startDatasetJob() {
       source: $("datasetSource").value,
       notes: $("datasetNotes").value,
     }));
-    localStorage.setItem(`rsiDatasetJob:${state.root}`, job.id);
+    labStorage.setItem(`rsiDatasetJob:${state.root}`, job.id);
     state.datasetJob = job;
     renderDatasetJob(job);
   } catch (error) {
@@ -1745,7 +1764,7 @@ async function createAndRun() {
       && (currentBase().operators?.optimize !== "agentic_mutator"
         || !["codex", "workswarm"].includes(payload.agent_backend));
     const experiment = runPreset ? {path: payload.base} : await post("/api/experiment", payload);
-    localStorage.setItem("rsiLabLastExperiment", experiment.path);
+    labStorage.setItem("rsiLabLastExperiment", experiment.path);
     const started = await post(
       "/api/start",
       withRoot({
@@ -1866,14 +1885,23 @@ async function loadRunsInner(opts) {
   const root = state.root;
   const workspace = state.workspaceRequest;
   const stopped = $("showStopped").checked ? "1" : "0";
+  const light = opts.light ?? state.runs.length === 0;
   try {
     const payload = await api(
-      `/api/runs?root=${encodeURIComponent(root)}&stopped=${opts.fast ? "0" : stopped}`,
+      `/api/runs?root=${encodeURIComponent(root)}&stopped=${opts.fast ? "0" : stopped}${light ? "&light=1" : ""}`,
     );
     if (state.root !== root || state.workspaceRequest !== workspace) return;
     state.runs = payload.runs || [];
+    state.runsSummaryPending = Boolean(payload.summary_pending);
     renderRuns();
     renderTicker();
+    if (state.runsSummaryPending) {
+      setTimeout(() => {
+        if (state.root === root && state.workspaceRequest === workspace && state.page === "runs") {
+          void loadRuns({ ...opts, light: false });
+        }
+      }, 0);
+    }
   } catch (error) {
     if (state.root !== root || state.workspaceRequest !== workspace) return;
     if (state.runs.length) {
@@ -1889,7 +1917,7 @@ function renderRuns() {
   renderCompareSelection();
   const filter = ($("runFilter").value || "").trim().toLowerCase();
   const visible = filter ? state.runs.filter((run) => run.name.toLowerCase().includes(filter)) : state.runs;
-  $("runsTitle").textContent = `实验记录 ${visible.length}/${state.runs.length}`;
+  $("runsTitle").textContent = `实验记录 ${visible.length}/${state.runs.length}${state.runsSummaryPending ? " · 评分与用量加载中" : ""}`;
   if (!visible.length) {
     $("runList").innerHTML = `<div class="empty">${
       state.runs.length ? "没有匹配的运行名" : "local_runs 下还没有运行记录"
@@ -2753,7 +2781,7 @@ function renderRecentRuns(board) {
     return;
   }
   const versionNotice = recent.some((row) => !Object.hasOwn(row.config || {}, "operators"))
-    ? '<p class="recent-run-meta">请退出并重开 WorkSwarm 以加载阶段算子。</p>'
+    ? '<p class="recent-run-meta">请重新启动 Lab 服务 以加载阶段算子。</p>'
     : "";
   const steps = { prepare: "准备输入", init: "初始化", run: "运行" };
   const splits = { val: "验证集", train: "训练集", test: "测试集" };
@@ -2903,9 +2931,9 @@ async function loadComparison(names, request) {
     const payload = await api(`/api/compare?root=${encodeURIComponent(state.root)}&names=${encodeURIComponent(names.join(","))}`);
     if (state.routeRequest !== request) return;
     const rows = payload.runs || [];
-    if (rows.some((row) => !Array.isArray(row.val_series))) throw new Error("请退出并重新打开 WorkSwarm，以载入新版对比服务。");
+    if (rows.some((row) => !Array.isArray(row.val_series))) throw new Error("请重新启动 Lab 服务，以载入新版对比服务。");
     const failures = (payload.errors || []).map(({name, error}) => `${name}：${error}`);
-    if (rows.length < names.length - failures.length) throw new Error("请重新打开 WorkSwarm，以加载完整的对比结果。");
+    if (rows.length < names.length - failures.length) throw new Error("请重新启动 Lab 服务，以加载完整的对比结果。");
     message.textContent = failures.join("；") || (rows.length < 2 ? "可读取的实验少于两条。" : "");
     message.hidden = !message.textContent;
     if (rows.length < 2) return;
@@ -3470,11 +3498,28 @@ if (typeof ResizeObserver === "function") {
 
 /* boot -------------------------------------------------------------------- */
 
+async function initialWorkspaceRoot() {
+  const fromUrl = new URLSearchParams(location.search).get("root");
+  if (fromUrl) return fromUrl;
+  const stored = labStorage.getItem("rsiLabRoot");
+  let configured;
+  try {
+    configured = await window.rsiLabHost.defaultRoot();
+  } catch (error) {
+    if (window.rsiLabHost.runtime !== "standalone" && stored) return stored;
+    throw error;
+  }
+  if (window.rsiLabHost.runtime === "standalone") return configured;
+  const previousDefault = labStorage.getItem("rsiLabDefaultRoot");
+  if (configured) labStorage.setItem("rsiLabDefaultRoot", configured);
+  // A newly installed or reconfigured host must not inherit another workspace's
+  // browser cache. Once reconciled, preserve the user's manual selection.
+  return configured && configured !== previousDefault ? configured : stored || configured;
+}
+
 (async function boot() {
   try {
-    const fromUrl = new URLSearchParams(location.search).get("root");
-    const stored = localStorage.getItem("rsiLabRoot");
-    const root = fromUrl || stored || await window.rsiLabHost.defaultRoot();
+    const root = await initialWorkspaceRoot();
     $("rootInput").value = root;
     await showRoute();
     if (root) await connect({ startup: true });

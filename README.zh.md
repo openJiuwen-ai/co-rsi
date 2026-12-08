@@ -42,9 +42,9 @@ Co-RSI 面向工作产物（Artifact）、执行框架（Harness）与模型（M
 
 ## 安装
 
-推荐从源码安装，CLI 和 WorkSwarm 共用这份 Co-RSI 项目。
+推荐从源码安装，使用独立网页版 RSI Lab 配置实验、查看进度和读取报告。CLI 与可选的 WorkSwarm 插件使用同一套运行能力。
 
-准备 Git、uv、Python 3.11–3.13 和运行中的 Docker（Windows 上使用 PowerShell）：
+准备 Git、uv 和 Python 3.11–3.13。在 Windows 上使用 PowerShell。启动页面和浏览已有本地记录只需 Python 环境；运行实验还需 Docker、模型服务及对应案例资源。
 
 ```sh
 git clone --branch develop https://gitcode.com/openJiuwen/co-rsi.git co-rsi
@@ -58,53 +58,55 @@ uv sync --locked
 
 ## 快速上手
 
-以下示例使用 SearchQA 问答任务演进 LiteAgent 的 Harness。你可以从 CLI 或 WorkSwarm 启动同一份配方，查看每轮候选改了什么、是否通过准入，以及最终选中版本的 Test 成绩。
+默认使用独立网页版，无需安装 WorkSwarm。以下命令从仓库根目录执行。
 
-| 操作方式 | 入口 |
-| :--- | :--- |
-| 在终端运行 | [CLI 上手](#cli-上手) |
-| 在页面操作 | [WorkSwarm 上手](#workswarm-上手) |
+### 网页端启动
+
+**1. 启动服务。** 首次体验使用手动表单，不启用实验助手：
+
+```sh
+uv run corsi-lab --no-agent
+```
+
+在浏览器打开 **<http://127.0.0.1:8080>**。顶部显示「Lab 服务就绪」，默认连接启动命令所在的项目目录。启动终端需要保持运行；按 `Ctrl+C` 退出 Web 服务。
+
+**2. 准备模型和运行镜像。** 打开「新建实验」，在「API 与模型」填写并保存模型连接设置。首次运行 SearchQA 前，先启动 Docker，并在仓库根目录构建运行镜像：
+
+```sh
+docker buildx build --platform linux/amd64 --target framework -f containers/agents/Dockerfile -t corsi-corsi:latest --load .
+```
+
+**3. 选择并启动实验。** 选择 **searchqa → Harness → LiteAgent**，任务模板选 `examples/searchqa_harness/searchqa.yaml`，方法选「沿用任务模板 / 手动配置」。设置独立的实验名，核对题量、预算和最大尝试次数：`0` 只评测初始版本，正整数运行候选演进。勾选「确认调用真实模型」，点击「生成并运行」。
+
+**4. 查看记录。** 在「实验记录」打开本次运行，查看阶段进度、评分、用量和最终 Test 完成状态。列表先显示记录，再后台补齐摘要。
+
+[完整网页端指南](docs/zh/how-to/run-in-browser.md)包含基线与演进对比、历史记录继承和恢复。[服务与助手配置](apps/rsi_lab/README.md)说明端口、持久化 Agent 和启动方式。
+
+### 启用实验助手
+
+需要自然语言规划或 Agent 辅助接入数据集时，先配置本机 Codex CLI 的认证与模型，再退出上述服务并执行：
+
+```sh
+uv run corsi-lab
+```
+
+默认 Web 端口为 `8080`，独立 Agent 服务端口为 `8081`。助手使用 CLI 的配置，实验的 Worker/Target 仍使用所选配方和模型设置。
 
 ### CLI 上手
 
-**1. 配置模型。** 在仓库根目录创建 `.env`，填写容器可访问的模型服务地址和模型名（答题与修改可使用同一模型）：
+需要脚本、批量运行或直接调用 Recipe 时，使用 [CLI 教程](docs/zh/tutorial/01-first-evolution.md#cli-操作与报告)。
 
-```dotenv
-OPENAI_BASE_URL=<model-service-url>
-OPENAI_API_KEY=<api-key>
-MODEL_NAME=<target-model>
-WORKER_MODEL_NAME=<worker-model>
-```
+<a id="workswarm-上手"></a>
 
-**2. 启动演进。** 从仓库根目录执行（支持 `--resume` 断点续跑）：
+### 可选 WorkSwarm 插件
 
-```sh
-uv run corsi run --config builtin:searchqa/searchqa.yaml --output ./runs/searchqa-evolution --audit-final
-```
-
-**3. 跟踪进度。** 在终端查看准备、演进阶段和评测进度。运行结束后，打开 `runs/searchqa-evolution/README.md`，查看最终 Test 评分、选中版本和尝试结论；沿报告链接打开 `changes.md` 查看实际修改。
-
-### WorkSwarm 上手
-
-**1. 安装插件并连接项目。** [下载安装 WorkSwarm](https://www.openjiuwen.com/workswarm)，然后从 Co-RSI 仓库根目录执行：
-
-```sh
-uv run python plugins/rsi-lab/deploy.py
-```
-
-启动或重启 WorkSwarm，打开侧栏的 **Co-RSI**，填写本仓库根目录的绝对路径并点击「连接」。命名实例的安装位置见[插件安装说明](plugins/rsi-lab/README.md#安装和连接)。首次运行前，按[运行环境说明](docs/zh/how-to/run-in-workswarm.md#打开-co-rsi-并确认连接)准备镜像。
-
-**2. 选择模板。** 在「新建实验」选择 **searchqa → Harness → LiteAgent**，任务模板选择 `examples/searchqa_harness/searchqa.yaml`，方法模板选择「沿用任务模板 / 手动配置」。核对表单中的 Train/Validation/Test 题量和「最大尝试」后再运行；如需与 CLI 示例使用相同题量，填写 `32/16/32`。
-
-**3. 启动运行。** 在「API 与模型」填写并保存模型连接设置，将实验名设为 `searchqa-evolution`，并将「最大尝试」设为正整数（`0` 表示只评测初始版本）。勾选「确认调用真实模型」，点击「生成并运行」。
-
-**4. 跟踪进度。** 在「实验记录」打开本次运行，查看状态、阶段和调用进度。运行结束后查看 **TEST**、选中版本和「尝试」。
+已有 WorkSwarm 环境可使用[插件安装说明](plugins/rsi-lab/README.md#安装和连接)。插件与网页版共享页面和业务 API。同一个实验工作区由一个服务管理；切换入口前先停止原服务。
 
 ---
 
 ## 运行结束后查看结果
 
-CLI 从运行目录的 `README.md` 读取报告；WorkSwarm 从「实验记录」打开详情。先看最终 Test 评分，再查看选中版本和尝试结论，最后打开 `changes.md` 核对实际修改。
+网页端从「实验记录」打开详情；CLI 从运行目录的 `README.md` 读取报告。先看最终 Test 评分，再查看选中版本和尝试结论，最后打开 `changes.md` 核对实际修改。
 
 下面是一条结果记录的阅读示意：
 
@@ -119,7 +121,7 @@ CLI 从运行目录的 `README.md` 读取报告；WorkSwarm 从「实验记录�
 
 ![演进详情中的选中版本和 Test](docs/zh/images/workswarm/workswarm-result.png)
 
-[完整 WorkSwarm 操作指南](docs/zh/how-to/run-in-workswarm.md)介绍进度跟踪、结果比较与恢复。
+[完整网页端操作指南](docs/zh/how-to/run-in-browser.md)介绍进度跟踪、结果比较与恢复。
 
 ---
 

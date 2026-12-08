@@ -40,9 +40,9 @@ Four layers implement this design. A programmable Orchestrator coordinates Auto-
 
 ## Installation
 
-Source installation is recommended. CLI and WorkSwarm use the same Co-RSI checkout.
+Source installation is recommended. Use the standalone RSI Lab web interface to configure experiments and inspect their progress and reports. The CLI and optional WorkSwarm plugin share the same run capabilities.
 
-Prepare Git, uv, Python 3.11–3.13 and a running Docker daemon. On Windows, use PowerShell.
+Prepare Git, uv and Python 3.11–3.13. On Windows, use PowerShell. Opening the interface and browsing local records requires the Python environment; running experiments also requires Docker, model access and the selected case resources.
 
 ```sh
 git clone --branch develop https://github.com/openJiuwen-ai/co-rsi.git co-rsi
@@ -56,53 +56,55 @@ See the [installation guide](docs/en/how-to/install.md) for environment checks a
 
 ## Quick start
 
-This example uses SearchQA question-answering tasks to evolve the LiteAgent harness. Run the same recipe from the CLI or WorkSwarm to see what each candidate changed, whether it was accepted, and how the selected version scored on the final Test set.
+Use the standalone web interface by default; WorkSwarm is optional. Run these commands from the repository root.
 
-| Interface | Start here |
-| --- | --- |
-| Terminal | [CLI](#cli) |
-| Desktop UI | [WorkSwarm](#workswarm) |
+### Start the web interface
+
+**1. Start the service.** For the first run, use manual forms without the experiment assistant:
+
+```sh
+uv run corsi-lab --no-agent
+```
+
+Open **<http://127.0.0.1:8080>** in your browser. The page connects to the checkout where you started the service. Keep the terminal running; press `Ctrl+C` to stop the Web service.
+
+**2. Prepare models and the runtime image.** Save the model connection settings under **API and models** on the New experiment page. Before running SearchQA, start Docker and build the framework image from the repository root:
+
+```sh
+docker buildx build --platform linux/amd64 --target framework -f containers/agents/Dockerfile -t corsi-corsi:latest --load .
+```
+
+**3. Select and launch an experiment.** Select **searchqa → Harness → LiteAgent**, task template `examples/searchqa_harness/searchqa.yaml`, and keep the task template method. Choose a unique experiment name and check split sizes, budget and maximum attempts: `0` evaluates the initial version; a positive count runs evolution. Confirm real model calls and select **Generate and run**.
+
+**4. Open the record.** Under **Experiment records**, inspect stages, scores, usage and final Test completion. Records appear first; summaries load in the background.
+
+The [web interface guide](docs/en/how-to/run-in-browser.md) covers baseline comparison, existing records and recovery. See [service and assistant configuration](apps/rsi_lab/README.md) for ports and persistent Agent setup.
+
+### Enable the experiment assistant
+
+For natural-language planning or Agent-assisted dataset integration, configure authentication and models in your local Codex CLI. Stop the previous Web service, then run:
+
+```sh
+uv run corsi-lab
+```
+
+The default ports are `8080` for Web and `8081` for the independent Agent service. Assistant settings come from the CLI; experiment Worker/Target settings still come from the selected recipe and model configuration.
 
 ### CLI
 
-**1. Configure models.** Create `.env` in the repository root with a model endpoint reachable from containers. You can use the same model for answering and editing.
+For scripts, batch runs or direct Recipe execution, use the [CLI tutorial](docs/en/tutorial/01-first-evolution.md#cli-commands-and-reports).
 
-```dotenv
-OPENAI_BASE_URL=<model-service-url>
-OPENAI_API_KEY=<api-key>
-MODEL_NAME=<target-model>
-WORKER_MODEL_NAME=<worker-model>
-```
+<a id="workswarm"></a>
 
-**2. Start evolution.** Run the command below from the repository root. If the run is interrupted, add `--resume` to continue in the same output directory.
+### Optional WorkSwarm plugin
 
-```sh
-uv run corsi run --config builtin:searchqa/searchqa.yaml --output ./runs/searchqa-evolution --audit-final
-```
-
-**3. Follow progress.** Watch preparation, evolution stages and evaluation progress in the terminal. Once the run finishes, open `runs/searchqa-evolution/README.md` for final Test scores, the selected version and attempt decisions. Follow its link to `changes.md` for actual edits.
-
-### WorkSwarm
-
-**1. Install the plugin and connect your project.** [Download and install WorkSwarm](https://www.openjiuwen.com/en/workswarm), then run from the Co-RSI repository root:
-
-```sh
-uv run python plugins/rsi-lab/deploy.py
-```
-
-Start or restart WorkSwarm, open **Co-RSI** in the sidebar, enter the absolute path to this repository root, and select Connect. For named instances, see the [plugin installation guide](plugins/rsi-lab/README.md#安装和连接). Before the first run, prepare the image using the [runtime instructions](docs/en/how-to/run-in-workswarm.md#prepare-the-runtime).
-
-**2. Select a template.** Under New experiment, select **searchqa → Harness → LiteAgent** and task template `examples/searchqa_harness/searchqa.yaml`. Keep the task template method. Check the Train/Validation/Test counts and maximum attempts in the form before running; enter `32/16/32` to use the same task counts as the CLI example.
-
-**3. Start the run.** Save your model connection settings under API and models. Name the experiment `searchqa-evolution` and set maximum attempts to a positive integer (`0` evaluates only the initial version). Confirm real model calls and select Generate and run.
-
-**4. Follow progress.** Open the run under Experiment records to inspect its status, stages and calls. Once it finishes, read **TEST**, the selected version and attempts.
+Existing WorkSwarm users can follow the [plugin installation guide](plugins/rsi-lab/README.md#安装和连接). The plugin shares the web interface and business APIs. Only one service should manage a workspace at a time; stop the previous service before switching interfaces.
 
 ---
 
 ## Read results after the run
 
-For CLI, open `README.md` in the run directory. In WorkSwarm, open the run under Experiment records. Read the final Test score, selected version and attempt decision, then follow `changes.md` to inspect the edits.
+In the web interface, open the run under Experiment records. For CLI, open `README.md` in the run directory. Read the final Test score, selected version and attempt decision, then follow `changes.md` to inspect the edits.
 
 This illustrative record shows how the fields fit together:
 
@@ -117,7 +119,7 @@ If an attempt is rejected, check the selected version to identify which version 
 
 ![Selected version and Test results](docs/en/images/workswarm/workswarm-result.png)
 
-The [WorkSwarm guide](docs/en/how-to/run-in-workswarm.md) covers progress, comparison and recovery.
+The [web interface guide](docs/en/how-to/run-in-browser.md) covers progress, comparison and recovery.
 
 ---
 
@@ -125,6 +127,7 @@ The [WorkSwarm guide](docs/en/how-to/run-in-workswarm.md) covers progress, compa
 
 - [Developing Co-RSI (Chinese)](docs/zh/how-to/develop-corsi.md): add algorithms, benchmarks and harnesses.
 - [Full SearchQA experiment](examples/searchqa_harness/README.md): evaluate a baseline and compare evolution results.
+- [First experiment and CLI commands](docs/en/tutorial/01-first-evolution.md).
 - [Use your own question-answering data](docs/en/tutorial/01-first-evolution.md#use-your-own-question-answering-data).
 - [More examples](examples/README.md) and [all documentation](docs/README.md).
 

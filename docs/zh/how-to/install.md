@@ -83,12 +83,13 @@ pip 用户在已激活的环境执行下表的命令。源码用户把命令开�
 | `corsi agent check --backend liteagent --format json` | `ready: true` 和 `model_calls: 0` | LiteAgent 的本地资源可以加载。检查只在本地执行，模型变量可以仍显示为未配置。 |
 | `corsi agent plan --config builtin:searchqa/searchqa.yaml --format json` | 显示展开后的 `searchqa-evolution` 配置、来源及 `status: planned` | 安装环境可以读取官方单文件案例并解析具体算子。 |
 
-要开始答题，请按 [CLI 用户指南](../tutorial/01-first-evolution.md#准备案例和运行环境) 填写模型配置。首次运行会获取题库，已有缓存时会复用。
+要从页面开始，请按[网页端指南](run-in-browser.md)启动服务、准备运行镜像并填写模型设置。命令行用户也可按 [CLI 操作](../tutorial/01-first-evolution.md#准备案例和运行环境) 配置模型。首次运行会获取题库，已有缓存时会复用。
 
 ## 安装后从哪里开始
 
 | 你要做什么 | 从哪里开始 |
 | --- | --- |
+| 在浏览器运行第一个实验 | 从仓库根目录执行 `uv run corsi-lab --no-agent`，打开 <http://127.0.0.1:8080>，按[网页端指南](run-in-browser.md)选择案例。 |
 | 在命令行运行第一个实验 | 按 [CLI 用户指南](../tutorial/01-first-evolution.md) 准备 SearchQA 配置、启动运行和查阅结果。 |
 | 将 RSI Lab 安装到 WorkSwarm | 按 [RSI Lab 指南](../../../plugins/rsi-lab/README.md) 设置安装位置、命名实例和连接，并从页面选择案例。 |
 

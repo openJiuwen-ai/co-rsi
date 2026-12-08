@@ -1,22 +1,18 @@
-# Run a SearchQA experiment in WorkSwarm
+# Optional WorkSwarm integration
 
-Start a SearchQA experiment using the [README quick start](../../../README.md#quick-start). This guide covers evaluation, evolution and result comparison.
-
-Open Co-RSI in WorkSwarm and connect the source checkout. Save the answering model settings. Select SearchQA, Harness and LiteAgent. Run a baseline with zero attempts, then an evolution with one attempt and the same task splits. Compare the completed Test scores and inspect the selected version.
-
-## Prepare the runtime
-
-From the connected checkout, build the SearchQA framework image before launching the template.
+The standalone [browser interface](run-in-browser.md) is the default entry. Existing WorkSwarm users can install the adapter from the repository root:
 
 ```sh
-docker buildx build --platform linux/amd64 --target framework --build-arg CORSI_EXTRA=qa -f containers/agents/Dockerfile -t corsi-corsi:latest --load .
+uv run python plugins/rsi-lab/deploy.py
 ```
 
-## Launch the pair
+The deployment command assembles shared sources into a complete plugin. It defaults to `~/.jiuwenswarm/application_plugins/rsi-lab`; use `--destination` for another instance and `--upgrade` to update an existing installation. Do not install by copying the source directory.
 
-Use the same SearchQA split sizes and answering model for both runs. Give the baseline and evolution separate names. Select the task template, keep its method settings, and change the attempt count from zero to one for the second run. A zero-attempt run evaluates the initial harness on Test.
+Restart WorkSwarm, open **CO-RSI** in the sidebar and connect the absolute platform checkout path, or configure `platform_root` in the installed plugin. See [plugin installation](../../../plugins/rsi-lab/README.md#安装和连接).
 
-![SearchQA template selection](../images/workswarm/workswarm-template.png)
+Only one service should manage a workspace. Stop a standalone Web service before connecting the plugin to that directory; stop the old Gateway before switching back.
+
+Template selection, model configuration, experiment control and reports use the [same interface](run-in-browser.md#launch-a-baseline-and-evolution). The plugin assistant uses WorkSwarm native sessions; the standalone assistant uses an independent service. Session histories are not converted between the two providers.
 
 ## Read the result
 

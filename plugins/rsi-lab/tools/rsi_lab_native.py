@@ -92,6 +92,8 @@ class NativeSessions:
         """Bridge an existing worker thread to the host event loop, never a new loop."""
 
         def launch(directory, gateway_port, *, action="run"):
+            if (Path(directory) / "agent-session.json").is_file():
+                raise RuntimeError("该助手会话由独立 Lab 创建，请在原入口继续或新建任务")
             if action != "cancel":
                 future = asyncio.run_coroutine_threadsafe(self.ensure_session(directory), self.loop)
                 try:

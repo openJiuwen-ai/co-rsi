@@ -9,11 +9,11 @@ modules:
 - rsi-lab
 files:
 - plugins/rsi-lab/tools/rsi_lab_cli.cjs
-- plugins/rsi-lab/tools/rsi_lab_api.py
+- apps/rsi_lab/tools/rsi_lab_api.py
 - plugins/rsi-lab/tools/rsi_lab_run_tool.py
-- plugins/rsi-lab/tools/rsi_lab_core.py
-- plugins/rsi-lab/tools/rsi_lab_records.py
-- plugins/rsi-lab/frontend/dist/app.js
+- apps/rsi_lab/tools/rsi_lab_core.py
+- apps/rsi_lab/tools/rsi_lab_records.py
+- apps/rsi_lab/frontend/app.js
 - src/corsi/views/records.py
 - src/corsi/run/experiment_run.py
 - tests/unit_tests/plugins/rsi_lab/test_rsi_lab.py
@@ -101,3 +101,28 @@ Lab 自建作业按插件返回的删除范围处理容器、同步镜像、工�
 ### 游戏对局读取
 
 游戏详情增加 game_replay 元数据（snapshot_id、ready、game_id、seed、purpose/split）。GET /api/game-replay 按实验名和预期快照读取已提交 HTML，版本变化拒绝旧请求；只从 HTML 提取数据交给插件自带的沙箱播放器，不执行归档提供的代码。容器同步只携带当前选中版本的完整对局。完整协议见[S-36](S-36-games.md)。
+
+## 独立 HTTP 与工作区归属
+
+独立版 `apps/rsi_lab/server.py` 直接提供共享页面及 `/api/*`，调用与插件相同的业务路由。HTTP 成功响应为 200，业务失败为 400，JSON 保留 `success/code/error`；页面默认目录由 `/api/meta` 返回，附带 runtime 与 Agent 能力信息。默认只监听 `127.0.0.1`，拒绝跨站 Origin、非本机 Host、静态路径越界及请求切换绑定工作区。
+
+归档、jobs 与镜像继续使用所选平台的原位置和格式。请求访问工作区前取得 `.rsi_lab/service.lock` 的 OS 进程锁，进程退出释放；第二个服务返回 `WORKSPACE_BUSY`。旧版 Gateway 不持锁，用户切换前必须停止旧版；不通过复制旧 jobs 启动两个写入服务。Agent 服务使用独立租约，允许在同一工作区独立存活。
+
+Docker 离线且历史 completed 作业没有可确认退出码时，执行状态为 unknown，不能因空容器列表使整页实验列表读取失败。容器内路径按 POSIX 解释，Windows 宿主路径仅用于挂载源，transfer 读取原实验元数据的挂载目标保持 POSIX。
+
+
+## 页面默认工作区与旧缓存
+
+页面明确的 URL root 优先。独立版随后使用服务绑定的默认 root，不以浏览器旧目录覆盖。WorkSwarm 首次启用默认目录跟踪、或宿主默认 root 变化时，使用宿主新配置并记录该默认值；同一默认值下再次打开页面时保留用户手动选择的目录。宿主暂不可用时，WorkSwarm 可保留已有目录供显示和重连。浏览器保存目录不能长期遮蔽已变更的插件平台配置。
+
+
+### 宿主沙箱存储受限
+
+WorkSwarm iframe 可在无 allow-same-origin 的沙箱中运行。页面必须容忍读取 Window.localStorage 属性本身、以及存储方法调用抛错；连接、配置生成、数据集任务入口和助手面板不得依赖浏览器存储可用。受限时以当前页面内存保存偏好与任务快捷标识，刷新后重新使用宿主默认目录，浏览器快捷状态不承诺跨刷新保留。服务端实验归档、规划产物和会话不受此降级影响。主题使用已有受保护的读写，不扩大 iframe 权限。
+
+
+### WorkSwarm 桌面 Web 代理与连接失败
+
+默认本机桌面页面的 5173 Web 代理拒绝 opaque iframe 的 Origin:null WebSocket。适配器对本机 http:5173 布局使用相同回环主机的 Gateway 19000；其他页面默认保持同源。非默认本机端口可通过 rsi-lab-gateway-port meta 指定，只接受 1–65535 的数字，不允许远程页面借此指定本机端口。无需修改宿主 Origin 检查或 sandbox 权限。
+
+握手阶段 error、提前 close 和超时都必须结束连接等待，显示明确失败并允许重连；不得在 close 中清理超时后留下未完成 Promise。长时间运行的业务 RPC 超时策略保持不变。

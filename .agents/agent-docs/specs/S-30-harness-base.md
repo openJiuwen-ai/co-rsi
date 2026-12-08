@@ -7,9 +7,9 @@ author_email: yongkang_guo@pku.edu.cn
 modules:
 - rsi-lab
 files:
-- plugins/rsi-lab/frontend/dist/app.js
-- plugins/rsi-lab/tools/rsi_lab_core.py
-- plugins/rsi-lab/tools/rsi_lab_dataset_structured.py
+- apps/rsi_lab/frontend/app.js
+- apps/rsi_lab/tools/rsi_lab_core.py
+- apps/rsi_lab/tools/rsi_lab_dataset_structured.py
 - config/lab_method_defaults.yaml
 - config/legacy_experiment_ids.json
 - config/legacy/workspace_experiment_fragments.json

@@ -7,3 +7,5 @@
 检视保持只读。修改后沿真实消费者选择[验证用例](tests/README.md)，交付时说明行为变化、验证结果及对旧配置和已有运行的影响。
 
 开发文档的章节引用可用 `uv run --no-sync python scripts/agent_lint/check.py` 核对。
+
+独立 RSI Lab 页面、共享产品 API、Agent 服务与用户运行工作区由 `apps/rsi_lab/` 维护；WorkSwarm 宿主接入和插件发布包组装由 `plugins/rsi-lab/` 维护。

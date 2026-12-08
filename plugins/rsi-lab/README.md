@@ -1,22 +1,26 @@
-# RSI Lab
+# RSI Lab WorkSwarm 适配器
 
-RSI Lab 是 Co-RSI 的 WorkSwarm 应用插件。它从页面启动 SearchQA Harness 或论文演进，并跟踪归档结果。
+本目录为已有 WorkSwarm 环境提供可选的 RSI Lab 插件。默认使用方式见[独立网页版快速上手](../../README.zh.md#快速上手)；实验操作见[网页端指南](../../docs/zh/how-to/run-in-browser.md)。
+
+页面与业务 API 统一在 [独立 RSI Lab 应用](../../apps/rsi_lab/README.md)维护。本目录提供 WorkSwarm 宿主适配及插件部署，`deploy.py` 从共享源码组装完整发布包；不要直接复制源码目录作为安装包。独立版也可连接原 `platform_root` 读取已有记录，切换服务前须停止旧 Gateway。
 
 ## 安装和连接
 
-在 WorkSwarm 所用的实例目录下，将插件安装到 `domain/application_plugins/rsi-lab`。默认实例可从 Co-RSI 仓库根目录执行以下命令。命名实例将 `--destination` 指向该实例实际使用的目录。
+从 CO-RSI 仓库根目录执行部署命令，默认安装到 `~/.jiuwenswarm/application_plugins/rsi-lab`。命名实例将 `--destination` 指向该实例实际使用的插件目录。部署脚本会组装共享源码，不要直接复制本目录安装。
 
 ```sh
-python3 plugins/rsi-lab/deploy.py
+uv run python plugins/rsi-lab/deploy.py
 ```
 
-更新时可加 `--upgrade`，已有版本会自动备份。源码宿主先在 JiuwenClaw 检出内执行 `uv sync --locked --no-dev`，并在 `jiuwenswarm/channels/web/frontend` 执行 `npm ci` 和 `npm run build`。启动 `uv run jiuwenswarm-start all`，命名实例加 `--name <实例名>`。打开启动日志给出的 Web UI，点击侧栏 **Co-RSI**。连接时填 Co-RSI 项目根目录的绝对路径，也可提前设置 Gateway 的 `CO_RSI_ROOT` 或插件 `config.yaml` 的 `platform_root`。
+更新时加 `--upgrade`，已有版本会自动备份并保留实例配置。安装或升级完成后，重新启动 WorkSwarm，点击侧栏 **CO-RSI**。连接时填 CO-RSI 项目根目录的绝对路径，也可提前设置 Gateway 的 `CO_RSI_ROOT` 或插件 `config.yaml` 的 `platform_root`。
 
 连接成功后，在 WorkSwarm 选择模板、启动运行和读取报告。 [WorkSwarm 用户指南](../../docs/zh/how-to/run-in-workswarm.md)
 
 ## 升级与维护
 
-升级后保留实例所用的 `platform_root` 和 `artifact_runtime_root`，重新启动 WorkSwarm 以加载新版 Gateway。插件通过宿主 WebSocket 访问 Gateway 内的 Python 服务。界面离线字体的许可位于 `frontend/dist/fonts/`。
+本机默认桌面页面（`127.0.0.1:5173`）的沙箱通过相同主机的 Gateway `19000` 通信，避免桌面 Web 代理拒绝 `Origin: null`。非默认本机 Gateway 端口可在已安装插件的 `frontend/dist/index.html` 的 `<head>` 添加 `<meta name="rsi-lab-gateway-port" content="19004">`，再重新加载插件页。无需放宽宿主的 Origin 检查或 iframe 沙箱权限。
+
+升级后保留实例所用的 `platform_root` 和 `artifact_runtime_root`，重新启动 WorkSwarm 以加载新版 Gateway。插件通过宿主 WebSocket 访问 Gateway 内的 Python 服务。已组装插件的离线字体许可位于 `frontend/dist/fonts/`；维护源码和许可位于 `apps/rsi_lab/frontend/fonts/`。
 
 部署默认写入 `~/.jiuwenswarm/application_plugins/rsi-lab`，升级自动备份旧包并保留已安装实例的 `config.yaml`。复制新文件后须重新加载宿主后端；页面刷新不能替换 Gateway 内已经导入的 Python 代码。更新后用脚本客户端 list/detail 核对实际 Gateway，而不只检查磁盘文件。
 

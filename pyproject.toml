@@ -13,6 +13,8 @@ dependencies = ["openjiuwen==0.1.20.post1", "openai==3.45.0", "PyYAML>=6,<7", "p
 
 [project.scripts]
 corsi = "corsi.cli:main"
+corsi-lab = "apps.rsi_lab.server:main"
+corsi-lab-agent = "apps.rsi_lab.agent_service:main"
 
 [project.optional-dependencies]
 codex = ["openai-codex==0.172.0"]
@@ -40,6 +42,7 @@ include = [
     "/containers",
     "/compose.yaml",
     "/plugins",
+    "/apps",
     "/tests",
     "/scripts",
     "/.dockerignore",
@@ -49,7 +52,7 @@ include = [
 ]
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/corsi", "library", "adapters"]
+packages = ["src/corsi", "library", "adapters", "apps"]
 exclude = ["/src/corsi/agents/jiuwenswarm/seed", "/src/corsi/agents/jiuwenswarm/sources.json", "/src/corsi/agents/jiuwenswarm/requirements-linux-py312.lock"]
 
 [tool.hatch.build.targets.wheel.force-include]

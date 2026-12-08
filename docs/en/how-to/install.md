@@ -1,6 +1,6 @@
 # Install
 
-Install Git, uv, Python 3.11–3.13 and Docker. In the source checkout run `uv sync --locked`, then `uv run corsi --help`. For a released wheel install it with `python -m pip install PATH_TO_WHEEL` and use the matching runtime image. Set OPENAI_BASE_URL, OPENAI_API_KEY and MODEL_NAME in .env. Evolution also uses WORKER_MODEL_NAME. Run `corsi doctor --experiment builtin:searchqa/searchqa.yaml` to check readiness.
+Install Git, uv and Python 3.11–3.13. Docker is required to execute experiments. In the source checkout run `uv sync --locked`, then `uv run corsi --help`. For a released wheel install it with `python -m pip install PATH_TO_WHEEL` and use the matching runtime image. Set OPENAI_BASE_URL, OPENAI_API_KEY and MODEL_NAME in .env. Evolution also uses WORKER_MODEL_NAME. Run `corsi doctor --experiment builtin:searchqa/searchqa.yaml` to check readiness.
 
 ## Install from source
 
@@ -11,6 +11,16 @@ uv sync --locked
 uv run corsi --help
 ```
 
+## Start the web interface
+
+From the repository root, start the standalone page without the optional assistant:
+
+```sh
+uv run corsi-lab --no-agent
+```
+
+Open <http://127.0.0.1:8080>. See the [browser guide](run-in-browser.md) for model settings, runtime images and existing records. After installing a wheel, use `corsi-lab --root /absolute/path/to/co-rsi --no-agent` with a platform checkout.
+
 ## Check SearchQA
 
 Start Docker and prepare the model settings in the command directory. Preview the role bindings and inspect failed readiness checks before starting the baseline.
@@ -20,8 +30,7 @@ uv run corsi agent plan --config builtin:searchqa/searchqa.yaml
 uv run corsi doctor --experiment builtin:searchqa/searchqa.yaml
 ```
 
-Continue with [the first evolution](../tutorial/01-first-evolution.md).
-
+Continue with [the browser experiment guide](run-in-browser.md), or use the [CLI commands](../tutorial/01-first-evolution.md#cli-commands-and-reports) for scripting.
 
 ## Run a JiuwenSwarm source experiment
 

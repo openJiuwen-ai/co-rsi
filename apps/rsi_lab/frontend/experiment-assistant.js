@@ -22,7 +22,7 @@
   let revision = 0;
 
   try {
-    position = JSON.parse(localStorage.getItem(anchorKey) || "null");
+    position = JSON.parse(labStorage.getItem(anchorKey) || "null");
   } catch {
     position = null;
   }
@@ -67,7 +67,7 @@
   function endDrag(event) {
     if (drag?.id !== event.pointerId) return;
     suppressPointerClick = Boolean(drag.moved);
-    if (drag.moved) localStorage.setItem(anchorKey, JSON.stringify(position));
+    if (drag.moved) labStorage.setItem(anchorKey, JSON.stringify(position));
     if (bee.hasPointerCapture(event.pointerId)) bee.releasePointerCapture(event.pointerId);
     drag = null;
   }
@@ -176,7 +176,7 @@
     revision++;
     updateButtons();
     dialog.showModal();
-    const id = localStorage.getItem(savedJobKey(activeRoot));
+    const id = labStorage.getItem(savedJobKey(activeRoot));
     if (id) refresh(id);
   });
 
@@ -192,7 +192,7 @@
     job = null;
     feedback.value = "";
     revision++;
-    localStorage.removeItem(savedJobKey(activeRoot));
+    labStorage.removeItem(savedJobKey(activeRoot));
     setStatus("");
     updateButtons();
   });
@@ -210,7 +210,7 @@
     updateButtons();
     try {
       const result = await post(endpoint, { root, action: "plan", prompt: description });
-      localStorage.setItem(savedJobKey(root), result.id);
+      labStorage.setItem(savedJobKey(root), result.id);
       if (root === state.root && request === revision) renderJob(result);
     } catch (error) {
       if (request === revision) setStatus(error.message, true);

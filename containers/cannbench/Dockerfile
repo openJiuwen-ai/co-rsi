@@ -10,6 +10,7 @@ RUN groupadd -g 10001 corsi-agent && \
 COPY LICENSE Third_Party_Open_Source_Software_Notice.txt /opt/corsi/
 COPY src /opt/corsi/src
 COPY library /opt/corsi/library
+COPY apps /opt/corsi/apps
 COPY adapters /opt/corsi/adapters
 COPY config /opt/corsi/config
 COPY examples/__init__.py /opt/corsi/examples/

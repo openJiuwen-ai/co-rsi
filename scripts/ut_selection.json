@@ -340,7 +340,8 @@
     },
     "lab-api-operator-jobs": {
       "sources": [
-        "plugins/rsi-lab/tools/rsi_lab_api.py"
+        "plugins/rsi-lab/tools/rsi_lab_api.py",
+        "apps/rsi_lab/tools/rsi_lab_api.py"
       ],
       "tests": [
         "tests/unit_tests/plugins/rsi_lab/test_artifact_jobs.py",
@@ -364,7 +365,8 @@
     },
     "lab-cannbench-launch-contract": {
       "sources": [
-        "plugins/rsi-lab/tools/rsi_lab_cannbench.py"
+        "plugins/rsi-lab/tools/rsi_lab_cannbench.py",
+        "apps/rsi_lab/tools/rsi_lab_cannbench.py"
       ],
       "tests": [
         "tests/unit_tests/plugins/rsi_lab/test_cannbench_launch.py"
@@ -372,7 +374,8 @@
     },
     "lab-cannbench-runtime-projection": {
       "sources": [
-        "plugins/rsi-lab/tools/rsi_lab_cannbench_runtime.py"
+        "plugins/rsi-lab/tools/rsi_lab_cannbench_runtime.py",
+        "apps/rsi_lab/tools/rsi_lab_cannbench_runtime.py"
       ],
       "tests": [
         "tests/unit_tests/plugins/rsi_lab/test_artifact_jobs.py",
@@ -381,7 +384,8 @@
     },
     "lab-core-catalog-and-run-control": {
       "sources": [
-        "plugins/rsi-lab/tools/rsi_lab_core.py"
+        "plugins/rsi-lab/tools/rsi_lab_core.py",
+        "apps/rsi_lab/tools/rsi_lab_core.py"
       ],
       "tests": [
         "tests/unit_tests/plugins/rsi_lab/test_cannbench_launch.py",
@@ -394,7 +398,8 @@
     },
     "lab-dataset-validation-and-mapping": {
       "sources": [
-        "plugins/rsi-lab/tools/rsi_lab_dataset.py"
+        "plugins/rsi-lab/tools/rsi_lab_dataset.py",
+        "apps/rsi_lab/tools/rsi_lab_dataset.py"
       ],
       "tests": [
         "tests/unit_tests/plugins/rsi_lab/test_rsi_lab.py",
@@ -411,7 +416,8 @@
     },
     "lab-experiment-assistant-api": {
       "sources": [
-        "plugins/rsi-lab/tools/rsi_lab_experiment_assistant.py"
+        "plugins/rsi-lab/tools/rsi_lab_experiment_assistant.py",
+        "apps/rsi_lab/tools/rsi_lab_experiment_assistant.py"
       ],
       "tests": [
         "tests/unit_tests/plugins/rsi_lab/test_rsi_lab_experiment_assistant.py"
@@ -419,7 +425,8 @@
     },
     "lab-game-replay-artifacts": {
       "sources": [
-        "plugins/rsi-lab/tools/rsi_lab_game.py"
+        "plugins/rsi-lab/tools/rsi_lab_game.py",
+        "apps/rsi_lab/tools/rsi_lab_game.py"
       ],
       "tests": [
         "tests/unit_tests/plugins/rsi_lab/test_game_catalog.py",
@@ -432,7 +439,12 @@
         "plugins/rsi-lab/tools/rsi_lab_core.py",
         "plugins/rsi-lab/tools/rsi_lab_catalog_tool.py",
         "plugins/rsi-lab/tools/rsi_lab_monitor_tool.py",
-        "plugins/rsi-lab/tools/rsi_lab_run_tool.py"
+        "plugins/rsi-lab/tools/rsi_lab_run_tool.py",
+        "apps/rsi_lab/tools/rsi_lab_api.py",
+        "apps/rsi_lab/tools/rsi_lab_core.py",
+        "apps/rsi_lab/tools/rsi_lab_catalog_tool.py",
+        "apps/rsi_lab/tools/rsi_lab_monitor_tool.py",
+        "apps/rsi_lab/tools/rsi_lab_run_tool.py"
       ],
       "tests": [
         "tests/unit_tests/plugins/rsi_lab/test_plugin_integration.py"
@@ -482,7 +494,8 @@
     "lab-run-evolution-records": {
       "sources": [
         "plugins/rsi-lab/tools/rsi_lab_records.py",
-        "src/corsi/views/records.py"
+        "src/corsi/views/records.py",
+        "apps/rsi_lab/tools/rsi_lab_records.py"
       ],
       "tests": [
         "tests/unit_tests/plugins/rsi_lab/test_evolution_tree_view.py"

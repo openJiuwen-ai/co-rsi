@@ -7,11 +7,11 @@ author_email: zhangzhongteng1@huawei.com
 modules:
 - rsi-lab
 files:
-- plugins/rsi-lab/tools/rsi_lab_core.py
-- plugins/rsi-lab/tools/rsi_lab_api.py
-- plugins/rsi-lab/tools/rsi_lab_records.py
+- apps/rsi_lab/tools/rsi_lab_core.py
+- apps/rsi_lab/tools/rsi_lab_api.py
+- apps/rsi_lab/tools/rsi_lab_records.py
 - src/corsi/views/records.py
-- plugins/rsi-lab/frontend/dist/app.js
+- apps/rsi_lab/frontend/app.js
 - src/corsi/run/experiment_scope.py
 sources:
 - id: D-20261123-1634-rsi-lab-module
@@ -133,13 +133,13 @@ RSI Lab 将用户确认的实验配置交给 Runner，持续读取归档并展�
 ## 职责与代码组织
 
 ```text
-plugins/rsi-lab/
-├── frontend/dist/           # 页面与宿主桥接
-├── tools/rsi_lab_api.py     # 公开 HTTP 动作路由
-├── tools/rsi_lab_core.py    # 工作区、作业控制、同步与派生缓存
-├── tools/rsi_lab_records.py # 加载框架共享的 records 投影
-└── tools/rsi_lab_cli.cjs    # 外部脚本经在线 Gateway 发起控制
-src/corsi/views/records.py   # 框架的公共运行记录投影，不归插件重复实现
+apps/rsi_lab/
+├── frontend/               # 共享页面、游戏播放器与独立桥
+├── tools/                  # 业务路由、工作区、作业控制与派生缓存
+├── server.py               # 独立 HTTP 服务
+└── agent_service.py        # 持久化 Agent 任务和 CLI 会话
+plugins/rsi-lab/            # WorkSwarm 桥、兼容入口及发布组装
+src/corsi/views/records.py  # 框架公共运行记录投影
 ```
 
 | 数据 | 事实归属 | Lab 的处理 |
@@ -161,7 +161,7 @@ src/corsi/views/records.py   # 框架的公共运行记录投影，不归插件�
 
 1. 用户应用 YAML 并确认生成后，`save_experiment_yaml` 将原文保存到宿主的 `local_runs/.rsi_lab/configs/generated/<实验名>.yaml`。
 2. 首次启动时，插件为准备阶段构造 `corsi prepare --config /opt/corsi/local_runs/.rsi_lab/configs/generated/<实验名>.yaml --output /work/experiment`，Runner 解析并冻结配置，再生成 `input/recipe.yaml`。
-3. 随后的运行和中断恢复沿用 `/work/experiment`，使用 `--resume` 读取 `reports/experiment.yaml`，核对 `reports/experiment.json` 与已发布的 `input/recipe.yaml`。 [启动参数](../../../../plugins/rsi-lab/tools/rsi_lab_core.py) · [冻结配置读取](../../../../src/corsi/run/experiment_run.py) · [Recipe 装配](../D-20261105-recipe-assembly/design.md)
+3. 随后的运行和中断恢复沿用 `/work/experiment`，使用 `--resume` 读取 `reports/experiment.yaml`，核对 `reports/experiment.json` 与已发布的 `input/recipe.yaml`。 [启动参数](../../../../apps/rsi_lab/tools/rsi_lab_core.py) · [冻结配置读取](../../../../src/corsi/run/experiment_run.py) · [Recipe 装配](../D-20261105-recipe-assembly/design.md)
 
 ### 原生会话与实验助手
 
@@ -173,11 +173,11 @@ src/corsi/views/records.py   # 框架的公共运行记录投影，不归插件�
 
 通用产物入口从受信任运行时的声明发现模板，将模板路径、支持的算子、编辑文件和参数交给表单。插件限定覆盖范围，确认后生成实际 Recipe，通过运行容器初始化并执行。论文模板配置编译、证据和评估端口，通用 Runner 使用该 Recipe 启动。 [产物契约](../../specs/S-26-artifact-recipes.md) · [论文模板](../../../../examples/paper_refinement/rsi-lab-artifact.yaml) · [论文设计](../D-20261112-paper-refinement/design.md)
 
-CANNBench 源码优化复用产物入口，使用受信任模板绑定专用 Runner、种子和本地资源。预览只检查条件并列缺项，正式启动使用专用容器及卷，验证机执行官方测量；凭据和挂载由本地受信配置决定。插件投影作业进度和评估事实，恢复使用同一运行身份和卷，导出选中快照。 [专用 Runner](../../../../plugins/rsi-lab/tools/rsi_lab_cannbench_runtime.py) · [平台契约](../../specs/S-17-cannbench-product-tuning.md)
+CANNBench 源码优化复用产物入口，使用受信任模板绑定专用 Runner、种子和本地资源。预览只检查条件并列缺项，正式启动使用专用容器及卷，验证机执行官方测量；凭据和挂载由本地受信配置决定。插件投影作业进度和评估事实，恢复使用同一运行身份和卷，导出选中快照。 [专用 Runner](../../../../apps/rsi_lab/tools/rsi_lab_cannbench_runtime.py) · [平台契约](../../specs/S-17-cannbench-product-tuning.md)
 
 ## 读取运行进度与结果
 
-插件分别展示实际执行状态、归档结果和最后成功同步时间。分数、尝试、选中版本和导出文件来自框架归档与快照；CANNBench 使用对应的公开投影。进程退出可以改变执行状态，正式结果仍以归档终态为准。验收走完选择研究配方、切换方法、编辑 YAML、确认、启动和查看结果，核对生成配置、冻结配置、正式记录和页面指标。产物入口分别检查论文的通用 Recipe 和 CANNBench 专用启动。 [记录读取](../../../../plugins/rsi-lab/tools/rsi_lab_records.py) · [工作区与报告](../D-20261109-run-views/design.md)
+插件分别展示实际执行状态、归档结果和最后成功同步时间。分数、尝试、选中版本和导出文件来自框架归档与快照；CANNBench 使用对应的公开投影。进程退出可以改变执行状态，正式结果仍以归档终态为准。验收走完选择研究配方、切换方法、编辑 YAML、确认、启动和查看结果，核对生成配置、冻结配置、正式记录和页面指标。产物入口分别检查论文的通用 Recipe 和 CANNBench 专用启动。 [记录读取](../../../../apps/rsi_lab/tools/rsi_lab_records.py) · [工作区与报告](../D-20261109-run-views/design.md)
 
 ### 详情摘要与按需读取
 
@@ -263,3 +263,14 @@ Lab 启动时保存运行名、配置引用和可控制的执行身份。外部�
 游戏配方可分别声明选手资产根目录 `target.source` 与只读材料根目录 `target.context`。RSI Lab 从选手资产列出可编辑文件，优先从案例源目录的 `context/task.json` 读取角色声明，兼容旧配方的独立只读材料目录，并在生成容器配方时重定位这两个路径。
 
 游戏执行与回放迁移见[S-36](../../specs/S-36-games.md)和[迁移记录](../../notes/N-20261203-games-migration.md)。
+
+## 独立网页与宿主适配
+
+用户确认以独立网页为主维护产品。`apps/rsi_lab` 持有共享页面、业务路由、工作区工具及独立 HTTP/Agent 服务；`plugins/rsi-lab` 保留 WorkSwarm SDK、Gateway/CLI 桥和部署组装。源码兼容入口加载共享实现，deploy.py 将共享文件组装为自足的旧插件布局。游戏回放资源同样只维护一份，生成器输出到共享页面目录。
+
+网页服务固定绑定一个平台 root，提供同源 `/api/*`。两种入口使用相同 jobs、镜像和归档，不转换历史实验。进程租约阻止同一工作区启动第二个管理服务；旧 Gateway 不持有新租约，使用原目录前仍须停止旧版。
+
+可选 Agent 服务独立持有 SQLite 任务和 CLI 会话，使用受管任务目录和本地令牌。Web 重启可附着原任务，Agent 冷恢复不重放执行状态未知的请求。WorkSwarm 会话与独立 CLI 会话不互换。实现入口和启动方式见 [应用说明](../../../../apps/rsi_lab/README.md)，助手保证见 [S-32](../../specs/S-32-experiment-assistant.md)，读取优化见 [S-34](../../specs/S-34-result-reading.md)。
+
+
+独立入口与宿主兼容迁移的历史证据见 [独立 RSI Lab 实施记录](../../notes/N-20261207-rsi-lab-standalone.md)。

@@ -6,8 +6,8 @@ author: guoyork
 author_email: yongkang_guo@pku.edu.cn
 modules: [rsi-lab]
 files:
-- plugins/rsi-lab/frontend/dist/app.js
-- plugins/rsi-lab/tools/rsi_lab_core.py
+- apps/rsi_lab/frontend/app.js
+- apps/rsi_lab/tools/rsi_lab_core.py
 - src/corsi/views/records.py
 - tests/plugins/rsi_lab/rsi_lab_frontend.cjs
 - tests/unit_tests/plugins/rsi_lab/test_rsi_lab.py

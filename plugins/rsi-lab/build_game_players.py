@@ -13,7 +13,7 @@ def build():
         "kitchen": root / "adapters/benchmarks/games/kitchen/context/viewer.html",
         "tetris": root / "adapters/targets/games/viewer.html",
     }
-    output = plugin / "frontend/dist/games"
+    output = root / "apps/rsi_lab/frontend/games"
     output.mkdir(parents=True, exist_ok=True)
     for game, path in templates.items():
         html = path.read_text(encoding="utf-8")

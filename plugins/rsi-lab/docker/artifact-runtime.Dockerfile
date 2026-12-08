@@ -7,6 +7,7 @@ COPY pyproject.toml ./
 COPY LICENSE Third_Party_Open_Source_Software_Notice.txt ./
 COPY src src
 COPY library library
+COPY apps apps
 COPY adapters adapters
 COPY config config
 COPY examples examples

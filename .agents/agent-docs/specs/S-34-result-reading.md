@@ -7,11 +7,12 @@ author_email: zhangzhongteng1@huawei.com
 modules:
 - rsi-lab
 files:
-- plugins/rsi-lab/tools/rsi_lab_core.py
-- plugins/rsi-lab/tools/rsi_lab_api.py
-- plugins/rsi-lab/tools/rsi_lab_records.py
+- apps/rsi_lab/tools/rsi_lab_core.py
+- apps/rsi_lab/tools/rsi_lab_api.py
+- apps/rsi_lab/tools/rsi_lab_records.py
 - src/corsi/views/records.py
 - tests/unit_tests/plugins/rsi_lab/test_rsi_lab.py
+- tests/unit_tests/plugins/rsi_lab/test_run_loading.py
 ---
 
 
@@ -74,3 +75,18 @@ WorkSwarm通用Agent以归档绑定session_id的原生usage_events计量，不�
 ## 验证与经验
 
 [读取与缓存测试](../../../tests/unit_tests/plugins/rsi_lab/test_rsi_lab.py)覆盖轻量摘要、分页与哈希、同步失败保留镜像、概览副本隔离与删除竞态。原问题及测量范围见 [N](../notes/N-20261126-lazy-run-detail.md)。
+
+## 实验列表与概览的分阶段加载
+
+GET /api/runs 默认返回原完整列表；可选 light=1 仅返回运行元数据、当前可观测执行状态或上次确认的终态和已有用量快照，并带 summary_pending=true。该响应不读取评分/用量引用、不核对全部历史容器的退出状态，execution.source=overview 表示导航摘要，不是重新确认的执行回执。页面先展示这些行，再后台补齐完整列表。
+
+概览使用相同元数据发现方式，只为首屏 limit 个运行读取摘要。完整列表和可见概览复用 .rsi_lab/run-summaries 的派生缓存，以 archive.jsonl、run-format.json、logs/native-usage.json 和镜像元数据的 size/mtime_ns 为失效依据；停止运行可保存原错误显示。缓存版本还绑定当前核心与投影源码哈希，旧实现的摘要不能直接作为新评分契约的结果。归档提交、补充用量及显式镜像刷新后重建；详情与恢复继续读取正式归档，派生缓存不承担结果或恢复权威。
+
+
+### 历史副本与过期运行状态
+
+轻量列表和概览不得以旧 runtime.log 的 run_entered、preparing 或 jobs.json 中单独的 running 标志作为当前运行证据。运行中来自当前存活的受管进程、流水线或 Docker 实时列表；缺少证据时为待确认，不能继续宣称运行中。完整列表仍通过执行检查与正式结果决定受管运行的终态，保留退出确认及最终用量要求。
+
+明确迁入的只读历史副本可在运行目录保存 .rsi-lab-archive-copy.json：kind=archive-copy，status 为 archived/completed/stopped/failed/interrupted，archive_signature 为 archive.jsonl 的 [size, mtime_ns]。标记仅用于无作业和容器控制绑定、且未观测到当前执行的记录。存在正式终态时沿用其状态；缺少终态时 archived 显示为“归档副本”，不推断成功。该展示来源为 execution.source=archive_copy，列表和详情一致，不生成可被恢复运行沿用的终态执行缓存。归档变化使标记失效；实际执行证据优先。标记不修改正式归档、不授予原容器控制权。
+
+完整列表仅为已有受管作业执行必要的退出归档同步，不为新发现的无作业绑定旧容器批量复制归档。打开详情仍可沿原同步入口读取需要的记录，避免一次列表刷新被所有历史容器复制阻塞。

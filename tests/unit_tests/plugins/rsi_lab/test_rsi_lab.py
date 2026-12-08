@@ -377,6 +377,7 @@ def test_terminal_usage_retries_failed_reads_and_freezes_post_exit_snapshot(lab,
 def test_exited_container_refreshes_mirror_before_freezing_usage(lab, monkeypatch):
     _, core, root = lab
     name = "example"
+    seed_jobs(core, root, dict(jobs={name: dict(status="running", container_id="container")}))
     descriptor = dict(container="container", run_name=name)
     mirror = core.container_mirror_root(root) / name
     run = RecordBuilder(mirror / "run")
@@ -729,7 +730,7 @@ def test_lab_concurrency_overrides_preserve_other_template_limits(lab, monkeypat
 def test_lab_catalog_import_and_method_configs_use_user_workspace(lab):
     _, core, root = lab
     project = PLUGIN.parents[1]
-    for folder in ("examples", "src", "library", "experiments", "config"):
+    for folder in ("examples", "src", "library", "adapters", "experiments", "config"):
         shutil.copytree(
             project / folder,
             root / folder,
@@ -1924,7 +1925,7 @@ def test_checkpoint_copy_includes_snapshot_and_preparation(lab, monkeypatch, tra
             container="source",
             running=transport == "exec",
             run_dir=str(run.directory),
-            volume="/bind-mount" if transport == "cp" else "source-volume",
+            volume=str(root / "bind-mount") if transport == "cp" else "source-volume",
             image="source-image",
         ),
         target,

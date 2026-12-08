@@ -18,3 +18,6 @@ src/corsi/agents/jiuwenswarm/requirements-linux-py312.lock text eol=lf
 
 # Preserve pinned Codex vendor bytes across Windows checkouts.
 src/corsi/agents/codex/seed/** -text
+
+# Keep Git ignore parsing consistent on Windows and Linux.
+.gitignore text eol=lf

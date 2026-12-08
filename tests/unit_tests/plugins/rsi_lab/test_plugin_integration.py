@@ -79,7 +79,7 @@ def test_api_and_chat_tools_share_only_their_own_installed_core(tmp_path, monkey
         "openjiuwen.core.foundation.tool",
         SimpleNamespace(Tool=object, ToolCard=object),
     )
-    tools = PROJECT / "plugins/rsi-lab/tools"
+    tools = PROJECT / "apps/rsi_lab/tools"
     cores = []
 
     def load(stem, installation, directory):

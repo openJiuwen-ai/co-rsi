@@ -275,7 +275,7 @@
           <label class="field"><span>任务需求</span><textarea id="datasetNotes" rows="5" placeholder="用自然语言描述你想接入的数据集、评价指标和优化对象。例如：我想接入 BFCL，用工具调用正确率评分，优化 Agent 的 Harness。"></textarea></label>
           <div class="dataset-actions">
             <button id="datasetInspect" class="btn ghost">预览字段</button>
-            <button id="datasetStart" class="btn primary">用 WorkSwarm 接入</button>
+            <button id="datasetStart" class="btn primary">用智能助手接入</button>
             <button id="datasetCancel" class="btn ghost" hidden>取消任务</button>
             <button id="datasetApply" class="btn ghost" hidden>启用并返回新建实验</button>
           </div>
@@ -550,8 +550,8 @@
       </div>
     </div>
     <div id="toast" class="toast" hidden></div>
-    <script src="./host-bridge.js?v=20261123-paper"></script>
-    <script src="./app.js?v=20261203-game-migration"></script>
-    <script src="./experiment-assistant.js?v=20261118-assistant-revision"></script>
+    <script src="./host-bridge.js?v=20261207-gateway-bridge"></script>
+    <script src="./app.js?v=20261207-archive-status"></script>
+    <script src="./experiment-assistant.js?v=20261207-sandbox-storage"></script>
   </body>
 </html>

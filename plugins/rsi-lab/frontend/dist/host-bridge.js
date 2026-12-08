@@ -4,7 +4,8 @@
  *
  * The page runs inside a Gateway-hosted iframe and has no HTTP backend of its
  * own. This file keeps the existing console code untouched by shimming
- * `window.fetch` onto same-origin Gateway RPC calls over `/ws`.
+ * `window.fetch` onto Gateway RPC calls over `/ws`. The default local desktop
+ * Web proxy rejects opaque iframe origins, so that layout uses Gateway directly.
  */
 (function bridge(window, document) {
   "use strict";
@@ -60,6 +61,18 @@
     }
     const url = new URL(WS_PATH, page);
     if (url.origin !== page.origin) throw new Error("宿主连接必须保持同源。");
+    const local = ["127.0.0.1", "localhost", "[::1]"].includes(page.hostname);
+    const configuredPort = document.querySelector?.('meta[name="rsi-lab-gateway-port"]')?.content;
+    if (configuredPort) {
+      if (!local || !/^\d+$/.test(configuredPort) || Number(configuredPort) < 1 || Number(configuredPort) > 65535) {
+        throw new Error("Gateway 端口配置无效；仅允许指定本机端口。");
+      }
+      url.port = String(Number(configuredPort));
+    } else if (local && page.protocol === "http:" && page.port === "5173") {
+      // WorkSwarm's default desktop Web proxy (5173) rejects Origin:null.
+      // Keep the same loopback host and use its documented Gateway port.
+      url.port = "19000";
+    }
     url.protocol = page.protocol === "https:" ? "wss:" : "ws:";
     return url.href;
   }
@@ -94,6 +107,8 @@
     }
     socket = next;
     const timer = setTimeout(() => {
+      connecting = null;
+      hostState("宿主连接超时", "bad");
       rejectConnect(new Error("宿主连接超时。"));
       try {
         next.close();
@@ -132,7 +147,11 @@
       }
     });
     next.addEventListener("error", () => {
-      if (socket === next) hostState("宿主异常", "warn");
+      if (socket !== next) return;
+      clearTimeout(timer);
+      connecting = null;
+      hostState("宿主连接失败", "bad");
+      rejectConnect(new Error("宿主连接失败，请核对 WorkSwarm Gateway 端口。"));
     });
     next.addEventListener("close", () => {
       clearTimeout(timer);
@@ -141,6 +160,7 @@
       connecting = null;
       hostReady = false;
       hostState("宿主断开", "bad");
+      rejectConnect(new Error("宿主握手完成前连接已关闭，请核对 WorkSwarm Gateway。"));
       rejectPending("宿主连接已断开。");
     });
     return promise;

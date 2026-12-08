@@ -1,8 +1,22 @@
 # Evaluate and evolve your first agent
 
-Start a SearchQA experiment using the [README quick start](../../../README.md#quick-start). This guide covers evaluation, evolution and result comparison.
+Start with the standalone [browser interface](../how-to/run-in-browser.md). This page also retains CLI commands for scripting and report inspection.
 
-Use the SearchQA recipe for both runs. Install Git, uv, Python 3.11–3.13 and Docker. From the checkout, install the QA dependencies. Set OPENAI_BASE_URL, OPENAI_API_KEY, MODEL_NAME and WORKER_MODEL_NAME in .env. The model endpoint must be reachable from the container.
+## Start in the browser
+
+After source installation, run from the checkout:
+
+```sh
+uv run corsi-lab --no-agent
+```
+
+Open <http://127.0.0.1:8080>, save model settings and select SearchQA, Harness and LiteAgent. Build the runtime image using the [web guide](../how-to/run-in-browser.md#prepare-the-runtime). Run a zero-attempt baseline and a one-attempt evolution with separate names and the same model and split sizes. Read Test completion and the selected version under Experiment records, then compare both runs.
+
+Manual forms do not require the assistant. To enable Agent features, configure the local Codex CLI and restart without `--no-agent`.
+
+## CLI commands and reports
+
+Use the SearchQA recipe for both runs. Install Git, uv, Python 3.11–3.13 and Docker. From the checkout, install the project dependencies. Set OPENAI_BASE_URL, OPENAI_API_KEY, MODEL_NAME and WORKER_MODEL_NAME in .env. The model endpoint must be reachable from the container.
 
 ```sh
 uv sync --locked

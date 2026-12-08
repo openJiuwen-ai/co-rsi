@@ -6,4 +6,15 @@ SWE-bench evaluates repository patches with the official scorer on Linux and Doc
 
 Use `resource_guard` in a Recipe to check Scope, required resources, changed Python source, and duplicate candidate contents. A Harness Target binds its resource checks to the Filter. Plain text and code work without a Harness. The AHE Recipe uses `ahe_manifest_filter` to check its change declaration after the shared checks pass. [Operator catalog](operator-catalog.md)
 
+
 Select `evaluation.benchmark.use: jev` to score JEV choice tasks from HarnessJevBench and DataJevBench. The portable JEV example exercises model evolution on CPU. A Recipe can bind a JEV decision target, LiteAgent with per-candidate JEV decisions, or a causal chat model. The composite orchestrator combines scoped stages in a sequence, DAG, or agent router. LLaMA-Factory and verl training require their respective environments. [JEV example](../../../examples/jev_model_rsi/README.md)
+
+## User interfaces
+
+| Interface | Requirements | Guide |
+| --- | --- | --- |
+| Standalone RSI Lab web interface | Python environment; Docker and case resources for execution; local Codex CLI for optional assistant features | [Browser guide](../how-to/run-in-browser.md) |
+| CLI | Python environment and the selected recipe dependencies | [CLI commands](../tutorial/01-first-evolution.md#cli-commands-and-reports) |
+| Optional WorkSwarm adapter | WorkSwarm, the assembled plugin and a platform checkout | [Plugin guide](../how-to/run-in-workswarm.md) |
+
+The browser and plugin share the page and business APIs. Only one service manages a workspace at a time.

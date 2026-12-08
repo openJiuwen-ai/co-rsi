@@ -16,6 +16,7 @@ from pathlib import Path
 
 PACKAGE_ID = "rsi-lab"
 SOURCE = Path(__file__).resolve().parent
+SHARED_APP = SOURCE.parents[1] / "apps/rsi_lab"
 SHARED_RECORDS = SOURCE.parents[1] / "src/corsi/views/records.py"
 BUNDLED_RECORDS = "tools/_corsi_view_records.py"
 IGNORED = shutil.ignore_patterns(
@@ -36,6 +37,7 @@ REQUIRED_FILES = (
     "manifest.json",
     "config.yaml",
     "tools/rsi_lab_api.py",
+    "tools/rsi_lab_ownership.py",
     "tools/rsi_lab_dataset.py",
     "tools/rsi_lab_experiment_assistant.py",
     "tools/rsi_lab_native.cjs",
@@ -106,6 +108,18 @@ def install(
     """Copy the package into ``destination`` with an optional backup."""
     source = source.expanduser().resolve()
     destination = destination.expanduser().absolute()
+    if destination.resolve() == source:
+        return {"status": "unchanged", "destination": str(destination), "backup": None}
+    if source == SOURCE and SHARED_APP.is_dir():
+        # Build the marketplace layout from the same sources served standalone.
+        # The checked-in plugin contains only host adapters and compatibility entries.
+        with tempfile.TemporaryDirectory(prefix="rsi-lab-package-") as assembled:
+            package = Path(assembled) / PACKAGE_ID
+            shutil.copytree(source, package, ignore=IGNORED)
+            shutil.copytree(SHARED_APP / "tools", package / "tools", dirs_exist_ok=True, ignore=IGNORED)
+            shutil.copytree(SHARED_APP / "frontend", package / "frontend/dist", dirs_exist_ok=True, ignore=IGNORED)
+            (package / BUNDLED_RECORDS).write_bytes(SHARED_RECORDS.read_bytes())
+            return install(destination, source=package, upgrade=upgrade, backup_dir=backup_dir)
     validate_source(source)
     incoming = package_files(source)
     shared = SHARED_RECORDS.read_bytes() if source == SOURCE and SHARED_RECORDS.is_file() else None

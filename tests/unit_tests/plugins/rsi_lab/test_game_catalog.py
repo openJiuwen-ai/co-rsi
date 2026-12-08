@@ -23,7 +23,7 @@ def catalog(monkeypatch):
 @pytest.mark.parametrize(
     "name,players", [("tank_arena", 4), ("kitchen_coop", 4), ("tetris_group", 6), ("werewolf_arena", 6)]
 )
-def test_game_catalog_loads_current_group_recipe(catalog, name, players):
+def test_game_catalog_loads_current_group_recipe(catalog, name, players, configuration_checks):
     core, root = catalog
     runtime, path, manifest = core._artifact_template(root, "artifact:" + name)
     recipe = core._artifact_recipe(path, manifest, {"method": "artifact_group"}, operator_root=root)

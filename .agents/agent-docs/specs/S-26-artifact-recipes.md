@@ -7,13 +7,13 @@ author_email: yongkang_guo@pku.edu.cn
 modules:
 - rsi-lab
 files:
-- plugins/rsi-lab/tools/rsi_lab_core.py
-- plugins/rsi-lab/tools/rsi_lab_api.py
-- plugins/rsi-lab/frontend/dist/app.js
-- plugins/rsi-lab/tools/rsi_lab_records.py
-- plugins/rsi-lab/tools/rsi_lab_snapshot_export.py
-- plugins/rsi-lab/tools/rsi_lab_cannbench.py
-- plugins/rsi-lab/tools/rsi_lab_cannbench_runtime.py
+- apps/rsi_lab/tools/rsi_lab_core.py
+- apps/rsi_lab/tools/rsi_lab_api.py
+- apps/rsi_lab/frontend/app.js
+- apps/rsi_lab/tools/rsi_lab_records.py
+- apps/rsi_lab/tools/rsi_lab_snapshot_export.py
+- apps/rsi_lab/tools/rsi_lab_cannbench.py
+- apps/rsi_lab/tools/rsi_lab_cannbench_runtime.py
 - examples/paper_refinement/rsi-lab-artifact.yaml
 - examples/cannbench_operator/rsi-lab-artifact.yaml
 updated: '2026-12-01'
@@ -36,7 +36,7 @@ RSI Lab 从官方案例清单发现 `examples/<id>/rsi-lab-artifact.yaml` 产物
 
 ### 论文候选预览
 
-产物实验详情的「论文产物」通过 `GET /api/artifact` 按运行名查询快照和相关评估、Filter 与 Gate 记录。指定 `snapshot` 后，`view=file` 读取所选文件及相对父稿的差异，`view=pdf` 读取该快照的构建状态。未找到缓存时返回 `built=false`，显式提供 `compile=1` 才请求在该运行绑定的产物运行环境中构建缺失的 PDF。页面显示构建错误或已有页图。PDF 缺失时下载返回 `PDF_MISSING`，渲染依赖缺失导致无页图时仍可下载已生成的 PDF。快照、差异及缓存身份见 [S-23](S-23-paper-refinement.md#5-候选差异与构建产物)。 [预览实现](../../../plugins/rsi-lab/tools/rsi_lab_core.py)
+产物实验详情的「论文产物」通过 `GET /api/artifact` 按运行名查询快照和相关评估、Filter 与 Gate 记录。指定 `snapshot` 后，`view=file` 读取所选文件及相对父稿的差异，`view=pdf` 读取该快照的构建状态。未找到缓存时返回 `built=false`，显式提供 `compile=1` 才请求在该运行绑定的产物运行环境中构建缺失的 PDF。页面显示构建错误或已有页图。PDF 缺失时下载返回 `PDF_MISSING`，渲染依赖缺失导致无页图时仍可下载已生成的 PDF。快照、差异及缓存身份见 [S-23](S-23-paper-refinement.md#5-候选差异与构建产物)。 [预览实现](../../../apps/rsi_lab/tools/rsi_lab_core.py)
 
 `GET /api/artifact?view=list` 按归档顺序读取可识别的快照、评分和阶段事件。读取时跳过无法解析为 JSON、顶层不是对象或缺少对象形式 `event` 的行。坏行前后的有效记录继续参与列表构造。
 

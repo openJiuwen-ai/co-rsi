@@ -6,13 +6,14 @@ const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
 
-function app() {
+function app({blockedStorage = false, hostRoot} = {}) {
   const elements = new Map();
   function element(id) {
     if (!elements.has(id)) elements.set(id, {
       value: '', innerHTML: '', textContent: '', hidden: false, dataset: {},
       classList: { add() {}, remove() {}, toggle() {} },
-      addEventListener() {}, querySelectorAll() { return []; },
+      listeners: new Map(),
+      addEventListener(name, fn) { this.listeners.set(name, fn); }, querySelectorAll() { return []; },
       removeAttribute(name) { delete this[name]; },
       replaceChildren(...options) { this.options = options; },
       add(option) { this.options.push(option); },
@@ -23,7 +24,7 @@ function app() {
   const sandbox = {
     document: { getElementById: element, createElement: () => ({
       options: [], appendChild(child) { this.options.push(child); },
-    }), querySelectorAll: () => [], addEventListener() {},
+    }), querySelector: () => null, querySelectorAll: () => [], addEventListener() {},
       body: { classList: { remove() {} } } },
     window: { addEventListener() {}, rsiLabHost: { defaultRoot: () => new Promise(() => {}) } },
     localStorage: { getItem: () => null }, location: { search: '', hash: '#/new' },
@@ -31,10 +32,62 @@ function app() {
     URLSearchParams, URL, Intl, setTimeout, clearTimeout, performance,
     requestAnimationFrame() {}, console,
   };
+  if (blockedStorage) Object.defineProperty(sandbox, 'localStorage', {
+    get() { throw new Error("The document is sandboxed and lacks the allow-same-origin flag"); },
+  });
+  if (hostRoot) sandbox.window.rsiLabHost.defaultRoot = async () => hostRoot;
   const context = vm.createContext(sandbox);
-  vm.runInContext(fs.readFileSync(path.join(__dirname, '../../../plugins/rsi-lab/frontend/dist/app.js'), 'utf8'), context);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../../../apps/rsi_lab/frontend/app.js'), 'utf8'), context);
   return { element, run: (source) => vm.runInContext(source, context) };
 }
+
+test('sandboxed storage does not block boot, connection or the assistant panel', async () => {
+  const {element,run}=app({blockedStorage:true,hostRoot:'D:/code/co-rsi'});
+  run(`
+    bootConnections = [];
+    showRoute = async () => {};
+    animateRoute = () => {};
+    connect = async () => {
+      labStorage.setItem('rsiLabRoot', $('rootInput').value);
+      bootConnections.push($('rootInput').value);
+    };
+  `);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(element('rootInput').value, 'D:/code/co-rsi');
+  assert.equal(run('bootConnections.length'), 1);
+  assert.equal(run("labStorage.getItem('rsiLabRoot')"), 'D:/code/co-rsi');
+  run("labStorage.setItem('rsiDatasetJob:D:/code/co-rsi','dataset-job')");
+  assert.equal(run("labStorage.getItem('rsiDatasetJob:D:/code/co-rsi')"), 'dataset-job');
+  run("labStorage.removeItem('rsiDatasetJob:D:/code/co-rsi')");
+  assert.equal(run("labStorage.getItem('rsiDatasetJob:D:/code/co-rsi')"), null);
+  run("state.root='D:/code/co-rsi'; state.catalog={}");
+  element('experimentAssistant').showModal=function(){this.open=true;};
+  run(fs.readFileSync(path.join(__dirname,'../../../apps/rsi_lab/frontend/experiment-assistant.js'),'utf8'));
+  element('experimentBee').listeners.get('click')({detail:0});
+  assert.equal(element('experimentAssistant').open, true);
+});
+
+test('host workspace changes replace stale browser paths and retain later manual choices', async () => {
+  const {run}=app();
+  run(`
+    savedRoots = new Map([['rsiLabRoot','D:/old-preview']]);
+    localStorage.getItem = key => savedRoots.get(key) || null;
+    localStorage.setItem = (key,value) => savedRoots.set(key,value);
+    window.rsiLabHost.defaultRoot = async () => 'D:/code/co-rsi';
+  `);
+  assert.equal(await run('initialWorkspaceRoot()'), 'D:/code/co-rsi');
+  assert.equal(run("savedRoots.get('rsiLabDefaultRoot')"), 'D:/code/co-rsi');
+  run("savedRoots.set('rsiLabRoot','D:/manual-project')");
+  assert.equal(await run('initialWorkspaceRoot()'), 'D:/manual-project');
+  run("window.rsiLabHost.defaultRoot = async () => 'D:/new-configured-project'");
+  assert.equal(await run('initialWorkspaceRoot()'), 'D:/new-configured-project');
+  run("location.search='?root=D%3A%2Fexplicit-project'");
+  assert.equal(await run('initialWorkspaceRoot()'), 'D:/explicit-project');
+  run("location.search=''; window.rsiLabHost.runtime='standalone'");
+  assert.equal(await run('initialWorkspaceRoot()'), 'D:/new-configured-project');
+  run("window.rsiLabHost.runtime=undefined; window.rsiLabHost.defaultRoot=async()=>{throw Error('offline')}");
+  assert.equal(await run('initialWorkspaceRoot()'), 'D:/manual-project');
+});
 
 test('artifact operator fields expose task choices instead of a locked binding', () => {
   const {element, run} = app();
@@ -49,11 +102,10 @@ test('artifact operator fields expose task choices instead of a locked binding',
   assert.doesNotMatch(element('operatorFields').innerHTML, / disabled/);
 });
 
-test('initial connection returns before the expensive catalog is ready', async () => {
-  const {element, run} = app();
+test('initial connection works without browser storage or waiting for the expensive catalog', async () => {
+  const {element, run} = app({blockedStorage:true});
   element('rootInput').value = '/platform';
   run(`
-    localStorage.setItem = () => {};
     renderedCatalog = 0;
     routeShown = 0;
     renderAgentBackends = syncSettingsToForm = renderHealth = defaultExperimentName = startTimers = () => {};
@@ -70,6 +122,53 @@ test('initial connection returns before the expensive catalog is ready', async (
   run('finishCatalog({experiments:[],recent_templates:[],health:{}})');
   await run('state.catalogReady');
   assert.equal(run('renderedCatalog'), 1);
+});
+
+test('storage method failures preserve page state and removals', () => {
+  const {run}=app();
+  run(`
+    localStorage.getItem = localStorage.setItem = localStorage.removeItem = () => { throw Error('storage denied'); };
+  `);
+  assert.equal(run("labStorage.getItem('missing')"), null);
+  run("labStorage.setItem('task','saved-id')");
+  assert.equal(run("labStorage.getItem('task')"), 'saved-id');
+  run("labStorage.removeItem('task')");
+  assert.equal(run("labStorage.getItem('task')"), null);
+});
+
+test('archive copies render as historical records rather than live execution', () => {
+  const {element,run}=app();
+  element('compareToggle').setAttribute=()=>{};
+  run("state.runs=[{name:'imports/old',status:'archived',live:false,has_archive:true}]; renderRuns()");
+  assert.match(element('runList').innerHTML,/归档副本/);
+  assert.doesNotMatch(element('runList').innerHTML,/运行中/);
+});
+
+test('records appear before scoring and usage enrichment completes', async () => {
+  const { run } = app();
+  run(`
+    state.root = '/platform'; state.page = 'runs'; state.runs = [];
+    queued = []; requested = []; rendered = [];
+    setTimeout = callback => { queued.push(callback); };
+    renderRuns = () => rendered.push(state.runs.map(row => row.name).join(','));
+    renderTicker = () => {};
+    api = async url => {
+      requested.push(url);
+      if (url.includes('light=1')) return {runs:[{name:'historical'}], summary_pending:true};
+      return new Promise(resolve => { finishSummary = resolve; });
+    };
+  `);
+  await run('loadRuns()');
+  assert.equal(run('rendered[0]'), 'historical');
+  assert.equal(run('state.runsSummaryPending'), true);
+  run('queued.shift()()');
+  assert.equal(run('requested.length'), 2);
+  assert.equal(run('requested[1].includes("light=1")'), false);
+  assert.equal(run('state.runs[0].name'), 'historical');
+  run('finishSummary({runs:[{name:"historical",tokens:123}]})');
+  await run('state.runsLoading');
+  assert.equal(run('state.runs[0].tokens'), 123);
+  assert.equal(run('state.runsSummaryPending'), false);
 });
 
 test('API reports malformed JSON from a successful HTTP response', async () => {
@@ -120,6 +219,66 @@ test('same-stage calls render separately and preserve the completed result', () 
   assert.match(element('callList').innerHTML, /执行已中断/);
   run('renderPipeline({calls:[{call_id:"A",stage:"diagnose",finished_at:"done"},{call_id:"B",stage:"diagnose",status:"running"}]})');
   assert.match(element('pipeline').innerHTML, /1 运行 · 1\/2 已结束/);
+});
+
+function bridgeHost({href, gatewayPort, failure} = {}) {
+  const urls=[];
+  const state={};
+  class Socket {
+    constructor(url) {
+      urls.push(url);this.listeners={};this.readyState=0;
+      queueMicrotask(()=>{
+        if(failure) {
+          if(failure==='error') this.listeners.error();
+          this.listeners.close();
+        } else {this.readyState=1;this.listeners.open();}
+      });
+    }
+    addEventListener(name,handler){this.listeners[name]=handler;}
+    send(text){
+      const request=JSON.parse(text);
+      queueMicrotask(()=>this.listeners.message({data:JSON.stringify({type:'res',id:request.id,ok:true,
+        payload:{success:true,default_root:'D:/code/co-rsi'}})}));
+    }
+  }
+  const sandbox={URL,URLSearchParams,setTimeout,clearTimeout,WebSocket:Socket,console,
+    window:{location:{href:href||'http://127.0.0.1:5173/api/application-plugins/rsi-lab/assets/index.html'}},
+    document:{getElementById:()=>state,querySelector:()=>gatewayPort?{content:gatewayPort}:null}};
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../../../plugins/rsi-lab/frontend/dist/host-bridge.js'),'utf8'),sandbox);
+  return {host:sandbox.window.rsiLabHost,urls,state};
+}
+
+test('desktop iframe connects directly to its local Gateway and supports explicit local ports', async () => {
+  for(const [options,expected] of [
+    [{},'ws://127.0.0.1:19000/ws'],
+    [{href:'http://localhost:5173/plugin/index.html'},'ws://localhost:19000/ws'],
+    [{href:'http://127.0.0.1:5174/plugin/index.html',gatewayPort:'19004'},'ws://127.0.0.1:19004/ws'],
+    [{href:'https://workbench.example/plugin/index.html'},'wss://workbench.example/ws'],
+  ]) {
+    const {host,urls,state}=bridgeHost(options);
+    assert.equal(await host.defaultRoot(),'D:/code/co-rsi');
+    assert.equal(urls[0],expected);
+    assert.equal(state.textContent,'宿主就绪');
+  }
+});
+
+test('failed or closed handshakes reject immediately and allow a new connection', async () => {
+  for(const failure of ['error','close']) {
+    const {host,urls}=bridgeHost({failure});
+    await assert.rejects(host.defaultRoot(), /宿主|连接/);
+    await assert.rejects(host.defaultRoot(), /宿主|连接/);
+    assert.equal(urls.length,2);
+    assert.equal(host.isReady(),false);
+  }
+});
+
+test('Gateway port overrides reject invalid values and remote hosts', async () => {
+  for(const options of [{gatewayPort:'0'},{gatewayPort:'65536'},{gatewayPort:'19000/path'},
+    {gatewayPort:'19000',href:'https://unrelated.example/plugin/index.html'}]) {
+    const {host,urls}=bridgeHost(options);
+    await assert.rejects(host.defaultRoot(), /端口配置无效/);
+    assert.equal(urls.length,0);
+  }
 });
 
 test('host bridge forwards resume and event pagination over the registered RPC', async () => {
@@ -323,7 +482,7 @@ test('parallel CANN form forwards independent exploration and evaluation counts'
 
 
 test('shipped HTML contains every parallel CANN form control', () => {
-  const html=fs.readFileSync(path.join(__dirname,'../../../plugins/rsi-lab/frontend/dist/index.html'),'utf8');
+  const html=fs.readFileSync(path.join(__dirname,'../../../apps/rsi_lab/frontend/index.html'),'utf8');
   for (const id of ['cannParallelFields','cannExplorationWorkers','cannEvaluationWorkers']) {
     assert.match(html,new RegExp('id="'+id+'"'));
   }
@@ -411,8 +570,8 @@ test('each new root edge gets its own point color even in a later round', () => 
  assert.notEqual(fills[1],fills[2]);
  assert.equal(fills[1],fills[3]);
  assert.notEqual(fills[4],fills[1]);assert.notEqual(fills[4],fills[2]);
- const shipped=fs.readFileSync(path.join(__dirname,'../../../plugins/rsi-lab/frontend/dist/index.html'),'utf8');
- assert.match(shipped,/app\.js\?v=20261203-game-migration/);
+ const shipped=fs.readFileSync(path.join(__dirname,'../../../apps/rsi_lab/frontend/index.html'),'utf8');
+ assert.match(shipped,/app\.js\?v=20261207-archive-status/);
  assert.match(shipped,/styles\.css\?v=20261203-game-migration/);
 });
 
@@ -711,7 +870,7 @@ test('embedded game component mounts only trusted assets after parent handshake'
     document:{documentElement:{dataset:{game:'tank'}},getElementById:id=>id==='data'?data:null,
       createElement:()=>({}),body:{append:node=>scripts.push(node),prepend(){}}},
   };
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../../../plugins/rsi-lab/frontend/dist/games/player.js'),'utf8'),sandbox);
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../../../apps/rsi_lab/frontend/games/player.js'),'utf8'),sandbox);
   const port={start(){},postMessage:message=>sent.push(message)};
   listeners.message({source:{},data:{type:'corsi-game-connect'},ports:[port]});
   assert.equal(sent.length,0);
@@ -727,7 +886,7 @@ test('embedded game component mounts only trusted assets after parent handshake'
 });
 
 test('all game component pages use external scripts and styles', () => {
-  const directory=path.join(__dirname,'../../../plugins/rsi-lab/frontend/dist/games');
+  const directory=path.join(__dirname,'../../../apps/rsi_lab/frontend/games');
   for(const game of ['tank','tetris','kitchen','werewolf']) {
     const html=fs.readFileSync(path.join(directory,game+'.html'),'utf8');
     assert.match(html,new RegExp('data-game="'+game+'"'));

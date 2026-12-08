@@ -2,6 +2,8 @@
 
 按需要选择演进策略、任务评分和执行后端，再从对应配方或案例开始。以下列出支持项、用途、运行条件和使用入口。
 
+RSI Lab 支持[独立浏览器入口](../../../apps/rsi_lab/README.md)与 [WorkSwarm 插件](../../../plugins/rsi-lab/README.md)。两端共享页面及业务 API，使用同一实验记录格式；同一工作区由一个 Lab 服务管理。独立助手使用本机 Codex CLI 的持久会话，实验运行后端仍按配方选择。
+
 ## 可用的 Harness
 
 Target 执行被评估的候选，Worker 分析反馈或编辑候选。固定内核 Target 支持提示词、Skill 等外围资源演进；源码 Target 用于内核源码演进。
@@ -75,7 +77,8 @@ Benchmark 负责准备任务和评分。选择时确认数据格式、评分协�
 | 坦克竞技场 | 四方向策略、私有练习与竞技排名 | Node、Linux UID/Landlock、游戏镜像及优化模型 | [坦克](../../../examples/tank_arena/README.md) |
 | 合作厨房 | 四角色独立策略或四席共享策略、原生私有练习与合作得分 | Node、Linux UID/Landlock、游戏镜像及优化模型 | [合作厨房](../../../examples/kitchen_coop/README.md) |
 | 狼人杀群体优化 | 优化多个玩家的 Harness | 对应后端、模型服务和案例运行环境 | [狼人杀](../../../examples/werewolf_arena/README.md) |
-| WorkSwarm RSI Lab | 在页面配置、启动和恢复运行 | WorkSwarm、RSI Lab、项目源码、Docker 和所选案例环境 | [插件入口](../../../plugins/rsi-lab/README.md) |
+| 独立网页版 RSI Lab | 在浏览器配置、启动、比较和恢复实验 | Python 环境；执行实验另需 Docker 与案例资源，助手另需本机 Codex CLI | [网页入口](../how-to/run-in-browser.md) |
+| WorkSwarm RSI Lab（可选） | 在页面配置、启动和恢复运行 | WorkSwarm、RSI Lab、项目源码、Docker 和所选案例环境 | [插件入口](../../../plugins/rsi-lab/README.md) |
 
 独立研究的配置与对照条件见[研究实验](../../../experiments/README.md)。具体后端版本、平台和资源要求以所选配置及其使用指南为准。
 
