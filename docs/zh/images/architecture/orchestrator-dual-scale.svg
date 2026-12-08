@@ -1,0 +1,175 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 540" width="100%" height="100%" style="background:#FFFFFF;display:block;overflow:hidden;">
+  <defs>
+    <style>
+      .bg { fill: #FFFFFF; }
+      .font-main { font-family: "Microsoft YaHei", "PingFang SC", "Helvetica Neue", Arial, sans-serif; }
+      .title { font-size: 22px; font-weight: 700; fill: #1E293B; }
+      .subtitle { font-size: 13px; fill: #64748B; }
+      .group-box-blue { fill: #F8FCFF; stroke: #B8D6F2; stroke-width: 1.3; rx: 10; }
+      .group-box-green { fill: #F6FCF9; stroke: #8CE0C4; stroke-width: 1.3; rx: 10; }
+      .group-title-blue { font-size: 14.5px; font-weight: 700; fill: #1D5BD6; }
+      .group-title-green { font-size: 14.5px; font-weight: 700; fill: #0F7B5C; }
+      .card-white { fill: #FFFFFF; stroke: #CBD5E1; stroke-width: 1.2; rx: 8; }
+      .node-blue { fill: #EFF7FF; stroke: #B8D6F2; stroke-width: 1.2; rx: 6; }
+      .node-green { fill: #E8FAF4; stroke: #8CE0C4; stroke-width: 1.2; rx: 6; }
+      .node-gray { fill: #F0F4F7; stroke: #CBD5E1; stroke-width: 1.2; rx: 6; }
+      .card-title-blue { font-size: 15px; font-weight: 700; fill: #1D5BD6; text-anchor: middle; }
+      .card-title-green { font-size: 15px; font-weight: 700; fill: #0F7B5C; text-anchor: middle; }
+      .mini-text-blue { font-size: 12px; font-weight: 700; fill: #1D5BD6; text-anchor: middle; }
+      .mini-text-green { font-size: 12px; font-weight: 700; fill: #0F7B5C; text-anchor: middle; }
+      .mini-text-gray { font-size: 12px; font-weight: 700; fill: #334155; text-anchor: middle; }
+      .node-text { font-size: 12px; fill: #64748B; text-anchor: middle; }
+      .edge-blue { stroke: #2867D6; stroke-width: 1.6; fill: none; }
+      .edge-green { stroke: #0F7B5C; stroke-width: 1.6; fill: none; }
+      .edge-gray-dash { stroke: #64748B; stroke-width: 1.4; stroke-dasharray: 5 4; fill: none; }
+      .edge-green-dash { stroke: #0F7B5C; stroke-width: 1.4; stroke-dasharray: 5 4; fill: none; }
+    </style>
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 1 2 L 8 5 L 1 8 z" fill="#2867D6"/>
+    </marker>
+    <marker id="arrow-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 1 2 L 8 5 L 1 8 z" fill="#0F7B5C"/>
+    </marker>
+    <marker id="arrow-gray" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 1 2 L 8 5 L 1 8 z" fill="#64748B"/>
+    </marker>
+  </defs>
+
+  <rect width="1080" height="540" class="bg"/>
+
+  <!-- Top-left Header -->
+  <rect x="33" y="22" width="4" height="26" rx="2" fill="#2867D6"/>
+  <text x="48" y="43" class="font-main title">Orchestrator 双层可编程编排：单层演进策略与跨层协同调度</text>
+  <text x="48" y="65" class="font-main subtitle">上：单阶段内灵活组织多样化调优拓扑；下：跨层级按阶段切换优化目标与读写边界（Scope）</text>
+
+  <!-- Upper Section: Intra-Phase Control Flows -->
+  <rect x="33" y="86" width="1014" height="206" class="group-box-blue"/>
+  <text x="52" y="112" class="font-main group-title-blue">维度一：单阶段演进策略编排</text>
+
+  <!-- Card 1A: Multi-Branch Population Search -->
+  <rect x="52" y="124" width="308" height="152" class="card-white"/>
+  <text x="206" y="150" class="font-main card-title-blue">1. 多分支种群搜索</text>
+
+  <rect x="64" y="182" width="66" height="36" class="node-gray"/>
+  <text x="97" y="205" class="font-main mini-text-gray">初始版本</text>
+
+  <rect x="152" y="164" width="94" height="30" class="node-blue"/>
+  <text x="199" y="184" class="font-main mini-text-blue">分支A 高精度</text>
+
+  <rect x="152" y="204" width="94" height="30" class="node-green"/>
+  <text x="199" y="224" class="font-main mini-text-green">分支B 低开销</text>
+
+  <rect x="268" y="182" width="76" height="36" class="node-green"/>
+  <text x="306" y="205" class="font-main mini-text-green">优势合并</text>
+
+  <path d="M 130 200 L 141 200 L 141 179 L 152 179" class="edge-blue" marker-end="url(#arrow-blue)"/>
+  <path d="M 130 200 L 141 200 L 141 219 L 152 219" class="edge-green" marker-end="url(#arrow-green)"/>
+  <path d="M 246 179 L 257 179 L 257 200 L 268 200" class="edge-blue" marker-end="url(#arrow-blue)"/>
+  <path d="M 246 219 L 257 219 L 257 200 L 268 200" class="edge-green-dash" marker-end="url(#arrow-green)"/>
+
+  <text x="206" y="258" class="font-main node-text">多候选并行演化 · 帕累托择优与跨分支合并</text>
+
+  <!-- Card 1B: Profiling + Multi-Turn Interactive Tuning -->
+  <rect x="386" y="124" width="308" height="152" class="card-white"/>
+  <text x="540" y="150" class="font-main card-title-green">2. 性能剖析与多轮交互调优</text>
+
+  <rect x="400" y="188" width="76" height="36" class="node-blue"/>
+  <text x="438" y="211" class="font-main mini-text-blue">瓶颈剖析</text>
+
+  <rect x="494" y="188" width="98" height="36" class="node-green"/>
+  <text x="543" y="211" class="font-main mini-text-green">多轮改码自测</text>
+
+  <text x="543" y="166" class="font-main node-text" style="font-size:11px;fill:#0F7B5C;font-weight:700;">本地编译测速</text>
+  <path d="M 519 188 L 519 172 L 567 172 L 567 188" class="edge-green-dash" marker-end="url(#arrow-green)"/>
+
+  <rect x="610" y="188" width="70" height="36" class="node-blue"/>
+  <text x="645" y="211" class="font-main mini-text-blue">正式评测</text>
+
+  <path d="M 476 206 L 494 206" class="edge-blue" marker-end="url(#arrow-blue)"/>
+  <path d="M 592 206 L 610 206" class="edge-blue" marker-end="url(#arrow-blue)"/>
+
+  <text x="540" y="258" class="font-main node-text">先剖析定位瓶颈 · 连续会话自测达标后送评</text>
+
+  <!-- Card 1C: Multi-Module Rotation & Pre-Evaluation Filter -->
+  <rect x="720" y="124" width="308" height="152" class="card-white"/>
+  <text x="874" y="150" class="font-main card-title-blue">3. 多模块轮换与前置预筛</text>
+
+  <rect x="734" y="188" width="84" height="36" class="node-blue"/>
+  <text x="776" y="211" class="font-main mini-text-blue">多模块轮换</text>
+
+  <rect x="836" y="188" width="78" height="36" class="node-green"/>
+  <text x="875" y="211" class="font-main mini-text-green">前置预筛</text>
+
+  <text x="826" y="166" class="font-main node-text" style="font-size:11px;fill:#64748B;font-weight:700;">低质拦截重改</text>
+  <path d="M 865 188 L 865 172 L 788 172 L 788 188" class="edge-gray-dash" marker-end="url(#arrow-gray)"/>
+
+  <rect x="932" y="188" width="82" height="36" class="node-blue"/>
+  <text x="973" y="211" class="font-main mini-text-blue">沉淀经验库</text>
+
+  <path d="M 818 206 L 836 206" class="edge-blue" marker-end="url(#arrow-blue)"/>
+  <path d="M 914 206 L 932 206" class="edge-blue" marker-end="url(#arrow-blue)"/>
+
+  <text x="874" y="258" class="font-main node-text">遇瓶颈自动轮换模块 · 预筛省算力并沉淀经验</text>
+
+  <!-- Lower Section: Cross-Layer Composite Orchestration (3 Modes) -->
+  <rect x="33" y="308" width="1014" height="212" class="group-box-green"/>
+  <text x="52" y="334" class="font-main group-title-green">维度二：跨层级协同调度（按阶段动态切换可写边界 Scope）</text>
+
+  <!-- Mode 1: Sequence (Fixed Cycle Alternation) -->
+  <rect x="52" y="346" width="308" height="158" class="card-white"/>
+  <text x="206" y="368" class="font-main card-title-blue">1. 固定周期交替</text>
+
+  <rect x="66" y="392" width="124" height="44" class="node-blue"/>
+  <text x="128" y="411" class="font-main mini-text-blue">阶段 1（x 轮）</text>
+  <text x="128" y="428" class="font-main node-text" style="font-size:11px;">改框架 · 锁模型</text>
+
+  <rect x="220" y="392" width="124" height="44" class="node-green"/>
+  <text x="282" y="411" class="font-main mini-text-green">阶段 2（y 轮）</text>
+  <text x="282" y="428" class="font-main node-text" style="font-size:11px;">微调模型 · 锁外层</text>
+
+  <path d="M 190 414 L 220 414" class="edge-blue" marker-end="url(#arrow-blue)"/>
+  <path d="M 282 436 L 282 454 L 128 454 L 128 436" class="edge-green-dash" marker-end="url(#arrow-green)"/>
+
+  <text x="206" y="486" class="font-main node-text">按预设轮数分阶段交替演进并传递最优快照</text>
+
+  <!-- Mode 2: DAG (Bottleneck Condition State Graph) -->
+  <rect x="386" y="346" width="308" height="158" class="card-white"/>
+  <text x="540" y="368" class="font-main card-title-green">2. 按瓶颈指标条件跳转</text>
+
+  <rect x="402" y="394" width="80" height="40" class="node-blue"/>
+  <text x="442" y="419" class="font-main mini-text-blue">演进框架</text>
+
+  <rect x="500" y="394" width="80" height="40" class="node-green"/>
+  <text x="540" y="419" class="font-main mini-text-green">微调模型</text>
+
+  <rect x="598" y="394" width="80" height="40" class="node-blue"/>
+  <text x="638" y="419" class="font-main mini-text-blue">精简提示</text>
+
+  <path d="M 482 414 L 500 414" class="edge-blue" marker-end="url(#arrow-blue)"/>
+  <path d="M 580 414 L 598 414" class="edge-green" marker-end="url(#arrow-green)"/>
+  <path d="M 638 434 L 638 452 L 442 452 L 442 434" class="edge-green-dash" marker-end="url(#arrow-green)"/>
+
+  <text x="540" y="486" class="font-main node-text">监测停滞轮数与误差率 · 达阈值自动跨层跳转</text>
+
+  <!-- Mode 3: Agent Router (Meta-Agent Dynamic Routing) -->
+  <rect x="720" y="346" width="308" height="158" class="card-white"/>
+  <text x="874" y="368" class="font-main card-title-blue">3. 元智能体动态路由</text>
+
+  <rect x="800" y="382" width="148" height="34" class="node-green"/>
+  <text x="874" y="404" class="font-main mini-text-green">元路由智能体</text>
+
+  <rect x="734" y="432" width="84" height="32" class="node-blue"/>
+  <text x="776" y="453" class="font-main mini-text-blue">切至产物层</text>
+
+  <rect x="832" y="432" width="84" height="32" class="node-blue"/>
+  <text x="874" y="453" class="font-main mini-text-blue">切至框架层</text>
+
+  <rect x="930" y="432" width="84" height="32" class="node-gray"/>
+  <text x="972" y="453" class="font-main mini-text-gray">切至模型层</text>
+
+  <path d="M 838 416 L 776 432" class="edge-blue" marker-end="url(#arrow-blue)"/>
+  <path d="M 874 416 L 874 432" class="edge-blue" marker-end="url(#arrow-blue)"/>
+  <path d="M 910 416 L 972 432" class="edge-green-dash" marker-end="url(#arrow-green)"/>
+
+  <text x="874" y="486" class="font-main node-text">复盘各层投入产出与失败根因 · 自主决策下一层</text>
+</svg>

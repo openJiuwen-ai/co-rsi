@@ -1,0 +1,144 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 520" width="100%" height="100%" style="background:#FFFFFF;display:block;overflow:hidden;">
+  <defs>
+    <style>
+      .bg { fill: #FFFFFF; }
+      .font-main { font-family: "Microsoft YaHei", "PingFang SC", "Helvetica Neue", Arial, sans-serif; }
+      .title { font-size: 22px; font-weight: 700; fill: #1E293B; }
+      .subtitle { font-size: 13px; fill: #64748B; }
+      .zone-blue { fill: #F8FCFF; stroke: #B8D6F2; stroke-width: 1.3; rx: 10; }
+      .zone-green { fill: #F6FCF9; stroke: #8CE0C4; stroke-width: 1.3; rx: 10; }
+      .zone-gray { fill: #F8FAFC; stroke: #CBD5E1; stroke-width: 1.3; rx: 10; }
+      .zone-title-blue { font-size: 14.5px; font-weight: 700; fill: #1D5BD6; text-anchor: middle; }
+      .zone-title-green { font-size: 14.5px; font-weight: 700; fill: #0F7B5C; text-anchor: middle; }
+      .zone-title-gray { font-size: 14.5px; font-weight: 700; fill: #334155; text-anchor: middle; }
+      .node-white { fill: #FFFFFF; stroke: #CBD5E1; stroke-width: 1.2; rx: 8; }
+      .node-blue { fill: #EFF7FF; stroke: #B8D6F2; stroke-width: 1.2; rx: 8; }
+      .node-green { fill: #E8FAF4; stroke: #8CE0C4; stroke-width: 1.2; rx: 8; }
+      .node-gray { fill: #F1F5F9; stroke: #CBD5E1; stroke-width: 1.2; rx: 8; }
+      .node-sandbox { fill: #FFFFFF; stroke: #64748B; stroke-width: 1.4; stroke-dasharray: 5 4; rx: 8; }
+      .box-title-blue { font-size: 14px; font-weight: 700; fill: #1D5BD6; text-anchor: middle; }
+      .box-title-green { font-size: 14px; font-weight: 700; fill: #0F7B5C; text-anchor: middle; }
+      .box-title-gray { font-size: 14px; font-weight: 700; fill: #334155; text-anchor: middle; }
+      .box-sub { font-size: 12px; fill: #64748B; text-anchor: middle; }
+      .edge-blue { stroke: #2867D6; stroke-width: 1.6; fill: none; }
+      .edge-green { stroke: #0F7B5C; stroke-width: 1.6; fill: none; }
+      .edge-gray { stroke: #64748B; stroke-width: 1.5; fill: none; }
+      .edge-green-dash { stroke: #0F7B5C; stroke-width: 1.5; stroke-dasharray: 5 4; fill: none; }
+    </style>
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 1 2 L 8 5 L 1 8 z" fill="#2867D6"/>
+    </marker>
+    <marker id="arrow-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 1 2 L 8 5 L 1 8 z" fill="#0F7B5C"/>
+    </marker>
+    <marker id="arrow-gray" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 1 2 L 8 5 L 1 8 z" fill="#64748B"/>
+    </marker>
+  </defs>
+
+  <rect width="1080" height="520" class="bg"/>
+
+  <!-- Top-left Header -->
+  <rect x="33" y="24" width="4" height="26" rx="2" fill="#2867D6"/>
+  <text x="48" y="45" class="font-main title">Co-RSI 公共受管底座：版本快照、安全沙箱与 Checkpoint 断点续跑</text>
+  <text x="48" y="68" class="font-main subtitle">左：权限扫描与版本快照（Snapshot）封存；中：无密钥隔离沙箱与三分评测；右：Checkpoint 阶段级断点续跑</text>
+
+  <!-- ZONE 1 (Left): Workspace Permission & Snapshot -->
+  <rect x="33" y="92" width="268" height="398" class="zone-blue"/>
+  <text x="167" y="120" class="font-main zone-title-blue">1. 权限扫描与版本快照管理</text>
+
+  <rect x="55" y="148" width="224" height="72" class="node-white"/>
+  <text x="167" y="178" class="font-main box-title-gray">修改工作区</text>
+  <text x="167" y="200" class="font-main box-sub">代码 / 提示词 / 技能</text>
+
+  <path d="M 167 220 L 167 258" class="edge-blue" marker-end="url(#arrow-blue)"/>
+
+  <rect x="55" y="258" width="224" height="76" class="node-blue"/>
+  <text x="167" y="288" class="font-main box-title-blue">真实文件差异扫描</text>
+  <text x="167" y="312" class="font-main box-sub">允许修改放行 · 越权立即拦截</text>
+
+  <path d="M 167 334 L 167 372" class="edge-blue" marker-end="url(#arrow-blue)"/>
+
+  <rect x="55" y="372" width="224" height="72" class="node-green"/>
+  <text x="167" y="402" class="font-main box-title-green">版本快照（Snapshot）</text>
+  <text x="167" y="424" class="font-main box-sub">记录演进谱系 · 支持随时回退</text>
+
+  <!-- Arrow from Zone 1 to Zone 2 -->
+  <path d="M 279 408 L 315 408 L 315 186 L 347 186" class="edge-blue" marker-end="url(#arrow-blue)"/>
+
+  <!-- ZONE 2 (Center): Isolated Sandbox & Data Split -->
+  <rect x="327" y="92" width="356" height="398" class="zone-green"/>
+  <text x="505" y="120" class="font-main zone-title-green">2. 隔离沙箱与模型代理网关</text>
+
+  <!-- Isolated Container -->
+  <rect x="347" y="148" width="316" height="78" class="node-sandbox"/>
+  <text x="505" y="178" class="font-main box-title-gray">被测 Agent 隔离容器沙箱</text>
+  <text x="505" y="202" class="font-main box-sub">执行任务与工具 · 沙箱内无 API Key</text>
+
+  <!-- 3 Data Split Pills -->
+  <rect x="347" y="256" width="96" height="68" class="node-blue"/>
+  <text x="395" y="284" class="font-main box-title-blue" style="font-size:13px;">Train 集</text>
+  <text x="395" y="306" class="font-main box-sub">诊断分析</text>
+
+  <rect x="457" y="256" width="96" height="68" class="node-green"/>
+  <text x="505" y="284" class="font-main box-title-green" style="font-size:13px;">Validation</text>
+  <text x="505" y="306" class="font-main box-sub">准入对比</text>
+
+  <rect x="567" y="256" width="96" height="68" class="node-gray"/>
+  <text x="615" y="284" class="font-main box-title-gray" style="font-size:13px;">Test 集</text>
+  <text x="615" y="306" class="font-main box-sub">物理隐藏</text>
+
+  <path d="M 395 226 L 395 256" class="edge-blue" marker-end="url(#arrow-blue)"/>
+  <path d="M 505 226 L 505 256" class="edge-green" marker-end="url(#arrow-green)"/>
+
+  <!-- Proxy Gateway -->
+  <rect x="347" y="362" width="316" height="82" class="node-green"/>
+  <text x="505" y="394" class="font-main box-title-green">独立模型代理网关（Model Proxy）</text>
+  <text x="505" y="418" class="font-main box-sub">代持 API 密钥 · 拆分推理与改进 Token</text>
+
+  <path d="M 347 186 L 336 186 L 336 403 L 347 403" class="edge-green-dash" marker-end="url(#arrow-green)"/>
+
+  <!-- ZONE 3 (Right): Checkpoint & Resume Flowchart -->
+  <rect x="709" y="92" width="338" height="398" class="zone-gray"/>
+  <text x="878" y="120" class="font-main zone-title-gray">3. Checkpoint 断点续跑（--resume）</text>
+
+  <!-- Entry Node -->
+  <rect x="768" y="148" width="220" height="44" class="node-blue"/>
+  <text x="878" y="175" class="font-main box-title-blue">读取最近阶段 Checkpoint</text>
+
+  <!-- Row 1: Archived -->
+  <rect x="729" y="226" width="124" height="58" class="node-white"/>
+  <text x="791" y="252" class="font-main box-title-gray" style="font-size:13px;">阶段已归档</text>
+  <text x="791" y="272" class="font-main box-sub">版本与输入一致</text>
+
+  <path d="M 853 255 L 885 255" class="edge-green" marker-end="url(#arrow-green)"/>
+
+  <rect x="885" y="226" width="142" height="58" class="node-green"/>
+  <text x="956" y="252" class="font-main box-title-green" style="font-size:13px;">直接复用结果</text>
+  <text x="956" y="272" class="font-main box-sub">毫秒级跳过重跑</text>
+
+  <!-- Row 2: Local Intact -->
+  <rect x="729" y="306" width="124" height="58" class="node-white"/>
+  <text x="791" y="332" class="font-main box-title-gray" style="font-size:13px;">本地结果完整</text>
+  <text x="791" y="352" class="font-main box-sub">文件校验通过</text>
+
+  <path d="M 853 335 L 885 335" class="edge-blue" marker-end="url(#arrow-blue)"/>
+
+  <rect x="885" y="306" width="142" height="58" class="node-blue"/>
+  <text x="956" y="332" class="font-main box-title-blue" style="font-size:13px;">自动补交归档</text>
+  <text x="956" y="352" class="font-main box-sub">不丢进度免重跑</text>
+
+  <!-- Row 3: Remote Unknown -->
+  <rect x="729" y="386" width="124" height="58" class="node-white"/>
+  <text x="791" y="412" class="font-main box-title-gray" style="font-size:13px;">远端任务未结束</text>
+  <text x="791" y="432" class="font-main box-sub">尚无退出回执</text>
+
+  <path d="M 853 415 L 885 415" class="edge-gray" marker-end="url(#arrow-gray)"/>
+
+  <rect x="885" y="386" width="142" height="58" class="node-gray"/>
+  <text x="956" y="412" class="font-main box-title-gray" style="font-size:13px;">防重发保护</text>
+  <text x="956" y="432" class="font-main box-sub">防冲突与重复扣费</text>
+
+  <!-- Vertical branch line from Entry Node -->
+  <path d="M 791 192 L 791 226" class="edge-blue" marker-end="url(#arrow-blue)"/>
+</svg>

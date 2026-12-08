@@ -1,4 +1,4 @@
-# Run in workswarm
+# Run a SearchQA experiment in WorkSwarm
 
 Start a SearchQA experiment using the [README quick start](../../../README.md#quick-start). This guide covers evaluation, evolution and result comparison.
 
@@ -23,3 +23,7 @@ Use the same SearchQA split sizes and answering model for both runs. Give the ba
 Open both records from the runs page. Check that final Test completed, inspect the selected version, then read Hard and F1 alongside completed task count. Open the attempt to see the candidate change and Validation decision.
 
 ![Experiment results](../images/workswarm/workswarm-result.png)
+
+## Resume an interrupted run
+
+Open the original entry under **Experiment records**. If you stopped the run yourself, wait for its status to change from **Stopping** to **Stopped**. When **Resume** appears on the details page, select it to continue with the saved configuration. Co-RSI reuses committed stage results. If recovery is unavailable, check the reason on the details page. To change the template, method, task counts, or budget, start a new experiment under a different name. [Execution and recovery](../explanation/execution-and-recovery.md)

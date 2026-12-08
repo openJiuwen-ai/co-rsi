@@ -20,9 +20,9 @@ Four layers implement this design. A programmable Orchestrator coordinates Auto-
 
 ![Co-RSI collaborative self-improvement architecture](docs/en/images/architecture/architecture-overview.svg)
 
-- **Programmable orchestration.** Within a layer, an algorithm can omit stages, repeat edits, explore branches or evolution trees, rotate modules, and screen candidates. Across layers it can freeze other objects and switch editing scope on a fixed schedule, in response to metrics, or through dynamic routing.
+- **Programmable orchestration.** Within a layer, an algorithm can omit stages, repeat edits, explore branches or evolution trees, rotate modules, and screen candidates. Across layers, the orchestrator changes which object is editable. The design covers fixed schedules, metric-triggered switches, and dynamic routing.
 - **Managed substrate.** Operators define policy, the kernel schedules work, and the substrate provides snapshots, lineage, trajectory management, permission checks on actual changes, container isolation, a model credential gateway, checkpoint recovery, and usage accounting.
-- **Adapters and recipes.** Target, Benchmark, and Worker connect execution frameworks, evaluators, and editing backends. Trainer addresses model evolution. A recipe binds adapters, editing scope, and six interchangeable operator types for a reproducible experiment.
+- **Adapters and recipes.** Target, Benchmark, and Worker connect execution frameworks, evaluators, and editing backends. Trainer is a proposed extension for model training. A recipe binds adapters, editing scope, and six interchangeable operator types for a reproducible experiment.
 
 [Explore the engine architecture](docs/en/explanation/architecture.md)
 
@@ -33,7 +33,7 @@ Four layers implement this design. A programmable Orchestrator coordinates Auto-
 - **Independent and collaborative evolution.** Improve artifacts or harness resources individually, or alternate improvements across layers within a shared lineage.
 - **Extensible algorithms.** Compare GEPA, ACE, AHE, OPRO, RRSI, and custom orchestrators or operators on the same tasks, splits, and budgets.
 - **Isolated validation and separate costs.** Credential-free sandboxes, Scope checks, separate training, validation, and test data, and admission policies reduce leakage and regression risk. Meter Target inference separately from Worker development costs.
-- **Recovery and between-round updates.** Resume completed stages from checkpoints with `--resume`. Use `corsi hotfix` to adjust operators, workers, and resource limits for the next round.
+- **Recovery and between-round updates.** Reuse completed stage results and continue an interrupted run with `--resume`. Use `corsi hotfix` to adjust operators, workers, and resource limits for the next round.
 - **WorkSwarm RSI Lab.** Configure recipes and editing boundaries, track container progress, adopt background runs, and compare baseline and evolution results after checking the initial snapshot, evaluation set, scoring protocol, and model.
 
 ---
@@ -51,6 +51,8 @@ uv sync --locked
 ```
 
 See the [installation guide](docs/en/how-to/install.md) for environment checks and configuration previews.
+
+---
 
 ## Quick start
 
@@ -72,7 +74,7 @@ MODEL_NAME=<target-model>
 WORKER_MODEL_NAME=<worker-model>
 ```
 
-**2. Start evolution.** Run from the repository root:
+**2. Start evolution.** Run the command below from the repository root. If the run is interrupted, add `--resume` to continue in the same output directory.
 
 ```sh
 uv run corsi run --config builtin:searchqa/searchqa.yaml --output ./runs/searchqa-evolution --audit-final
@@ -88,13 +90,15 @@ uv run corsi run --config builtin:searchqa/searchqa.yaml --output ./runs/searchq
 uv run python plugins/rsi-lab/deploy.py
 ```
 
-Start or restart WorkSwarm, open **Co-RSI** in the sidebar, enter the absolute path to this repository root, and select Connect. For named instances, see the [plugin installation guide](plugins/rsi-lab/README.md#安装和连接). Before the first run, prepare the image using the [runtime instructions](docs/en/how-to/run-in-workswarm.md).
+Start or restart WorkSwarm, open **Co-RSI** in the sidebar, enter the absolute path to this repository root, and select Connect. For named instances, see the [plugin installation guide](plugins/rsi-lab/README.md#安装和连接). Before the first run, prepare the image using the [runtime instructions](docs/en/how-to/run-in-workswarm.md#prepare-the-runtime).
 
 **2. Select a template.** Under New experiment, select **searchqa → Harness → LiteAgent** and task template `examples/searchqa_harness/searchqa.yaml`. Keep the task template method. Check the Train/Validation/Test counts and maximum attempts in the form before running; enter `32/16/32` to use the same task counts as the CLI example.
 
 **3. Start the run.** Save your model connection settings under API and models. Name the experiment `searchqa-evolution` and set maximum attempts to a positive integer (`0` evaluates only the initial version). Confirm real model calls and select Generate and run.
 
 **4. Follow progress.** Open the run under Experiment records to inspect its status, stages and calls. Once it finishes, read **TEST**, the selected version and attempts.
+
+---
 
 ## Read results after the run
 
@@ -115,12 +119,13 @@ If an attempt is rejected, check the selected version to identify which version 
 
 The [WorkSwarm guide](docs/en/how-to/run-in-workswarm.md) covers progress, comparison and recovery.
 
+---
+
 ## Next steps
 
 - [Developing Co-RSI (Chinese)](docs/zh/how-to/develop-corsi.md): add algorithms, benchmarks and harnesses.
-
 - [Full SearchQA experiment](examples/searchqa_harness/README.md): evaluate a baseline and compare evolution results.
-- [CLI tutorial and custom data](docs/en/tutorial/01-first-evolution.md).
+- [Use your own question-answering data](docs/en/tutorial/01-first-evolution.md#use-your-own-question-answering-data).
 - [More examples](examples/README.md) and [all documentation](docs/README.md).
 
 ## Related links
