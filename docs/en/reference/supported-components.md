@@ -1,5 +1,7 @@
 # Supported components
 
+SkillOpt follows the upstream default patch path with cosine edit budgets and optimizer memory. Fast updates require strict Validation improvement; slow guidance is injected into the current training version by default, with an optional Validation gate. Delivery selects the Validation-best snapshot. Current/best versions, epoch step memory and optimizer memory survive recovery. The retired `skillopt_fast` strategy is no longer accepted; new experiments use `skillopt`. [SkillOpt recipe and protocol](../../../library/algorithms/skillopt/README.md)
+
 Check each recipe for its required dataset, model protocol, runtime image and hardware. SearchQA uses a QA dataset and model endpoint. Paper refinement requires the document build environment. CANNBench uses its designated measurement platform.
 
 SWE-bench evaluates repository patches with the official scorer on Linux and Docker. The research recipes in the source repository include pinned SWE-bench Lite cases, JiuwenSwarm baselines, and paired DSH trace experiments. [SWE-bench setup and recipes](../../../experiments/swebench/README.md)

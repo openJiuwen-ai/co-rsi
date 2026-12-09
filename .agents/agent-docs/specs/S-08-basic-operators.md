@@ -16,7 +16,6 @@ files:
 - library/common/operators/diagnose/component_rca.py
 - library/common/operators/optimize/component_rca.py
 - tests/system_tests/run/experiments/test_component_evolution.py
-- library/common/operators/diagnose/resource_evolution.py
 - library/common/operators/optimize/resource_evolution.py
 - library/common/operators/optimize/skill_patch.py
 - src/corsi/adapters/workers/response.py
@@ -203,23 +202,23 @@ RRSI 的 Optimize/Filter 还须满足提案和筛查证据协议，高阶 target
 
 ### 3.8 Benchmark 文本资源策略
 
-SkillFastDiagnose 由 `library.common.operators.diagnose.resource_evolution` 提供。SkillFastOptimize 与 BoundedPatchOptimize 由 `library.common.operators.optimize.resource_evolution` 提供。它们使用既有六步接口、CandidateWorkspace 和绑定模型能力，不持有版本晋升权。
+BoundedPatchOptimize 由 `library.common.operators.optimize.resource_evolution` 提供，使用既有六步接口、CandidateWorkspace 和绑定模型能力，不持有版本晋升权。SkillOpt 的专属算子与编排由 `library/algorithms/skillopt/` 维护，其流程见 [S-21](S-21-orchestration.md#skillopt-双时间尺度编排)。
 
-- **I-R1** SkillFastDiagnose 只接收选中父本 Train 投影及 Skill 可见文件。按 reflection_minibatch_size 分组，将 graded 且主指标>success_threshold 归成功，其余归失败，分别生成提议；私有评分产物不进入模型。
-- **I-R2** SkillFastOptimize 分别递归合并两类提议，再做 failure_first 合并，超过 edit_budget 时排序裁剪。append/insert_after/replace/delete 为文本协议，仅 append 可新建 Skill；delete 不是文件删除。快更新不得改变 SLOW_UPDATE 区域。
+- **I-R1** 原快速反思入口已移除，旧配置不自动映射到新方法。
+- **I-R2** 原快速修改入口已移除，新 SkillOpt 使用算法专属算子。
 - **I-R3** 所有 Skill 编辑先在内存完整应用，再经受限候选能力写回；非法路径、重复 JSON 键、非唯一匹配、保护区破坏及预算超限明确失败。无提议或无实际 Diff 为 no_change。
 - **I-R4** BoundedPatchOptimize 复用基础文件 operations 协议和 Train 透传，允许 [S-11 §3.7](S-11-recipe-assembly.md#37-experiment-配置与编译) 授权的组件共同变化；先校验整批路径及条数。agent.yaml 只能 write 完整的受限资源选择配置，整批应用前验证，不允许删配置或注入模型/执行参数。发生部分应用错误时候选必须丢弃，不能提交部分结果。
-- **I-R5** 两类模型策略均 retry_safe=false。阶段内多次 ask 分别计量、使用唯一产物名；不承诺子请求级自动恢复，不在中断后自动重放整段请求。
+- **I-R5** BoundedPatchOptimize 的 retry_safe=false。模型 ask 单独计量并记录输入、响应；不承诺子请求级自动恢复，不在中断后自动重放整段请求。
 
 Skill 文本编辑的 content 与 target 须为字符串；append 的 target 可省略，缺省为空字符串，显式 null 仍拒绝。文件操作协议要求完整响应符合 JSON，不截取合法前缀或自动删掉多余闭合符号。Worker 提示给出字段类型和结构示例，提示约束不替代解析、权限或实际 Diff 检查。
 
-策略配置由实验层 `evolution` 编译，见 [S-11 §3.7](S-11-recipe-assembly.md#37-experiment-配置与编译)。Skill 默认 edit_budget=4、reflection_minibatch_size=8、merge_batch_size=8、success_threshold=0、max_evidence_chars=30000；联合策略使用 edit_budget=4、证据上限 30000 及显式 objective。证据截断有标识，完整 Train 事实保留。Worker 必须是无工具单轮文本 ask，未知用量不继续编辑。
+策略配置由实验层 `evolution` 编译，见 [S-11 §3.7](S-11-recipe-assembly.md#37-experiment-配置与编译)。bounded_patch 使用 edit_budget=4、证据上限 30000 及显式 objective，可编辑单类或联合组件。证据截断有标识，完整 Train 事实保留。Worker 必须是无工具单轮文本 ask，未知用量不继续编辑。
 
-Filter 使用同一 Scope 可见视图；自动配置的 ResourceGuard 必需入口只包含可见 Prompt 及 main Skill，固定隐藏 Prompt 不能导致 Skill-only 候选被误拒。Gate 沿用严格 AgentGate；这些策略不是完整 SkillOpt，不支持 SkillOpt 的 epoch 慢更新或 meta-skill。正式 benchmark 支持的 Train epoch 分批遍历是另一项机制，其唯一契约见 [S-11 §3.8](S-11-recipe-assembly.md#38-train-epoch-训练装配)。
+Filter 使用同一 Scope 可见视图；自动配置的 ResourceGuard 必需入口只包含可见 Prompt 及 main Skill，固定隐藏 Prompt 不能导致 Skill-only 候选被误拒。bounded_patch 的 Gate 沿用严格 AgentGate，不提供 SkillOpt 的慢更新或元经验。正式 benchmark 支持的 Train epoch 分批遍历是另一项机制，其唯一契约见 [S-11 §3.8](S-11-recipe-assembly.md#38-train-epoch-训练装配)。
 
 工具、代码或配置可编辑时装配 ResourceGuard，并经 Harness 注册表调用所选 Target 的可选 Scope 资源检查。Scope 内提供可见文件和变更路径，完整候选仍由保存及启动入口校验。LiteAgent 在 Scope 内检查可见配置与工具定义，Codex 使用自己的外围资源规则。权限、计量和实际加载条件见 [S-11](S-11-recipe-assembly.md#37-experiment-配置与编译) 和 [S-15](S-15-agent-components.md)。modules 只限制文件范围，不实现 ModularRSI 搜索或模块整合算法。
 
-验证入口包括 Diagnose 的 `tests/unit_tests/library/common/operators/diagnose/test_reflection_merge.py`、Optimize 的 `tests/unit_tests/library/common/operators/optimize/test_resource_evolution.py` 和资源演进集成测试 `tests/system_tests/run/experiments/test_resource_evolution.py`。
+验证入口包括 `tests/unit_tests/library/common/operators/optimize/test_resource_evolution.py` 和资源演进集成测试 `tests/system_tests/run/experiments/test_resource_evolution.py`。
 
 ### 3.9 A 组件策略的原生 Agent 适配
 

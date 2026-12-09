@@ -48,6 +48,7 @@ Benchmark 负责准备任务和评分。选择时确认数据格式、评分协�
 | --- | --- | --- |
 | GEPA | 结合训练反思和验证集 Pareto 选择演进指令 | [GEPA](../../../library/algorithms/gepa/recipe.yaml) |
 | ACE | 从任务反馈更新可复用的 Playbook | [ACE](../../../library/algorithms/ace/recipe.yaml) |
+| SkillOpt | 原版 patch 路径、cosine 编辑预算与跨 epoch 慢指导；快速更新严格准入，慢指导默认注入当前版本，交付验证最佳版本 | [SkillOpt 配置与协议](../../../library/algorithms/skillopt/README.md) |
 | AHE | 根据失败诊断修改 Harness，并作归因准入 | [AHE](../../../library/algorithms/ahe/recipe.yaml) |
 | OPRO | 利用候选文本及训练成绩历史生成新候选 | [OPRO](../../../library/algorithms/opro/recipe.yaml) |
 | RRSI | 组织候选提议、批评筛选和评分反馈 | [RRSI](../../../library/algorithms/rrsi/recipe.yaml) |

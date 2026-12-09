@@ -73,3 +73,27 @@ def test_lite_unicode_and_blank_semantics_are_distinct():
 
 
 __all__ = ["searchqa_source_fixture"]
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+def test_train_reference_feedback_is_explicit_and_never_exposes_validation_or_test(searchqa_source, tmp_path, enabled):
+    from corsi.contracts.benchmark import Task
+    from corsi.substrate.preparation import ScoringContext
+    from tests.support.formal_agent_components_fixtures import ArtifactSink
+
+    dataset = tmp_path / "dataset"
+    data.write_dataset(dataset, searchqa_source, counts=dict(train=1, val=1, test=1), seed=42)
+    raw = dict(source="skillopt2000", manifest=str(dataset / "manifest.json"), train_reference_feedback=enabled)
+    provider = data.SKILLOPT_DATASET
+    assert provider.recipe_config(raw)["train_reference_feedback"] is enabled
+    assert provider.experiment_config(raw)["train_reference_feedback"] is enabled
+    config = SearchQA.resolve_config(raw, base_dir=tmp_path)
+    prepared = SearchQA.prepare(config, ArtifactSink(tmp_path / "runtime"))
+    context = ScoringContext(prepared, config, directory=tmp_path / "runtime", run_id="fixture", root_id="root")
+    grader = SearchQA.create(prepared, context)
+    for row in prepared["tasks"]:
+        task = Task(**row)
+        result = grader.grade(task, dict(status="completed", answer="wrong"), timeout=1)
+        assert ("public_feedback" in result) == (enabled and task.split == "train")
+        if "public_feedback" in result:
+            assert result["public_feedback"]["reference_answers"]

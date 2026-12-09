@@ -37,8 +37,6 @@ _SPLIT_OPERATORS = {
         "NativeOptimize": ("optimize", "native_agent"),
     },
     "resource_evolution": {
-        "SkillFastDiagnose": ("diagnose", "resource_evolution"),
-        "SkillFastOptimize": ("optimize", "resource_evolution"),
         "BoundedPatchOptimize": ("optimize", "resource_evolution"),
     },
     "component_evolution": {

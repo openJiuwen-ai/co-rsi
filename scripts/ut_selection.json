@@ -750,6 +750,15 @@
         "tests/unit_tests/examples/werewolf_arena/test_local_probe.py",
         "tests/unit_tests/examples/werewolf_arena/test_rules.py"
       ]
+    },
+    "skillopt-recipe-and-experiment": {
+      "sources": [
+        "library/algorithms/skillopt/recipe.yaml",
+        "experiments/harness-method-comparison/liteagent-searchqa-skillopt.yaml"
+      ],
+      "tests": [
+        "tests/unit_tests/library/algorithms/skillopt/test_skillopt.py"
+      ]
     }
   }
 }

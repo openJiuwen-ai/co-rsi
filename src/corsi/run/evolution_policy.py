@@ -12,9 +12,7 @@ def _defaults(strategy):
     if not isinstance(strategy, str):
         raise ValueError("Unsupported evolution strategy")
     common = dict(edit_budget=4, max_evidence_chars=30000)
-    if strategy == "skillopt_fast":
-        defaults = dict(common, reflection_minibatch_size=8, merge_batch_size=8, success_threshold=0.0)
-    elif strategy in ("bounded_patch", "component_rca"):
+    if strategy in ("bounded_patch", "component_rca"):
         defaults = dict(
             common,
             objective="Improve general task solving using Train evidence; never hardcode answers.",
@@ -47,23 +45,19 @@ def normalize(config, declarations=None):
     if strategy != "ahe" or result["edit_budget"] is not None:
         integer(result["edit_budget"], "edit_budget", 1)
     integer(result["max_evidence_chars"], "max_evidence_chars", 1)
-    if strategy == "skillopt_fast":
-        if editable != ["skill"] or readonly:
-            raise ValueError("skillopt_fast can observe and edit only skill")
-        integer(result["reflection_minibatch_size"], "reflection_minibatch_size", 1)
-        integer(result["merge_batch_size"], "merge_batch_size", 2)
-        threshold = result["success_threshold"]
-        if type(threshold) not in (float, int) or not 0 <= threshold <= 1:
-            raise ValueError("success_threshold must be finite and between zero and one")
-    else:
-        text(result["objective"], "objective")
-        if strategy in METHODS:
-            modules = result["modules"]
-            paths = {p for values in modules.values() for p in values}
-            if strategy != "ahe":
-                if editable != ["prompt"] or len(paths) != 1:
-                    raise ValueError("Instruction methods require one prompt file")
-            if strategy == "ahe":
-                if not paths:
-                    raise ValueError("AHE requires explicit editable module files")
+    text(result["objective"], "objective")
+    if strategy in METHODS:
+        modules = result["modules"]
+        paths = {p for values in modules.values() for p in values}
+        if strategy == "skillopt":
+            if editable != ["skill"] or readonly:
+                raise ValueError("SkillOpt can observe and edit only skill")
+            if paths and any(not path.startswith("skills/") for path in paths):
+                raise ValueError("SkillOpt modules must be Skill paths")
+        elif strategy != "ahe":
+            if editable != ["prompt"] or len(paths) != 1:
+                raise ValueError("Instruction methods require one prompt file")
+        if strategy == "ahe":
+            if not paths:
+                raise ValueError("AHE requires explicit editable module files")
     return result

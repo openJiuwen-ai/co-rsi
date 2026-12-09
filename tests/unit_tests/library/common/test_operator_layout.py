@@ -23,8 +23,9 @@ def test_every_algorithm_has_one_recipe_and_its_own_orchestrator():
         "ahe",
         "rrsi",
         "opro",
+        "skillopt",
     }
-    for method in ("gepa", "ace", "ahe", "rrsi", "opro"):
+    for method in ("gepa", "ace", "ahe", "rrsi", "opro", "skillopt"):
         use = "population" if method == "gepa" else method
         assert load(use).__name__ == f"library.algorithms.{method}.orchestrator"
         if method != "rrsi":

@@ -110,7 +110,9 @@ class SearchQA:
 
     @staticmethod
     def resolve_config(config, *, base_dir):
-        result = fields(config, {"source": "skillopt2000"}, required=("manifest",))
+        result = fields(config, {"source": "skillopt2000", "train_reference_feedback": False}, required=("manifest",))
+        if not isinstance(result["train_reference_feedback"], bool):
+            raise ValueError("train_reference_feedback must be a boolean")
         if result["source"] not in ("skillopt2000", "local"):
             raise ValueError("Unknown SearchQA source")
         text(result["manifest"], "manifest")
@@ -135,11 +137,12 @@ class SearchQA:
         answers = conditions["grading"]["answers"]
         if answers not in prepared["private_artifacts"]:
             raise ValueError("Answers must be a declared private artifact")
-        return cls(context, answers)
+        return cls(context, answers, conditions["grading"].get("train_reference_feedback", False))
 
-    def __init__(self, context, answers):
+    def __init__(self, context, answers, train_reference_feedback=False):
         self.context = context
         self.answers = answers
+        self.train_reference_feedback = train_reference_feedback
 
     def grade(self, task, result, *, timeout):
         try:
@@ -153,7 +156,10 @@ class SearchQA:
         if result["status"] != "completed" or not isinstance(answer, str):
             raise AdapterError("Text execution did not return a completed answer", fatal=True)
         scores = self.score_answer(answer, reference["expected"], reference["grading"])
-        return dict(scores=scores, artifacts=[])
+        result = dict(scores=scores, artifacts=[])
+        if task.split == "train" and self.train_reference_feedback:
+            result["public_feedback"] = dict(reference_answers=_answer_aliases(reference["expected"]))
+        return result
 
     @classmethod
     def prepare(cls, config, context):
@@ -178,7 +184,7 @@ class SearchQA:
             metrics=cls.metrics,
             primary_metric="correct",
             execution={},
-            grading=dict(answers=private),
+            grading=dict(answers=private, train_reference_feedback=config.get("train_reference_feedback", False)),
         )
 
     @classmethod

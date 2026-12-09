@@ -1,5 +1,5 @@
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
-"""Apply SkillOpt merges and bounded patches to editable resources."""
+"""Apply bounded file patches to editable resources."""
 
 import json
 
@@ -8,8 +8,7 @@ from corsi.agents.registry import normalize_resource_validator, resource_validat
 from corsi.contracts.interfaces import OptimizeOperator
 from corsi.orchestration.worker_capability import ask_resource_worker
 from corsi.substrate.configuration import fields, integer, text
-from library.common.operators._shared.resource_strategy import _ask, _evidence, _SkillConfig
-from library.common.operators.optimize import skill_patch
+from library.common.operators._shared.resource_strategy import _evidence
 from library.common.operators.optimize.direct_llm_patch import apply_operations, parse_operations
 
 FILE_REPLY = """\
@@ -25,59 +24,6 @@ Return {"operations":[]} if no justified edit exists. Do not reproduce the examp
 
 def _visible(candidate):
     return {path: candidate.read_bytes(path).decode("utf-8") for path in candidate.list_paths()}
-
-
-class SkillFastOptimize(_SkillConfig, OptimizeOperator):
-    def optimize(self, candidate, diagnosis, ctx):
-        value = skill_patch.document(diagnosis.summary)
-        if value.get("schema") != "corsi.skill-fast.v1":
-            raise ValueError("Invalid Skill diagnosis")
-        files = _visible(candidate)
-        if any(not path.startswith("skills/") for path in files):
-            raise ValueError("Skill mutation received non-Skill resources")
-
-        def merge(group, source):
-            if not group:
-                return []
-            if len(group) == 1:
-                return group[0]
-            return skill_patch.parse(
-                _ask(ctx, "skill-merge", dict(files=files, kind=source, patches=group)),
-                source if source in ("failure", "success") else "",
-            )
-
-        merged = []
-        for source in ("failure", "success"):
-            group = value["proposals"][source]
-            while len(group) > 1:
-                width = self.config["merge_batch_size"]
-                group = [merge(group[start:start + width], source) for start in range(0, len(group), width)]
-            if group:
-                merged.append(group[0])
-        edits = merge(merged, "failure_first")
-        if len(edits) > self.config["edit_budget"]:
-            reply = _ask(
-                ctx,
-                "skill-rank",
-                dict(
-                    files=files,
-                    edits=edits,
-                    budget=self.config["edit_budget"],
-                    instruction=(
-                        "Return JSON selected_indices: distinct zero-based edit indices, at "
-                        "most budget. "
-                        "Prioritize failure fixes."
-                    ),
-                ),
-            )
-            edits = [edits[i] for i in skill_patch.ranked(reply, len(edits), self.config["edit_budget"])]
-        # Reparse persisted proposals too; do not trust an internal JSON boundary to grant paths.
-        edits = skill_patch.parse(json.dumps(dict(edits=edits)))
-        after = skill_patch.apply(files, edits, self.config["edit_budget"])
-        for path, content in after.items():
-            if path not in files or content != files[path]:
-                candidate.write_bytes(path, content.encode("utf-8"))
-        ctx.record("skill-patch", dict(edits=edits))
 
 
 class BoundedPatchOptimize(OptimizeOperator):
@@ -138,6 +84,3 @@ class BoundedPatchOptimize(OptimizeOperator):
                     raise ValueError("agent.yaml must be replaced with a complete resource configuration")
                 resource_validator(self.config.get("resource_validator"))(operation["content"])
         apply_operations(candidate, operations)
-
-
-# Deprecated class imports.

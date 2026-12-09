@@ -114,6 +114,8 @@ def make_kernel(
                 ]
             }
         )
+    price_file = directory / "prices.yaml"
+    price_file.write_text("unit: per_million_tokens\nproviders: {}\n", encoding="utf-8")
     model = dict(
         client=spec(
             "tests.support.operator_pipeline",
@@ -154,8 +156,10 @@ def make_kernel(
         primary_metric="score",
         run_seed=42,
         model=model,
-        meter=UsageMeter("run", UsageRecorder(archive), token_limit=token_limit),
+        meter=UsageMeter("run", UsageRecorder(archive), token_limit=token_limit, price_file=price_file),
         evaluation_options=dict(recovery=Recovery(0)),
+        # The retry scenario starts two cold model workers within one stage.
+        stage_timeout=120,
         max_attempts=max_attempts,
         checkpoint=checkpoint,
     )

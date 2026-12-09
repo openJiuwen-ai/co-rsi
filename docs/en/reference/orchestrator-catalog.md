@@ -10,3 +10,4 @@
 - `ahe` · [library.algorithms.ahe.orchestrator](../../../library/algorithms/ahe/orchestrator.py)
 - `opro` · [library.algorithms.opro.orchestrator](../../../library/algorithms/opro/orchestrator.py)
 - `rrsi` · [library.algorithms.rrsi.orchestrator](../../../library/algorithms/rrsi/orchestrator.py)
+- `skillopt` · [library.algorithms.skillopt.orchestrator](../../../library/algorithms/skillopt/orchestrator.py)

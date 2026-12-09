@@ -14,6 +14,8 @@ files:
 - library/common/orchestrators/composite.py
 - library/common/orchestrators/tree_exploration.py
 - library/algorithms/gepa/orchestrator.py
+- library/algorithms/skillopt/orchestrator.py
+- library/algorithms/skillopt/config.py
 - library/algorithms/opro/orchestrator.py
 sources:
 - id: D-20261116-1028-evolution-orchestrator
@@ -110,6 +112,7 @@ Recipe 指定算法入口与阶段绑定。Registry 按阶段解释短名，也�
 | --- | --- |
 | GEPA | Population 维护种群、选择父本与反思批次。同批探测由 Filter 执行，正式 Gate 负责种群准入。 |
 | ACE | ACE 编排组织任务流、反思、重试和 playbook 更新，最终版本随在线或离线模式选取。 |
+| SkillOpt | 对齐原版默认 patch 路径，按 epoch 洗牌 Train，成功／失败分别组成反思小批次，cosine 编辑预算。快速更新严格 Validation 准入，慢指导默认无条件注入 current，可配置先做 Gate；保存 current 与 Validation-best，最终交付 best。epoch 步骤缓冲、元经验、两种版本及评估引用随轮末状态保存。 |
 | OPRO | 通用原生入口选择 Batch，按候选数组织提案，历史优质指令作为提案依据。历史研究另有共享父本、Train 历史最优和同分保留较早版本的规则，配方应明确所用流程。 |
 | AHE | 从 current 的 Train 证据诊断，编辑器可提交修改预测，归因 Gate 用父子报告解释逐题变化。现有通用流程交付正常结束时的 current；历史研究提出对保留版本作 selection-dev 最终选优。 |
 

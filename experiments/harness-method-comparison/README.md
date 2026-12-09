@@ -4,6 +4,8 @@
 
 ## 1 选择同一组条件
 
+[LiteAgent SearchQA SkillOpt](liteagent-searchqa-skillopt.yaml)：只演进 Skill，2 个 epoch、每批 8 题、最多 8 个快速批次，在第二个完整 epoch 结束后执行慢速／元更新。它使用本组抽样题池与评分协议，显式开启 Train 参考答案反馈；训练反馈、编辑范围与指令方法不同，比较时应单独记录，不能仅按相同题池认定实验条件等价。[方法说明](../../library/algorithms/skillopt/README.md)
+
 | 对照 | 配方 |
 | --- | --- |
 | LiteAgent SearchQA 抽样 | [基线与组件演进](../../examples/searchqa_harness/README.md)、[ACE](liteagent-searchqa-ace.yaml)、[GEPA](liteagent-searchqa-gepa.yaml)、[OPRO](liteagent-searchqa-opro.yaml)、[AHE](liteagent-searchqa-ahe.yaml) |

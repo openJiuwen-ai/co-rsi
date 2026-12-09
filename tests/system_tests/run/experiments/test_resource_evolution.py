@@ -48,7 +48,9 @@ def test_public_resource_evolution_selected_audit_cost_and_resume(tmp_path, monk
             assert "GATE_QUESTION" not in text and "TEST_QUESTION" not in text
             assert "TRAIN_QUESTION" in text
             if kind == "skill":
-                output = dict(edits=[dict(op="append", path="skills/main/SKILL.md", content=marker)])
+                output = dict(operations=[dict(
+                    op="write", path="skills/main/SKILL.md",
+                    content="---\nname: main\ndescription: Evidence procedure\n---\n" + marker + "\n")])
             else:
                 output = dict(
                     operations=[
@@ -230,7 +232,7 @@ def test_resource_failure_is_visible_and_does_not_promote(tmp_path, monkeypatch,
 
     def transform(response):
         if requests[-1]["model"] == "worker-test":
-            response["choices"][0]["message"]["content"] = "invalid" if fault == "invalid" else '{"edits":[]}'
+            response["choices"][0]["message"]["content"] = "invalid" if fault == "invalid" else '{"operations":[]}'
         else:
             response["choices"][0]["message"]["content"] = "wrong"
 
@@ -275,5 +277,5 @@ def test_resource_failure_is_visible_and_does_not_promote(tmp_path, monkeypatch,
             assert code == 0 and event["status"] == "no_change"
             assert sum(request["model"] == "worker-test" for request in requests) == 1
         else:
-            assert event["status"] == "failed" and event["stage"] == "diagnose"
-            assert "JSONDecodeError" in event["reason"]
+            assert event["status"] == "failed" and event["stage"] == "optimize"
+            assert "Invalid operations JSON" in event["reason"]

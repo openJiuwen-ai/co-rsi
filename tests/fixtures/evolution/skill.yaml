@@ -1,6 +1,6 @@
 # Regression fixture for a supported alternative strategy; not a user experiment.
 extends: ../liteagent-isolated-baseline/searchqa.yaml
-name: searchqa-skill-fast-smoke
+name: searchqa-skill-bounded-smoke
 agent:
   resources: benchmark-evolution
   worker:
@@ -26,11 +26,8 @@ orchestrator:
     rollout:
       use: full_or_random_sampler
 evolution:
-  strategy: skillopt_fast
+  strategy: bounded_patch
   editable_components: [skill]
   readonly_components: []
   edit_budget: 4
-  reflection_minibatch_size: 4
-  merge_batch_size: 8
-  success_threshold: 0.0
   max_evidence_chars: 30000

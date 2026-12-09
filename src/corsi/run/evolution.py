@@ -32,15 +32,6 @@ def bindings(config, declarations=None):
         for key, value in config.items()
         if key not in ("strategy", "editable_components", "readonly_components", "modules")
     }
-    if config["strategy"] == "skillopt_fast":
-        return dict(
-            diagnose=dict(
-                module="library.common.operators.diagnose.resource_evolution",
-                name="SkillFastDiagnose",
-                config=args,
-            ),
-            optimize=dict(module=OPTIMIZE_RESOURCE, name="SkillFastOptimize", config=args),
-        )
     return dict(
         diagnose=dict(use="raw_passthrough"),
         optimize=dict(module=OPTIMIZE_RESOURCE, name="BoundedPatchOptimize", config=args),
@@ -132,7 +123,10 @@ def compile_policy(
 
     if policy["strategy"] in METHODS:
         paths = sorted({p for values in policy["modules"].values() for p in values})
-        if policy["strategy"] != "ahe":
+        if policy["strategy"] == "skillopt":
+            if not paths:
+                paths = declarations["skill"]
+        elif policy["strategy"] != "ahe":
             if not isinstance(instruction_file, str) or not instruction_file:
                 raise ValueError("Target must declare an instruction_file")
             validate_relative_path(instruction_file)
@@ -195,6 +189,7 @@ def compile_policy(
                 "filter": "ahe_manifest_filter",
             },
             "opro": {"diagnose": "opro_history", "optimize": "opro_text"},
+            "skillopt": {"diagnose": "skillopt_reflection", "optimize": "skillopt_update"},
         }[method]
         from corsi.agents.registry import harness
         from corsi.kernel.registry import RegistryError, builtin_registry

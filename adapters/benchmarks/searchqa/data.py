@@ -328,14 +328,44 @@ def verify_local_dataset(path, scoring):
     return manifest, splits
 
 
-SKILLOPT_DATASET = SplitDataset(
+class SearchQADataset(SplitDataset):
+    """Carry the opt-in training feedback policy without changing dataset bytes."""
+
+    @staticmethod
+    def _feedback(config):
+        value = config.get("train_reference_feedback", False)
+        if not isinstance(value, bool):
+            raise ValueError("train_reference_feedback must be a boolean")
+        return value
+
+    def validate_sampling(self, config):
+        self._feedback(config)
+        sampling = {k: v for k, v in config.items() if k != "train_reference_feedback"}
+        result = super().validate_sampling(sampling)
+        config.update(sampling)
+        return result
+
+    def recipe_config(self, config):
+        result = super().recipe_config({k: v for k, v in config.items() if k != "train_reference_feedback"})
+        if "train_reference_feedback" in config:
+            result["train_reference_feedback"] = self._feedback(config)
+        return result
+
+    def experiment_config(self, config):
+        result = super().experiment_config(config)
+        if "train_reference_feedback" in config:
+            result["train_reference_feedback"] = self._feedback(config)
+        return result
+
+
+SKILLOPT_DATASET = SearchQADataset(
     sys.modules[__name__],
     source="skillopt2000",
     local=True,
     scoring="skillopt_hard_f1",
     supports_full_pool=True,
 )
-TEXT_DATASET = SplitDataset(
+TEXT_DATASET = SearchQADataset(
     sys.modules[__name__],
     source="skillopt2000",
     local=True,

@@ -14,6 +14,8 @@ files:
 - src/corsi/orchestration/search.py
 - src/corsi/orchestration/operators.py
 - library/algorithms/gepa/orchestrator.py
+- library/algorithms/skillopt/orchestrator.py
+- library/algorithms/skillopt/config.py
 - library/common/orchestrators/multi_candidate.py
 - library/algorithms/opro/orchestrator.py
 - library/algorithms/ace/orchestrator.py
@@ -248,6 +250,18 @@ loop 开放 max_attempts、stage_timeout、stage_overrides、max_retries、total
 
 
 轮间资源修订只有确实扩大初始 max_attempts 时才允许 epoch 采样超出原容量；普通运行、降低或恢复原上限继续执行 num_epochs 校验。GEPA 显式 limit=None 保持无上限，仍受已声明的评测预算约束。Worker 修订继承 connection 的 offline 策略；外置 Broker 在能力和预算校验后继续使用，已固定本地 Broker 的角色与外部连接冲突时拒绝，不能由缓存跳过来源检查。
+
+## SkillOpt 双时间尺度编排
+
+`skillopt` 只观察并编辑 `skills/` 文本资源，要求非空 Train 和 Validation。采用原版默认 patch 路径：epoch 从 1 编号，按 `seed + epoch * 1000` 洗牌；先分成功与失败，再分别按批次种子及其加 1 洗牌切反思小批次。默认 cosine 编辑预算，支持 constant、linear、autonomous。提案按来源分层合并、失败优先，需要时排序至预算内；完整校验后才写入。非法、空或不变补丁不安排候选 Validation。
+
+快速候选通过 Filter 后，以完整 Validation 与真实父本可比报告执行严格 Gate，同分拒绝。第二个完整 epoch 起，按 `seed + epoch * 2000` 洗牌抽取相同 Train，比较前一 epoch 结束版本与当前快速更新结束版本。慢指导只更新已有 Skill 的保护区域。`slow_update_gate_with_selection` 默认 false，无条件保留通过 Filter 的慢指导作为 current；true 时先过严格 Gate。current 与 Validation-best 分开保存；正常结束时为未验证的最终慢版本补做 Validation，交付验证最佳版本。预算或取消阻止终评时保留已验证最佳。原版慢更新后的旧分数缓存不冒充新快照报告，下一次 Gate 重评真实父本。
+
+元经验独立开关，供反思、合并、排序使用，生成下一份时提供旧元经验，不进入 Target。epoch 步骤缓冲记录接受/拒绝步骤、训练失败模式及被拒补丁的 Validation 前后分数，新 epoch 清空。SearchQA 可显式开启 Train 参考答案反馈；Validation 逐题事实和 Test 不进入优化者。
+
+`loop.max_attempts` 和方法 `max_steps` 限制快速训练批次；在上限处完成的 epoch 仍可执行慢阶段，未完成的 epoch 不执行。阶段和评估使用稳定键。轮末携带 current、best、对应 Validation 引用、前一 epoch 版本、元经验和步骤缓冲，恢复复用已完成调用。分支复制两种版本及所需报告，要求方法配置、Scope 和评分条件不变。旧 `skillopt_fast` 策略与专属类已移除，旧配置不再接受，也不自动映射到新方法。旧运行使用原版本环境恢复，新实验使用 `skillopt` 和独立输出目录。实现位于 `library/algorithms/skillopt/`，配置见[支持清单](../../../docs/zh/reference/supported-components.md)。
+
+SkillOpt 的配置、分组、调度、补丁与反馈边界由 `tests/unit_tests/library/algorithms/skillopt/test_skillopt.py` 验证；`tests/system_tests/library/algorithms/skillopt/test_skillopt_runtime.py` 从正式 Recipe 验证严格准入、步骤缓冲、当前/最佳版本分离、调用复用及来源离线后的分支继续。SearchQA 的 Train 参考答案开关与 Validation/Test 隔离由 `tests/unit_tests/adapters/benchmarks/searchqa/test_searchqa_scenario.py` 验证。
 
 ## Composite 阶段编排
 

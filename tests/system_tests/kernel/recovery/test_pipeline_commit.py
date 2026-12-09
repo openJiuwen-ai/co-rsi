@@ -21,7 +21,8 @@ def crash_at(tmp_path, point):
         env=dict(os.environ, PYTHONPATH=os.pathsep.join(sys.path)),
         capture_output=True,
         text=True,
-        timeout=30,
+        # This covers cold worker startup as well as the crash checkpoint.
+        timeout=180,
     )
     assert process.returncode == 79, process.stderr
 

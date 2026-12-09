@@ -9,10 +9,11 @@ NORMAL_ENDINGS = {
     "gepa": ("epoch_limit", "metric_budget", "attempt_limit"),
     "ace": ("stream_finished",),
     "ahe": ("max_steps", "target_score"),
+    "skillopt": ("stream_finished",),
 }
 
 
-METHOD_FLOWS = {"gepa": "population", "ace": "ace", "ahe": "ahe", "opro": "opro"}
+METHOD_FLOWS = {"gepa": "population", "ace": "ace", "ahe": "ahe", "opro": "opro", "skillopt": "skillopt"}
 METHODS = frozenset(METHOD_FLOWS)
 
 
@@ -100,6 +101,10 @@ def configure(config, *, sources=None):
             batches = (counts["train"] + flow_config["batch_size"] - 1) // flow_config["batch_size"]
             steps = flow_config["num_epochs"] * batches
             loop["max_attempts"] = 2 * min(steps, flow_config["max_steps"] or steps)
+        elif method == "skillopt":
+            batches = (counts["train"] + flow_config["batch_size"] - 1) // flow_config["batch_size"]
+            steps = flow_config["num_epochs"] * batches
+            loop["max_attempts"] = min(steps, flow_config["max_steps"] or steps)
         else:
             loop["max_attempts"] = flow_config.get("max_steps", template["loop"].get("max_attempts", 1))
     if loop.get("stage_timeout") is None:
@@ -111,6 +116,8 @@ def configure(config, *, sources=None):
 def harness_adaptations(policy, *, instruction_file):
     """Provide resource settings for the standard bindings in the method Recipe."""
     method = policy["strategy"]
+    if method == "skillopt":
+        return dict(diagnose=dict(config={}), optimize=dict(config={}))
     if method == "ahe":
         return dict(
             diagnose=dict(config={}),
@@ -192,6 +199,7 @@ def completed(report, config=None, *, recipe=None):
             "population": "gepa",
             "ace": "ace",
             "ahe": "ahe",
+            "skillopt": "skillopt",
             "batch": "opro",
             "flashrsi_gepa": "gepa",
             "flashrsi_opro": "opro",

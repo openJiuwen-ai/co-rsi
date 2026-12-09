@@ -11,7 +11,7 @@ from corsi.run.experiment import load_legacy_experiment as load_experiment
 from corsi.run.resource_transfer import install_resources
 from tests.support.paths import PROJECT
 
-SKILL = dict(strategy="skillopt_fast", editable_components=["skill"], readonly_components=[])
+SKILL = dict(strategy="bounded_patch", editable_components=["skill"], readonly_components=[])
 
 
 def test_profiles_and_strategy_replacement_preserve_seed(tmp_path):
@@ -20,7 +20,7 @@ def test_profiles_and_strategy_replacement_preserve_seed(tmp_path):
     ]
     for config in configs:
         scope, operators = compile_policy(config, ["runtime/**", "tools/**", "agent.yaml", "components.yaml"])
-        assert operators["optimize"]["name"] in ("SkillFastOptimize", "BoundedPatchOptimize")
+        assert operators["optimize"]["name"] == "BoundedPatchOptimize"
         assert "skills/**" in scope["editable"]
         assert config["agent"]["worker"]["max_turns"] == 1
         assert config["loop"]["max_attempts"] == 1
@@ -40,8 +40,9 @@ def test_profiles_and_strategy_replacement_preserve_seed(tmp_path):
 @pytest.mark.parametrize(
     "override",
     [
-        {"evolution": dict(SKILL, editable_components=["tool"])},
-        {"evolution": dict(SKILL, readonly_components=["prompt"])},
+        {"evolution": dict(SKILL, editable_components=["unknown"])},
+        {"evolution": dict(SKILL, readonly_components=["skill"])},
+        {"evolution": dict(SKILL, strategy="skillopt_fast")},
         {"evolution": dict(SKILL, edit_budget=True)},
         {"evolution": dict(SKILL, success_threshold=float("nan"))},
         {"agent": {"worker": {"max_turns": 2}}},

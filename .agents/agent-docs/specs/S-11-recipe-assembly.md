@@ -231,7 +231,7 @@ Jiuwen非零演进必须显式声明policy。旧text的Readonly为空且agent.ya
 
 可选 `modules` 将模块名映射到具体文件列表，文件必须属于 `editable_components`。实际可编辑范围是这些文件的并集，不是模块轮流迭代；省略或 `{}` 时使用组件路径。各策略对现有文件与新建文件的处理见 [S-08 §3.8–3.9](S-08-basic-operators.md#38-benchmark-文本资源策略)。
 
-`skillopt_fast` 仅观察和修改 Skill；`bounded_patch` 支持单类或联合组件；`component_rca` 复用相同资源权限与 `modules`，参数 `edit_budget`、`max_evidence_chars`、`objective` 及算子行为归 S-08。在正式文档中显式选择 Diagnose、Optimize，并把相应策略和组件参数写入绑定。模板生成可物化这些绑定。未知字段或类别、跨策略参数、非单轮 Worker 或缺少 Task 隔离均在模型调用前拒绝。
+`skillopt` 使用独立编排且仅观察和修改 Skill；`bounded_patch` 支持单类或联合组件；`component_rca` 复用相同资源权限与 `modules`，参数 `edit_budget`、`max_evidence_chars`、`objective` 及算子行为归 S-08。在正式文档中显式选择 Diagnose、Optimize，并把相应策略和组件参数写入绑定。模板生成可物化这些绑定。未知字段或类别、跨策略参数、非单轮 Worker 或缺少 Task 隔离均在模型调用前拒绝。
 
 工具、代码、配置按实际路径识别，要求 `target.trusted_model_gateway=true`，组件改名不能绕过检查。网关的隔离、`model_only_network`、`chat_completions` 及 Worker 禁用条件归 S-15。需要结构检查时在正式文档中选择相应 Filter。
 

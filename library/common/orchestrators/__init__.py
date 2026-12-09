@@ -13,6 +13,7 @@ BUILTINS = {
     "ahe": "library.algorithms.ahe.orchestrator",
     "opro": "library.algorithms.opro.orchestrator",
     "rrsi": "library.algorithms.rrsi.orchestrator",
+    "skillopt": "library.algorithms.skillopt.orchestrator",
 }
 
 

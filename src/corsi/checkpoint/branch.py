@@ -164,6 +164,12 @@ def _plan(directory, selection, overrides, output, base_dir):
         source_mode = identity["config"]["orchestrator"]["config"]["mode"]
         if config["orchestrator"]["config"]["mode"] != source_mode:
             raise ValueError("ACE online and offline state differ. Select a candidate to change mode.")
+    if state and state["method"] == "skillopt":
+        previous_config = identity["config"]["orchestrator"]["config"]
+        if config["orchestrator"]["config"] != previous_config:
+            raise ValueError(
+                "SkillOpt epoch state requires its original method config. Select a candidate to change it."
+            )
     budget_override = override.get("loop", {}).get("budget", {})
     pricing = committed(source, "recipe:pricing") if "price_file" not in budget_override else None
     root_id = identity["expected_root"] if state else origin["snapshot_id"]
@@ -237,7 +243,11 @@ def _plan(directory, selection, overrides, output, base_dir):
         or not recorded_reports
         and config["evaluation"] != identity["config"]["evaluation"]
     )
-    if state and scoring_context_changed and state["method"] in ("ace", "ahe", "opro", "rrsi", "tree_exploration"):
+    if (
+        state
+        and scoring_context_changed
+        and state["method"] in ("ace", "ahe", "opro", "rrsi", "skillopt", "tree_exploration")
+    ):
         raise ValueError(
             f"{state['method']} checkpoint includes scoring-dependent state. "
             "Choose a candidate point to change evaluation conditions."
