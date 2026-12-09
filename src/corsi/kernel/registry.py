@@ -103,8 +103,18 @@ def builtin_registry() -> OperatorRegistry:
             implementation=implementation,
         )
     for stage, name, module, implementation in (
-        ("diagnose", "skillopt_reflection", "library.algorithms.skillopt.operators", "SkillOptDiagnose"),
-        ("optimize", "skillopt_update", "library.algorithms.skillopt.operators", "SkillOptOptimize"),
+        (
+            "diagnose",
+            "skillopt_reflection",
+            "library.algorithms.skillopt.operators.diagnose.skillopt_reflection",
+            "SkillOptDiagnose",
+        ),
+        (
+            "optimize",
+            "skillopt_update",
+            "library.algorithms.skillopt.operators.optimize.skillopt_update",
+            "SkillOptOptimize",
+        ),
         (
             "select",
             "batch_function_selector",

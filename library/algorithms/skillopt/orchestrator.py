@@ -8,7 +8,7 @@ from dataclasses import replace
 from corsi.substrate.evaluation.evaluator import operator_feedback
 from corsi.substrate.metering.llm_meter import BudgetExhausted
 from library.algorithms.skillopt.config import edit_budget, normalize_config, prepare, validate_scope
-from library.algorithms.skillopt.operators import evidence, texts
+from library.algorithms.skillopt.operators._shared import evidence, texts
 
 __all__ = ["Orchestrator", "normalize_config", "prepare", "validate_scope"]
 configurable_operators = ("diagnose", "optimize", "filter")

@@ -12,7 +12,9 @@ files:
 - library/common/operators/rollout/epoch_batch.py
 - library/common/operators/filter/resource_guard.py
 - library/algorithms/opro/orchestrator.py
-- library/algorithms/skillopt/operators.py
+- library/algorithms/skillopt/operators/diagnose/skillopt_reflection.py
+- library/algorithms/skillopt/operators/optimize/skillopt_update.py
+- library/algorithms/skillopt/operators/_shared.py
 - library/algorithms/skillopt/prompt_templates.py
 sources:
 - id: S_08_basic-operators
@@ -120,7 +122,7 @@ Filter --> 正式评估与Gate
 
 通用策略位于 common，GEPA、ACE、AHE、OPRO、RRSI 等方法实现随 algorithms 维护，领域知识和任务函数随案例维护。Agentic 模板负责暂存、进程、交付协议与真实 Diff；领域任务不复制这套执行循环。Filter 提供策略判断，不能替代 Scope、正式评估或 Gate。
 
-SkillOpt 的反思与更新由 `library/algorithms/skillopt/operators.py` 维护，复用 Skill 文本补丁协议。原版完整提示词按 MIT 许可保存在 `prompt_templates.py`。快速阶段先分成功／失败再洗牌切组、分层合并并排序至当步预算内；元经验传入反思、合并和排序，生成下一份时提供旧元经验。epoch 步骤缓冲提供训练失败模式、拒绝补丁和 Validation 聚合分数，不提供 Validation 逐题事实。慢速阶段生成受保护指导及优化者元经验。独立编排传入方法配置；旧快速策略及专属算子已移除，共享文本补丁工具与 BoundedPatchOptimize 保留。[支持清单](../../../../docs/zh/reference/supported-components.md)
+SkillOpt 的反思与更新由 `library/algorithms/skillopt/operators/diagnose/skillopt_reflection.py` 与 `operators/optimize/skillopt_update.py` 维护，复用 Skill 文本补丁协议。原版完整提示词按 MIT 许可保存在 `prompt_templates.py`。快速阶段先分成功／失败再洗牌切组、分层合并并排序至当步预算内；元经验传入反思、合并和排序，生成下一份时提供旧元经验。epoch 步骤缓冲提供训练失败模式、拒绝补丁和 Validation 聚合分数，不提供 Validation 逐题事实。慢速阶段生成受保护指导及优化者元经验。独立编排传入方法配置；旧快速策略及专属算子已移除，共享文本补丁工具与 BoundedPatchOptimize 保留。[支持清单](../../../../docs/zh/reference/supported-components.md)
 
 ## 行为契约与经验
 

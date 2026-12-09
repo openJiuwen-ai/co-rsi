@@ -4,8 +4,8 @@
 
 | Stage | 注册名 | 实现 |
 |---|---|---|
-| diagnose | `skillopt_reflection` | [SkillOptDiagnose](../../../library/algorithms/skillopt/operators.py) |
-| optimize | `skillopt_update` | [SkillOptOptimize](../../../library/algorithms/skillopt/operators.py) |
+| diagnose | `skillopt_reflection` | [SkillOptDiagnose](../../../library/algorithms/skillopt/operators/diagnose/skillopt_reflection.py) |
+| optimize | `skillopt_update` | [SkillOptOptimize](../../../library/algorithms/skillopt/operators/optimize/skillopt_update.py) |
 | diagnose | `ace_playbook_reflector` | [ACEPlaybookReflector](../../../library/algorithms/ace/operators/diagnose/ace_playbook_reflector.py) |
 | diagnose | `ace_reflection` | [ACEReflectionDiagnoser](../../../library/algorithms/ace/operators/diagnose/ace_reflection_diagnoser.py) |
 | diagnose | `ahe_debugger` | [AHEDebugger](../../../library/algorithms/ahe/operators/diagnose/ahe_debugger.py) |

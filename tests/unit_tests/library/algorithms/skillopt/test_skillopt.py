@@ -12,7 +12,8 @@ from corsi.kernel.recipe import RecipeError, normalize_recipe
 from corsi.substrate.storage.scope_guard import ScopeGuard
 from corsi.substrate.storage.snapshot_store import FileRules, SnapshotStore, build_snapshot
 from library.algorithms.skillopt.config import PLAN, edit_budget, normalize_config
-from library.algorithms.skillopt.operators import SkillOptDiagnose, SkillOptOptimize
+from library.algorithms.skillopt.operators.diagnose.skillopt_reflection import SkillOptDiagnose
+from library.algorithms.skillopt.operators.optimize.skillopt_update import SkillOptOptimize
 from library.common.operators.optimize import skill_patch
 from tests.support.liteagent_http import provider
 from tests.unit_tests.library.common.operators.resource_responses import Model, edit

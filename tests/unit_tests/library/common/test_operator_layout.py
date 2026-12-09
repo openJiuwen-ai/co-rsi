@@ -12,6 +12,19 @@ def test_operator_helpers_are_organized_by_consumers():
     }
 
 
+def test_algorithm_operators_are_registered_under_their_stage():
+    from corsi.kernel.registry import builtin_registry
+
+    for entry in builtin_registry().list():
+        if not entry.module.startswith("library.algorithms."):
+            continue
+        parts = entry.module.split(".")
+        assert parts[3:5] == ["operators", entry.stage], entry
+        algorithm = PROJECT / "library/algorithms" / parts[2]
+        assert not (algorithm / "operators.py").exists(), entry
+        assert PROJECT.joinpath(*parts).with_suffix(".py").is_file(), entry
+
+
 def test_every_algorithm_has_one_recipe_and_its_own_orchestrator():
     from corsi.orchestration.assembly import load
     from corsi.run.native_methods import method_recipe
