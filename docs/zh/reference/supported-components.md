@@ -11,6 +11,7 @@ Target 执行被评估的候选，Worker 分析反馈或编辑候选。固定内
 | Harness | Target | Worker | 源码 Target | 主要运行条件与入口 |
 | --- | --- | --- | --- | --- |
 | LiteAgent | `liteagent` | `liteagent` | — | Python 3.11–3.13、OpenAI 兼容模型服务；隔离执行需要 Docker 和 Broker。[SearchQA 案例](../../../examples/searchqa_harness/README.md) |
+| AppWorld Agent | `appworld` | — | — | LiteAgent 交互循环、Linux/WSL、独立 AppWorld 环境；支持外层 Docker，每题使用独立宿主进程。[接入与验证范围](../../../examples/appworld/README.md) |
 | JiuwenSwarm | `jiuwenswarm` | `jiuwenswarm` | `jiuwenswarm-source` | 后端使用 Linux x86_64、Python 3.12；按执行方式准备独立环境或容器。[环境与源码准备](../how-to/install.md#jiuwenswarm-源码与-worker) |
 | Codex | `codex` | `codex` | `codex-source` | Broker、Linux Task 镜像及流式 Responses 服务；源码模式另需 Rust 构建环境。[源码准备](../how-to/install.md#codex-内核源码实验) |
 | DeepSeek Harness RC | `dsh` | `dsh` | `dsh-source` | Broker、Messages 服务和对应运行镜像；源码模式另需 Node 构建环境。[配置入口](../how-to/install.md#dsh-内核源码实验) |
@@ -24,6 +25,7 @@ Benchmark 负责准备任务和评分。选择时确认数据格式、评分协�
 | Benchmark | 任务与评分 | 数据或运行要求 | 使用入口 |
 | --- | --- | --- | --- |
 | Hello World（`hello_world`） | 去除首尾空白后严格匹配 | 内置一道 Test 题 | [后端自检](../../../examples/hello_world/README.md) |
+| AppWorld（`appworld`） | 多轮代码操作应用，官方任务完成率与断言通过率 | `appworld==0.1.3.post1`、官方数据和专用 `appworld` Target；支持 Linux 与外层 Docker，执行状态由独立官方评分进程判分 | [AppWorld 案例](../../../examples/appworld/README.md) |
 | SearchQA（`searchqa`） | `skillopt-hard-f1` 或 `text-em-f1` | `skillopt2000` 或符合格式的 JSONL | [SearchQA 案例](../../../examples/searchqa_harness/README.md) |
 | `jev`（HarnessJevBench 和 DataJevBench） | 选择准确率、概率距离、接口有效率及延迟 | JEV choice 清单与对应模型 | [JEV Recipe](../../../examples/jev_model_rsi/README.md) |
 | AIME（`aime`） | 数学题整数答案评分 | 固定 AIME 题池或对应缓存 | [研究配置](../../../experiments/harness-method-comparison/liteagent-aime-component.yaml) |

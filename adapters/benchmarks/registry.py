@@ -3,6 +3,12 @@
 from corsi.adapters.benchmarks.registration import Registration
 
 BENCHMARKS = {
+    "appworld": Registration(
+        "adapters.benchmarks.appworld.benchmark",
+        "AppWorldBenchmark",
+        "appworld",
+        dataset="adapters.benchmarks.appworld.data:DATASET",
+    ),
     "hello_world": Registration(
         "adapters.benchmarks.hello_world.benchmark",
         "HelloWorld",

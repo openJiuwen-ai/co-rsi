@@ -186,6 +186,23 @@ class Harness:
 
 
 HARNESSES = {
+    "appworld": Harness(
+        resources="corsi.agents.appworld:materialize_benchmark",
+        task="corsi.agents.appworld.runner:AppWorldAdapter",
+        target="adapters.targets.appworld:AppWorldTarget",
+        resource_manifest="appworld/resources.yaml",
+        resource_key="appworld",
+        instruction_file="prompts/system.md",
+        candidate_check="corsi.agents.liteagent.runner:validate_candidate",
+        scoped_resource_check="corsi.agents.liteagent.scoped_resources:validate_scoped_resources",
+        normalize="corsi.agents.appworld:normalize",
+        execution_options="corsi.agents.appworld:execution_options",
+        task_kinds=("appworld",),
+        evolution_profiles=("text",),
+        no_access=(
+            "runtime/**", "tools/**", "rails/**", "middleware/**", "sub_agents/**", "agent.yaml", "components.yaml",
+        ),
+    ),
     "liteagent": Harness(
         scoped_resource_check="corsi.agents.liteagent.scoped_resources:validate_scoped_resources",
         normalize="corsi.agents.registry:normalize_liteagent",

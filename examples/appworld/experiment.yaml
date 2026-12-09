@@ -1,0 +1,51 @@
+schema_version: 3
+name: appworld-interactive
+mode: baseline
+benchmark:
+  use: appworld
+  config:
+    root: /opt/appworld
+    seed: 42
+    counts:
+      train: 0
+      val: 0
+      test: 1
+    test_dataset: test_normal
+    appworld_python: /opt/appworld-venv/bin/python
+agent:
+  backend: appworld
+  target:
+    appworld_python: /opt/appworld-venv/bin/python
+    model_api: chat_completions
+    max_tokens: 4096
+    max_turns: 50
+    max_calls: 50
+    timeout: 1200
+    max_interactions: 1000
+    max_api_calls_per_interaction: 1000
+    code_timeout: 60
+    tool_output_chars: 32000
+    failure_policy: stop
+  components:
+    prompt:
+    - prompts/**
+    skill:
+    - skills/**
+orchestrator:
+  use: evaluation
+  operators: {}
+training: null
+system_prompt: You operate the AppWorld apps on behalf of the supervisor. Discover
+  the API documentation through appworld_execute, inspect results and continue interacting
+  until the task is done. Obtain the current time from the task or AppWorld APIs.
+  Complete the task through the supervisor API.
+loop:
+  max_attempts: 0
+  run_seed: 42
+  stage_timeout: 1800
+  max_retries: 0
+  budget: {}
+evaluation:
+  repetitions: 1
+  execution_timeout: 1500
+  grading_timeout: 120

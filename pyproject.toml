@@ -109,6 +109,7 @@ exclude = ["/src/corsi/agents/jiuwenswarm/seed", "/src/corsi/agents/jiuwenswarm/
 "src/corsi/agents/jiuwenswarm/swebench/skills/repository_repair/SKILL.md" = "corsi/agents/jiuwenswarm/swebench/skills/repository_repair/SKILL.md"
 "examples/searchqa_harness/searchqa.yaml" = "corsi/examples/searchqa_harness/searchqa.yaml"
 "examples/hello_world" = "corsi/examples/hello_world"
+"examples/appworld" = "corsi/examples/appworld"
 "config/legacy/workspace_experiment_fragments.json" = "corsi/config/legacy/workspace_experiment_fragments.json"
 "config/official_cases.json" = "corsi/config/official_cases.json"
 "pyproject.toml" = "corsi/config/pyproject.toml"

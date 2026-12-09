@@ -6,6 +6,8 @@ Check each recipe for its required dataset, model protocol, runtime image and ha
 
 SWE-bench evaluates repository patches with the official scorer on Linux and Docker. The research recipes in the source repository include pinned SWE-bench Lite cases, JiuwenSwarm baselines, and paired DSH trace experiments. [SWE-bench setup and recipes](../../../experiments/swebench/README.md)
 
+AppWorld uses `benchmark.use: appworld` and the dedicated `appworld` Target for interactive Python tool sessions, backed by LiteAgent. It requires Linux/WSL or an outer Docker container, a separate `appworld==0.1.3.post1` environment and downloaded official data. A separate official scoring process evaluates the exported database state and supplies task completion and assertion pass rates. [Setup and validation scope](../../../examples/appworld/README.md)
+
 Use `resource_guard` in a Recipe to check Scope, required resources, changed Python source, and duplicate candidate contents. A Harness Target binds its resource checks to the Filter. Plain text and code work without a Harness. The AHE Recipe uses `ahe_manifest_filter` to check its change declaration after the shared checks pass. [Operator catalog](operator-catalog.md)
 
 

@@ -270,3 +270,20 @@ Harness 派发、模型与工具配置、宿主或 Broker 执行、用量校验�
 `SnapshotTarget` 是带候选目录准备能力的桥接模板，CANN 工程交付和自定义外部环境
 可继承它；`LocalCommandTarget` 是可选命令执行器，不承担原生 Harness 流程。
 Broker 选择、Scope Filter 绑定和冻结迁移的 Target 比较同时识别新旧原生入口。
+
+## AppWorld 交互 Harness
+
+`appworld` 的资源声明、候选准备、执行循环和工具桥集中在 `src/corsi/agents/appworld/`。
+它复用 LiteAgent 的候选加载、可信模型网关和用量记录，仅开放 prompt 与 skill 资源；
+工具、运行时和 Agent 配置固定。它不提供编辑 Worker，Experiment 显式选择独立 Worker。
+
+`adapters/targets/appworld.py:AppWorldTarget` 继承 `LocalTarget`，只补充已准备任务的
+公开数据交接，以及绑定 snapshot/task/content/repetition 的数据库状态校验和发布。
+Benchmark 持有隐藏测试，在独立进程中评分；具体数据与评分职责见
+[Benchmark 设计](../D-20261105-benchmark-integration/design.md#appworld-交互环境)。
+公共 Target、Worker 与 Benchmark 接口保持不变。
+
+所有任务复用固定版本环境镜像。当前支持 Linux/WSL 宿主或外层实验容器；每次任务
+建立独立环境进程、临时目录和数据库，沿用受管进程终止与回收证明。每题不单独启动
+容器，官方远程环境服务和 Broker Task 入口不在当前支持范围。正常交互结束但没有
+最终文字仍导出状态评分，模型调用和设施错误继续作为失败记录。

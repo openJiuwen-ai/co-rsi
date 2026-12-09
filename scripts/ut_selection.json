@@ -751,6 +751,21 @@
         "tests/unit_tests/examples/werewolf_arena/test_rules.py"
       ]
     },
+    "appworld-experiment-binding": {
+      "sources": [
+        "adapters/benchmarks/registry.py",
+        "src/corsi/agents/registry.py",
+        "src/corsi/agents/appworld/resources.yaml",
+        "src/corsi/agents/appworld/tool.py",
+        "tests/support/appworld_runtime.py",
+        "examples/appworld/experiment.yaml",
+        "examples/appworld/evolution.yaml"
+      ],
+      "tests": [
+        "tests/unit_tests/adapters/benchmarks/appworld/test_appworld.py",
+        "tests/unit_tests/adapters/benchmarks/appworld/test_runner.py"
+      ]
+    },
     "skillopt-recipe-and-experiment": {
       "sources": [
         "library/algorithms/skillopt/recipe.yaml",
