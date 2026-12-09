@@ -58,7 +58,7 @@ def test_invalid_config_and_permissions(tmp_path):
     with pytest.raises(RecipeError):
         normalize_recipe(config, base_dir=tmp_path)
     with pytest.raises(TimeoutError):
-        MinimalTarget().execute("unused", None, timeout=0)
+        MinimalTarget(tmp_path).execute("unused", None, timeout=0)
 
     guard = ScopeGuard(ScopeSpec(("answer.txt",), no_access_globs=("private/**",)))
     assert guard.resolve("private/answer.json").value == "no_access"

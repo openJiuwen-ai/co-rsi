@@ -238,3 +238,35 @@ JiuwenSwarm 由可信 profile 选择原生运行条件。候选 YAML 可以在�
 | `B_20261125_1406_node_source_publication_recovery` | zhangzhongteng | zhangzhongteng1@huawei.com |
 | `B_20261119_1722_jiuwenswarm-stream-timeout` | longyongliu | longyongliu@huawei.com |
 | `B_20261116_0939_continuous-session-recovery` | yumotu | 924602224@qq.com |
+
+## 本地与外部环境的 Target 模板
+
+`src/corsi/adapters/targets/base.py` 提供可选的 `SnapshotTarget` 基类，统一物化
+子类选定的父本资源，并将准备后剩余的超时交给 `run_candidate`。子类负责本地执行
+或外部桥接的调用、取消和终态确认；基类不提供远端停止证明或 OS 隔离。已有 Target
+协议与六阶段接口不变。临时父本目录结束后清理，正式产物与远端恢复证据须先持久化。
+
+本地与自定义桥接的接入示例见 `examples/target_bridge/README.md`。
+`CannBenchProduct` 继承该基类，发布 `project/` 工程包并通过执行器完成服务器测量，
+返回评分回执；配套 Benchmark 校验和接纳分数，避免重复评分。外部轨迹保持原始结构，只有经
+Benchmark 明确投影的公开反馈才进入 Diagnose。旧配置绑定不变；已冻结运行不切换
+实现身份，使用变更后的实现时新建运行。
+
+本地执行子类 `src/corsi/adapters/targets/command.py:LocalCommandTarget` 在候选目录内
+通过共享 `ProcessRun` 启动命令，以标准输入交接题目 JSON，标准输出作为文本结果。
+标准错误、输出与执行终态另存持久化工件；非零退出及已确认结束的超时保留失败状态，
+清理未确认继续抛出 `ExecutionUncertain`。该子类不提供文件系统隔离或模型用量推断。
+技能中的 `MinimalTarget` 保留为离线文件读取契约夹具，不代表本地执行实现。
+
+## 原生执行子类与历史入口
+
+公共 `Target` 定义准备配置、绑定运行和执行接口。`LocalTarget` 位于
+`src/corsi/adapters/targets/local.py`，承接原 `AgentTarget` 的完整实现，保留候选校验、
+Harness 派发、模型与工具配置、宿主或 Broker 执行、用量校验、重试反馈和结果发布。
+新生成的 Harness Recipe 默认绑定该类；`harness.agent.AgentTarget` 作为同一实现的
+兼容入口，旧补丁点和派生类继续使用相同模块依赖。Local 表示原生流程，不限定必须
+在宿主进程执行。原有配置仍可加载；冻结运行不自动切换实现身份。
+
+`SnapshotTarget` 是带候选目录准备能力的桥接模板，CANN 工程交付和自定义外部环境
+可继承它；`LocalCommandTarget` 是可选命令执行器，不承担原生 Harness 流程。
+Broker 选择、Scope Filter 绑定和冻结迁移的 Target 比较同时识别新旧原生入口。

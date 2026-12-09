@@ -93,6 +93,9 @@ def recipe_bindings(config, prepared, directory, run_id, root_id):
         root_id=root_id,
         public_artifacts=prepared["public_artifacts"],
         conditions=prepared["conditions"]["execution"],
+        evaluation_conditions={
+            key: prepared["conditions"][key] for key in ("grader_id", "runtime_id", "metrics")
+        },
     )
     private = dict(directory=str(directory), run_id=run_id, root_id=root_id)
     return (

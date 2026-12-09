@@ -19,4 +19,6 @@ def measurement_sources():
         )
     )
     sources.extend((Path(project_bundle.__file__), Path(workspace.__file__)))
+    execution = root.parent.parent / "targets" / "cannbench"
+    sources.extend(execution / f"{name}.py" for name in ("execution", "client", "product", "cannforge"))
     return tuple(sources)

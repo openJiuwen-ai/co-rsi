@@ -449,3 +449,11 @@ Anthropic 公开 SDK 发行与 CLI 发行物，闭源内核没有受支持的源
 ## LiteAgent 的 JEV 决策服务
 
 HybridJevAgentTarget 按评估快照加载 JEV 模型。每个服务实例拥有独立端口和令牌。Broker 根据部署配置选择模型宿主地址，将任务的固定端口转发至该实例，并把任务专属地址交给 LiteAgent。JEV Rail 在工具执行前后及最终回答前记录模型决定、概率和延迟。
+
+## 原生 Target 执行入口
+
+原生 Harness 执行由 `corsi.adapters.targets.local.LocalTarget` 承接，生成的新 Recipe
+默认使用该入口。该类保留原有候选资源、工具、执行环境、轨迹、用量和重试交接契约，
+宿主及 Broker 配置继续生效。历史 `corsi.adapters.targets.harness.agent.AgentTarget`
+是同一实现的兼容入口。旧配置无须改名，已冻结运行仍按原实现身份核验，不自动迁移。
+公共基类 `Target` 不增加六阶段；带目录准备的 `SnapshotTarget` 可用于自定义桥接。

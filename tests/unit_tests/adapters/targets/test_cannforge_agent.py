@@ -80,7 +80,12 @@ def stub_target(scene, tmp_path, **overrides):
     config = dict(dataset_root=str(tmp_path / "data"), mode="stub", timeout=60)
     config.update(overrides)
     normalized = CannforgeAgent.normalize_config(config, base_dir=None)
-    runtime = dict(directory=str(scene["run_dir"]), run_id="run-1", conditions=scene["conditions"]["execution"])
+    runtime = dict(
+        directory=str(scene["run_dir"]),
+        run_id="run-1",
+        conditions=scene["conditions"]["execution"],
+        evaluation_conditions={k: scene["conditions"][k] for k in ("grader_id", "runtime_id", "metrics")},
+    )
     return CannforgeAgent.from_runtime(normalized, runtime)
 
 
@@ -106,7 +111,12 @@ def test_config_requires_agent_essentials(tmp_path):
 
 def test_from_runtime_rejects_changed_dataset_revision(scene, tmp_path):
     config = CannforgeAgent.normalize_config({"dataset_root": str(tmp_path / "data"), "mode": "stub"}, base_dir=None)
-    runtime = dict(directory=str(scene["run_dir"]), run_id="run-1", conditions=scene["conditions"]["execution"])
+    runtime = dict(
+        directory=str(scene["run_dir"]),
+        run_id="run-1",
+        conditions=scene["conditions"]["execution"],
+        evaluation_conditions={k: scene["conditions"][k] for k in ("grader_id", "runtime_id", "metrics")},
+    )
     assert CannforgeAgent.from_runtime(config, runtime)
     with pytest.raises(ValueError):
         CannforgeAgent.from_runtime(
@@ -207,6 +217,7 @@ def test_agent_mode_drives_the_outer_script(scene, tmp_path, dataset):
             directory=str(scene["run_dir"]),
             run_id="run-1",
             conditions=scene["conditions"]["execution"],
+            evaluation_conditions={k: scene["conditions"][k] for k in ("grader_id", "runtime_id", "metrics")},
         ),
     )
     result = target.execute(scene["root"].snapshot_id, scene["task"], timeout=120)
@@ -241,6 +252,7 @@ def test_agent_mode_without_artifacts_reports_failure(scene, tmp_path, dataset):
             directory=str(scene["run_dir"]),
             run_id="run-1",
             conditions=scene["conditions"]["execution"],
+            evaluation_conditions={k: scene["conditions"][k] for k in ("grader_id", "runtime_id", "metrics")},
         ),
     )
     result = target.execute(scene["root"].snapshot_id, scene["task"], timeout=120)

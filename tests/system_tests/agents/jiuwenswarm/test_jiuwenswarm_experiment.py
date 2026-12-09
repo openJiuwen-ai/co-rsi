@@ -224,8 +224,8 @@ def test_public_baseline_keeps_context_private_grading_report_and_resume(
         assert recipe["target"]["adapter"]["config"]["backend"] == "jiuwenswarm"
         assert recipe["target"]["adapter"]["config"]["prompt_profile"] == "qa_skill_v1"
         target = recipe["target"]["adapter"]
-        assert target["module"] == "corsi.adapters.targets.harness.agent"
-        assert target["name"] == "AgentTarget"
+        assert target["module"] == "corsi.adapters.targets.local"
+        assert target["name"] == "LocalTarget"
         assert target["config"]["backend"] == "jiuwenswarm"
         assert target["config"]["prompt_profile"] == "qa_skill_v1"
 

@@ -199,6 +199,12 @@ def _execution_result(result, task, snapshot_id, target, *, spec=None):
         raise AdapterError("Required execution evidence is incomplete", fatal=True, facts=result)
     if "result_artifacts" in result:
         scoring["result_artifacts"] = execution_artifact_references(result)
+    if "score_receipt" in result:
+        from corsi.contracts.external_score import validate_score_receipt
+
+        scoring["score_receipt"] = validate_score_receipt(
+            result["score_receipt"], identity, scoring["artifacts"],
+        )
     if "answer" in result:
         if not isinstance(result["answer"], str):
             raise AdapterError("Target answer must be text", fatal=True, facts=result)

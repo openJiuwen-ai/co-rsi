@@ -354,7 +354,7 @@ def test_public_experiment_recipe_eval_and_resume(native, tmp_path, monkeypatch)
             monkeypatch.setenv(name, llm[key])
         recipe_path = prepare_experiment(experiment, tmp_path / "prepared", offline=True)
         recipe = load_recipe(recipe_path)
-        assert recipe.config["target"]["adapter"]["name"] == "AgentTarget"
+        assert recipe.config["target"]["adapter"]["name"] == "LocalTarget"
         assert recipe.config["worker"] is None
         selection = yaml.safe_load((recipe_path.parent / "source/agent.yaml").read_text())
         assert selection["skills"] == selection["tools"] == []

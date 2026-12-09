@@ -81,14 +81,23 @@ class CannforgeAgent:
         revision = dataset_revision(scan_operators(config["dataset_root"]))
         if runtime["conditions"].get("dataset_full_revision") != revision:
             raise ValueError("CANNBench dataset revision changed since preparation")
-        return cls(runtime["directory"], runtime["run_id"], config)
+        from adapters.targets.cannbench.execution import CannBenchExecution
+
+        value = cls(runtime["directory"], runtime["run_id"], config)
+        value.execution = CannBenchExecution.from_runtime(runtime)
+        measurement = value.execution.config["eval"]
+        value.execution_timeout += measurement["timeout"] if measurement else 0
+        return value
 
     def __init__(self, directory, run_id, config):
         self.directory, self.run_id, self.config = Path(directory), run_id, config
         self.execution_timeout = config["timeout"]
+        self.execution = None
 
     def execute(self, snapshot_id, task, *, timeout):
         started = time.monotonic()
+        if self.execution is None:
+            raise ValueError("CANN Target requires a prepared measurement binding")
         store = SnapshotStore(self.directory, FileRules(lambda _: True, "cannbench-seed"), create=False)
         snapshot = store.load(snapshot_id)
         workspace = self.directory / "target-workspaces" / uuid.uuid4().hex
@@ -99,8 +108,23 @@ class CannforgeAgent:
                 raise ValueError(f"Seed snapshot is missing {BRIEF_FILE}")
             brief = brief_path.read_text(encoding="utf-8")
         if self.config["mode"] == "stub":
-            return self._stub(task, brief, workspace, started)
-        return self._agent(snapshot_id, task, brief, workspace, started, timeout)
+            result = self._stub(task, brief, workspace, started)
+        else:
+            result = self._agent(snapshot_id, task, brief, workspace, started, timeout)
+        if result["status"] == "completed":
+            remaining = timeout - (time.monotonic() - started)
+            if remaining <= 0:
+                raise TimeoutError("CANN Target exhausted its execution deadline before measurement")
+            project = result["output"]["project"]
+            receipt = self.execution.score_project(
+                snapshot_id, task, (self.directory / project["path"]).read_bytes(), project, timeout=remaining,
+            )
+            result["score_receipt"] = receipt
+            result["artifacts"] = list(result["artifacts"]) + [
+                ref for ref in receipt["artifacts"] if ref not in result["artifacts"]
+            ]
+            result["elapsed"] = time.monotonic() - started
+        return result
 
     def _stub(self, task, brief, workspace, started):
         project = workspace / "project"
@@ -169,7 +193,7 @@ class CannforgeAgent:
         outcome = run(
             command,
             cwd=self.config["rsi_root"],
-            timeout=min(timeout, self.execution_timeout),
+            timeout=min(timeout, self.config["timeout"]),
         )
         summary = _read_json(summary_file)
         experiment_id = (summary or {}).get("experimentId") or _experiment_id(outcome["stdout"])

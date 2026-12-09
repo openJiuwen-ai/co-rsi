@@ -269,10 +269,10 @@ def bind_target_scoped_filter(target, operators):
     from corsi.compatibility import reference
 
     adapter = reference(target["adapter"])
-    if (adapter["module"], adapter["name"]) == (
-        "corsi.adapters.targets.harness.agent",
-        "AgentTarget",
-    ):
+    if (adapter["module"], adapter["name"]) in {
+        ("corsi.adapters.targets.harness.agent", "AgentTarget"),
+        ("corsi.adapters.targets.local", "LocalTarget"),
+    }:
         bind_scoped_filter(operators, adapter["config"].get("backend", "liteagent"))
 
 

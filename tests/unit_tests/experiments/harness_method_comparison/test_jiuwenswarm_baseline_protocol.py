@@ -119,7 +119,7 @@ def _prepare(name, raw, data, tmp_path, monkeypatch):
         readonly=[],
         no_access=list(harness("jiuwenswarm").no_access),
     )
-    assert recipe["target"]["adapter"]["name"] == "AgentTarget"
+    assert recipe["target"]["adapter"]["name"] == "LocalTarget"
     assert recipe["worker"] is None
     binding = resolve_reference(recipe["evaluation"]["benchmark"])
     assert binding["module"] == f"adapters.benchmarks.{name}.benchmark"

@@ -73,3 +73,24 @@ def test_recovery_reuses_frozen_plan_without_new_load_query():
     assert completed.value.value == value
     assert plan_dispatch(kernel, cooperative) == value
     assert len(calls) == 1
+
+
+@pytest.mark.parametrize("dispatch", [None, {"device": "2", "policy": "paired"}])
+def test_evaluator_binds_dispatch_to_target_and_benchmark(monkeypatch, dispatch):
+    def managed(executor, target, benchmark, cancelled):
+        return SimpleNamespace(target=target, benchmark=benchmark)
+
+    monkeypatch.setattr("corsi.kernel.evaluation.managed.ManagedEvaluation", managed)
+    monkeypatch.setattr("corsi.kernel.runtime.EvaluationRecorder", lambda *a, **kw: None)
+    monkeypatch.setattr(
+        "corsi.kernel.runtime.Evaluator", lambda tasks, target, benchmark, *a, **kw: (target, benchmark),
+    )
+    target = {"runtime": {"run_id": "run"}}
+    benchmark = {"runtime": {"run_id": "run"}, "prepared": {}}
+    kernel = SimpleNamespace(target=target, benchmark=benchmark, executor=None, tasks=(), archive=None,
+                             config={"primary_metric": "score"}, meter=None)
+    bound_target, bound_benchmark = Kernel._evaluation_evaluator(kernel, evaluation_dispatch=dispatch)
+    for bound in (bound_target, bound_benchmark):
+        assert bound["runtime"].get("evaluation_dispatch") == dispatch
+    assert "evaluation_dispatch" not in target["runtime"]
+    assert "evaluation_dispatch" not in benchmark["runtime"]

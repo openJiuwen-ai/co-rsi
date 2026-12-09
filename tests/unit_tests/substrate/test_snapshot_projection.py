@@ -53,7 +53,11 @@ def test_cann_target_uses_project_projection(tmp_path, monkeypatch):
         )
     )
     monkeypatch.setattr(SnapshotStore, "load", lambda *a: pytest.fail("full snapshot loaded"))
-    result = CannBenchProduct(tmp_path, "level1/exp").execute(
+    target = CannBenchProduct(tmp_path, "level1/exp")
+    target.execution = SimpleNamespace(
+        score_project=lambda snapshot, task, data, project, **kw: {"artifacts": [project]},
+    )
+    result = target.execute(
         snapshot.snapshot_id,
         SimpleNamespace(public_input={"spec_dir": "level1/exp"}, task_id="t", content_id="c", repetition=0),
         timeout=10,

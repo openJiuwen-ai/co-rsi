@@ -24,13 +24,11 @@ import json
 import math
 import random
 import re
-import time
-import uuid
 from pathlib import Path
 
 import yaml
 
-from adapters.benchmarks.cannbench import client
+from adapters.targets.cannbench import client as client
 from corsi.adapters.shared.project_bundle import digest
 from corsi.compatibility import renamed_keywords
 from corsi.contracts.benchmark import AdapterError, Task, metric, prepared_benchmark
@@ -114,7 +112,8 @@ def partition(records, *, train, val, test, seed):
 class CannBench:
     metering = "none"
     no_model = True
-    grading_timeout = 1800
+    grading_timeout = 60
+    # Missing receipts require physical measurement; do not replay grade blindly.
     retry_safe = False
     metrics = {
         "correct": dict(
@@ -250,6 +249,7 @@ class CannBench:
             dataset_revision=revision,
             dataset_full_revision=dataset_revision(scan_operators(config["dataset_root"])),
         )
+        execution["measurement_config"] = copy.deepcopy(config)
         if fixed:
             execution["fixed_operator"] = config["operators"][0]
         runtime_id = hashlib.sha256(
@@ -360,9 +360,70 @@ class CannBench:
         if not isinstance(evidence, dict):
             raise AdapterError("Candidate evidence is missing", fatal=True)
         project, data = self._project(evidence, result["artifacts"])
+        if "score_receipt" not in result:
+            # One-way fallback: invoke the measurement executor, never Target.execute
+            # or grade again. Invalid supplied receipts must not enter this branch.
+            receipt = self._executor().score_project(
+                result["snapshot_id"], task, data, project, timeout=timeout,
+            )
+            result = dict(result, score_receipt=receipt, artifacts=list(result["artifacts"]) + [
+                ref for ref in receipt["artifacts"] if ref not in result["artifacts"]
+            ])
+        from corsi.contracts.external_score import validate_score_receipt
+
+        try:
+            receipt = validate_score_receipt(
+                result.get("score_receipt"), result, result["artifacts"],
+                conditions_id=self.runtime_id, metrics=self.metrics,
+            )
+        except ValueError as exc:
+            raise AdapterError(str(exc), fatal=True) from exc
+        for reference in receipt["artifacts"]:
+            raw = read_regular(self.directory, reference["path"])
+            if digest(raw) != reference["sha256"]:
+                raise AdapterError("External score artifact changed", fatal=True)
+        proof = receipt.get("evidence", {})
+        if not isinstance(proof, dict) or proof.get("project") != project:
+            raise AdapterError("External score project mismatch", fatal=True)
         if self.mode == "stub":
-            return dict(scores=_stub_scores(data), artifacts=[project])
-        return self.grade_official_project(task, data, project, timeout=timeout)
+            expected = _stub_scores(data)
+            feedback = {}
+        else:
+            report = self._score_evidence(proof.get("report"), receipt)
+            execution = self._score_evidence(proof.get("execution"), receipt)
+            if report.get("result_stage") != "final" or report.get("contains_performance") is not True:
+                raise AdapterError("External score requires a final performance report", fatal=True)
+            operators = report.get("operators")
+            if not isinstance(operators, list) or len(operators) != 1 or not isinstance(operators[0], dict):
+                raise AdapterError("External score operator mismatch", fatal=True)
+            operator = operators[0]
+            if (operator.get("rel_path"), operator.get("operator")) != (
+                task.public_input["spec_dir"], task.public_input["official_name"],
+            ):
+                raise AdapterError("External score operator mismatch", fatal=True)
+            expected = _scores(report)
+            feedback = self._executor().feedback_facts(report, task, execution)
+            public = feedback.get("public_feedback", {})
+            supplied = receipt.get("public_feedback", {})
+            diagnostics = {"profiler", "collection", "reuse"}
+            if not isinstance(supplied, dict) or any(
+                supplied.get(k) != v for k, v in public.items() if k not in diagnostics
+            ):
+                raise AdapterError("External score feedback does not match its report", fatal=True)
+            for key in diagnostics:
+                if key in supplied:
+                    public[key] = copy.deepcopy(supplied[key])
+        if expected is None or receipt["scores"] != expected:
+            raise AdapterError("External scores do not match the official report", fatal=True)
+        return dict(scores=expected, artifacts=receipt["artifacts"], **feedback)
+
+    def _score_evidence(self, reference, receipt):
+        if reference not in receipt["artifacts"]:
+            raise AdapterError("External score proof is not declared", fatal=True)
+        value = json.loads(read_regular(self.directory, reference["path"]))
+        if not isinstance(value, dict):
+            raise AdapterError("External score proof must be an object", fatal=True)
+        return value
 
     def _project(self, evidence, artifacts):
         reference = evidence.get("project")
@@ -378,195 +439,31 @@ class CannBench:
             raise AdapterError("Candidate project bundle changed", fatal=True)
         return reference, data
 
+    def _executor(self):
+        from adapters.targets.cannbench.execution import CannBenchExecution
+
+        executor = CannBenchExecution(
+            self.directory, self.run_id, self.config, self.revision, self.grader_id, self.runtime_id,
+        )
+        executor.evaluation_dispatch = self.evaluation_dispatch
+        executor.write_evidence = self.write_evidence
+        return executor
+
     def grade_official_project(self, task, data, project, *, timeout):
-        """Grade a frozen project with the official suite and this Benchmark's policy."""
-        if self.config["variant"] == "fixed-operator":
-            return self._with_training_profile(task, data, project, timeout=timeout)
-        return self._official(task, data, project, timeout=timeout)
+        """Explicit probe entry using the same execution-side measurement code."""
+        return self._executor().grade_official_project(task, data, project, timeout=timeout)
 
     def validate_official_project(self, task, data, project, *, timeout):
-        """Run public correctness only, skipping product performance and profiling."""
-        return self._official(task, data, project, timeout=timeout, correctness_only=True)
-
-    def _official(self, task, data, project, *, timeout, correctness_only=False):
-        report, artifact, log_ref, result, config = client.measure(
-            self,
-            task,
-            data,
-            timeout=timeout,
-            correctness_only=correctness_only,
-            read_report=self._report,
-            failure_facts=self._feedback_facts,
-        )
-        assignment = result["device_assignment"]
-        feedback = self._feedback_facts(report, task, result)
-        if config.get("device_selection"):
-            feedback.setdefault("public_feedback", {})["device_assignment"] = assignment
-        elif "public_feedback" in feedback:
-            feedback["public_feedback"]["device_assignment"] = assignment
-        if correctness_only:
-            from adapters.benchmarks.cannbench.measurements.profiling import public_case_ids
-            from adapters.benchmarks.cannbench.measurements.public_validation import check_report
-
-            validation = check_report(report, task, set(public_case_ids(self.config).values()), result)
-            return dict(
-                validation=validation,
-                measurement_device=config["device"],
-                artifacts=[project, artifact, log_ref],
-                **feedback,
-            )
-        if report.get("result_stage") != "final" or report.get("contains_performance") is not True:
-            raise AdapterError(
-                "Official grading requires a final performance report",
-                retryable=True,
-                facts=feedback,
-            )
-        scores = _scores(report)
-        if scores is None:
-            raise AdapterError("Official report has no usable score", retryable=True, facts=feedback)
-        operators = report.get("operators")
-        wrong_operator = "Official report belongs to a different operator"
-        if not isinstance(operators, list) or len(operators) != 1 or not isinstance(operators[0], dict):
-            raise AdapterError(wrong_operator, fatal=True)
-        operator = operators[0]
-        if (
-            operator.get("rel_path") != task.public_input["spec_dir"]
-            or operator.get("operator") != task.public_input["official_name"]
-        ):
-            raise AdapterError(wrong_operator, fatal=True)
-        return dict(scores=scores, artifacts=[project, artifact, log_ref], **feedback)
+        return self._executor().validate_official_project(task, data, project, timeout=timeout)
 
     def measure_experiment(self, project_bundle, manifest, *, timeout):
-        """Run a source-only microprobe in the platform-selected verifier sandbox."""
-        from adapters.benchmarks.cannbench.measurements.kernel_experiment import measure_experiment
-
-        return measure_experiment(self, project_bundle, manifest, timeout=timeout)
+        return self._executor().measure_experiment(project_bundle, manifest, timeout=timeout)
 
     def measure_probe(self, project_bundle, request, *, timeout):
-        """Diagnostic subset measurements; never produces a formal score."""
-        from adapters.benchmarks.cannbench.measurements.profiling import measure
-
-        return measure(self, project_bundle, request, timeout=timeout)
-
-    def _with_training_profile(self, task, data, project, *, timeout):
-        from adapters.benchmarks.cannbench.measurements.profile_summary import (
-            select_representatives,
-        )
-
-        started = time.monotonic()
-        result = self._official(task, data, project, timeout=timeout)
-        limits = self.config["profiling"]
-        feedback = result.get("public_feedback", {})
-        profiling = self
-        auto_profile = limits["enabled"] and limits["automatic"] and task.split == "train"
-        if auto_profile and self.config["eval"].get("device_selection"):
-            profiling = copy.copy(self)
-            profiling.evaluation_dispatch = dict(
-                device=feedback["device_assignment"]["device"],
-                policy="paired-profiler",
-            )
-        if auto_profile:
-            measurements = []
-            probe_started = time.monotonic()
-            selected = select_representatives(feedback.get("cases", []), limits["representative_cases"])
-            for case_id in selected:
-                remaining = min(
-                    limits["timeout"],
-                    limits["total_timeout"] - (time.monotonic() - probe_started),
-                    timeout - (time.monotonic() - started),
-                )
-                if remaining <= 0:
-                    measurements.append(dict(available=False, case_id=case_id, reason="probe_time_budget_exhausted"))
-                    break
-                try:
-                    value = profiling.measure_probe(
-                        data,
-                        dict(case_id=case_id.rsplit("_", 1)[-1], metric_group="PipeUtilization"),
-                        timeout=remaining,
-                    )
-                except AdapterError as exc:
-                    if (exc.facts or {}).get("remote_execution"):
-                        measurements.append(
-                            dict(
-                                available=False,
-                                case_id=case_id,
-                                reason="remote_execution_uncertain",
-                            )
-                        )
-                        break
-                    value = dict(
-                        available=False,
-                        case_id=case_id,
-                        reason="representative_profile_unavailable",
-                    )
-                except Exception:
-                    value = dict(
-                        available=False,
-                        case_id=case_id,
-                        reason="representative_profile_unavailable",
-                    )
-                measurements.append(value)
-            feedback["profiler"] = dict(
-                available=any(v.get("available") for v in measurements),
-                selection="slowest successful public case, then distinct shape/dtype/attrs",
-                diagnostic_only=True,
-                representative_cases=selected,
-                measurements=measurements,
-            )
-        return result
-
-    def _feedback_facts(self, report, task, execution):
-        if self.config["variant"] != "fixed-operator":
-            return {}
-        from adapters.benchmarks.cannbench.feedback import public_feedback
-
-        # Specs, not report payloads, are the source of shape/dtype/attribute data.
-        path = locate_tasks(self.config["dataset_root"]) / task.public_input["spec_dir"] / "cases.yaml"
-        raw = yaml.safe_load(path.read_text(encoding="utf-8")) if path.exists() else {}
-        if report and not any(
-            isinstance(op, dict)
-            and op.get("rel_path") == task.public_input["spec_dir"]
-            and op.get("operator") == task.public_input["official_name"]
-            for op in report.get("operators", [])
-        ):
-            return {}
-        public_cases = {}
-        for case in raw.get("cases", []) if isinstance(raw, dict) else []:
-            if isinstance(case, dict) and type(case.get("case_id")) in (str, int):
-                key = f"{task.public_input['spec_dir']}_{case['case_id']}"
-                public_cases[key] = {k: case[k] for k in ("input_shape", "dtype", "attrs") if k in case}
-        feedback = public_feedback(report, task, execution, public_cases)
-        if execution.get("device_assignment"):
-            feedback["device_assignment"] = execution["device_assignment"]
-        return dict(public_feedback=feedback)
-
-    @staticmethod
-    def upload_grading_workspace(config, workspace, values, budget):
-        """Stage the workspace for the configured remote grading job."""
-        return client.upload(config, workspace, values, budget)
-
-    def _report(self, reports):
-        for pattern in (self.config["report_glob"], self.config["fallback_glob"]):
-            found = [path for path in reports.glob(pattern) if path.is_file() and path.stat().st_size > 0]
-            if not found:
-                continue
-            newest = max(found, key=lambda path: path.stat().st_mtime_ns)
-            try:
-                parsed = json.loads(newest.read_bytes())
-            except ValueError:
-                continue
-            if not isinstance(parsed, dict):
-                continue
-            data = json.dumps(parsed, ensure_ascii=False, sort_keys=True, allow_nan=False).encode("utf-8")
-            return parsed, self.write_evidence(f"cannbench/{uuid.uuid4().hex}.json", data)
-        return None, None
+        return self._executor().measure_probe(project_bundle, request, timeout=timeout)
 
     def _write_standalone_evidence(self, path, data):
-        relative = f"grading/{path}"
-        target = self.directory / relative
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(data)
-        return dict(path=relative, sha256=digest(data))
+        return self._executor().write_standalone_evidence(path, data)
 
 
 def _proto(raw):

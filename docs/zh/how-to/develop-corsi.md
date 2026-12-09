@@ -305,6 +305,13 @@ conditions:
 - `create(prepared, context)` 用准备好的任务、评测条件和运行上下文构造实例。
 - `grade(task, result, *, timeout) -> TaskScore` 解释执行结果，返回单题分数及相关证据。框架按指标声明取平均值、最小值或最大值。
 
+外部环境可以在执行时完成评分，由 Target 在结果顶层附带 `score_receipt`。
+回执绑定快照、任务内容、重复序号、评估条件、指标和证据引用；框架只校验交接结构，
+Benchmark 仍须校验条件、评分协议与原始证据后返回正式 `TaskScore`，不会自动信任外部分数。
+字段示例见 [Target 接入模板](../../../examples/target_bridge/README.md)。
+CANN Target 负责执行与测量；Benchmark 有回执时只校验接纳，无回执时调用同一测评执行器一次。
+已有回执校验失败直接报错，不触发再次测评；回退不调用 Target 或 grade，避免循环和重复执行。
+
 文本评分从 `ExecutionResult.answer` 读取回答。对于 Git 补丁，框架发布 `result_artifacts.git_patch`，评分器用 `context.read_execution_artifact(result, "git_patch")` 读取已核对摘要的原始字节，然后按自己的评分协议解释补丁。 [SWE-bench 评分示例](../../../adapters/benchmarks/swebench/benchmark.py)
 
 评分规则应当能用具体输入核对。例如参考答案为 `New York`、预测为 `York` 时，SearchQA 的 `skillopt-hard-f1` 给出 Hard 分 0、词级 F1 分 2/3。这里的 0 是完成评分后的实际成绩。
@@ -404,6 +411,16 @@ tests/
 ```
 
 ### 3.1 确定 Target 与 Worker 角色
+
+需要在本地执行或桥接团队自己的运行环境时，可继承
+`corsi.adapters.targets.base.SnapshotTarget`，实现 `run_candidate`。
+基类准备实际父本资源和剩余超时，子类接收公开题目并负责执行、停止及回传结果。
+本地示例、桥接子类写法和 CANN 服务器测评示例见
+[Target 接入模板](../../../examples/target_bridge/README.md)。已有 Target 无须改为继承此基类。
+原生执行由 `corsi.adapters.targets.local.LocalTarget` 承接原有 `AgentTarget` 完整流程，
+保留模型、工具、轨迹、计量、恢复及宿主或 Broker 环境管理；新生成的 Harness Recipe
+默认绑定此子类。旧 `AgentTarget` 入口仍指向同一实现。
+简单程序可另选 `corsi.adapters.targets.command.LocalCommandTarget`，通过标准输入传递题目 JSON。
 
 Target 执行被评估的候选，Worker 接受诊断或修改任务并返回结果。一个 Harness 可以支持其中一个角色，也可以同时支持两个。JiuwenSwarm 的注册项同时提供任务 runner 和 Worker，因此做题者与修改者可以分别选择后端。
 

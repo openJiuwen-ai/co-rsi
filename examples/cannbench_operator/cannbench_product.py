@@ -289,8 +289,8 @@ def build_recipe(
         evaluation=dict(
             benchmark=dict(use="cannbench", variant="fixed-operator", config=benchmark),
             primary_metric="score",
-            execution_timeout=60,
-            grading_timeout=evaluation["timeout"],
+            execution_timeout=evaluation["timeout"],
+            grading_timeout=60,
             total_timeout=evaluation["timeout"] + 120,
             recovery=dict(max_retries=0),
         ),

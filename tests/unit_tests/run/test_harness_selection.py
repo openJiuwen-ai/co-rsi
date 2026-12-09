@@ -43,7 +43,8 @@ def test_experiment_uses_selected_manifest_and_independent_worker(tmp_path):
     selected = harness("jiuwenswarm")
     native = dict(source_dir=str(tmp_path), python_executable=sys.executable)
     recipe = _recipe("jiuwenswarm", selected, native, profile, {})
-    assert recipe["target"]["adapter"]["name"] == "AgentTarget"
+    assert recipe["target"]["adapter"]["module"] == "corsi.adapters.targets.local"
+    assert recipe["target"]["adapter"]["name"] == "LocalTarget"
     assert recipe["worker"]["client"]["config"]["backend"] == "liteagent"
     assert "source_dir" not in recipe["worker"]["client"]["config"]
 

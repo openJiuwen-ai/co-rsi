@@ -81,7 +81,7 @@ def test_codex_manifest_inventory_and_worker_roles(tmp_path):
         p.relative_to(source).as_posix() for p in source.rglob("*") if p.is_file()
     }
     plan = plan_experiment("tests/fixtures/evolution/codex-searchqa.yaml", tmp_path / "planned")
-    assert plan["recipe"]["target"]["adapter"]["name"] == "AgentTarget"
+    assert plan["recipe"]["target"]["adapter"]["name"] == "LocalTarget"
     worker = plan["recipe"]["worker"]["client"]
     assert worker["name"] == "AgentClient"
     assert worker["config"]["backend"] == "codex"

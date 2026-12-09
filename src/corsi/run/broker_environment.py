@@ -33,6 +33,7 @@ from corsi.substrate.sandbox.payload import (
 
 WORKER_TYPE = (AgentClient.__module__, AgentClient.__name__)
 NATIVE_TYPES = {
+    ("corsi.adapters.targets.local", "LocalTarget"),
     ("corsi.adapters.targets.harness.legacy", "SnapshotHarness"),
     ("corsi.adapters.targets.harness.agent", "AgentTarget"),
     WORKER_TYPE,

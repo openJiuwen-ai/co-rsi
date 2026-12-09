@@ -167,7 +167,6 @@ def test_official_product_grade_projects_cases_and_compile_failure(tmp_path, mon
             project=project,
         ),
     )
-    output = _execution_result(receipt, task, "root", None)
 
     def execute(*args, **kwargs):
         if mode == "compile_failure":
@@ -207,14 +206,20 @@ def test_official_product_grade_projects_cases_and_compile_failure(tmp_path, mon
 
     monkeypatch.setattr(cannbench.client, "run", execute)
     if mode == "success":
+        receipt["score_receipt"] = benchmark._executor().score_project("root", task, data, project, timeout=30)
+        receipt["artifacts"] = receipt["score_receipt"]["artifacts"]
+        output = _execution_result(receipt, task, "root", None)
+        # Grading and repeated acceptance must never dispatch another execution.
+        monkeypatch.setattr(cannbench.client, "run", lambda *a, **kw: pytest.fail("grade executed the project"))
         result = benchmark.grade(task, output, timeout=30)
+        assert benchmark.grade(task, output, timeout=30) == result
         assert result["scores"]["score"] == 75
         assert set(result) <= {"scores", "artifacts", "public_feedback"}
         assert result["public_feedback"]["cases"][0]["inputs"]["input_shape"] == [[32]]
         assert result["public_feedback"]["cases"][0]["elapsed_us"] == 1.5
     else:
         with pytest.raises(AdapterError) as exc:
-            benchmark.grade(task, output, timeout=30)
+            benchmark._executor().score_project("root", task, data, project, timeout=30)
         assert exc.value.facts["public_feedback"]["compiler_diagnostics"][0]["line"] == 7
         assert "private output" not in str(exc.value.facts)
         assert "building source" in exc.value.facts["public_feedback"]["compile_log"]

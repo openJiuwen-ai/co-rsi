@@ -99,6 +99,16 @@ TargetAdapter 的结果包括任务输出、执行事实和可选过程证据。
 
 评分器接收 `ExecutionResult`。框架从受管调用绑定快照、任务及重复序号，校验回执身份，文本回答使用 `answer`，结构化结果使用 `payload`。Git 补丁通过 `result_artifacts.git_patch` 交付并保留原始字节。命名引用必须属于当次已发布的 `artifacts`，评分器通过 `ScoringContext.read_execution_artifact` 按名称读取文件并重新核对摘要。原始 Target 回执与账务事实留在执行记录中。可判定的业务失败回执仍交给评分器，取消和设施异常执行失败路径。受信网关内重试成功的答案允许评分，其账务保持不完整。账务先结算，可用预算不足时取消尚未开始的评分调用。
 
+Target 可在执行结果顶层附带可选 `score_receipt`。版本 1 回执包含快照、任务、任务内容、
+重复序号、`conditions_id`、有限数值 `scores` 和已声明的证据引用。Evaluator 校验结构和
+执行关联并随 execute 事实持久化；只有 Benchmark 校验协议和证据后返回的 `TaskScore`
+才成为正式成绩。Target 获得的 `evaluation_conditions` 仅包含公开的 grader/runtime 身份与
+指标声明，不交付私有判分工件。没有回执的 Target 沿用原评分路径。
+
+外部分数所属条件须由 Benchmark 核对；已有评分回执的 grade 恢复复用原 execute 回执
+和工件，不重派 Target。未提供评分回执时，Benchmark 可调用自身评分或底层测量能力，
+但不能递归触发完整 Target—Benchmark 流程；有物理副作用的分支不声明可盲目重试。设备派发同时传入 Target 和 Benchmark，冻结的分割及反馈可见性不变。
+
 评分器返回 `TaskScore`，包含 `scores` 和 `artifacts`，可选 `public_feedback` 与 `token_usage`。框架从执行回执填充声明为框架来源的分数。已观察 Token 与 Validation 的用量完整性使用账本相同的回执校验，格式错误的回执标为不完整，仍可累计可核对的计数。证据路径和 SHA-256 随调用固定并进入正式评估记录，提交时核对摘要。正式评估事件通过 `metadata.report_path` 明确标识归档中保存的总报告，其余引用可保存二进制或其他格式证据。恢复沿用已保存的执行输入、判分结果和证据。评分证据仅留在完整记录，公开反馈只走明确投影。成功 Train 评分可在 `public_feedback.execution_artifacts` 发布命名文本摘要。Benchmark 负责选取可披露的内容，Evaluator 在归档公开摘要前清理已知凭据和凭据格式文本。Optimize 按评测、任务、重复号及公开名称查阅这些摘要。归档引用及其摘要用于完整性校验，读取权限来自用途、来源和公开声明。
 
 ### 3.3 完整性、失败报告与计分

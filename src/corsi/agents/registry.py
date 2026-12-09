@@ -140,7 +140,7 @@ class Harness:
     task: str
     resource_manifest: str
     worker: str | None = None
-    target: str = "corsi.adapters.targets.harness.agent:AgentTarget"
+    target: str = "corsi.adapters.targets.local:LocalTarget"
     candidate_check: str | None = None
     smoke_resources: str | None = None
     task_options: tuple = ()

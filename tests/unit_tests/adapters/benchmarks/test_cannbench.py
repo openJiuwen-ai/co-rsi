@@ -181,6 +181,7 @@ def test_prepare_declares_conditions_and_split_tasks(dataset):
         "fallback_glob": "**/*_eval_*.json",
     }
     assert set(conditions["execution"]) == {
+        "measurement_config",
         "adapter",
         "dataset_revision",
         "dataset_full_revision",
@@ -283,25 +284,34 @@ def execution_result(task, artifact, *, status="completed", task_id=None):
     return _execution_result(receipt, task, "snapshot", None)
 
 
+def score_and_accept(benchmark, task, result, *, timeout):
+    """Exercise execution-side measurement followed by policy-only acceptance."""
+    if result["status"] != "failed" and "score_receipt" not in result:
+        project, data = benchmark._project(result["payload"], result["artifacts"])
+        receipt = benchmark._executor().score_project(result["snapshot_id"], task, data, project, timeout=timeout)
+        result = dict(result, score_receipt=receipt, artifacts=receipt["artifacts"])
+    return benchmark.grade(task, result, timeout=timeout)
+
+
 def test_stub_grading_is_deterministic_and_matches_task(dataset, tmp_path):
     benchmark, run_dir, task = prepared_pair(dataset, tmp_path)
     reference = build_candidate(run_dir)
     output = execution_result(task, reference)
-    first = benchmark.grade(task, output, timeout=30)
+    first = score_and_accept(benchmark, task, output, timeout=30)
     assert set(first["scores"]) == {"correct", "score"}
     assert first["scores"]["correct"] == 1.0
     assert 0 < first["scores"]["score"] < 200
     assert first["artifacts"] == [reference]
-    assert benchmark.grade(task, output, timeout=30)["scores"] == first["scores"]
+    assert score_and_accept(benchmark, task, output, timeout=30)["scores"] == first["scores"]
     (run_dir / reference["path"]).write_bytes(b"tampered")
     with pytest.raises(AdapterError):
-        benchmark.grade(task, output, timeout=30)
+        score_and_accept(benchmark, task, output, timeout=30)
 
 
 def test_failed_or_mismatched_outputs_score_the_failure_floor(dataset, tmp_path):
     benchmark, run_dir, task = prepared_pair(dataset, tmp_path)
     reference = build_candidate(run_dir)
-    failed = benchmark.grade(task, execution_result(task, reference, status="failed"), timeout=30)
+    failed = score_and_accept(benchmark, task, execution_result(task, reference, status="failed"), timeout=30)
     assert failed["scores"] == {"correct": 0.0, "score": 0.0}
     assert failed["artifacts"] == [reference]
     with pytest.raises(AdapterError) as error:
@@ -346,7 +356,7 @@ def test_official_grading_runs_template_and_reads_newest_report(dataset, tmp_pat
     monkeypatch.setattr(cannbench.client, "run", fake_run)
     reference = build_candidate(run_dir)
     output = execution_result(task, reference)
-    grade = benchmark.grade(task, output, timeout=120)
+    grade = score_and_accept(benchmark, task, output, timeout=120)
     assert grade["scores"] == {"correct": 1.0, "score": 88.0}
     assert len(grade["artifacts"]) == 3
     report_ref = grade["artifacts"][1]
@@ -373,7 +383,7 @@ def test_official_grading_without_report_is_retryable(dataset, tmp_path, monkeyp
     reference = build_candidate(run_dir)
     output = execution_result(task, reference)
     with pytest.raises(AdapterError) as error:
-        benchmark.grade(task, output, timeout=60)
+        score_and_accept(benchmark, task, output, timeout=60)
     assert error.value.retryable and not error.value.fatal
 
 
@@ -481,9 +491,9 @@ def test_ssh_transfer_preserves_binary_project_and_reports(dataset, tmp_path, mo
     output = execution_result(task, reference)
     if variant != "valid":
         with pytest.raises(AdapterError):
-            benchmark.grade(task, output, timeout=60)
+            score_and_accept(benchmark, task, output, timeout=60)
         return
-    result = benchmark.grade(task, output, timeout=60)
+    result = score_and_accept(benchmark, task, output, timeout=60)
     assert result["scores"] == dict(correct=1.0, score=58.1)
     assert len(result["artifacts"]) == 3
 
@@ -529,7 +539,7 @@ def test_remote_dispatch_with_unknown_completion_is_not_retryable(dataset, tmp_p
         ),
     )
     with pytest.raises(AdapterError, match="completion is unconfirmed") as info:
-        benchmark.grade(task, execution_result(task, reference), timeout=60)
+        score_and_accept(benchmark, task, execution_result(task, reference), timeout=60)
     assert info.value.fatal and not info.value.retryable
     status = info.value.facts["remote_execution"]
     evidence = json.loads((run_dir / status["evidence"]["path"]).read_bytes())

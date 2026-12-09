@@ -10,8 +10,10 @@ from pathlib import Path
 import yaml
 
 from adapters.benchmarks.cannbench.benchmark import CannBench
+from adapters.targets.cannbench.execution import CannBenchExecution
 from corsi.adapters.shared.project_bundle import digest, pack
 from corsi.contracts.benchmark import Task
+from corsi.substrate.evaluation.evaluator import _execution_result
 
 
 def main(argv=None):
@@ -41,9 +43,19 @@ def main(argv=None):
     task = tasks[0]
     project = dict(path="project.tar.gz", sha256=digest(data))
     started = time.monotonic()
-    result = benchmark.grade_official_project(
-        task, data, project, timeout=benchmark.grading_timeout
+    snapshot_id = "standalone-project-" + digest(data)
+    executor = CannBenchExecution(
+        directory, directory.name, config, conditions["execution"]["dataset_revision"],
+        conditions["grader_id"], conditions["runtime_id"],
     )
+    receipt = executor.score_project(
+        snapshot_id, task, data, project, timeout=config["eval"]["timeout"],
+    )
+    execution = _execution_result(dict(
+        status="completed", output={"project": project}, elapsed=time.monotonic() - started,
+        score_receipt=receipt, artifacts=receipt["artifacts"],
+    ), task, snapshot_id, None)
+    result = benchmark.grade(task, execution, timeout=60)
     result.update(task_id=task.task_id, elapsed_seconds=time.monotonic() - started)
     (directory / "result.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
     sys.stdout.write(json.dumps(result, indent=2) + "\n")

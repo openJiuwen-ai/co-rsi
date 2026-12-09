@@ -103,6 +103,34 @@ class BadUsageBenchmark(PublicMeteredBenchmark):
     call_count = -1
 
 
+class PreScoredTarget(PublicMeteredTarget):
+    def execute(self, snapshot_id, task, *, timeout):
+        result = super().execute(snapshot_id, task, timeout=timeout)
+        result["score_receipt"] = dict(
+            schema_version=1, snapshot_id=snapshot_id, task_id=task.task_id, content_id=task.content_id,
+            repetition=task.repetition, conditions_id=self.runtime["evaluation_conditions"]["runtime_id"],
+            scores={"score": 1}, artifacts=[],
+        )
+        return result
+
+
+class ReceiptBenchmark(PublicMeteredBenchmark):
+    @classmethod
+    def create(cls, prepared, context):
+        instance = super().create(prepared, context)
+        instance.conditions_id = prepared["conditions"]["runtime_id"]
+        return instance
+
+    def grade(self, task, output, *, timeout):
+        from corsi.contracts.external_score import validate_score_receipt
+
+        receipt = validate_score_receipt(output["score_receipt"], output, output["artifacts"],
+                                         conditions_id=self.conditions_id, metrics={"score"})
+        report = super().grade(task, output, timeout=timeout)
+        assert report["scores"] == receipt["scores"]
+        return report
+
+
 class NegativeInputBenchmark(PublicMeteredBenchmark):
     input_tokens, output_tokens = -1, 7
 
@@ -112,6 +140,32 @@ def public_recipe(config, base_dir, *, target="PublicMeteredTarget", benchmark="
     config["evaluation"]["benchmark"].update(module=__name__, name=benchmark)
     config["loop"]["budget"]["token_limit"] = limit
     return normalize_recipe(config, base_dir=base_dir)
+
+
+@pytest.mark.usefixtures("local_component_checks")
+def test_external_score_survives_restart_without_reexecution(recipe_config, tmp_path, monkeypatch):
+    recipe = public_recipe(recipe_config, tmp_path, target="PreScoredTarget", benchmark="ReceiptBenchmark")
+    directory = tmp_path / "run"
+    original = EvaluationRecorder.__call__
+
+    def stop_after_execution(recorder, fact):
+        result = original(recorder, fact)
+        if fact["kind"] == "call" and fact["call"]["stage"] == "execute":
+            raise Crash()
+        return result
+
+    with create_run(recipe, run_dir=directory) as run:
+        root_id = run.root_id
+        with monkeypatch.context() as patcher:
+            patcher.setattr(EvaluationRecorder, "__call__", stop_after_execution)
+            with pytest.raises(Crash):
+                run.evaluate(root_id, "val", evaluation_id="external-score")
+    assert (directory / "dispatch.log").read_text().splitlines() == ["execute:val"]
+    with resume_run(directory) as run:
+        report = run.evaluate(root_id, "val", evaluation_id="external-score")
+    assert report["valid"] == 1 and report["failure_scored"] == 0
+    assert report["metrics"] == {"score": 1}
+    assert (directory / "dispatch.log").read_text().splitlines() == ["execute:val", "grade:val"]
 
 
 @pytest.mark.usefixtures("local_component_checks")
@@ -298,6 +352,9 @@ class InterruptRecorder(EvaluationRecorder):
 
 
 class MeteredGrader(Benchmark):
+    # This fixture tests settlement/recovery, not interpreter startup deadlines.
+    grading_timeout = 10
+
     def __init__(self, log):
         super().__init__()
         self.log = Path(log)

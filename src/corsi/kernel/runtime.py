@@ -942,12 +942,14 @@ class Kernel:
         from corsi.kernel.evaluation.managed import ManagedEvaluation
 
         benchmark = self.benchmark
+        target = self.target
         if evaluation_dispatch is not None:
             benchmark = dict(
                 benchmark,
                 runtime=dict(benchmark["runtime"], evaluation_dispatch=evaluation_dispatch),
             )
-        calls = ManagedEvaluation(self.executor, self.target, benchmark, cancelled)
+            target = dict(target, runtime=dict(target["runtime"], evaluation_dispatch=evaluation_dispatch))
+        calls = ManagedEvaluation(self.executor, target, benchmark, cancelled)
 
         def parallel_items(factories, *, limit):
             from corsi.substrate.storage.run_events import event_context

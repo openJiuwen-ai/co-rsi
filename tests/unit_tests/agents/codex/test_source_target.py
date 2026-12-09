@@ -123,7 +123,7 @@ def test_source_experiment_plans_public_target_with_managed_build_identity(
     path.write_text(yaml.safe_dump(config))
     plan = plan_experiment(path, tmp_path / "evaluation")
     adapter = plan["recipe"]["target"]["adapter"]
-    assert adapter["name"] == "AgentTarget"
+    assert adapter["name"] == "LocalTarget"
     assert adapter["config"]["source_build_identity"] == identity
     prepared = tmp_path / "prepared-experiment"
     monkeypatch.setenv("MODEL_NAME", "codex-test")

@@ -54,7 +54,7 @@ sources:
 
 # CANNBench 产物优化设计
 
-CANNBench 场景用通用产物算子修改固定算子源码，由 Benchmark 在指定设备独立执行官方正确性和性能评分。
+CANNBench 场景用通用产物算子修改固定算子源码，由 Target 在指定设备执行官方正确性和性能测量，Benchmark 校验原报告并接纳分数。
 
 ## 职责与代码
 
@@ -109,3 +109,19 @@ Filter --> 官方性能评测
 | `F_20261109_1150_cannbench-official-grading` | guoyork | yongkang_guo@pku.edu.cn |
 | `F_20261110_1520_cannbench-two-agent-operators` | guoyork | yongkang_guo@pku.edu.cn |
 | `F_20261110_1500_cannbench-950dt-knowledge` | guoyork | yongkang_guo@pku.edu.cn |
+
+
+## 执行同步评分与接纳
+
+CANN 执行主体迁入 `adapters/targets/cannbench/execution.py`，本地/SSH 传输迁入同目录
+`client.py`。Target 的单次执行保存源码包、原始报告和日志，并返回绑定执行与条件身份的
+`score_receipt`。Benchmark 的正式 `grade()` 有回执时核对工件摘要、算子及分数，投影公开
+反馈，不重复测量；无回执时直接调用同一执行器一次，再校验结果。历史 Benchmark 探针接口和 client 导入委托到同一执行实现。
+
+原有 profiling 和动态设备派发跟随执行侧。评估器仍单独提交
+execute 和 grade；因此已完成测量后的校验失败可重试或恢复，无须重复远程调用。
+新配方把官方测量时限分配给 execute，grade 默认 60 秒。原有绑定名称保持可用，但
+已冻结运行按旧身份继续或另建运行，不在恢复过程中升级输出协议。
+
+缺回执回退是单向调用执行器，不重新进入 Target 或 grade；已有但无效的回执失败时
+不回退。由于无回执分支可能测量，评分不声明 retry_safe，手写配置按需增加判分时限。

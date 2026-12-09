@@ -104,7 +104,8 @@ def build_recipe(
             timeout=eval_timeout,
         )
     splits = max(train, val, test, 1)
-    stage_timeout = max(600, agent_timeout + eval_timeout * splits)
+    execution_timeout = agent_timeout + (eval_timeout if grading_mode == "official" else 0)
+    stage_timeout = max(600, execution_timeout * splits)
     if model is not None:
         model = dict(model, client=dict(model["client"]))
         model["client"].pop("retry_safe", None)
@@ -150,9 +151,9 @@ def build_recipe(
                 eval=evaluation,
             )),
             primary_metric="score",
-            execution_timeout=agent_timeout,
-            grading_timeout=eval_timeout,
-            total_timeout=eval_timeout * splits,
+            execution_timeout=execution_timeout,
+            grading_timeout=60,
+            total_timeout=(execution_timeout + 60) * splits,
         ),
     )
     config["orchestrator"] = dict(use="default", config={}, operators=config.pop("operators"))

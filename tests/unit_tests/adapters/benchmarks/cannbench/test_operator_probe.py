@@ -64,7 +64,9 @@ def test_ablation_failed_arms_preserve_failure_logs(session, monkeypatch, stage)
     def fail(*args, **kwargs):
         raise AdapterError("Official evaluation failed", facts=dict(public_feedback=feedback))
 
-    monkeypatch.setattr(CannBench, "_official", fail)
+    from adapters.targets.cannbench.execution import CannBenchExecution
+
+    monkeypatch.setattr(CannBenchExecution, "_official", fail)
     result = measure_pair(
         service.benchmark,
         {"A": {"kernel.cpp": b"control"}, "B": {"kernel.cpp": b"variant"}},

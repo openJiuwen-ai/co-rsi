@@ -143,7 +143,7 @@ def test_jiuwen_and_current_liteagent_method_assembly_coexist(tmp_path, monkeypa
         )["recipe"]
         assert jiuwen["orchestrator"]["use"] == flow
         target, worker = jiuwen["target"]["adapter"], jiuwen["worker"]["client"]
-        assert target["name"] == "AgentTarget" and target["config"]["backend"] == "jiuwenswarm"
+        assert target["name"] == "LocalTarget" and target["config"]["backend"] == "jiuwenswarm"
         assert (worker["module"], worker["name"]) == (
             "corsi.adapters.workers.client",
             "AgentClient",

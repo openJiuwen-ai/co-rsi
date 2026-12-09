@@ -1,18 +1,17 @@
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Evaluate the source snapshot itself, without generating a new implementation."""
 
-import time
 import uuid
-from pathlib import Path
 
 from corsi.adapters.shared.project_bundle import digest, pack
+from corsi.adapters.targets.base import SnapshotTarget
 from corsi.substrate.configuration import fields, text
-from corsi.substrate.storage.snapshot_store import FileRules, SnapshotStore
 
 
-class CannBenchProduct:
+class CannBenchProduct(SnapshotTarget):
     metering = "none"
-    retry_safe = True
+    # Physical measurement moved here; only receipt acceptance is retry-safe.
+    retry_safe = False
     execution_timeout = 60
 
     @classmethod
@@ -25,26 +24,36 @@ class CannBenchProduct:
     def from_runtime(cls, config, runtime):
         if runtime["conditions"].get("fixed_operator") != config["operator"]:
             raise ValueError("Target operator differs from benchmark")
-        return cls(runtime["directory"], config["operator"])
+        from adapters.targets.cannbench.execution import CannBenchExecution
+
+        value = cls(runtime["directory"], config["operator"])
+        value.execution = CannBenchExecution.from_runtime(runtime)
+        value.execution_timeout = value.execution.config["eval"]["timeout"]
+        return value
 
     def __init__(self, directory, operator):
-        self.directory, self.operator = Path(directory), operator
+        super().__init__(directory)
+        self.operator = operator
+        self.execution = None
 
-    def execute(self, snapshot_id, task, *, timeout):
-        started = time.monotonic()
+    def include_resource(self, path):
+        return path.startswith("project/")
+
+    def run_candidate(self, candidate, snapshot_id, task, *, timeout):
         if task.public_input["spec_dir"] != self.operator:
             raise ValueError("Unexpected operator task")
-        store = SnapshotStore(self.directory, FileRules(lambda _: True, "product"), create=False)
-        with store.materialize_selected(snapshot_id, lambda path: path.startswith("project/")) as workspace:
-            project = Path(workspace) / "project"
-            if not (project / "build.sh").is_file():
-                raise ValueError("Product snapshot has no project/build.sh")
-            data = pack(project)
+        project = candidate / "project"
+        if not (project / "build.sh").is_file():
+            raise ValueError("Product snapshot has no project/build.sh")
+        data = pack(project)
         relative = f"target-outputs/{uuid.uuid4().hex}.tar.gz"
         path = self.directory / relative
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
         reference = dict(path=relative, sha256=digest(data))
+        if self.execution is None:
+            raise ValueError("CANN Target requires a prepared measurement binding")
+        receipt = self.execution.score_project(snapshot_id, task, data, reference, timeout=timeout)
         return dict(
             status="completed",
             output=dict(
@@ -54,6 +63,6 @@ class CannBenchProduct:
                 repetition=task.repetition,
                 project=reference,
             ),
-            artifacts=[reference],
-            elapsed=time.monotonic() - started,
+            score_receipt=receipt,
+            artifacts=receipt["artifacts"],
         )

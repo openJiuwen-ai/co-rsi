@@ -7,6 +7,8 @@ from math import isfinite
 from pathlib import Path
 from typing import Literal, NotRequired, Protocol, Self, TypedDict, Unpack
 
+from corsi.contracts.external_score import ExternalScoreReceipt
+
 DEFAULT_GRADING_TIMEOUT = 10
 
 
@@ -123,6 +125,17 @@ class PreparedBenchmark(TypedDict):
     conditions: BenchmarkConditions
 
 
+class TargetResult(TypedDict):
+    status: Literal["completed", "failed"]
+    output: object
+    elapsed: float
+    artifacts: NotRequired[list[ArtifactRef]]
+    score_receipt: NotRequired[ExternalScoreReceipt]
+    token_usage: NotRequired[dict]
+    answer: NotRequired[str]
+    result_artifacts: NotRequired[dict[str, ArtifactRef]]
+
+
 class ExecutionResult(TypedDict):
     snapshot_id: str
     task_id: str
@@ -134,6 +147,7 @@ class ExecutionResult(TypedDict):
     artifacts: list[ArtifactRef]
     answer: NotRequired[str]
     result_artifacts: NotRequired[dict[str, ArtifactRef]]
+    score_receipt: NotRequired[ExternalScoreReceipt]
 
 
 class TargetBrokerRequirements(TypedDict):

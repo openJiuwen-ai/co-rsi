@@ -22,11 +22,11 @@ files:
 
 ## 输入与评分
 
-一个 Task 对应一个算子，输入为 Target 归档的源码工程 tar.gz 引用。判分前检查任务、内容、重复次数与源码包 SHA-256。stub 只验证流程，其身份与 official 分离。
+一个 Task 对应一个算子。Target 归档源码工程 tar.gz，执行官方测量并返回 `score_receipt`、原始报告和日志。Benchmark 检查快照、任务内容、重复次数、条件身份、工件 SHA-256 与原始分数后接纳；有回执时正式 `grade()` 不启动测量；无回执时调用同一测评执行器一次，再校验接纳。stub 只验证流程，其身份与 official 分离。
 
 配方统一选择 `use: cannbench`，并显式指定 `variant`。`operator-split` 为 Train、Validation 和 Test 选取互斥算子。`fixed-operator` 为同一算子准备两个独立任务，Train 和 Validation 使用同一公开套件。准备结果冻结模式、任务、用例策略和指标。恢复评分器时核对冻结的任务和运行身份，报告读取已提交条件。
 
-official 通过 `client.py` 将工程解包至独立目录，并在本地或 SSH 验证机上执行配置的官方评测命令。仅接收 `result_stage=final`、`contains_performance=true`、含唯一算子且 `rel_path/operator` 匹配当前 Task 的报告。总 case 数须为正整数，passed/failed 非负且和等于总数。`correct=passed_cases/total_cases`，`score=overall_score`；分数须有限且非负，不截断超过 100 的合法官方分数。不重新实现 HAP 公式，不将中间精度报告当正式性能评分。
+official 由 `adapters/targets/cannbench/execution.py` 组织测量，通过同目录 `client.py` 在本地或 SSH 验证机执行官方评测命令。历史 Benchmark client 导入保留兼容入口。执行可同步取得官方分数，Benchmark 仍独立校验原报告。仅接收 `result_stage=final`、`contains_performance=true`、含唯一算子且 `rel_path/operator` 匹配当前 Task 的报告。总 case 数须为正整数，passed/failed 非负且和等于总数。`correct=passed_cases/total_cases`，`score=overall_score`；分数须有限且非负，不截断超过 100 的合法官方分数。不重新实现 HAP 公式，不将中间精度报告当正式性能评分。
 
 精度失败的已完成正式报告保留官方部分分数；该适配器不额外承诺“必须全部精度通过才接受”，晋升条件由上层 Gate 定义。缺失或不可用的正式报告作为 AdapterError，不伪造测量结果。
 
@@ -53,3 +53,23 @@ Evaluator 只转存 Benchmark 显式发布的反馈；Train、Validation 和 Tes
 `examples/cannbench_operator/grade_project.py` 为已有算子产物的单算子验收入口。它准备单个任务，交给同一评分器执行官方测量。证据目录必须不存在，保留 preparation、源码、正式报告与 result.json。单算子评分配置显式声明 `variant: operator-split` 并只选一项。
 
 固定算子演进的 Benchmark 适配器同时提供公开逐例反馈和受管诊断测量。代表性 profiling、主动公开 case 测量和隔离微实验复用同一指标投影。调用条件见 [S-17](S-17-cannbench-product-tuning.md#benchmark-测量能力)。
+
+## 执行评分回执与恢复
+
+准备阶段将 CANN 的公开测量配置冻结在 execution conditions；模型、SSH 密码仍只通过
+环境变量引用读取。Target 同时获得公开 runtime/grader 身份，用于绑定评分回执。
+`CannBenchProduct` 执行当前源码，`CannforgeAgent` 在生成工程后执行测量，两者都返回
+绑定本次版本、题目和重复号的回执。无回执时 Benchmark 调用测评执行器一次；已有回执时拒绝错条件、错题目、被修改的
+工件、非最终性能报告及报告分数不一致，不因坏回执回退重测。
+
+执行阶段承担 `eval.timeout`；正常回执接纳路径使用 60 秒配方预算。依赖缺回执测评的
+手写配方须为 grading_timeout 预留测评时间；实例默认采用 eval.timeout。因无回执分支
+可能执行物理测量，Benchmark 不声明 retry_safe，失败不盲目重复派发。固定算子的
+按需 profiling 随执行实现迁移；设备派发交给实际测量执行侧。
+显式 Benchmark 探针方法保留为执行器的兼容入口，正式 grade 与探针调用分开。
+配方生成器同步执行/判分时限；旧手写配置需为执行预留测量时间。实现与准备身份变化
+要求新建运行，不自动迁移已有冻结运行或把缺少评分回执的旧输出当作新协议输入。
+
+缺回执的回退直接调用 `CannBenchExecution.score_project`，不调用 `Target.execute`，
+不递归调用 `grade()`。测评返回后只进入校验；测评失败直接向上传播。显式空回执或坏
+回执不等同于缺失，均报错而不回退。这是同一可选评分回执契约，不是框架中的 CANN 特例。

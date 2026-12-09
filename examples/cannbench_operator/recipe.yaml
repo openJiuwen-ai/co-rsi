@@ -1,6 +1,6 @@
 schema_version: 1
 name: cannbench-operator
-# 真实运行：agent 在容器里跑 cannforge，判分跑 CANNBench 官方评测脚本。
+# Target 在容器里运行 cannforge 并执行官方测评，Benchmark 校验和接纳评分回执。
 # 路径都按“容器内的挂载点”写；宿主机路径见 README。
 target:
   source: ./seed
@@ -85,14 +85,16 @@ evaluation:
         ssh_host: verifier.example.invalid
         ssh_user: verifier-user
         password_env: CORSI_CANNBENCH_PASSWORD
-        remote_workdir: /srv/cannbench/corsi-grading/{run_id}/{nonce}
-        cwd: /srv/cannbench/cann-bench
+        remote_workdir: /home/verifier/cannbench_ws/corsi-grading/{run_id}/{nonce}
+        cwd: /home/verifier/cannbench_ws/cann-bench
         command: >-
           source /usr/local/Ascend/ascend-toolkit/set_env.sh
-          && source /srv/cannbench/venv/bin/activate
+          && source /home/verifier/cannbench_ws/venv/bin/activate
+          && mkdir -p /home/verifier/cannbench_ws/tmp
+          && export TMPDIR=/home/verifier/cannbench_ws/tmp
           && export PYTHONPATH={project}:{cann_bench}/src:${PYTHONPATH:-}
           && timeout --kill-after=30s 1700s
-          flock -w 30 /srv/cannbench/corsi-grading/evaluation.lock
+          flock -w 30 /home/verifier/cannbench_ws/corsi-grading/evaluation.lock
           bash scripts/run_evaluation.sh --source-dir {project}
           --task-dir {task_dir} --operator {operator}
           --device-id {device} --reports-dir {reports}
@@ -100,8 +102,8 @@ evaluation:
         timeout: 1800
   primary_metric: score
   repetitions: 1
-  execution_timeout: 5400
-  grading_timeout: 1800
+  execution_timeout: 7200
+  grading_timeout: 60
   total_timeout: 7200
   recovery:
     max_retries: 2

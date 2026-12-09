@@ -1140,8 +1140,11 @@ def _target_reference(reference):
 
     reference = canonical(reference)
     pair = reference["module"], reference["name"]
-    if pair == ("corsi.adapters.targets.harness.legacy", "SnapshotHarness"):
-        return "corsi.adapters.targets.harness.agent", "AgentTarget"
+    if pair in {
+        ("corsi.adapters.targets.harness.legacy", "SnapshotHarness"),
+        ("corsi.adapters.targets.harness.agent", "AgentTarget"),
+    }:
+        return "corsi.adapters.targets.local", "LocalTarget"
     return pair
 
 

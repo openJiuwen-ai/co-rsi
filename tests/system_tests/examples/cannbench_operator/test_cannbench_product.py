@@ -98,6 +98,9 @@ d=dict(overall_score={1:50,2:60,3:40}[v],total_cases=1,passed_cases=1,failed_cas
 (r/'cann_final_eval_test.json').write_text(json.dumps(d))
 print('[staged_eval] stage 2/3: correctness')
 """)
+    measurement_calls = tmp_path / "measurement-calls.jsonl"
+    with grader.open("a") as stream:
+        stream.write(f"\nwith open({str(measurement_calls)!r}, 'a') as stream: stream.write(str(v) + '\\n')\n")
     script = tmp_path / "scripts/run_evaluation.sh"
     script.parent.mkdir()
     script.write_text(f'#!/bin/sh\nexec {sys.executable} {grader} "$@"\n')
@@ -161,7 +164,9 @@ print('[staged_eval] stage 2/3: correctness')
     assert report["benchmark"]["suite_policy"] == "shared-public-suite"
     assert report["benchmark"]["primary_metric"] == "score"
     before = calls.read_text()
+    measurements_before_resume = measurement_calls.read_text()
     with resume_run(directory) as run:
         assert run.run() == result
     assert calls.read_text() == before
+    assert measurement_calls.read_text() == measurements_before_resume
     assert read_report(directory)["benchmark"] == report["benchmark"]
