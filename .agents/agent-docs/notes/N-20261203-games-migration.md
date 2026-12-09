@@ -9,7 +9,7 @@ files:
 - examples/tank_arena/recipe.yaml
 - examples/kitchen_coop/recipe.yaml
 - examples/tetris_group/recipe.yaml
-- examples/werewolf_arena/task/recipe.yaml
+- examples/werewolf_arena/recipe.yaml
 - tests/system_tests/examples/games/test_game_interface.py
 - tests/unit_tests/plugins/rsi_lab/test_game_catalog.py
 ---

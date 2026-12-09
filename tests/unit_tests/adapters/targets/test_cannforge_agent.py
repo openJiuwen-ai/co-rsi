@@ -1,165 +1,168 @@
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
-"""CannforgeAgent boundary: seed snapshot, stub project, cannforge invocation."""
+"""CannforgeAgent boundary from seed snapshot to the cannforge command and archive."""
 
 import json
 import os
 
 import pytest
 
-from adapters.benchmarks.cannbench.benchmark import CannBench
+from adapters.benchmarks.cannbench.benchmark import CannBench, scan_operators
+from adapters.targets.cannbench import client
 from adapters.targets.cannbench.cannforge import CannforgeAgent, _project_directory, _slug
-from corsi.adapters.shared.project_bundle import digest
+from corsi.adapters.shared.project_bundle import digest, unpack
 from corsi.contracts.benchmark import Task
 from corsi.contracts.models import FileState
 from corsi.substrate.configuration import ConfigurationError
 from corsi.substrate.evaluation.evaluator import _execution_result
-from corsi.substrate.preparation import ScoringContext
 from corsi.substrate.storage.snapshot_store import FileRules, SnapshotStore, build_snapshot
+from tests.support.cannforge import write_fake_cannforge
+
+BRIEF = b"# brief\nKeep the commands reproducible.\n"
 
 
-def write_operator(root, level, name):
-    directory = root / "cann-bench" / "tasks" / f"level{level}" / name
-    directory.mkdir(parents=True)
-    (directory / "proto.yaml").write_text(
-        f"operator:\n  name: {name.capitalize()}\n  category: math\n  difficulty: L{level}\n",
-        encoding="utf-8",
+@pytest.fixture
+def scene(tmp_path, monkeypatch):
+    dataset = tmp_path / "data"
+    operator = dataset / "tasks/level1/exp"
+    operator.mkdir(parents=True)
+    (operator / "proto.yaml").write_text("operator:\n  name: Exp\n", encoding="utf-8")
+    description = operator / "desc.md"
+    description.write_text("# spec\n", encoding="utf-8")
+    records = scan_operators(dataset)
+    record = records[0]
+    task = Task(
+        task_id=record["task_id"],
+        content_id=record["content_sha256"],
+        split="val",
+        public_input={"spec_dir": record["spec_dir"], "official_name": record["official_name"]},
     )
-    (directory / "desc.md").write_text("# spec\n", encoding="utf-8")
-    return directory
 
-
-@pytest.fixture
-def dataset(tmp_path):
-    root = tmp_path / "data"
-    write_operator(root, 1, "exp")
-    write_operator(root, 1, "swi_glu")
-    return root
-
-
-@pytest.fixture
-def scene(dataset, tmp_path):
     run_dir = tmp_path / "run"
-    run_dir.mkdir()
-    seed = tmp_path / "seed"
-    seed.mkdir()
-    (seed / "brief.md").write_text("# brief\n保持命令可复现。\n", encoding="utf-8")
-    store = SnapshotStore(run_dir, FileRules(lambda path: path == "brief.md", "seed"))
-    root = store.save(build_snapshot({"brief.md": FileState((seed / "brief.md").read_bytes())}))
-    benchmark_config = CannBench.resolve_config(
-        {
-            "variant": "operator-split",
-            "dataset_root": str(dataset),
-            "levels": [1],
-            "gate": 1,
-            "mode": "stub",
-        },
-        base_dir=None,
-    )
+    store = SnapshotStore(run_dir, FileRules(lambda _: True, "seed"))
+    snapshot = store.save(build_snapshot({"brief.md": FileState(BRIEF)}))
+    benchmark_config = CannBench.resolve_config(dict(
+        variant="operator-split", dataset_root=str(dataset), val=1,
+        eval=dict(command="measure", timeout=60),
+    ), base_dir=None)
     prepared = CannBench.prepare(benchmark_config, None)
-    benchmark = CannBench.create(
-        prepared,
-        ScoringContext(
-            prepared,
-            benchmark_config,
-            directory=run_dir,
-            run_id="run-1",
-            root_id=root.snapshot_id,
-        ),
-    )
-    task = Task(**next(item for item in prepared["tasks"] if item["split"] == "val"))
-    return dict(
-        run_dir=run_dir,
-        root=root,
-        task=task,
-        benchmark=benchmark,
-        conditions=prepared["conditions"],
-    )
+    conditions = prepared["conditions"]
 
-
-def stub_target(scene, tmp_path, **overrides):
-    config = dict(dataset_root=str(tmp_path / "data"), mode="stub", timeout=60)
-    config.update(overrides)
-    normalized = CannforgeAgent.normalize_config(config, base_dir=None)
-    runtime = dict(
-        directory=str(scene["run_dir"]),
-        run_id="run-1",
-        conditions=scene["conditions"]["execution"],
-        evaluation_conditions={k: scene["conditions"][k] for k in ("grader_id", "runtime_id", "metrics")},
-    )
-    return CannforgeAgent.from_runtime(normalized, runtime)
-
-
-def test_config_requires_agent_essentials(tmp_path):
-    with pytest.raises(ConfigurationError):
-        CannforgeAgent.normalize_config({}, base_dir=None)
-    with pytest.raises(ConfigurationError):
-        CannforgeAgent.normalize_config({"dataset_root": str(tmp_path), "mode": "agent"}, base_dir=None)
-    with pytest.raises(ConfigurationError):
-        CannforgeAgent.normalize_config({"dataset_root": str(tmp_path), "mode": "other"}, base_dir=None)
-    with pytest.raises(ConfigurationError):
-        CannforgeAgent.normalize_config({"dataset_root": str(tmp_path), "mode": "stub", "rounds": 0}, base_dir=None)
-    with pytest.raises(ConfigurationError):
-        CannforgeAgent.normalize_config({"dataset_root": str(tmp_path), "mode": "stub", "attempts": 9}, base_dir=None)
-    with pytest.raises(ConfigurationError):
-        CannforgeAgent.normalize_config({"dataset_root": str(tmp_path), "mode": "stub", "unknown": 1}, base_dir=None)
-    config = CannforgeAgent.normalize_config(
-        {"dataset_root": str(tmp_path), "mode": "agent", "rsi_root": str(tmp_path / "rsi")},
-        base_dir=None,
-    )
-    assert config["rsi_root"] == str((tmp_path / "rsi").resolve())
-
-
-def test_from_runtime_rejects_changed_dataset_revision(scene, tmp_path):
-    config = CannforgeAgent.normalize_config({"dataset_root": str(tmp_path / "data"), "mode": "stub"}, base_dir=None)
-    runtime = dict(
-        directory=str(scene["run_dir"]),
-        run_id="run-1",
-        conditions=scene["conditions"]["execution"],
-        evaluation_conditions={k: scene["conditions"][k] for k in ("grader_id", "runtime_id", "metrics")},
-    )
-    assert CannforgeAgent.from_runtime(config, runtime)
-    with pytest.raises(ValueError):
-        CannforgeAgent.from_runtime(
-            config,
-            dict(runtime, conditions={"adapter": "cannforge-agent-v1", "dataset_revision": "stale"}),
+    def measure(executor, measured_task, data, **kwargs):
+        assert measured_task == task
+        report = dict(
+            overall_score=73.0, total_cases=1, passed_cases=1, failed_cases=0,
+            result_stage="final", contains_performance=True,
+            operators=[dict(rel_path="level1/exp", operator="Exp")],
         )
+        execution = dict(code=0, timed_out=False, stdout="", stderr="", device_assignment={})
+        report_ref = executor.write_evidence("report.json", json.dumps(report).encode())
+        log_ref = executor.write_evidence("execution.json", json.dumps(execution).encode())
+        return report, report_ref, log_ref, execution, {"device": "0"}
 
-
-def test_stub_execution_produces_a_gradable_project(scene, tmp_path):
-    target = stub_target(scene, tmp_path)
-    result = target.execute(scene["root"].snapshot_id, scene["task"], timeout=60)
-    assert result["status"] == "completed" and result["elapsed"] >= 0
-    output = result["output"]
-    assert (output["task_id"], output["content_id"], output["repetition"]) == (
-        scene["task"].task_id,
-        scene["task"].content_id,
-        0,
+    monkeypatch.setattr(client, "measure", measure)
+    return dict(
+        benchmark=CannBench(run_dir, "run-1", benchmark_config,
+                            conditions["execution"]["dataset_revision"],
+                            conditions["grader_id"], conditions["runtime_id"]),
+        config=dict(dataset_root=str(dataset), rsi_root=str(tmp_path / "rsi"), timeout=60),
+        runtime=dict(
+            directory=str(run_dir), run_id="run-1",
+            conditions=conditions["execution"],
+            evaluation_conditions={k: conditions[k] for k in ("grader_id", "runtime_id", "metrics")},
+        ),
+        store=store,
+        snapshot_id=snapshot.snapshot_id,
+        task=task,
+        run_dir=run_dir,
+        description=description,
     )
-    bundle = scene["run_dir"] / output["project"]["path"]
-    assert digest(bundle.read_bytes()) == output["project"]["sha256"]
-    evidence = scene["run_dir"] / output["evidence"]["path"]
-    assert json.loads(evidence.read_bytes())["agent_mode"] == "stub"
-
-    grade = grade_cannforge(scene, target, result)
-    assert grade["scores"]["correct"] == 1.0
-    assert grade["scores"]["score"] > 0
 
 
-def test_brief_changes_the_stub_project_digest(scene, tmp_path):
-    target = stub_target(scene, tmp_path)
-    first = target.execute(scene["root"].snapshot_id, scene["task"], timeout=60)
-    store = SnapshotStore(scene["run_dir"], FileRules(lambda path: path == "brief.md", "seed"))
-    edited = store.save(build_snapshot({"brief.md": FileState(b"# brief\nnew harness text\n")}))
-    second = target.execute(edited.snapshot_id, scene["task"], timeout=60)
-    assert first["output"]["project"]["sha256"] != second["output"]["project"]["sha256"]
+@pytest.mark.parametrize(
+    ("config", "reason"),
+    [
+        ({"rsi_root": ""}, "requires the RSIagent checkout"),
+        ({"mode": "other"}, "mode: Expected agent"),
+        ({"mode": "stub"}, "mode: Expected agent"),
+        ({"rounds": 0}, "rounds"),
+        ({"attempts": 9}, "at most 5"),
+        ({"unknown": 1}, "unknown"),
+    ],
+)
+def test_config_rejects_unsupported_options(scene, config, reason):
+    with pytest.raises(ConfigurationError, match=reason):
+        CannforgeAgent.normalize_config(dict(scene["config"], **config), base_dir=None)
 
 
-def test_missing_brief_fails_without_side_effects(scene, tmp_path):
-    store = SnapshotStore(scene["run_dir"], FileRules(lambda path: True, "any"))
-    other = store.save(build_snapshot({"other.md": FileState(b"x")}))
-    target = stub_target(scene, tmp_path)
-    with pytest.raises(ValueError):
+def test_config_requires_dataset_and_keeps_formal_agent_mode(scene, tmp_path):
+    with pytest.raises(ConfigurationError, match="dataset_root"):
+        CannforgeAgent.normalize_config({}, base_dir=None)
+    config = CannforgeAgent.normalize_config(
+        {"dataset_root": "data", "rsi_root": "rsi", "mode": "agent"}, base_dir=tmp_path,
+    )
+    assert config["mode"] == "agent"
+    assert config["rsi_root"] == scene["config"]["rsi_root"]
+
+
+def test_from_runtime_rejects_changed_dataset_revision(scene):
+    assert CannforgeAgent.from_runtime(scene["config"], scene["runtime"])
+    scene["description"].write_text("# changed after preparation\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="dataset revision changed since preparation"):
+        CannforgeAgent.from_runtime(scene["config"], scene["runtime"])
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX shell shim")
+def test_agent_invokes_cannforge_with_each_snapshot_brief(scene, tmp_path):
+    node = write_fake_cannforge(tmp_path / "rsi")
+    target = CannforgeAgent.from_runtime(
+        dict(scene["config"], node=str(node), agent_mode="dual", rounds=2, attempts=3),
+        scene["runtime"],
+    )
+    task = scene["task"]
+    changed_brief = b"# brief\nNew harness instructions.\n"
+    edited = scene["store"].save(build_snapshot({"brief.md": FileState(changed_brief)}))
+    bundles = set()
+    for snapshot_id, brief in ((scene["snapshot_id"], BRIEF), (edited.snapshot_id, changed_brief)):
+        receipt = target.execute(snapshot_id, task, timeout=60)
+        result = _execution_result(receipt, task, snapshot_id, target)
+        assert result["status"] == "completed" and result["elapsed"] >= 0
+        assert result["snapshot_id"] == snapshot_id
+        output = result["payload"]
+        assert (output["task_id"], output["content_id"], output["repetition"]) == (
+            task.task_id, task.content_id, task.repetition,
+        )
+        assert output["experiment_id"] == "exp-1"
+        assert output["slots"] == [{"task": task.task_id, "passed": ["M0"]}]
+        project = (scene["run_dir"] / output["project"]["path"]).read_bytes()
+        assert digest(project) == output["project"]["sha256"]
+        bundles.add(output["project"]["sha256"])
+        assert result["score_receipt"]["snapshot_id"] == snapshot_id
+        grade = scene["benchmark"].grade(task, result, timeout=1)
+        assert grade["scores"] == {"correct": 1.0, "score": 73.0}
+        extracted = unpack(project, tmp_path / snapshot_id)
+        assert (extracted / "README.md").read_bytes() == brief
+        assert all((extracted / name).is_file() for name in (
+            "build.sh", "setup.py", "cann_bench/__init__.py",
+        ))
+        evidence = scene["run_dir"] / output["evidence"]["path"]
+        assert digest(evidence.read_bytes()) == output["evidence"]["sha256"]
+        assert json.loads(evidence.read_bytes()) == {
+            key: value for key, value in output.items() if key != "evidence"
+        }
+        assert output["agent_mode"] == "dual" and output["rounds"] == 2
+        assert json.loads(output["note"]) == {
+            "agent_mode": "dual", "rounds": 2, "attempts": 3, "image": "rsi-cannbench:clean",
+        }
+
+    assert len(bundles) == 2
+
+
+def test_missing_brief_fails_before_launching_cannforge(scene):
+    other = scene["store"].save(build_snapshot({"other.md": FileState(b"x")}))
+    target = CannforgeAgent.from_runtime(scene["config"], scene["runtime"])
+    with pytest.raises(ValueError, match="Seed snapshot is missing brief.md"):
         target.execute(other.snapshot_id, scene["task"], timeout=60)
+    assert not (scene["run_dir"] / "target-outputs").exists()
 
 
 def test_slug_matches_the_rsiagent_slug_rule():
@@ -178,94 +181,23 @@ def test_project_directory_prefers_the_shallowest_slug_match(tmp_path):
 
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIX shell shim")
-def test_agent_mode_drives_the_outer_script(scene, tmp_path, dataset):
-    project = "$ws/.rsi/experiments/exp-1/artifacts/exp-1/level1-exp"
-    summary = '{"experimentId":"exp-1","slots":[{"task":"level1/exp","passed":["M0"]}]}'
-    shim = tmp_path / "node"
-    shim.write_text(
-        "#!/bin/sh\n"
-        "while [ $# -gt 0 ]; do\n"
-        '  case "$1" in\n'
-        '    --workspace) ws="$2"; shift 2;;\n'
-        '    --json-out) out="$2"; shift 2;;\n'
-        "    *) shift;;\n"
-        "  esac\n"
-        "done\n"
-        f'mkdir -p "{project}"\n'
-        f'printf "kernel\\n" > "{project}/main.cpp"\n'
-        f"cat > \"$out\" <<'JSON'\n{summary}\nJSON\n"
-        "echo EXPERIMENT_ID=exp-1\n",
-        encoding="utf-8",
-    )
-    shim.chmod(0o755)
+def test_cannforge_without_artifacts_reports_failure(scene, tmp_path):
     rsi_root = tmp_path / "rsi"
     rsi_root.mkdir()
-    config = CannforgeAgent.normalize_config(
-        {
-            "dataset_root": str(dataset),
-            "rsi_root": str(rsi_root),
-            "mode": "agent",
-            "node": str(shim),
-            "rounds": 1,
-            "timeout": 120,
-        },
-        base_dir=None,
-    )
-    target = CannforgeAgent.from_runtime(
-        config,
-        dict(
-            directory=str(scene["run_dir"]),
-            run_id="run-1",
-            conditions=scene["conditions"]["execution"],
-            evaluation_conditions={k: scene["conditions"][k] for k in ("grader_id", "runtime_id", "metrics")},
-        ),
-    )
-    result = target.execute(scene["root"].snapshot_id, scene["task"], timeout=120)
-    assert result["status"] == "completed"
-    output = result["output"]
-    assert output["experiment_id"] == "exp-1"
-    assert output["slots"][0]["passed"] == ["M0"]
-    assert grade_cannforge(scene, target, result)["scores"]["correct"] == 1.0
-    assert (scene["run_dir"] / output["project"]["path"]).is_file()
-
-
-@pytest.mark.skipif(os.name != "posix", reason="POSIX shell shim")
-def test_agent_mode_without_artifacts_reports_failure(scene, tmp_path, dataset):
-    shim = tmp_path / "node"
+    shim = rsi_root / "node"
     shim.write_text("#!/bin/sh\necho EXPERIMENT_ID=exp-2\nexit 0\n", encoding="utf-8")
     shim.chmod(0o755)
-    rsi_root = tmp_path / "rsi"
-    rsi_root.mkdir()
-    config = CannforgeAgent.normalize_config(
-        {
-            "dataset_root": str(dataset),
-            "rsi_root": str(rsi_root),
-            "mode": "agent",
-            "node": str(shim),
-            "timeout": 120,
-        },
-        base_dir=None,
-    )
     target = CannforgeAgent.from_runtime(
-        config,
-        dict(
-            directory=str(scene["run_dir"]),
-            run_id="run-1",
-            conditions=scene["conditions"]["execution"],
-            evaluation_conditions={k: scene["conditions"][k] for k in ("grader_id", "runtime_id", "metrics")},
-        ),
+        dict(scene["config"], node=str(shim)), scene["runtime"]
     )
-    result = target.execute(scene["root"].snapshot_id, scene["task"], timeout=120)
+    task, snapshot_id = scene["task"], scene["snapshot_id"]
+    receipt = target.execute(snapshot_id, task, timeout=60)
+    result = _execution_result(receipt, task, snapshot_id, target)
     assert result["status"] == "failed"
-    assert "no operator directory" in result["output"]["reason"]
-    grade = grade_cannforge(scene, target, result)
-    assert grade["scores"] == {"correct": 0.0, "score": 0.0}
-    evidence = scene["run_dir"] / result["output"]["evidence"]["path"]
-    assert evidence.is_file()
-
-
-def grade_cannforge(scene, target, receipt):
-    task = scene["task"]
-    scoring = _execution_result(receipt, task, scene["root"].snapshot_id, target)
-    assert scoring["snapshot_id"] == scene["root"].snapshot_id
-    return scene["benchmark"].grade(task, scoring, timeout=60)
+    output = result["payload"]
+    assert output["experiment_id"] == "exp-2"
+    assert "no operator directory" in output["reason"]
+    assert "project" not in output
+    assert result["artifacts"] == [output["evidence"]]
+    evidence = scene["run_dir"] / output["evidence"]["path"]
+    assert json.loads(evidence.read_bytes())["reason"] == output["reason"]

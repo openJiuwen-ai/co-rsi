@@ -40,9 +40,9 @@ def test_game_run_and_practice_use_same_public_contract(tmp_path, game_id):
 
     game = {"tank": TankGame, "tetris": TetrisGame, "kitchen": KitchenGame}[game_id]()
     sources = {
-        "tank": "examples/tank_arena/task",
-        "tetris": "examples/artifact_optimization/tasks/tetris_legacy_six",
-        "kitchen": "examples/kitchen_coop/task",
+        "tank": "examples/tank_arena/seed",
+        "tetris": "examples/tetris_group/seed",
+        "kitchen": "examples/kitchen_coop/seeds/team",
     }
     workspace = game_workspace(tmp_path, game_id, sources[game_id])
     descriptor = json.loads((workspace / "context/game.json").read_bytes())
@@ -78,7 +78,7 @@ def test_werewolf_development_is_ineligible_for_formal_scoring(tmp_path):
     from adapters.targets.games.werewolf import WerewolfGame
     from corsi.contracts.benchmark import AdapterError
 
-    workspace = game_workspace(tmp_path, "werewolf", "examples/werewolf_arena/task")
+    workspace = game_workspace(tmp_path, "werewolf", "examples/werewolf_arena/seed")
     rules = dict(mode="preview", decision_seconds=2, game_seconds=30, development_max_decisions=1)
     game = WerewolfGame()
     formal_input = dict(seed=99)
@@ -167,7 +167,7 @@ def test_game_target_executes_frozen_snapshot_scores_and_publishes(tmp_path):
         ("examples/tank_arena/baseline.yaml", "tank"),
         ("examples/tank_arena/recipe.yaml", "tank"),
         ("examples/tetris_group/recipe.yaml", "tetris"),
-        ("examples/werewolf_arena/task/recipe.yaml", "werewolf"),
+        ("examples/werewolf_arena/recipe.yaml", "werewolf"),
     ],
 )
 def test_official_game_recipe_loads_registered_benchmark(recipe_path, benchmark_name, tmp_path):

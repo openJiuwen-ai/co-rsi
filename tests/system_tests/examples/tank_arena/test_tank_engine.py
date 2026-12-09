@@ -1,5 +1,6 @@
 """Exercise the policy controller and its actual isolated Node host."""
 
+import gzip
 import runpy
 import shutil
 import sys
@@ -141,6 +142,10 @@ def test_practice_native_and_python_share_frozen_role_and_budget(tmp_path, monke
             done.set()
             monitor.result(timeout=5)
     assert service.calls == 3
-    assert len(list(service.history.glob("*.json"))) == 3
+    records = [json.loads(gzip.decompress(path.read_bytes())) for path in service.history.glob("*.json.gz")]
+    assert len(records) == 3
+    completed = [record for record in records if record["complete"]]
+    assert len(completed) == 2
+    assert all(record["decisions"] == sampled["decisions"] for record in completed)
     assert not list(tmp_path.rglob("manifest.json"))
     assert service.invoke(arguments, deadline=time.monotonic())["error"] == "private_practice_deadline"

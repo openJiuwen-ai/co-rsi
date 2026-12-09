@@ -1,22 +1,11 @@
 {
   "hooks": {
-    "PostToolUse": [
-      {
-        "matcher": "^(Edit|Write)$",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "sh \"$(git rev-parse --show-toplevel)/scripts/agent_lint/hook.sh\""
-          }
-        ]
-      }
-    ],
     "Stop": [
       {
         "hooks": [
           {
             "type": "command",
-            "command": "sh \"$(git rev-parse --show-toplevel)/scripts/agent_lint/hook.sh\" stop"
+            "command": "sh \"$(git rev-parse --show-toplevel)/scripts/agent_lint/hook.sh\""
           }
         ]
       }

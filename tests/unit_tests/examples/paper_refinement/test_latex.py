@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from examples.paper_refinement import _paper_latex as latex
+from examples.paper_refinement.src import _paper_latex as latex
 
 LOG = (
     "LaTeX Warning: Reference `fig:x' on page 1 undefined on input line 3.\n"

@@ -10,8 +10,8 @@ import pytest
 
 from adapters.benchmarks.paper.evidence import EvidenceIndex
 from corsi.contracts.models import FileChange, SurfaceView
-from examples.paper_refinement import _paper_latex as latex
-from examples.paper_refinement import checks
+from examples.paper_refinement.src import _paper_latex as latex
+from examples.paper_refinement.src import checks
 from tests.support.paths import PROJECT
 from tests.unit_tests.examples.paper_refinement.seed_files import case_files as load
 

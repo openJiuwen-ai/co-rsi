@@ -34,7 +34,6 @@ files:
 - src/corsi/adapters/workers/streaming.py
 - compose.yaml
 - src/corsi/agents/liteagent/resources.yaml
-- config/legacy/harness/components-liteagent.yaml
 - src/corsi/adapters/shared/task_entry.py
 - src/corsi/adapters/targets/harness/dispatch.py
 - adapters/targets/harness/codex.py
@@ -127,7 +126,7 @@ Harness 可注册 `workspace_entry` 接收 Task 底座准备的 Git checkout，�
 
 `AgentTarget` 实现现有 TargetAdapter 的 normalize_config、from_runtime 和 execute。配置显式携带 backend，使用登记的任务执行器；共同模型选项接受凭据环境变量名、provider、max_tokens、max_turns、timeout、model_api、failure_policy 与 max_retry_tokens，凭据在 execute 内读取，不进入生效配置。
 
-execute 按指定 snapshot_id 加载并物化完整资源，与任务工作目录分离。runner 接收候选目录、公开 prompt、任务工作目录及 ctx，其中包含运行、任务、执行标识和截止时间。派发由 `adapters/targets/harness/dispatch.py` 选择宿主或 Broker。容器 Task 先经公共入口准备请求、候选和工作目录，再调用后端入口。runner 校验所选资源并装配上游 SDK、CLI 或隔离进程。旧源码快照的外围资源兼容见项目范围一节。答案、轨迹、原始聚合用量、外部账单完整性和任务/快照身份在清理临时资源前写入 Archive。
+execute 按指定 snapshot_id 加载并物化完整资源，与任务工作目录分离。runner 接收候选目录、公开 prompt、任务工作目录及 ctx，其中包含运行、任务、执行标识和截止时间。派发由 `src/corsi/adapters/targets/harness/dispatch.py` 选择宿主或 Broker。容器 Task 先经公共入口准备请求、候选和工作目录，再调用后端入口。runner 校验所选资源并装配上游 SDK、CLI 或隔离进程。旧源码快照的外围资源兼容见项目范围一节。答案、轨迹、原始聚合用量、外部账单完整性和任务/快照身份在清理临时资源前写入 Archive。
 
 成功时返回正式输出与 token_usage 汇总。默认 failure_policy=stop 处理执行错误、取消、设施故障等失败，以 fatal AdapterError 阻断评估。缺 usage 本身不属于无条件 fatal：仅在 Target 独立声明 requires_usage=true 时，才可按其输出契约判定失败并交 failure_policy 处理；requires_usage=false 时记录 usage_unknown 并 WARN，不因缺失本身 fatal。metering=external 的缺失用量同样记 unknown/WARN，metering=none 标 unmetered/WARN，未知消耗不当零；这两个标记都不自动推断或覆盖 requires_usage。显式 score 时，已终止的单题执行错误以非 fatal facts 进入固定失败计分并继续；认证/配置、取消、设施和持久化故障仍硬失败。底座杀死执行进程后的账单仍可能未知，不冒称可完整恢复。AgentTarget 按 requires_usage 独立判定缺用量是否导致输出失败。
 
@@ -173,12 +172,12 @@ Codex 完成回执需要 `turn.completed` 且无 `turn.failed/error`；Pi 需要
 绑定变化必须新建会话。容器连续会话以 `session.model` 选择 Broker 已注册模型。旧配置若显式声明 `sandbox.gateway_ref`，其值必须与 `session.model` 相同。两种写法生成同一规范化绑定。每次候选父本另行记录，允许 Select 换父本或回滚。
 
 同 scope 只允许一个 POSIX 文件锁持有者。状态为 `ready/active/blocked`；派发前持久化 active，
-重复 attempt 不重发。允许普通 `attempt-N`、ACE `attempt-N-tally`、反思与整理身份；
+Worker 用 `call_key` 去重。一个 attempt 内的不同 key 可顺序执行。回执也保留 `attempt_id`，供归档和批量候选限制使用。允许普通 `attempt-N`、ACE `attempt-N-tally`、反思与整理身份；
 `attempt-N-candidate-M` 并行 sibling 需要 verified fork，当前不支持。
 已派发后的失败、超时、崩溃或缺少可信停止回执时阻断恢复，不自动创建替代会话。
 原生已完成且停止安全、但 Scope 导入失败时，仅把该 attempt 标为 failed，会话仍可继续；候选是否接纳由平台决定。
 
-成功交付必须带 schema/scope/binding/backend/attempt/sequence 一致的回执、同一原生会话 ID 及 `safe_to_resume=true`。
+成功交付必须带 schema/scope/binding/backend/attempt/call_key/sequence 一致的回执、同一原生会话 ID 及 `safe_to_resume=true`。
 回执只由受信宿主 Driver 产生，状态文件原子替换并拒绝符号链接；这不是同 UID 对抗沙箱。
 `session-continuity` 记录实际身份、恢复标志、历史证据与进程生命周期。
 用量仍按通用外部 Agent 的 incomplete 回执处理，预算归 S-06，算子选择与晋升归 S-08 和 S-21。
@@ -227,7 +226,7 @@ AgentClient 声明 usage_protocol=corsi.external-agent.v1，由 worker_model.bui
 
 宿主使用 `AgentClient` 接收 Worker 调用，并按角色配置选择本机进程或共享 `ContainerWorker`。Recipe 规范化将退役的客户端引用转换为同一 `AgentClient` 绑定。转换后的 Worker 和直接使用该绑定的 Worker 共享执行选择与预算校验。恢复归档继续核对冻结实现摘要，旧实现身份不匹配时由原发行版恢复。`operations` 从后端支持的 `ask` 和 `edit` 中选择，默认启用支持的操作。`max_turns` 和 `timeout` 是通用预算，`edit_max_turns` 和 `edit_timeout` 只覆盖编辑。内置 AHE 装配默认每次编辑 30 轮、1200 秒。Target 每题预算独立配置。
 
-宿主派发由 `adapters/targets/harness/dispatch.py` 选择本机 runner 或 Broker。容器使用注册的适配器入口和 `adapters/shared/task_entry.py` 读取任务包、展开候选和准备工作目录。适配器消费框架请求及角色字段，将候选资源、工作目录、工具限制、模型配置、冻结发布身份、超时及可选源码产物交给 runner。DSH、Pi、Claude Worker 的候选文件作为工作区数据，只有 Target 加载候选插件、扩展或 Skill。runner 装配上游环境，直接调用 SDK/CLI 或启动 `runtime/run_agent.py`。Codex 以隔离 Python 调用其 SDK，JiuwenSwarm 的 Target 和连续会话 Driver 共用后端脚本，继续加载上游 `machine_entry.py`。固定版与源码版保留各自的资源和产物选择。
+宿主派发由 `src/corsi/adapters/targets/harness/dispatch.py` 选择本机 runner 或 Broker。容器使用注册的适配器入口和 `adapters/shared/task_entry.py` 读取任务包、展开候选和准备工作目录。适配器消费框架请求及角色字段，将候选资源、工作目录、工具限制、模型配置、冻结发布身份、超时及可选源码产物交给 runner。DSH、Pi、Claude Worker 的候选文件作为工作区数据，只有 Target 加载候选插件、扩展或 Skill。runner 装配上游环境，直接调用 SDK/CLI 或启动 `runtime/run_agent.py`。Codex 以隔离 Python 调用其 SDK，JiuwenSwarm 的 Target 和连续会话 Driver 共用后端脚本，继续加载上游 `machine_entry.py`。固定版与源码版保留各自的资源和产物选择。
 
 已冻结容器沿用原镜像及原发布身份，宿主派发可识别历史入口。JiuwenSwarm 新发布记录使用显式运行时版本，旧身份继续以原文件名和摘要读取。Task 校验所属镜像的精确发布身份，源码环境读取历史回执时保留原构建定义及产物键。
 
@@ -324,7 +323,7 @@ Jiuwen runner 从候选快照读取实际选择的系统 Prompt。存在 `agent.
 
 ## 13. Jiuwen原生资源的YAML范围
 
-公开Harness统一使用`agent.resources: resources`与Target `prompt_profile: qa_skill_v1`。components-jiuwenswarm.yaml声明prompts/**、skills/**与agent.yaml，可使用原组件命名、精确文件和目录/**规则；Editable/Readonly/modules按既有Scope编译，不固定Skill名称、文件数量或联合编辑组合。旧text组件声明及无工具语义保持原样。未实际接通的tools/runtime等路径明确拒绝，不声明虚假加载能力。
+公开Harness统一使用`agent.resources: resources`与Target `prompt_profile: qa_skill_v1`。Harness 资源声明包含prompts/**、skills/**与agent.yaml，可使用原组件命名、精确文件和目录/**规则；Editable/Readonly/modules按既有Scope编译，不固定Skill名称、文件数量或联合编辑组合。旧text组件声明及无工具语义保持原样。未实际接通的tools/runtime等路径明确拒绝，不声明虚假加载能力。
 
 Target按agent.yaml的skills选择零个/多个原生Skill，tools只准入已有read_file；可选prompts.system只能选择prompts/下文件，省略时沿用system.md。agent.yaml仅允许mode/tools/skills/prompts资源选择，模型、凭据和执行设置不可写。Broker、Task及Adapter重复校验。config/config.yaml、components.yaml与可信守卫仍受保护；Task保持零宿主挂载、无socket/真Key、固定模型出口和独立账本，复用原生Runtime与工具，不新增执行内核。
 

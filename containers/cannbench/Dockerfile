@@ -14,10 +14,11 @@ COPY apps /opt/corsi/apps
 COPY adapters /opt/corsi/adapters
 COPY config /opt/corsi/config
 COPY examples/__init__.py /opt/corsi/examples/
-COPY examples/cannbench_operator/*.py /opt/corsi/examples/cannbench_operator/
-COPY examples/cannbench_operator/knowledge /opt/corsi/examples/cannbench_operator/knowledge
-COPY examples/cannbench_operator/task /opt/corsi/examples/cannbench_operator/task
-COPY examples/cannbench_operator/operator_options.json /opt/corsi/examples/cannbench_operator/operator_options.json
+COPY examples/cannbench/*.py /opt/corsi/examples/cannbench/
+COPY examples/cannbench/src /opt/corsi/examples/cannbench/src
+COPY examples/cannbench/knowledge /opt/corsi/examples/cannbench/knowledge
+COPY examples/cannbench/task /opt/corsi/examples/cannbench/task
+COPY examples/cannbench/config /opt/corsi/examples/cannbench/config
 RUN --mount=type=bind,source=pyproject.toml,target=/opt/corsi/pyproject.toml,readonly \
     --mount=type=bind,source=examples,target=/opt/corsi/examples,readonly \
     /opt/rsi-agents/bin/pip install --no-deps /opt/corsi

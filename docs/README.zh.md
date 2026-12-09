@@ -37,7 +37,8 @@
 ## 案例与研究
 
 - [SearchQA](../examples/searchqa_harness/README.md)
+- [AIME](../examples/aime_harness/README.md)
 - [Hello World](../examples/hello_world/README.md)
 - [论文改进](../examples/paper_refinement/README.md)
-- [Ascend C 算子](../examples/cannbench_operator/README.md)
-- [研究对照与迁移](../experiments/README.md)
+- [Ascend C 算子](../examples/cannbench/README.md)
+- [研究对照与迁移](research/README.md)

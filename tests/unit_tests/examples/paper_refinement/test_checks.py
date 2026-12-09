@@ -9,7 +9,7 @@ import pytest
 
 from corsi.contracts.models import FileChange, SurfaceView
 from corsi.substrate.configuration import ConfigurationError
-from examples.paper_refinement import _paper_latex as latex
+from examples.paper_refinement.src import _paper_latex as latex
 from library.common.operators.filter.task_function import TaskFunctionFilter
 
 MAIN = """\\documentclass{article}
@@ -30,7 +30,7 @@ BIB = "@article{smith2020, title={A}}\n@article{other2019, title={B}}\n"
 pytestmark = pytest.mark.unit
 
 FILTER = dict(
-    module="examples.paper_refinement.checks",
+    module="examples.paper_refinement.src.checks",
     name="check_artifact",
     normalize_parameters="normalize_parameters",
 )

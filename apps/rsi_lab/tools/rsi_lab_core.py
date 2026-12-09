@@ -423,6 +423,7 @@ def _selectable_configs(root: Path):
             yield path
     for directory, pattern in (
         (root / "experiments", "*/*.yaml"),
+        (root / "examples/searchqa_harness/variants", "*/*.yaml"),
         (root / WORKSPACE_CONFIGS, "generated/*.yaml"),
         (root / WORKSPACE_CONFIGS, "imports/*.yaml"),
         (root / WORKSPACE_CONFIGS, "datasets/*/baseline.yaml"),
@@ -434,7 +435,7 @@ def _selectable_configs(root: Path):
 
 
 def _within_config_area(root: Path, path: Path) -> bool:
-    scopes = ("examples", WORKSPACE_CONFIGS, "experiments", "src/corsi/agents", "config/legacy/harness")
+    scopes = ("examples", WORKSPACE_CONFIGS, "experiments", "src/corsi/agents")
     return any(path.is_relative_to(root / scope) for scope in scopes)
 
 
@@ -458,17 +459,10 @@ def _config_path(root: Path, identifier: str) -> Path:
         path = _builtin_config(root, identifier.removeprefix("builtin:"))
     else:
         path = (root / identifier).resolve()
-        if not path.is_file():
-            aliases = root / "config/legacy_experiment_ids.json"
-            legacy = json.loads(aliases.read_text(encoding="utf-8")) if aliases.is_file() else {}
-            key = path.relative_to(root).as_posix() if path.is_relative_to(root) else Path(identifier).as_posix()
-            replacement = legacy.get(key)
-            if replacement:
-                path = root / replacement
-            elif not _within_config_area(root, path):
-                relative = (root / "experiments" / identifier).resolve()
-                if relative.is_relative_to(root / "experiments") and relative.is_file():
-                    path = relative
+        if not path.is_file() and not _within_config_area(root, path):
+            relative = (root / "experiments" / identifier).resolve()
+            if relative.is_relative_to(root / "experiments") and relative.is_file():
+                path = relative
         if not _within_config_area(root, path) and (
             identifier in _official_cases(root)["configurations"]
             or identifier in _official_cases(root).get("configuration_aliases", {})
@@ -762,6 +756,7 @@ def list_experiments(root: Path) -> list[dict[str, Any]]:
             {
                 "name": config.get("name") or path.stem,
                 "composed": "composition" in resolved,
+                "official_variant": path.is_relative_to(root / "examples/searchqa_harness/variants"),
                 "research_group": path.relative_to(root / "experiments").parts[0]
                 if path.is_relative_to(root / "experiments")
                 else None,
@@ -1032,6 +1027,8 @@ def _load_artifact_template(path: Path) -> tuple[Path, dict[str, Any]]:
 
 def _artifact_template(root: Path, key: str) -> tuple[Path, Path, dict[str, Any]]:
     templates, _ = _artifact_templates(root)
+    if key == "artifact:cannbench_operator" and key not in templates:
+        key = "artifact:cannbench"
     template = templates.get(key)
     if template is None:
         raise LabError("ARTIFACT_TEMPLATE", f"未找到已注册的产物模板：{key}")
@@ -1189,10 +1186,10 @@ def _apply_artifact_overrides(
 def artifact_method(root: Path, method: str) -> dict[str, Any]:
     if (
         method not in ("artifact_single", "artifact_group")
-        or not (root / f"examples/artifact_optimization/{method}.yaml").is_file()
+        or not (root / f"config/artifact_methods/{method}.yaml").is_file()
     ):
         raise LabError("METHOD_INVALID", "该产物任务没有所选方法模板")
-    return load_mapping(root / f"examples/artifact_optimization/{method}.yaml")[0]
+    return load_mapping(root / f"config/artifact_methods/{method}.yaml")[0]
 
 
 def _artifact_method_manifest(
@@ -1897,7 +1894,7 @@ print(json.dumps({key: operator_slots(use)[1] for key, use in json.load(sys.stdi
             )
         )
     for method in ("artifact_single", "artifact_group"):
-        if not (root / f"examples/artifact_optimization/{method}.yaml").is_file():
+        if not (root / f"config/artifact_methods/{method}.yaml").is_file():
             continue
         preset = artifact_method(root, method)
         bindings = _operator_bindings(preset)
@@ -5646,7 +5643,7 @@ _PAPER_IMAGE_DIGESTS: dict[str, tuple[float, str]] = {}
 _PAPER_COMPILE_SCRIPT = """
 import json, sys
 from pathlib import Path
-from examples.paper_refinement import _paper_latex as latex
+from examples.paper_refinement.src import _paper_latex as latex
 r = latex.build(Path(sys.argv[1]), image=sys.argv[2], timeout=float(sys.argv[3]),
                 cache_dir=Path(sys.argv[4]), main=sys.argv[5])
 print(json.dumps({"key": r.key, "ok": r.ok}))

@@ -21,17 +21,19 @@ def lab(tmp_path, monkeypatch):
     monkeypatch.setitem(sys.modules, spec.name, core)
     spec.loader.exec_module(core)
     root = tmp_path / "platform"
-    scenario = root / "examples/cannbench_operator"
-    scenario.mkdir(parents=True)
+    scenario = root / "examples/cannbench"
+    (scenario / "config").mkdir(parents=True)
     shutil.copyfile(
-        PROJECT / "examples/cannbench_operator/operator_options.json",
-        scenario / "operator_options.json",
+        PROJECT / "examples/cannbench/config/operator_options.json",
+        scenario / "config/operator_options.json",
     )
     (root / "config").mkdir()
     (root / "config/official_cases.json").write_text(
         json.dumps(
             {
-                "artifacts": {"cannbench_operator": "examples/cannbench_operator/rsi-lab-artifact.yaml"},
+                "artifacts": {
+                    "cannbench": "examples/cannbench/rsi-lab-artifact.yaml"
+                },
             }
         )
     )
@@ -48,7 +50,7 @@ def lab(tmp_path, monkeypatch):
         "filter": "task_function_filter",
         "gate": "task_function_gate",
     }
-    (scenario / "operator_options.json").write_text(
+    (scenario / "config/operator_options.json").write_text(
         json.dumps({stage: {name: None} for stage, name in selections.items()})
     )
     monkeypatch.setattr(core, "docker_text", lambda *_, **__: "sha256:" + "a" * 64)
@@ -63,7 +65,7 @@ def _register(core, root, rounds=1):
     return core.create_artifact_experiment(
         root,
         dict(
-            base="artifact:cannbench_operator",
+            base="artifact:cannbench",
             name="cann-test",
             max_attempts=rounds,
             overwrite=True,
@@ -99,28 +101,21 @@ def test_launch_is_idempotent_and_detail_uses_public_projection(lab, monkeypatch
         "bench/tasks/level1/exp",
         "res",
         "model",
-        "examples/cannbench_operator/knowledge",
+        "examples/cannbench/knowledge",
         "src",
         "library",
         "adapters",
     ):
         (root / folder).mkdir(parents=True)
     scene_files = (
-        "cannbench_product.py",
-        "checks.py",
-        "gate.py",
-        "task/operators.yaml",
-        "task/task.json",
-        "task/KNOWLEDGE.md",
-        "task/DIAGNOSIS.md",
-        "task/IMPLEMENT.md",
+        "optimize_operator.py",
+        "src/optimize_operator.py", "src/checks.py", "src/gate.py",
+        "knowledge/build_bundle.py", "knowledge/knowledge_query.py",
+        "config/operators.yaml", "task/task.json", "task/KNOWLEDGE.md",
+        "task/DIAGNOSIS.md", "task/IMPLEMENT.md",
     )
-    for name in (
-        "model/config.yaml",
-        "hosts",
-        "initial.tar.gz",
-        *("examples/cannbench_operator/" + p for p in scene_files),
-    ):
+    for name in ("model/config.yaml", "hosts", "initial.tar.gz",
+        *("examples/cannbench/" + p for p in scene_files)):
         (root / name).parent.mkdir(parents=True, exist_ok=True)
         (root / name).write_text("fixture", encoding="utf-8")
     commands = []
@@ -131,8 +126,11 @@ def test_launch_is_idempotent_and_detail_uses_public_projection(lab, monkeypatch
     assert len(commands) == 1 and act["job"]["kind"] == "artifact"
     argv = commands[0][2][0]["argv"]
     assert "/var/run/docker.sock" not in " ".join(argv)
-    assert any("/opt/corsi/examples/cannbench_operator/cannbench_product.py" in item for item in argv)
-    assert any("/opt/corsi/examples/cannbench_operator/knowledge" in item for item in argv)
+    assert any("/opt/corsi/examples/cannbench/optimize_operator.py" in item for item in argv)
+    assert core.docker_mount(
+        root / "examples/cannbench/src", "/opt/corsi/examples/cannbench/src", readonly=True,
+    ) in argv
+    assert any("/opt/corsi/examples/cannbench/knowledge" in item for item in argv)
     assert "never-public" not in str(act) + str(argv)
     assert commands[0][3]["CORSI_CANNBENCH_PASSWORD"] == "never-public"
     assert all(f"/work{suffix}" in " ".join(argv) for suffix in ("",))
@@ -160,7 +158,7 @@ def test_launch_is_idempotent_and_detail_uses_public_projection(lab, monkeypatch
         encoding="utf-8",
     )
     detail = core.describe_run(root, "cann-test")
-    assert detail["config"]["scenario"] == "cannbench_operator"
+    assert detail["config"]["scenario"] == "cannbench"
     assert detail["config"]["primary_metric"] == "score"
     assert detail["metrics"]["val"] == {"score": 1.2, "correct": 1.0}
     assert detail["result"]["selected_version"] == "a" * 64

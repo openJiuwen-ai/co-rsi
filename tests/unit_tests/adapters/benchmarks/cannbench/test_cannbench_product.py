@@ -3,7 +3,7 @@
 
 from adapters.benchmarks.cannbench.benchmark import CannBench
 from corsi.substrate.preparation import ScoringContext
-from examples.cannbench_operator.cannbench_product import prepare_seed
+from examples.cannbench.optimize_operator import prepare_seed
 from tests.unit_tests.adapters.benchmarks.cannbench.product_inputs import inputs
 
 

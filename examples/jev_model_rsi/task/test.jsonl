@@ -1,0 +1,2 @@
+{"task_id": "test-0", "group": "g-te-0", "prompt": "SingleHop-Test: Capital of Egypt?", "expected": "[\"Cairo\"]", "grading": "skillopt_hard_f1"}
+{"task_id": "test-1", "group": "g-te-1", "prompt": "MultiHop-Test: Capital of South Korea after hopping?", "expected": "[\"Seoul\"]", "grading": "skillopt_hard_f1"}

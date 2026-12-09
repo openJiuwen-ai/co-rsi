@@ -11,8 +11,6 @@ files:
 - apps/rsi_lab/tools/rsi_lab_core.py
 - apps/rsi_lab/tools/rsi_lab_dataset_structured.py
 - config/lab_method_defaults.yaml
-- config/legacy_experiment_ids.json
-- config/legacy/workspace_experiment_fragments.json
 updated: 2026-11-27
 ---
 

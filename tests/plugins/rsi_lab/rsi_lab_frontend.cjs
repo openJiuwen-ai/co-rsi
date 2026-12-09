@@ -92,9 +92,9 @@ test('host workspace changes replace stale browser paths and retain later manual
 test('artifact operator fields expose task choices instead of a locked binding', () => {
   const {element, run} = app();
   run(`state.catalog = {stages:[{stage:'optimize',label:'优化'}], operators:[],
-    experiments:[{path:'artifact:cannbench_operator',optimization_objects:['artifact'],
+    experiments:[{path:'artifact:cannbench',optimization_objects:['artifact'],
       operators:{optimize:'CANNBenchMutator'},operator_choices:{optimize:['CANNBenchMutator','artifact_agent']}}]};`);
-  element('baseSelect').value = 'artifact:cannbench_operator';
+  element('baseSelect').value = 'artifact:cannbench';
   run('renderOperatorFields()');
   assert.match(element('operatorFields').innerHTML, /value="artifact_agent"/);
   assert.match(element('operatorFields').innerHTML, /<option value="">CANNBenchMutator<\/option>/);
@@ -368,12 +368,12 @@ test('method options use backend availability and explain disabled methods', () 
   assert.equal(ahe.text, 'AHE');
 });
 
-test('launching an unchanged research preset uses its original YAML', async () => {
+test('launching an unchanged official variant uses its original YAML', async () => {
   const { element, run } = app();
   run(`state.root = "/platform";
-    state.catalog = {scale_defaults:{max_attempts:3}, experiments:[{
-      path:"experiments/harness-method-comparison/liteagent-searchqa-ace-full.yaml",
-      benchmark:"searchqa", research_group:"harness-method-comparison", method:"ace",
+    state.catalog = {scale_defaults:{max_attempts:8}, experiments:[{
+      path:"examples/searchqa_harness/variants/liteagent-full/liteagent-searchqa-ace-full.yaml",
+      benchmark:"searchqa", origin:"example", official_variant:true, method:"ace",
       counts:{train:"all",val:"all",test:"all"}, max_attempts:3, token_limit:null,
     }]};
     localStorage.setItem = () => {};
@@ -381,10 +381,12 @@ test('launching an unchanged research preset uses its original YAML', async () =
     requests = [];
     post = async (route, payload) => { requests.push({route, payload}); return {commands:[]}; };
   `);
-  element('baseSelect').value = 'experiments/harness-method-comparison/liteagent-searchqa-ace-full.yaml';
+  element('baseSelect').value = 'examples/searchqa_harness/variants/liteagent-full/liteagent-searchqa-ace-full.yaml';
   element('expName').value = 'research';
-  element('maxAttempts').value = '3';
   element('agentBackend').value = 'liteagent';
+  run('applyBaseDefaults(currentBase())');
+  assert.equal(String(element('maxAttempts').value), '3');
+  element('maxAttempts').value = String(element('maxAttempts').value);
   await run('createAndRun()');
   assert.equal(run('requests.length'), 1);
   assert.equal(run('requests[0].route'), '/api/start');
@@ -409,8 +411,8 @@ test('the pipeline displays the frozen AHE Gate and only configured or observed 
 test('generic artifact form renders group parameters and file-defined goals', () => {
   const {element, run} = app();
   run(`state.catalog={stages:[{stage:'optimize',label:'优化'}],operators:[],experiments:[{
-    path:'artifact:tetris_group',optimization_objects:['artifact'],operators:{optimize:'artifact_single_session'},
-    operator_choices:{optimize:['artifact_single_session','artifact_single_agent']},
+    path:'artifact:tetris_group',optimization_objects:['artifact'],operators:{optimize:'artifact_single_agent'},
+    operator_choices:{optimize:['artifact_single_agent','artifact_single_patch']},
     operator_configs:{optimize:{timeout:1900}},orchestrator_config:{num_agents:6},
     task_agents:[{id:'self-play',objective_file:'context/objectives/self-play.md'}]}]};`);
   element('baseSelect').value='artifact:tetris_group';
@@ -471,8 +473,8 @@ test('group chart renders independent continuous retained-policy lines', () => {
 
 test('parallel CANN form forwards independent exploration and evaluation counts', () => {
   const {element, run} = app();
-  run(`state.root='/platform';state.catalog={scale_defaults:{max_attempts:1},experiments:[{path:'artifact:cannbench_operator', runner:'cannbench-product', optimization_objects:['artifact']}], method_templates:[{id:'tree_exploration',optimization_objects:['artifact']}]};`);
-  for (const [id,value] of Object.entries({baseSelect:'artifact:cannbench_operator',methodSelect:'tree_exploration',optimizationObject:'artifact',expName:'parallel',maxAttempts:'1',cannExplorationWorkers:'6',cannEvaluationWorkers:'2'})) element(id).value=value;
+  run(`state.root='/platform';state.catalog={scale_defaults:{max_attempts:1},experiments:[{path:'artifact:cannbench', runner:'cannbench-product', optimization_objects:['artifact']}], method_templates:[{id:'tree_exploration',optimization_objects:['artifact']}]};`);
+  for (const [id,value] of Object.entries({baseSelect:'artifact:cannbench',methodSelect:'tree_exploration',optimizationObject:'artifact',expName:'parallel',maxAttempts:'1',cannExplorationWorkers:'6',cannEvaluationWorkers:'2'})) element(id).value=value;
   const payload=run('collectForm()');
   assert.equal(payload.exploration_workers,6);
   assert.equal(payload.evaluation_workers,2);

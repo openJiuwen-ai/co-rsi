@@ -9,17 +9,17 @@ import time
 
 import pytest
 
+from adapters.benchmarks.games.werewolf.context.game.game import LANES
 from adapters.targets.games.werewolf import Target as WerewolfTarget
 from corsi.kernel.assembly import create_run, resume_run
 from corsi.kernel.recipe import normalize_recipe
-from examples.werewolf_arena.game import LANES
-from examples.werewolf_arena.managed import TASK, project, recipe
+from examples.werewolf_arena.src.managed import SEED, project, recipe
 
 
 @pytest.mark.usefixtures("local_component_checks")
 def test_real_task_recipe_freezes_opponents_rejects_equal_harness_and_resumes(tmp_path):
     source = tmp_path / "task"
-    shutil.copytree(TASK, source, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    shutil.copytree(SEED, source, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
     agents = {}
     trace = tmp_path / "edits.jsonl"
     for index, lane in enumerate(LANES):

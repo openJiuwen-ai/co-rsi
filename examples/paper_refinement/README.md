@@ -74,7 +74,7 @@ flowchart LR
 | Filter | `TaskFunctionFilter` | 检查只读文件、引用、数字、图片与标签、文档结构及 diff 比例。文本检查通过后执行 LaTeX 编译，记录失败原因或编译缓存键。 |
 | Gate | `TaskFunctionGate` | 根据父稿和候选的正式 L1 评分及 L2 结果判断是否晋升。 |
 
-论文输入和写作指引位于 [task.py](task.py)，确定性检查位于 [checks.py](checks.py)，准入规则位于 [gate.py](gate.py)。默认 Recipe 使用同一个受管模型客户端执行 Diagnose 和 Optimize。WorkSwarm 选择通用单体 Agent 方法时，Agent 从只读快照读取任务知识，任务 Filter 和 Gate 继续使用同一绑定。
+论文输入和写作指引位于 [task.py](src/task.py)，确定性检查位于 [checks.py](src/checks.py)，准入规则位于 [gate.py](src/gate.py)。默认 Recipe 使用同一个受管模型客户端执行 Diagnose 和 Optimize。WorkSwarm 选择通用单体 Agent 方法时，Agent 从只读快照读取任务知识，任务 Filter 和 Gate 继续使用同一绑定。
 
 ### 4.2 成对评估
 
@@ -82,7 +82,7 @@ flowchart LR
 
 ### 4.3 旧配置
 
-旧配方中的显式 Paper 算子绑定可用于新建运行，加载时转换至表中的通用算子。用旧算子冻结的运行请使用原 Co-RSI 版本恢复。
+旧配方中的显式 Paper 算子绑定可用于新建运行，加载时转换至表中的通用算子。用这些旧算子冻结的运行请使用原 Co-RSI 版本恢复。自定义配方的任务函数使用 `examples.paper_refinement.src.task`、`.src.checks` 和 `.src.gate`。冻结了旧函数路径的归档请使用生成该归档的代码版本恢复。
 
 ### 4.4 运行
 

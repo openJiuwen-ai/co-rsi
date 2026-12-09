@@ -2,7 +2,7 @@
 
 SkillOpt follows the upstream default patch path with cosine edit budgets and optimizer memory. Fast updates require strict Validation improvement; slow guidance is injected into the current training version by default, with an optional Validation gate. Delivery selects the Validation-best snapshot. Current/best versions, epoch step memory and optimizer memory survive recovery. The retired `skillopt_fast` strategy is no longer accepted; new experiments use `skillopt`. [SkillOpt recipe and protocol](../../../library/algorithms/skillopt/README.md)
 
-Check each recipe for its required dataset, model protocol, runtime image and hardware. SearchQA uses a QA dataset and model endpoint. Paper refinement requires the document build environment. CANNBench uses its designated measurement platform.
+Check each recipe for its required dataset, model protocol, runtime image and hardware. SearchQA uses a QA dataset and model endpoint. AIME uses a pinned math problem pool with LiteAgent or JiuwenSwarm. [AIME example](../../../examples/aime_harness/README.md) Paper refinement requires the document build environment. CANNBench uses its designated measurement platform.
 
 SWE-bench evaluates repository patches with the official scorer on Linux and Docker. The research recipes in the source repository include pinned SWE-bench Lite cases, JiuwenSwarm baselines, and paired DSH trace experiments. [SWE-bench setup and recipes](../../../experiments/swebench/README.md)
 
@@ -12,6 +12,8 @@ Use `resource_guard` in a Recipe to check Scope, required resources, changed Pyt
 
 
 Select `evaluation.benchmark.use: jev` to score JEV choice tasks from HarnessJevBench and DataJevBench. The portable JEV example exercises model evolution on CPU. A Recipe can bind a JEV decision target, LiteAgent with per-candidate JEV decisions, or a causal chat model. The composite orchestrator combines scoped stages in a sequence, DAG, or agent router. LLaMA-Factory and verl training require their respective environments. [JEV example](../../../examples/jev_model_rsi/README.md)
+
+The LiteAgent and portable JEV joint example runs three stages with Docker and a local Chat Completions stub. [Joint example](../../../examples/jev_model_rsi/README.md#liteagent-与-jev-联合演进)
 
 ## User interfaces
 

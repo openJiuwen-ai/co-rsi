@@ -48,7 +48,7 @@ orchestrator:
       use: artifact_diagnoser
       config:
         function:
-          module: examples.paper_refinement.task
+          module: examples.paper_refinement.src.task
           name: diagnosis_input
           normalize_parameters: normalize_diagnosis
         output_retries: 1
@@ -57,7 +57,7 @@ orchestrator:
       config:
         objective: 在冻结证据下改进论文表达与论证
         function:
-          module: examples.paper_refinement.task
+          module: examples.paper_refinement.src.task
           name: patch_input
           normalize_parameters: normalize_patch
         parameters:
@@ -67,7 +67,7 @@ orchestrator:
       use: task_function_filter
       config:
         function:
-          module: examples.paper_refinement.checks
+          module: examples.paper_refinement.src.checks
           name: check_artifact
           normalize_parameters: normalize_parameters
         parameters:
@@ -79,7 +79,7 @@ orchestrator:
       use: task_function_gate
       config:
         function:
-          module: examples.paper_refinement.gate
+          module: examples.paper_refinement.src.gate
           name: admit
           normalize_parameters: normalize_parameters
         parameters:

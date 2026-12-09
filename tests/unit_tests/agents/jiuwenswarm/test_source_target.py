@@ -13,6 +13,8 @@ import pytest
 from corsi.agents.jiuwenswarm.source import CORE_FILE, IO_FILE, build, validate_candidate
 from corsi.agents.registry import harness
 
+HOTPOT_AHE = "examples/searchqa_harness/variants/jiuwenswarm-sampled/jiuwenswarm-hotpotqa-subtrees-ahe.yaml"
+
 
 def _local_hotpotqa(tmp_path, value):
     root = tmp_path / "hotpotqa"
@@ -835,7 +837,7 @@ def test_swebench_source_uses_ahe(source_environment, arm, diagnose, scale):
         assert source["benchmark"] == fixed
         assert source["orchestrator"]["operators"]["rollout"]["config"]["batch_size"] == 24
     ahe = yaml.safe_load(
-        (PROJECT / "experiments/harness-method-comparison/jiuwenswarm-hotpotqa-subtrees-ahe.yaml").read_bytes()
+        (PROJECT / HOTPOT_AHE).read_bytes()
     )
     identity = source["agent"]["target"]["source_build_identity"]
     assert identity["source_layout"]["name"] == ahe["agent"]["target"]["source_layout"]
@@ -904,7 +906,7 @@ def test_subtree_experiment_and_artifact_roundtrip(source_environment):
     )
     path = root / "experiment.yaml"
     experiment = yaml.safe_load(
-        (PROJECT / "experiments/harness-method-comparison/jiuwenswarm-hotpotqa-subtrees-ahe.yaml").read_bytes()
+        (PROJECT / HOTPOT_AHE).read_bytes()
     )
     _local_hotpotqa(root, experiment)
     experiment["agent"]["target"]["source_environment"] = str(root)

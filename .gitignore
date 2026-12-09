@@ -52,7 +52,7 @@ CO-RSI/v1_mvp/examples/paper_refinement/.paper_cache/
 /.cache/
 /resources/
 /examples/**/*.local.yaml
-/examples/cannbench_operator/grading.ssh.yaml
+/examples/cannbench/grading.ssh.yaml
 /examples/paper_refinement/.paper_cache/
 !/CLAUDE.md
 

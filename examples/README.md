@@ -4,10 +4,27 @@
 
 | 案例 | 初始材料和运行结果 |
 | --- | --- |
-| [SearchQA Harness](searchqa_harness/README.md) | 用固定题池评测初始 Harness，或演进后比较 Test。 |
-| [Hello World 自检](hello_world/README.md) | 用同一道 Test 题检查 Codex、DSH、Pi 与 Claude Code |
-| [JiuwenSwarm HotpotQA 自检](jiuwenswarm_harness/README.md) | 检查原生后端和受管环境，执行一次独立评估 |
+| [SearchQA Harness](searchqa_harness/README.md) | 选择 LiteAgent 或 JiuwenSwarm，在同组题池上比较初始与演进版本。 |
+| [AIME Harness](aime_harness/README.md) | 用 LiteAgent 或 JiuwenSwarm 优化数学解题，再评估选中版本。 |
+| [Hello World 自检](hello_world/README.md) | 用同一道 Test 题检查 Codex、DSH、Pi、Claude Code 或 JiuwenSwarm。 |
+| [LiteAgent 与 JEV 联合演进](jev_model_rsi/README.md#liteagent-与-jev-联合演进) | 交替演进 LiteAgent 和 CPU JEV，核对三轮准入及最终 Test。 |
 | [论文修订](paper_refinement/README.md) | 修订 LaTeX 论文，查看编译检查、裁判结果和选中版本 |
-| [CANNBench 昇腾算子](cannbench_operator/README.md) | 选择已有算子工程或 brief，查看官方评测与选中版本 |
+| [CANNBench 生成指令优化](cannbench/README.md) | 演进 cannforge 的 brief，按算子切分评估生成工程的表现。 |
+| [CANNBench 固定算子源码调优](cannbench/PRODUCT_TUNING.md) | 导入一个已有工程，根据同一算子的官方正确性与性能结果选择并导出源码。 |
+| [六方向 Tetris](tetris_group/README.md) | 用[六角色种子](tetris_group/seed)运行群体演进，按排名和生存时长逐角色选择策略。 |
+| [JEV 模型演进](jev_model_rsi/README.md) | 使用外部权重、题池和 GPU 运行 4B 模型演进。 |
+| [合作厨房](kitchen_coop/README.md) | 在本地厨房任务中运行和评估协作策略。 |
+| [坦克竞技场](tank_arena/README.md) | 运行本地对战并查看回放。 |
+| [六人狼人杀](werewolf_arena/README.md) | 运行多 Harness 对局与优化。 |
 
-[研究实验](../experiments/README.md)提供多组比较所需的配置及汇总方式。通过 wheel 使用内置 benchmark 时，配置选择和单文件 YAML 示例见 [SearchQA 案例](searchqa_harness/README.md)。
+[研究文档](../docs/research/README.md)说明如何选择可比较的案例配置及核对结果。通过 wheel 使用内置 benchmark 时，配置选择和单文件 YAML 示例见 [SearchQA 案例](searchqa_harness/README.md)。
+
+## 维护案例
+
+每个案例的 README 说明任务、输入与运行条件，给出可执行入口、结果位置和成功判据。平级入口直接按后端或用途命名；推荐配方之外的可选配置可放在 `variants/`。
+
+运行时加载的初始候选保留在 `seed/`。多个变体可以引用同一起点，确有不同起点时才按材料组织 `seeds/<名称>/`。只在案例有专属实现时建立 `src/`，候选工程内部的源码保留原布局。根目录可保留用户直接调用的脚本。任务和知识资源由实际读取它们的案例或组件维护。
+
+研究条件和结果通过研究文档引用具体版本的案例。运行归档、凭据、缓存和临时排错材料保存在用户工作区。
+
+案例的 `task/` 保存运行时交给 Agent 的任务目标、角色指令和交付要求；框架读取的阶段绑定及可选参数可放在案例级 `config/`。领域知识正文放在 `knowledge/`，资源准备步骤写给运行案例的用户。需要用户填写的环境配置可提供 `*.example.yaml`，以占位值和环境变量名说明所需字段。

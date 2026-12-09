@@ -11,7 +11,7 @@ from corsi.kernel.registry import RegistryError, builtin_registry
 
 def test_cannbench_task_resolves_generic_implementations():
     registry = builtin_registry()
-    task = Path(__file__).resolve().parents[3] / "examples/cannbench_operator/task/operators.yaml"
+    task = Path(__file__).resolve().parents[3] / "examples/cannbench/config/operators.yaml"
     bindings = yaml.safe_load(task.read_text())
     assert registry.list(scope="specialized") == ()
     for stage, binding in bindings.items():

@@ -39,9 +39,9 @@ uv run python -m examples.tank_arena.cli render logs/tank-baseline/game-rollouts
 
 模型使用 `benchmark_practice`，训练脚本通过共享 Python 客户端请求同一宿主练习服务。导出的目录支持人工运行 `python context/probe.py --output <practice-directory>`。正式 Train/Validation/Test 分别使用不同种子域。已提交对局和评分由原框架恢复，不以任务目录是否存在自行判断缓存命中。
 
-神经网络训练配套见 [LEARNING.md](task/context/LEARNING.md)：共用镜像提供CPU PyTorch，`context/learning.py collect` 从真实玩家观察生成训练数据，`fit` 提供可选的模仿学习示例，输出实际训练报告、JSON权重及自包含JS推理策略。允许agent自主编写其他训练算法；训练中不能用全知回放补齐玩家未见信息，不能用Validation/Test种子调参。
+神经网络训练配套见 [LEARNING.md](seed/context/LEARNING.md)：共用镜像提供CPU PyTorch，`context/learning.py collect` 从真实玩家观察生成训练数据，`fit` 提供可选的模仿学习示例，输出实际训练报告、JSON权重及自包含JS推理策略。允许agent自主编写其他训练算法；训练中不能用全知回放补齐玩家未见信息，不能用Validation/Test种子调参。
 
-如需在已授权的独立Linux容器里运行一轮真实模型实验，可调用 `python -m examples.tank_arena.run_round --root /experiment --export /out --model-env /model.env`。它从任务镜像冻结当前源码，执行doctor、prepare、run、report，默认一轮，最多4个优化调用；传入 `--rounds 10` 执行10轮，最多40个优化调用。正式对照局数取决于Valid种子数量、座位轮换和实际候选数，Train、展示及最终Test另计。默认每席优化1800秒，模型与凭据仅从选定环境载入；归档目录应放Linux文件系统并持久化。此入口使用真实模型服务，原无模型demo/baseline保持可用。
+如需在已授权的独立Linux容器里运行一轮真实模型实验，可调用 `python -m examples.tank_arena.run --root /experiment --export /out --model-env /model.env`。它从任务镜像冻结当前源码，执行doctor、prepare、run、report，默认一轮，最多4个优化调用；传入 `--rounds 10` 执行10轮，最多40个优化调用。正式对照局数取决于Valid种子数量、座位轮换和实际候选数，Train、展示及最终Test另计。默认每席优化1800秒，模型与凭据仅从选定环境载入；归档目录应放Linux文件系统并持久化。此入口使用真实模型服务，原无模型demo/baseline保持可用。
 
 每轮各席使用全新的Jiuwen进程，不续接上轮原生会话。私有工作区只含自己策略和公共context；每席使用不同非root UID，并通过Linux Landlock禁止读取其他工作区、平台归档和对手策略。训练与练习只能使用自己的临时目录及平台私有自测API，返回自己的实际观察、动作与成绩。自己的提案、代码、训练和对局证据独立归档，下一轮按只读文件提供，即使候选未晋升也保留；正式反馈仅含本人指标。框架确认受管进程结束，并回收本席UID下遗留子进程和临时工作区，不保留常驻Agent。
 

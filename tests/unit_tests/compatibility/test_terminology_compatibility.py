@@ -61,7 +61,7 @@ def test_opaque_task_content_and_plugin_config_are_not_renamed():
 
 @pytest.mark.parametrize("current,old", [("val", "gate"), ("test", "sealed")])
 def test_legacy_cli_counts_normalize_and_duplicate_names_fail(current, old):
-    from examples.cannbench_operator.cannbench import _parser
+    from examples.cannbench.optimize_brief import _parser
 
     args = ["init", "--run-dir", "run", "--dataset-root", "data"]
     assert getattr(_parser().parse_args(args + ["--" + old, "3"]), current) == 3

@@ -16,13 +16,15 @@ Jiuwen 与 Codex 的活跃会话数据放在容器本地临时目录，局终清
 
 ## 配方与评分
 
-`adapters/benchmarks/games/werewolf/context/` 提供阵容和规则，`task/context/` 提供六个优化目标和优化器设置。配方从 `task/agents/` 读取初始 Harness，并将只读游戏材料纳入同一快照。`task/recipe.yaml` 绑定通用 `artifact_group` 与 `artifact_single_agent`；游戏规则不进入通用算子。
+`adapters/benchmarks/games/werewolf/context/` 提供阵容和规则，`seed/context/` 提供六个优化目标和优化器设置。配方从 `seed/agents/` 读取初始 Harness，并将只读游戏材料纳入同一快照。`recipe.yaml` 绑定通用 `artifact_group` 与 `artifact_single_agent`；游戏规则不进入通用算子。
 
 默认每阵容评估 6 局，完整轮转六个座位，使每方向覆盖 2 次狼人、1 次预言家、1 次守卫、2 次村民。父子共享本轮计划，仅替换被测角色。狼人/好人胜率等权平均，严格提升才晋升，平局进入分母。默认 rollout 并发 4、优化并发 6，分别配置；最多每轮 6 局基线 + 6×6 局候选评估，共 42 局，实际取决于提交情况。
 
+每个方向只可修改自己的 `agents/<id>/harness.json`。配方按 `seed/context/task.json` 将六份产品与各自的目标文件绑定。运行时从 Benchmark 加入只读规则、玩家接口与本地探测工具。已完成的受管运行可使用 `corsi run --resume` 恢复。
+
 ## 运行
 
-RSI Lab：Harness 优化 → 狼人杀 · 六人 Harness 群体优化。也可使用 `python -m examples.werewolf_arena.cli serve` 预览或 `run-experiment.ps1 -Games 6` 启动独立运行。真实启动前核对镜像、资源和模型预算；Codex 需要 Responses，Jiuwen/Mini 需要 Chat Completions。仅有现有 Chat 接口配置不足以证明 Codex 实网可用。
+RSI Lab：Harness 优化 → 狼人杀 · 六人 Harness 群体优化。也可使用 `python -m examples.werewolf_arena.cli serve --output logs/werewolf-preview` 预览或 `run-experiment.ps1 -Games 6` 启动独立运行。真实启动前核对镜像、资源和模型预算；Codex 需要 Responses，Jiuwen/Mini 需要 Chat Completions。仅有现有 Chat 接口配置不足以证明 Codex 实网可用。
 
 旧八人实验仍使用各自冻结源码、配置和归档，新规则必须新建运行目录。源码裁判保留显式八人旧角色输入的回归支持，默认入口为六人守卫局。
 

@@ -14,7 +14,7 @@
 
 正式游戏规则配置为 `{}`，Benchmark仍可通过 `seed_sets` 设置数据集。练习允许300–6300拍片段，不能参与正式准入。本地碰撞兜底投影、进度事件间隔和计算限制的执行方式与官方未证明一致；物理规则的已验证范围见行为测试。播放器为本地2.5D绘制，按记录帧插值播放，页面不会触发新对局。
 
-运行镜像：`docker build -f examples/kitchen_coop/plugin-runtime.Dockerfile -t corsi-kitchen-coop:local .`。实验入口 `run_round.py --rounds N` 会冻结源码并执行doctor、prepare、run、report，凭据通过独立只读环境文件挂载，不进入源码或归档。
+运行镜像：`docker build -f examples/kitchen_coop/plugin-runtime.Dockerfile -t corsi-kitchen-coop:local .`。实验入口 `run.py --rounds N` 会冻结源码并执行doctor、prepare、run、report，凭据通过独立只读环境文件挂载，不进入源码或归档。
 
 ## 公开事件还原（v2）
 
@@ -24,7 +24,7 @@
 
 ## 单策略四席自博弈 baseline
 
-`run_round.py --self-play --rounds 10` 生成独立的 `selfplay_task` 并使用 `selfplay.yaml`。
+`run.py --self-play --rounds 10` 使用 `selfplay.yaml`，直接加载 `seeds/self-play/`。
 采用通用 `default` 编排、共享策略的隔离 Agent 优化和严格 `simple_hillclimb_gate`，仅维护
 `agents/team/policy.js`；正式评估和私有测试均在四个独立JS实例中加载该文件。
 各实例根据自己的seat/me行动，可以自行演化分工和通信，不混用旧队友。
@@ -36,7 +36,7 @@
 
 ## 两种评测协议
 
-`run_round.py` 默认使用 `kitchen/team`，加 `--self-play` 使用 `kitchen/self-play`。
+`run.py` 默认从 `seeds/team/` 加载四份策略，使用 `kitchen/team`，加 `--self-play` 使用 `kitchen/self-play`。
 启动脚本按配方中的 Benchmark 名称和变体准备计划。两套配方将库中的引擎、地图和回放模板冻结为只读 `context/`，案例提供初始策略和优化提示。
 
 团队模式独立加载四个角色的策略文件，并在每个正式留出世界安排席位轮换。

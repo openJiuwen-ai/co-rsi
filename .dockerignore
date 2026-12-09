@@ -27,5 +27,4 @@
 /containers/cannbench/credentials.env
 
 # Research and host run directories are mounted by explicit Compose workflows.
-/experiments
 /runs

@@ -16,12 +16,11 @@ services:
       - ../../library:/opt/corsi/library:ro
       - ../../adapters:/opt/corsi/adapters:ro
       - ../../config:/opt/corsi/config:ro
-      - ../../examples/cannbench_operator/cannbench_product.py:/opt/corsi/examples/cannbench_operator/cannbench_product.py:ro
-      - ../../examples/cannbench_operator/checks.py:/opt/corsi/examples/cannbench_operator/checks.py:ro
-      - ../../examples/cannbench_operator/gate.py:/opt/corsi/examples/cannbench_operator/gate.py:ro
-      - ../../examples/cannbench_operator/task:/opt/corsi/examples/cannbench_operator/task:ro
-      - ../../examples/cannbench_operator/operator_options.json:/opt/corsi/examples/cannbench_operator/operator_options.json:ro
-      - ../../examples/cannbench_operator/knowledge:/opt/corsi/examples/cannbench_operator/knowledge:ro
+      - ../../examples/cannbench/optimize_operator.py:/opt/corsi/examples/cannbench/optimize_operator.py:ro
+      - ../../examples/cannbench/task:/opt/corsi/examples/cannbench/task:ro
+      - ../../examples/cannbench/config:/opt/corsi/examples/cannbench/config:ro
+      - ../../examples/cannbench/src:/opt/corsi/examples/cannbench/src:ro
+      - ../../examples/cannbench/knowledge:/opt/corsi/examples/cannbench/knowledge:ro
       - ${CANNBENCH_ROOT:?Set CANNBENCH_ROOT}/tasks:/opt/private-bench/tasks:ro
       - ${CANN_RESOURCES_ROOT:?Build and set CANN_RESOURCES_ROOT}:/opt/cann-resources:ro
       - ${MODEL_CONFIG_DIR:?Set MODEL_CONFIG_DIR}:/run/corsi-private/model-config:ro

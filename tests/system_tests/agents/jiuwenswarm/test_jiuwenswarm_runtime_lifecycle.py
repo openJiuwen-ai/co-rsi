@@ -326,7 +326,7 @@ def test_public_experiment_recipe_eval_and_resume(native, tmp_path, monkeypatch)
     from tests.unit_tests.run.synthetic_benchmark_plan import install_synthetic_benchmark
 
     install_synthetic_benchmark(monkeypatch)
-    base = PROJECT / "experiments/harness-method-comparison/jiuwenswarm-searchqa-component-prompt.yaml"
+    base = PROJECT / "examples/searchqa_harness/variants/jiuwenswarm-sampled/jiuwenswarm-searchqa-component-prompt.yaml"
     experiment = tmp_path / "experiment.yaml"
     config = yaml.safe_load(base.read_text())
     config.update(

@@ -499,7 +499,7 @@ def _try_structured_mapping(
     launch,
 ):
     """Return unavailable, custom, cancelled or mapped with the mapping."""
-    if not structured.supports(staged, source, local):
+    if not structured.supports(source, local):
         return "unavailable", None
     _update(core, job_root, step="prepare-data")
     try:

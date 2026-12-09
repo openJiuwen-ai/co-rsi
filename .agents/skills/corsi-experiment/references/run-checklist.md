@@ -110,7 +110,7 @@ loop.stage_overrides 可按 select/rollout/diagnose/optimize/filter/gate 设置 
 | --- | --- | --- | --- | --- |
 | 短文本/QA | 300–600 | 420–900 | 3,600–14,400 | config/profiles/_base/liteagent.yaml：Target timeout 600、运行总时限 14,400；flashrsi.yaml：Target timeout 300；其余为任务起点，需实测 |
 | 多步 Agent/工具/代码 | 600–1,800 | 1,800–7,200 | 7,200–21,600 | config/profiles/_base/evolution.yaml：评估/运行总时限 7,200/21,600；其余为任务起点，需实测 |
-| 长时性能/远端执行 | 1,200–5,400 | 3,600–7,200 | 21,600 以上 | examples/cannbench_operator/recipe.yaml：执行/评估/运行时限 5,400/7,200/21,600；其余为任务起点，需实测 |
+| 长时性能/远端执行 | 1,200–5,400 | 3,600–7,200 | 21,600 以上 | examples/cannbench/recipe.yaml：执行/评估/运行时限 5,400/7,200/21,600；其余为任务起点，需实测 |
 
 flashrsi 的 420 是单题 execution_timeout，评估总时限使用 evaluation.total_timeout。Worker 和开发侧的输出设置不会自动传给 Target。时限表只提供配置锚点，实际时限按配置与运行记录核对；适配器自设限制须说明来源和调整方式。
 

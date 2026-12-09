@@ -741,9 +741,38 @@ def test_lab_catalog_import_and_method_configs_use_user_workspace(lab):
     examples = [row for row in core.list_experiments(root) if row["origin"] == "example"]
     assert {row["path"] for row in examples} == {
         base,
-        *(f"examples/hello_world/{name}.yaml" for name in ("codex", "dsh", "pi", "claude", "jiuwenswarm")),
+        "examples/searchqa_harness/variants/jiuwenswarm-sampled/jiuwenswarm-hotpotqa-subtrees-ahe.yaml",
+        *(
+            f"examples/searchqa_harness/variants/liteagent-full/liteagent-searchqa-{method}-full.yaml"
+            for method in ("baseline", "ace", "ahe", "gepa", "opro")
+        ),
+        *(
+            f"examples/searchqa_harness/variants/liteagent-sampled/liteagent-searchqa-{method}.yaml"
+            for method in ("ace", "ahe", "gepa", "opro", "skillopt")
+        ),
+        *(
+            f"examples/searchqa_harness/variants/jiuwenswarm-sampled/jiuwenswarm-searchqa-{method}.yaml"
+            for method in ("baseline", "component", "component-prompt", "ace", "ahe", "gepa", "opro")
+        ),
+        *(f"examples/aime_harness/{name}.yaml" for name in ("liteagent", "jiuwenswarm")),
+        *(f"examples/hello_world/{name}.yaml" for name in ("codex", "dsh", "pi", "claude",
+            "jiuwenswarm")),
     }
     assert all(row["origin"] == "example" for row in examples)
+    skillopt = core.resolve_experiment(
+        root, "builtin:searchqa/variants/liteagent-sampled/liteagent-searchqa-skillopt.yaml",
+    )
+    assert skillopt["config"]["orchestrator"]["use"] == "skillopt"
+    assert skillopt["config"]["agent"]["backend"] == "liteagent"
+    for backend, legacy_backend in (("liteagent", "miniagent"), ("jiuwenswarm", "jiuwenswarm")):
+        expected = core.resolve_experiment(root, f"builtin:aime/{backend}.yaml")
+        assert expected["path"] == f"examples/aime_harness/{backend}.yaml"
+        for identifier in (
+            f"harness-method-comparison/{backend}-aime-component.yaml",
+            f"experiments/harness-method-comparison/harnesses/{legacy_backend}/aime.yaml",
+        ):
+            with pytest.raises(core.LabError):
+                core.resolve_experiment(root, identifier)
     resolved = core.resolve_experiment(root, "builtin:searchqa/searchqa.yaml")
     assert resolved["config"]["loop"]["max_attempts"] == 4
     for retired in ("baseline.yaml", "evolution.yaml"):
@@ -820,7 +849,8 @@ def test_import_v2_template_with_local_fragments_rejects_unsupported_schema_vers
     shutil.copy2(fixtures / "datasets/sampled/searchqa.yaml", fragments / "dataset.yaml")
     shutil.copy2(fixtures / "evolution-policies/component.yaml", fragments / "method.yaml")
     imports = root / core.WORKSPACE_CONFIGS / "imports"
-    harness = root / "config/legacy/harness/liteagent-runtime.yaml"
+    harness = fragments / "harness.yaml"
+    shutil.copy2(fixtures / "harness/liteagent-runtime.yaml", harness)
     config = dict(
         schema_version=2,
         name="imported-v2",
@@ -937,9 +967,6 @@ def _dataset_import_workspace(root, mapping_fallback):
         shutil.copy2(PROJECT / reference, path)
 
     if mapping_fallback:
-        runtime = root / "config/legacy/harness/liteagent-runtime.yaml"
-        runtime.parent.mkdir(parents=True)
-        runtime.write_text("{}")
         local = root / "questions.json"
         local.write_text('[{"question": "fixture question"}]')
         staged_source = local.name
@@ -1156,7 +1183,7 @@ def test_external_resume_requires_a_known_framework_run_entry(lab, monkeypatch, 
 def scope_project(lab):
     api, core, root = lab
     project = PLUGIN.parents[1]
-    for folder in ("src", "experiments", "library", "adapters", "examples", "config"):
+    for folder in ("src", "library", "adapters", "examples", "config"):
         shutil.copytree(
             project / folder,
             root / folder,
@@ -1363,7 +1390,7 @@ print(json.dumps(plan_experiment(sys.argv[1], sys.argv[2])["recipe"]))
 
 def test_scope_catalog_does_not_expand_seeds_and_preserves_jiuwen_task_owner(scope_project, monkeypatch):
     api, core, root = scope_project
-    base = "experiments/harness-method-comparison/jiuwenswarm-searchqa-component-prompt.yaml"
+    base = "examples/searchqa_harness/variants/jiuwenswarm-sampled/jiuwenswarm-searchqa-component-prompt.yaml"
     skill_template = "experiments/searchqa/jiuwen-skill-scope.yaml"
     fixture_template = "experiments/searchqa/scope-fixture.yaml"
     templates = (fixture_template, base, skill_template)
@@ -1420,7 +1447,7 @@ def test_scope_catalog_does_not_expand_seeds_and_preserves_jiuwen_task_owner(sco
 
 def test_lab_generates_liteagent_editor_for_jiuwen_target(scope_project):
     api, core, root = scope_project
-    base = "experiments/harness-method-comparison/jiuwenswarm-searchqa-component-prompt.yaml"
+    base = "examples/searchqa_harness/variants/jiuwenswarm-sampled/jiuwenswarm-searchqa-component-prompt.yaml"
     args = dict(max_attempts=1, training_mode="attempts")
     ahe = _scope_call(
         api,
@@ -1597,23 +1624,30 @@ def test_lab_saves_and_launches_migrated_baseline_in_evaluation_mode(scope_proje
     assert "--resume" in argv and "--audit-final" not in argv
 
 
-def test_research_ace_uses_its_own_policy_and_launched_config(scope_project, monkeypatch):
+def test_official_ace_variant_uses_its_own_policy_and_launched_config(scope_project, monkeypatch):
     api, core, root = scope_project
     monkeypatch.setattr(core, "_image_python", lambda _: "python")
-    reference = "experiments/harness-method-comparison/liteagent-searchqa-ace-full.yaml"
+    reference = "examples/searchqa_harness/variants/liteagent-full/liteagent-searchqa-ace-full.yaml"
     path = root / reference
     config = yaml.safe_load(path.read_text())
     config["orchestrator"]["config"]["batch_size"] = 13
     path.write_text(yaml.safe_dump(config))
     rows = {row["path"]: row for row in core.list_experiments(root)}
     row = rows[reference]
-    assert row["research_group"] == "harness-method-comparison"
+    assert row["origin"] == "example" and row["official_variant"]
+    assert row["research_group"] is None
     assert row["method"] == "ace"
     assert row["counts"] == dict(train="all", val="all", test="all")
     assert row["max_attempts"] == config["loop"]["max_attempts"]
     assert row["token_limit"] == config["loop"]["budget"]["token_limit"]
-    assert rows["experiments/transfer/test-searchqa-to-nq.yaml"]["research_group"] == "transfer"
-
+    assert (
+        rows["experiments/transfer/test-searchqa-to-nq.yaml"]["research_group"]
+        == "transfer"
+    )
+    old_flat = "experiments/harness-method-comparison/liteagent-searchqa-ace-full.yaml"
+    assert not (root / old_flat).exists()
+    with pytest.raises(core.LabError, match="实验配置不存在"):
+        core.resolve_experiment(root, old_flat)
     old = "experiments/harness-method-comparison/searchqa/methods/full/ace.yaml"
     launched = core.start_run(root, {"run_name": "ace-research", "experiment": reference})
     assert launched["experiment"] == reference

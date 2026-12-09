@@ -13,13 +13,13 @@ files:
 - adapters/targets/cannbench/product.py
 - src/corsi/kernel/state/history.py
 - library/common/operators/optimize/agentic_mutator.py
-- examples/cannbench_operator/knowledge/build_bundle.py
-- examples/cannbench_operator/knowledge/knowledge_query.py
-- examples/cannbench_operator/cannbench_product.py
+- examples/cannbench/knowledge/build_bundle.py
+- examples/cannbench/knowledge/knowledge_query.py
+- examples/cannbench/src/optimize_operator.py
 - containers/cannbench/compose.yaml
 - containers/cannbench/Dockerfile
-- examples/cannbench_operator/checks.py
-- examples/cannbench_operator/gate.py
+- examples/cannbench/src/checks.py
+- examples/cannbench/src/gate.py
 - library/common/operators/diagnose/artifact.py
 - library/common/operators/optimize/artifact.py
 - library/common/operators/filter/task_function.py
@@ -37,7 +37,7 @@ files:
 
 `--resource-root` 指向预先构建的只读 bundle；CLI 新建 run 必须提供，旧 `--skills-root` 仅兼容参数，不再控制知识路由。Compose 使用 CANN_RESOURCES_ROOT，挂载为 /opt/cann-resources，同时挂载官方用例的装配脚本和知识模块。资源缺失在启动 Agent 前失败。资源根 ROUTING.md、arch-950.md 和 ascendc-perf-optimize/SKILL.md 为必读，其他 skill 与知识卡按语义、API 或失败现象查找。DELIVERY.md 记录已读资料、候选选择依据、新旧数据流、覆盖、资源/同步预算、风险和未核验项。
 
-`examples.cannbench_operator.knowledge.build_bundle` 保留上游 checkout 原件，从 cannbot-knowledge 选择 stable 且 platforms 包含 950/agnostic 的 Ascend C、公共和工具卡；draft、平台未定位、其他后端、旧代专属路径、实验脚本与 PR 标定不进入生产阅读面。17 项 skill 从已有本地资源和固定上游组成，性能、API 检索与 tiling 入口按本任务适配；去除“用满 UB”的目标及旧环境假定。混合平台文档只采用明确适用部分，950 系列不代表 950DT 实测，SDK/资源缺口必须明示。只读 knowledge_query.py 返回路径与摘要，Agent 再阅读完整卡与来源；查询不运行实验，也不写索引。
+`examples.cannbench.knowledge.build_bundle` 保留上游 checkout 原件，从 cannbot-knowledge 选择 stable 且 platforms 包含 950/agnostic 的 Ascend C、公共和工具卡；draft、平台未定位、其他后端、旧代专属路径、实验脚本与 PR 标定不进入生产阅读面。17 项 skill 从已有本地资源和固定上游组成，性能、API 检索与 tiling 入口按本任务适配；去除“用满 UB”的目标及旧环境假定。混合平台文档只采用明确适用部分，950 系列不代表 950DT 实测，SDK/资源缺口必须明示。只读 knowledge_query.py 返回路径与摘要，Agent 再阅读完整卡与来源；查询不运行实验，也不写索引。
 
 bundle manifest 保存上游 commit、筛选排除项和内容摘要；bundle 全部字节加入后端身份，内容变化后新开实验。第三方 checkout 与生成 bundle 位于被忽略的 resources/；不改写外部 RSIagent 和 CANNBench 资产。独立来源许可证保留于 bundle/licenses。
 
@@ -61,7 +61,7 @@ bundle manifest 保存上游 commit、筛选排除项和内容摘要；bundle �
 
 ## 通用算子与任务文件
 
-固定算子沿用论文产物案例的通用能力。task/operators.yaml 绑定 greedy_best、full_or_random_sampler、artifact_agent_diagnoser、artifact_agent、task_function_filter、task_function_gate。领域策略、实现要求和知识入口分别由 task/DIAGNOSIS.md、IMPLEMENT.md、KNOWLEDGE.md、task.json 提供；检查和准入由案例 checks.py / gate.py 实现。
+固定算子沿用论文产物案例的通用能力。config/operators.yaml 绑定 greedy_best、full_or_random_sampler、artifact_agent_diagnoser、artifact_agent、task_function_filter、task_function_gate。领域策略、实现要求和知识入口分别由 task/DIAGNOSIS.md、IMPLEMENT.md、KNOWLEDGE.md、task.json 提供；检查和准入由案例的 `src/checks.py` 与 `src/gate.py` 实现。配方直接绑定 `src` 下的实现。
 
 仅保留正式模式。新运行必须准备完整知识快照，不支持 smoke/profile 快捷切换，不以仅正确性通过代替正式收益准入。CLI 要求 resource-root，prepare_seed 将知识与任务文件复制到 context，运行消费冻结副本。
 

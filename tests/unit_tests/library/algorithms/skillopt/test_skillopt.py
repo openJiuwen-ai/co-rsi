@@ -110,9 +110,8 @@ def test_experiment_binds_skill_scope_and_shared_method_config():
     from corsi.run.native_methods import completed
     from tests.support.paths import PROJECT
 
-    config = load_experiment(PROJECT / "experiments/harness-method-comparison/liteagent-searchqa-skillopt.yaml")[
-        "config"
-    ]
+    variants = PROJECT / "examples/searchqa_harness/variants/liteagent-sampled"
+    config = load_experiment(variants / "liteagent-searchqa-skillopt.yaml")["config"]
     scope, operators = compile_policy(
         config,
         [],

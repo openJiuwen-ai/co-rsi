@@ -1,0 +1,1113 @@
+{
+  "schema_version": 1,
+  "game_id": "kitchen",
+  "protocol": "corsi-game/1",
+  "entrypoint": "act(observation, actionSpace)",
+  "returns": {
+    "action": "kitchen action"
+  },
+  "implementation": "corsi.adapters.targets.games.kitchen:SelfPlayGame",
+  "players": [
+    {
+      "id": "player_1",
+      "policy": "agents/team/policy.js"
+    },
+    {
+      "id": "player_2",
+      "policy": "agents/team/policy.js"
+    },
+    {
+      "id": "player_3",
+      "policy": "agents/team/policy.js"
+    },
+    {
+      "id": "player_4",
+      "policy": "agents/team/policy.js"
+    }
+  ],
+  "observation_space": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "/docs/schema/kitchen.observation.schema.json",
+    "title": "Cooperative kitchen observation",
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "game_id",
+      "rules_version",
+      "tick",
+      "time",
+      "level",
+      "chefs",
+      "items",
+      "fires",
+      "stacks",
+      "orders",
+      "recipes",
+      "score",
+      "signals",
+      "events",
+      "seat",
+      "me"
+    ],
+    "properties": {
+      "game_id": {
+        "type": "string"
+      },
+      "rules_version": {
+        "type": "string"
+      },
+      "tick": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "time": {
+        "type": "number",
+        "minimum": 0
+      },
+      "level": {
+        "$ref": "#/$defs/level"
+      },
+      "chefs": {
+        "type": "array",
+        "minItems": 4,
+        "maxItems": 4,
+        "items": {
+          "$ref": "#/$defs/chef"
+        }
+      },
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/item"
+        }
+      },
+      "fires": {
+        "type": "array",
+        "items": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number",
+              "minimum": 0
+            }
+          ],
+          "items": false
+        }
+      },
+      "stacks": {
+        "type": "object",
+        "additionalProperties": false,
+        "patternProperties": {
+          "^(?:sink|rack|return)@-?[0-9]+,-?[0-9]+$": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0
+              },
+              {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/sink_entry"
+                }
+              }
+            ]
+          }
+        }
+      },
+      "orders": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/order"
+        }
+      },
+      "recipes": {
+        "type": "object",
+        "additionalProperties": false,
+        "patternProperties": {
+          "^[a-z_]+$": {
+            "$ref": "#/$defs/recipe"
+          }
+        }
+      },
+      "score": {
+        "$ref": "#/$defs/score"
+      },
+      "signals": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "seat",
+            "signal"
+          ],
+          "properties": {
+            "seat": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 3
+            },
+            "signal": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 15
+            }
+          }
+        }
+      },
+      "events": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/event"
+        }
+      },
+      "seat": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 3
+      },
+      "me": {
+        "$ref": "#/$defs/chef"
+      }
+    },
+    "$defs": {
+      "coord2": {
+        "type": "array",
+        "prefixItems": [
+          {
+            "type": "number"
+          },
+          {
+            "type": "number"
+          }
+        ],
+        "items": false,
+        "minItems": 2,
+        "maxItems": 2
+      },
+      "tile2": {
+        "type": "array",
+        "prefixItems": [
+          {
+            "type": "integer",
+            "minimum": -1,
+            "maximum": 40
+          },
+          {
+            "type": "integer",
+            "minimum": -1,
+            "maximum": 40
+          }
+        ],
+        "items": false,
+        "minItems": 2,
+        "maxItems": 2
+      },
+      "level": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "index",
+          "count",
+          "tick",
+          "duration_ticks",
+          "remaining_ticks",
+          "width",
+          "height",
+          "rows",
+          "pairs",
+          "ret",
+          "hatch",
+          "recipes",
+          "stars"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "index": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "tick": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "duration_ticks": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "remaining_ticks": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "width": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "height": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "pairs": {
+            "type": "object",
+            "additionalProperties": false,
+            "patternProperties": {
+              "^-?[0-9]+,-?[0-9]+$": {
+                "type": "string",
+                "pattern": "^-?[0-9]+,-?[0-9]+$"
+              }
+            }
+          },
+          "ret": {
+            "$ref": "#/$defs/tile2"
+          },
+          "hatch": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "state",
+                  "next_toggle_tick"
+                ],
+                "properties": {
+                  "state": {
+                    "enum": [
+                      "open",
+                      "closed"
+                    ]
+                  },
+                  "next_toggle_tick": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                }
+              }
+            ]
+          },
+          "recipes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "stars": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "items": false,
+            "minItems": 3,
+            "maxItems": 3
+          }
+        }
+      },
+      "chef": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "seat",
+          "x",
+          "y",
+          "facing",
+          "held",
+          "dash_cooldown",
+          "dash_ticks",
+          "act",
+          "target"
+        ],
+        "properties": {
+          "seat": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 3
+          },
+          "x": {
+            "type": "number"
+          },
+          "y": {
+            "type": "number"
+          },
+          "facing": {
+            "type": "number"
+          },
+          "held": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "string"
+              }
+            ]
+          },
+          "dash_cooldown": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "dash_ticks": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "act": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "enum": [
+                  "grab",
+                  "use",
+                  "throw"
+                ]
+              }
+            ]
+          },
+          "target": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/$defs/coord2"
+              }
+            ]
+          }
+        }
+      },
+      "loc": {
+        "anyOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "tile"
+            ],
+            "properties": {
+              "tile": {
+                "$ref": "#/$defs/tile2"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "stack",
+              "tile"
+            ],
+            "properties": {
+              "stack": {
+                "type": "string",
+                "enum": [
+                  "rack",
+                  "return",
+                  "sink"
+                ]
+              },
+              "tile": {
+                "$ref": "#/$defs/tile2"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "chef"
+            ],
+            "properties": {
+              "chef": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 3
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "floor"
+            ],
+            "properties": {
+              "floor": {
+                "$ref": "#/$defs/coord2"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "flight"
+            ],
+            "properties": {
+              "flight": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "x",
+                  "y",
+                  "vx",
+                  "vy",
+                  "from"
+                ],
+                "properties": {
+                  "x": {
+                    "type": "number"
+                  },
+                  "y": {
+                    "type": "number"
+                  },
+                  "vx": {
+                    "type": "number"
+                  },
+                  "vy": {
+                    "type": "number"
+                  },
+                  "from": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 3
+                  }
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "dining"
+            ],
+            "properties": {
+              "dining": {
+                "const": true
+              }
+            }
+          }
+        ]
+      },
+      "item": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "kind",
+          "loc"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "ingredient",
+              "plate",
+              "pot",
+              "pan",
+              "extinguisher"
+            ]
+          },
+          "loc": {
+            "$ref": "#/$defs/loc"
+          },
+          "name": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "chop": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "clean": {
+            "type": "boolean"
+          },
+          "wash": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "contents": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "progress": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "required": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "done_age": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "warning": {
+            "type": "boolean"
+          }
+        }
+      },
+      "sink_entry": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "wash"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "wash": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "order": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "recipe",
+          "remaining_ticks",
+          "patience_ticks"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "recipe": {
+            "type": "string"
+          },
+          "remaining_ticks": {
+            "type": "integer"
+          },
+          "patience_ticks": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      },
+      "recipe": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "components",
+          "base",
+          "patience_ticks"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "components": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "base": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "patience_ticks": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      },
+      "score": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "level",
+          "total",
+          "streak",
+          "tips",
+          "levels"
+        ],
+        "properties": {
+          "level": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "streak": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "tips": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "levels": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        }
+      },
+      "endpoint": {
+        "type": "object",
+        "additionalProperties": false,
+        "minProperties": 1,
+        "maxProperties": 1,
+        "properties": {
+          "tile": {
+            "$ref": "#/$defs/tile2"
+          },
+          "floor": {
+            "$ref": "#/$defs/coord2"
+          },
+          "sink": {
+            "$ref": "#/$defs/tile2"
+          },
+          "rack": {
+            "$ref": "#/$defs/tile2"
+          },
+          "return": {
+            "$ref": "#/$defs/tile2"
+          },
+          "crate": {
+            "$ref": "#/$defs/tile2"
+          }
+        }
+      },
+      "event": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "tick",
+          "level",
+          "type"
+        ],
+        "properties": {
+          "tick": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "level": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "type": {
+            "type": "string"
+          },
+          "id": {
+            "type": [
+              "string",
+              "integer"
+            ]
+          },
+          "seat": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 3
+          },
+          "signal": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 15
+          },
+          "order": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "recipe": {
+            "type": "string"
+          },
+          "patience_ticks": {
+            "type": "integer"
+          },
+          "penalty": {
+            "type": "integer"
+          },
+          "item": {
+            "type": "string"
+          },
+          "plate": {
+            "type": "string"
+          },
+          "into": {
+            "type": "string"
+          },
+          "component": {
+            "type": "string"
+          },
+          "points": {
+            "type": "integer"
+          },
+          "tip": {
+            "type": "integer"
+          },
+          "streak": {
+            "type": "integer"
+          },
+          "score": {
+            "type": "integer"
+          },
+          "stars": {
+            "type": "integer"
+          },
+          "delivered": {
+            "type": "integer"
+          },
+          "expired": {
+            "type": "integer"
+          },
+          "tile": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/tile2"
+              },
+              {
+                "type": "string"
+              }
+            ]
+          },
+          "resource": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "id"
+            ],
+            "properties": {
+              "kind": {
+                "enum": [
+                  "item",
+                  "tile",
+                  "floor"
+                ]
+              },
+              "id": {}
+            },
+            "if": {
+              "properties": {
+                "kind": {
+                  "const": "item"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "id": {
+                  "type": "string"
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "id": {
+                  "$ref": "#/$defs/tile2"
+                }
+              }
+            }
+          },
+          "to": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/endpoint"
+              },
+              {
+                "$ref": "#/$defs/coord2"
+              }
+            ]
+          },
+          "from": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/tile2"
+              },
+              {
+                "$ref": "#/$defs/endpoint"
+              },
+              {
+                "type": "string"
+              }
+            ]
+          },
+          "target": {
+            "$ref": "#/$defs/coord2"
+          },
+          "floor": {
+            "$ref": "#/$defs/coord2"
+          },
+          "where": {
+            "type": "string"
+          },
+          "waste": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "tiles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/tile2"
+            }
+          },
+          "aim": {
+            "$ref": "#/$defs/coord2"
+          },
+          "open_orders": {
+            "type": "integer"
+          },
+          "service_ratio": {
+            "type": "number"
+          },
+          "act": {
+            "type": "string"
+          },
+          "seats": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 3
+            }
+          },
+          "done": {
+            "type": "boolean"
+          },
+          "product": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "progress": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "contents": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "state": {
+            "enum": [
+              "open",
+              "closed"
+            ]
+          }
+        }
+      }
+    }
+  },
+  "action_space": {
+    "type": "structured",
+    "output_schema": {
+      "type": "object",
+      "required": [
+        "action"
+      ],
+      "properties": {
+        "action": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "$id": "/docs/schema/kitchen.action.schema.json",
+          "title": "Cooperative kitchen action",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "move": {},
+            "dash": {},
+            "signal": {},
+            "act": {},
+            "target": {}
+          },
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "move": {
+                  "$ref": "#/$defs/move"
+                },
+                "dash": {
+                  "type": "boolean"
+                },
+                "signal": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 15
+                }
+              }
+            },
+            {
+              "additionalProperties": false,
+              "required": [
+                "act",
+                "target"
+              ],
+              "properties": {
+                "move": {
+                  "$ref": "#/$defs/move"
+                },
+                "dash": {
+                  "type": "boolean"
+                },
+                "signal": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 15
+                },
+                "act": {
+                  "enum": [
+                    "grab",
+                    "use"
+                  ]
+                },
+                "target": {
+                  "$ref": "#/$defs/tile"
+                }
+              }
+            },
+            {
+              "additionalProperties": false,
+              "required": [
+                "act",
+                "target"
+              ],
+              "properties": {
+                "move": {
+                  "$ref": "#/$defs/move"
+                },
+                "dash": {
+                  "type": "boolean"
+                },
+                "signal": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 15
+                },
+                "act": {
+                  "const": "throw"
+                },
+                "target": {
+                  "$ref": "#/$defs/throw_target"
+                }
+              }
+            }
+          ],
+          "$defs": {
+            "move": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "number",
+                  "minimum": -1,
+                  "maximum": 1
+                },
+                {
+                  "type": "number",
+                  "minimum": -1,
+                  "maximum": 1
+                }
+              ],
+              "items": false,
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "tile": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "integer",
+                  "minimum": -1,
+                  "maximum": 40
+                },
+                {
+                  "type": "integer",
+                  "minimum": -1,
+                  "maximum": 40
+                }
+              ],
+              "items": false,
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "throw_target": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "number",
+                  "minimum": -2,
+                  "maximum": 40
+                },
+                {
+                  "type": "number",
+                  "minimum": -2,
+                  "maximum": 40
+                }
+              ],
+              "items": false,
+              "minItems": 2,
+              "maxItems": 2
+            }
+          }
+        }
+      }
+    }
+  },
+  "practice": {
+    "command": "python context/probe.py --output <directory>",
+    "default_ticks": 600,
+    "max_ticks": 6300,
+    "timeout_seconds": 600
+  }
+}

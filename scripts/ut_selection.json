@@ -88,7 +88,7 @@
     },
     "cannbench-lab-operator-options": {
       "sources": [
-        "examples/cannbench_operator/operator_options.json"
+        "examples/cannbench/config/operator_options.json"
       ],
       "tests": [
         "tests/unit_tests/plugins/rsi_lab/test_cannbench_launch.py"
@@ -96,7 +96,7 @@
     },
     "cannbench-task-operator-bindings": {
       "sources": [
-        "examples/cannbench_operator/task/operators.yaml"
+        "examples/cannbench/config/operators.yaml"
       ],
       "tests": [
         "tests/unit_tests/kernel/test_cannbench_registry.py"
@@ -138,7 +138,7 @@
     },
     "game-descriptor-and-world-binding": {
       "sources": [
-        "examples/kitchen_coop/task/context/game.json",
+        "examples/kitchen_coop/seeds/team/context/game.json",
         "adapters/benchmarks/games/tank/context/game.json",
         "adapters/benchmarks/games/tetris/context/game.json",
         "adapters/benchmarks/games/werewolf/context/game.json"
@@ -206,16 +206,16 @@
     },
     "jiuwenswarm-ahe-editor-defaults": {
       "sources": [
-        "experiments/harness-method-comparison/jiuwenswarm-searchqa-ahe.yaml"
+        "examples/searchqa_harness/variants/jiuwenswarm-sampled/jiuwenswarm-searchqa-ahe.yaml"
       ],
       "tests": [
-        "tests/unit_tests/experiments/harness_method_comparison/test_jiuwenswarm_published_editor_defaults.py",
+        "tests/unit_tests/examples/searchqa_harness/test_jiuwenswarm_published_editor_defaults.py",
         "tests/unit_tests/run/test_role_binding.py"
       ]
     },
     "jiuwenswarm-component-ancestry": {
       "sources": [
-        "experiments/harness-method-comparison/jiuwenswarm-searchqa-component.yaml"
+        "examples/searchqa_harness/variants/jiuwenswarm-sampled/jiuwenswarm-searchqa-component.yaml"
       ],
       "tests": [
         "tests/unit_tests/experiments/harness_method_comparison/test_strategy_ancestry.py"
@@ -223,10 +223,10 @@
     },
     "jiuwenswarm-opro-candidate-count": {
       "sources": [
-        "experiments/harness-method-comparison/jiuwenswarm-searchqa-opro.yaml"
+        "examples/searchqa_harness/variants/jiuwenswarm-sampled/jiuwenswarm-searchqa-opro.yaml"
       ],
       "tests": [
-        "tests/unit_tests/experiments/harness_method_comparison/test_jiuwenswarm_published_editor_defaults.py"
+        "tests/unit_tests/examples/searchqa_harness/test_jiuwenswarm_published_editor_defaults.py"
       ]
     },
     "jiuwenswarm-private-runtime-source-identity": {
@@ -240,7 +240,7 @@
     },
     "jiuwenswarm-prompt-worker-binding": {
       "sources": [
-        "experiments/harness-method-comparison/jiuwenswarm-searchqa-component-prompt.yaml"
+        "examples/searchqa_harness/variants/jiuwenswarm-sampled/jiuwenswarm-searchqa-component-prompt.yaml"
       ],
       "tests": [
         "tests/unit_tests/plugins/rsi_lab/test_rsi_lab_harness.py",
@@ -258,7 +258,7 @@
     },
     "jiuwenswarm-source-layout-binding": {
       "sources": [
-        "experiments/harness-method-comparison/jiuwenswarm-hotpotqa-subtrees-ahe.yaml",
+        "examples/searchqa_harness/variants/jiuwenswarm-sampled/jiuwenswarm-hotpotqa-subtrees-ahe.yaml",
         "experiments/swebench/jiuwenswarm-ahe-control-formal.yaml",
         "experiments/swebench/jiuwenswarm-ahe-control-smoke.yaml",
         "experiments/swebench/jiuwenswarm-dsh-ahe-formal.yaml",
@@ -272,14 +272,14 @@
     },
     "jiuwenswarm-study-container-paths": {
       "sources": [
-        "experiments/harness-method-comparison/jiuwenswarm-aime-component.yaml",
-        "experiments/harness-method-comparison/jiuwenswarm-searchqa-ace.yaml",
-        "experiments/harness-method-comparison/jiuwenswarm-searchqa-ahe.yaml",
-        "experiments/harness-method-comparison/jiuwenswarm-searchqa-baseline.yaml",
-        "experiments/harness-method-comparison/jiuwenswarm-searchqa-component-prompt.yaml",
-        "experiments/harness-method-comparison/jiuwenswarm-searchqa-component.yaml",
-        "experiments/harness-method-comparison/jiuwenswarm-searchqa-gepa.yaml",
-        "experiments/harness-method-comparison/jiuwenswarm-searchqa-opro.yaml"
+        "examples/aime_harness/jiuwenswarm.yaml",
+        "examples/searchqa_harness/variants/jiuwenswarm-sampled/jiuwenswarm-searchqa-ace.yaml",
+        "examples/searchqa_harness/variants/jiuwenswarm-sampled/jiuwenswarm-searchqa-ahe.yaml",
+        "examples/searchqa_harness/variants/jiuwenswarm-sampled/jiuwenswarm-searchqa-baseline.yaml",
+        "examples/searchqa_harness/variants/jiuwenswarm-sampled/jiuwenswarm-searchqa-component-prompt.yaml",
+        "examples/searchqa_harness/variants/jiuwenswarm-sampled/jiuwenswarm-searchqa-component.yaml",
+        "examples/searchqa_harness/variants/jiuwenswarm-sampled/jiuwenswarm-searchqa-gepa.yaml",
+        "examples/searchqa_harness/variants/jiuwenswarm-sampled/jiuwenswarm-searchqa-opro.yaml"
       ],
       "tests": [
         "tests/unit_tests/experiments/harness_method_comparison/test_jiuwenswarm_container_paths.py"
@@ -287,12 +287,12 @@
     },
     "jiuwenswarm-study-paired-conditions": {
       "sources": [
-        "experiments/harness-method-comparison/jiuwenswarm-searchqa-baseline.yaml",
-        "experiments/harness-method-comparison/jiuwenswarm-searchqa-component.yaml",
-        "experiments/harness-method-comparison/jiuwenswarm-searchqa-component-prompt.yaml"
+        "examples/searchqa_harness/variants/jiuwenswarm-sampled/jiuwenswarm-searchqa-baseline.yaml",
+        "examples/searchqa_harness/variants/jiuwenswarm-sampled/jiuwenswarm-searchqa-component.yaml",
+        "examples/searchqa_harness/variants/jiuwenswarm-sampled/jiuwenswarm-searchqa-component-prompt.yaml"
       ],
       "tests": [
-        "tests/unit_tests/experiments/harness_method_comparison/test_jiuwenswarm_paired_conditions.py"
+        "tests/unit_tests/examples/searchqa_harness/test_jiuwenswarm_paired_conditions.py"
       ]
     },
     "jiuwenswarm-swebench-repair-skill": {
@@ -324,16 +324,16 @@
     },
     "kitchen-seed-shared-objective-and-policy": {
       "sources": [
-        "examples/kitchen_coop/task/agents/player_1/metadata.json",
-        "examples/kitchen_coop/task/agents/player_1/policy.js",
-        "examples/kitchen_coop/task/agents/player_2/metadata.json",
-        "examples/kitchen_coop/task/agents/player_2/policy.js",
-        "examples/kitchen_coop/task/agents/player_3/metadata.json",
-        "examples/kitchen_coop/task/agents/player_3/policy.js",
-        "examples/kitchen_coop/task/agents/player_4/metadata.json",
-        "examples/kitchen_coop/task/agents/player_4/policy.js",
-        "examples/kitchen_coop/task/context/task.json",
-        "examples/kitchen_coop/task/context/OBJECTIVE.md"
+        "examples/kitchen_coop/seeds/team/agents/player_1/metadata.json",
+        "examples/kitchen_coop/seeds/self-play/agents/team/policy.js",
+        "examples/kitchen_coop/seeds/team/agents/player_2/metadata.json",
+        "examples/kitchen_coop/seeds/team/agents/player_1/policy.js",
+        "examples/kitchen_coop/seeds/team/agents/player_3/metadata.json",
+        "examples/kitchen_coop/seeds/team/agents/player_2/policy.js",
+        "examples/kitchen_coop/seeds/team/agents/player_4/metadata.json",
+        "examples/kitchen_coop/seeds/team/agents/player_3/policy.js",
+        "examples/kitchen_coop/seeds/team/context/task.json",
+        "examples/kitchen_coop/seeds/team/context/OBJECTIVE.md"
       ],
       "tests": [
         "tests/unit_tests/examples/kitchen_coop/test_kitchen_coop.py"
@@ -357,7 +357,7 @@
         "examples/kitchen_coop/rsi-lab-artifact.yaml",
         "examples/tetris_group/recipe.yaml",
         "examples/tetris_group/rsi-lab-artifact.yaml",
-        "examples/werewolf_arena/task/recipe.yaml",
+        "examples/werewolf_arena/recipe.yaml",
         "examples/werewolf_arena/rsi-lab-artifact.yaml"
       ],
       "tests": [
@@ -400,7 +400,9 @@
     "lab-dataset-validation-and-mapping": {
       "sources": [
         "plugins/rsi-lab/tools/rsi_lab_dataset.py",
-        "apps/rsi_lab/tools/rsi_lab_dataset.py"
+        "apps/rsi_lab/tools/rsi_lab_dataset.py",
+        "apps/rsi_lab/tools/rsi_lab_dataset_structured.py",
+        "apps/rsi_lab/config/liteagent_baseline.yaml"
       ],
       "tests": [
         "tests/unit_tests/plugins/rsi_lab/test_rsi_lab.py",
@@ -504,10 +506,8 @@
     },
     "legacy-harness-fragment-composition": {
       "sources": [
-        "config/legacy/harness/components-jiuwenswarm.yaml",
-        "config/legacy/harness/components-liteagent.yaml",
-        "config/legacy/harness/jiuwenswarm.yaml",
-        "config/legacy/harness/liteagent-runtime.yaml"
+        "tests/fixtures/experiment-composition/harness/jiuwenswarm.yaml",
+        "tests/fixtures/experiment-composition/harness/liteagent-runtime.yaml"
       ],
       "tests": [
         "tests/unit_tests/experiments/harness_method_comparison/test_jiuwenswarm_base_alignment.py",
@@ -516,7 +516,7 @@
     },
     "liteagent-ace-single-file-loading": {
       "sources": [
-        "experiments/harness-method-comparison/liteagent-searchqa-ace.yaml"
+        "examples/searchqa_harness/variants/liteagent-sampled/liteagent-searchqa-ace.yaml"
       ],
       "tests": [
         "tests/unit_tests/run/test_single_file_experiment.py"
@@ -549,13 +549,13 @@
     },
     "liteagent-full-pool-conditions": {
       "sources": [
-        "experiments/harness-method-comparison/liteagent-searchqa-ace-full.yaml",
-        "experiments/harness-method-comparison/liteagent-searchqa-ahe-full.yaml",
-        "experiments/harness-method-comparison/liteagent-searchqa-gepa-full.yaml",
-        "experiments/harness-method-comparison/liteagent-searchqa-opro-full.yaml"
+        "examples/searchqa_harness/variants/liteagent-full/liteagent-searchqa-ace-full.yaml",
+        "examples/searchqa_harness/variants/liteagent-full/liteagent-searchqa-ahe-full.yaml",
+        "examples/searchqa_harness/variants/liteagent-full/liteagent-searchqa-gepa-full.yaml",
+        "examples/searchqa_harness/variants/liteagent-full/liteagent-searchqa-opro-full.yaml"
       ],
       "tests": [
-        "tests/unit_tests/experiments/harness_method_comparison/test_searchqa_full_pool_conditions.py"
+        "tests/unit_tests/examples/searchqa_harness/test_full_pool_conditions.py"
       ]
     },
     "liteagent-isolated-subprocess-entry": {
@@ -691,7 +691,7 @@
       ],
       "tests": [
         "tests/unit_tests/examples/searchqa_harness/test_baseline.py",
-        "tests/unit_tests/experiments/harness_method_comparison/test_jiuwenswarm_paired_conditions.py",
+        "tests/unit_tests/examples/searchqa_harness/test_jiuwenswarm_paired_conditions.py",
         "tests/unit_tests/plugins/rsi_lab/test_catalog_portability.py",
         "tests/unit_tests/reports/test_epoch_coverage.py"
       ]
@@ -720,7 +720,7 @@
       "sources": [
         "examples/tank_arena/recipe.yaml",
         "examples/tank_arena/rsi-lab-artifact.yaml",
-        "examples/tank_arena/task/context/task.json"
+        "examples/tank_arena/seed/context/task.json"
       ],
       "tests": [
         "tests/unit_tests/examples/tank_arena/test_tank_private.py"
@@ -736,8 +736,7 @@
     },
     "tetris-legacy-role-policy-paths": {
       "sources": [
-        "examples/artifact_optimization/tasks/tetris_legacy_six/context/task.json",
-        "examples/artifact_optimization/tasks/tetris_legacy_six/context/reference/provenance.json"
+        "examples/tetris_group/seed/context/task.json"
       ],
       "tests": [
         "tests/unit_tests/library/common/test_generic_artifact_operators.py"
@@ -770,7 +769,7 @@
     "skillopt-recipe-and-experiment": {
       "sources": [
         "library/algorithms/skillopt/recipe.yaml",
-        "experiments/harness-method-comparison/liteagent-searchqa-skillopt.yaml"
+        "examples/searchqa_harness/variants/liteagent-sampled/liteagent-searchqa-skillopt.yaml"
       ],
       "tests": [
         "tests/unit_tests/library/algorithms/skillopt/test_skillopt.py"

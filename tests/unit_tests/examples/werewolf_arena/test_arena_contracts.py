@@ -6,15 +6,15 @@ import unittest
 from collections import Counter
 from unittest.mock import patch
 
-from examples.werewolf_arena.arena import paired, schedule, score
-from examples.werewolf_arena.game import LANES, ROLES
-from examples.werewolf_arena.harness import parse_answer
-from examples.werewolf_arena.server import checked_config
+from adapters.benchmarks.games.werewolf.context.game.game import LANES, ROLES
+from adapters.benchmarks.games.werewolf.context.game.harness import parse_answer
+from examples.werewolf_arena.src.arena import paired, schedule, score
+from examples.werewolf_arena.src.server import checked_config
 
 
 class ArenaContractTests(unittest.TestCase):
     def test_training_projection_preserves_every_action_without_transport_audits(self):
-        from examples.werewolf_arena.optimize import training_record
+        from examples.werewolf_arena.src.optimize import training_record
 
         event = {"kind": "decision", "seat": 2, "action": {"target": 1}, "evidence": {"usage": {"tokens": 999}}}
         original = dict(
@@ -120,7 +120,7 @@ class ArenaContractTests(unittest.TestCase):
         self.assertEqual(checked_config({})["evaluation_games"], 6)
 
     def test_reasoning_models_receive_sufficient_configurable_output_budget(self):
-        from examples.werewolf_arena.players import model_config, output_limit
+        from adapters.benchmarks.games.werewolf.context.game.players import model_config, output_limit
 
         with patch.dict(
             "os.environ",

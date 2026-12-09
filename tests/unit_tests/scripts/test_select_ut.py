@@ -339,7 +339,7 @@ def test_gepa_recipe_change_selects_real_binding_test():
             "examples/paper_refinement/test_recipe",
         ),
         (
-            "experiments/harness-method-comparison/jiuwenswarm-searchqa-ahe.yaml",
+            "examples/searchqa_harness/variants/jiuwenswarm-sampled/jiuwenswarm-searchqa-ahe.yaml",
             "run/test_role_binding",
             "run/test_worker_execution_binding",
         ),

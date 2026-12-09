@@ -39,8 +39,8 @@ def _supports_source(source, local):
     return local.is_file() and local.suffix.lower() in _FORMATS if local else _remote(source)
 
 
-def supports(staged, source, local):
-    return _supports_source(source, local) and (staged / "config/legacy/harness/liteagent-runtime.yaml").is_file()
+def supports(source, local):
+    return _supports_source(source, local)
 
 
 def read_sample(source, local):
@@ -368,7 +368,7 @@ def build(core, root, staged, dataset, slug, source, local, mapping):
     baseline = core.framework_json(
         root,
         _FLAT_BASELINE,
-        staged / "config/legacy/harness/liteagent-runtime.yaml",
+        Path(__file__).resolve().parents[1] / "config/liteagent_baseline.yaml",
         payload=dict(
             name=slug.replace("_", "-") + "-baseline",
             benchmark=dict(
@@ -387,14 +387,14 @@ _FLAT_BASELINE = """
 import json
 import sys
 from pathlib import Path
-from corsi.run.experiment_composition import read_document, _paths, _limits
+from corsi.agents.registry import harness
+from corsi.run.harness import resource_declaration
+from corsi.run.experiment_composition import read_document, _limits
 
-runtime = Path(sys.argv[1]).resolve()
-config = _paths(read_document(runtime)[1]["config"], runtime, [])
-config.update(json.load(sys.stdin), schema_version=3, mode="baseline")
-config["orchestrator"] = dict(use="evaluation", config={}, operators={})
-config["training"] = None
-config["loop"]["max_attempts"] = 0
+config = read_document(Path(sys.argv[1]))[1]
+agent = config["agent"]
+agent["components"] = resource_declaration(harness(agent["backend"]), profile=agent["resources"])
+config.update(json.load(sys.stdin))
 _limits(config)
 print(json.dumps(config))
 """

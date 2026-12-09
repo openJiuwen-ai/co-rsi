@@ -46,12 +46,6 @@ services:
         bind:
           create_host_path: false
       - type: bind
-        source: ./experiments
-        target: /project/experiments
-        read_only: true
-        bind:
-          create_host_path: false
-      - type: bind
         source: ./local_runs
         target: /work
       - type: bind

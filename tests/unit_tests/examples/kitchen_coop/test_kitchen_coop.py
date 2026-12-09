@@ -10,7 +10,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[4]
 CONTEXT = ROOT / "adapters/benchmarks/games/kitchen/context"
-CASE = ROOT / "examples/kitchen_coop/task"
+CASE = ROOT / "examples/kitchen_coop/seeds/team"
 spec = importlib.util.spec_from_file_location("kitchen_engine", CONTEXT / "engine.py")
 engine = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(engine)
@@ -378,7 +378,7 @@ def test_run_round_uses_official_variant_and_writes_plan(
 
     from corsi.kernel.assembly import _source_snapshot
     from corsi.kernel.recipe import load_recipe
-    from examples.kitchen_coop import run_round
+    from examples.kitchen_coop import run as launcher
 
     env_file = tmp_path / "model.env"
     env_file.write_text(
@@ -428,10 +428,10 @@ def test_run_round_uses_official_variant_and_writes_plan(
             kwargs["stdout"].write(json.dumps(result))
         return SimpleNamespace(returncode=0)
 
-    monkeypatch.setattr(run_round.subprocess, "run", run)
+    monkeypatch.setattr(launcher.subprocess, "run", run)
     previous_umask = os.umask(0o077)
     try:
-        run_round.main()
+        launcher.main()
     finally:
         os.umask(previous_umask)
     assert commands == ["doctor", "prepare", "run", "report"]
@@ -452,15 +452,11 @@ def test_official_target_rejects_missing_or_mismatched_lineup(tmp_path, self_pla
     from corsi.kernel.assembly import _source_snapshot
     from corsi.kernel.recipe import load_recipe
     from corsi.substrate.storage.snapshot_store import FileRules, SnapshotStore
-    from examples.kitchen_coop.self_play import materialize_task
 
     case = ROOT / "examples/kitchen_coop"
     config = load_recipe(case / ("selfplay.yaml" if self_play else "recipe.yaml")).config
     source = tmp_path / "source"
-    if self_play:
-        materialize_task(source)
-    else:
-        shutil.copytree(case / "task", source)
+    shutil.copytree(config["target"]["source"], source)
     config["target"]["source"] = str(source)
     run = tmp_path / "run"
     store = SnapshotStore(run, FileRules(lambda _: True, "kitchen-test"))

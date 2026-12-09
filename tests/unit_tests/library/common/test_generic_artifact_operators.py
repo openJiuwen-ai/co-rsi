@@ -102,13 +102,12 @@ def test_agent_count_mismatch_is_rejected_before_model_execution():
 def test_tetris_resolves_six_directions_and_parent_policy_paths():
     from library.common.operators._artifact_task import roles
 
-    root = PROJECT / "examples/artifact_optimization/tasks/tetris_legacy_six"
+    root = PROJECT / "examples/tetris_group/seed"
     files = {}
     for folder in (root / "agents", root / "context"):
         for path in folder.rglob("*"):
             if path.is_file():
                 files[path.relative_to(folder.parent).as_posix()] = path.read_bytes()
-    source = json.loads((root / "context/reference/provenance.json").read_bytes())
     expected = {"expectimax", "monte-carlo", "tactics", "adaptive", "distillation", "self-play"}
     assert json.loads(files["context/task.json"])["num_agents"] == 6
     resolved = roles(files, access=Candidate.access)
@@ -116,7 +115,9 @@ def test_tetris_resolves_six_directions_and_parent_policy_paths():
     for role in resolved:
         lane = role["id"]
         policy = f"agents/{lane}/policy.mjs"
-        assert source["directions"][lane] in role["objective"]
+        objective = f"context/objectives/{lane}.md"
+        assert role["objective_file"] == objective
+        assert role["objective"] == files[objective].decode("utf-8").strip()
         assert role["editable"] == [f"agents/{lane}/**"]
         assert not any(p.startswith(f"agents/{other}/") for other in expected - {lane} for p in role["editable"])
         assert files[policy].decode("utf-8").strip()

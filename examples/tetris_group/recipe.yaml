@@ -63,7 +63,7 @@ loop:
 schema_version: 1
 name: tetris-six-directions
 target:
-  source: ../artifact_optimization/tasks/tetris_legacy_six
+  source: ./seed
   context: ../../adapters/benchmarks/games/tetris/context
   include:
   - agents/**

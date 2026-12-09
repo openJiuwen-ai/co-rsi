@@ -18,7 +18,7 @@ files:
 - adapters/targets/games/tank.py
 - adapters/targets/games/kitchen.py
 - adapters/targets/games/werewolf.py
-- examples/werewolf_arena/optimize.py
+- examples/werewolf_arena/src/optimize.py
 - examples/tank_arena/cli.py
 - adapters/benchmarks/games/tank/context/match.py
 - adapters/benchmarks/games/kitchen/context/match.py

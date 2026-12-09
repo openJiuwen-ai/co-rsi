@@ -6,7 +6,7 @@ import yaml
 
 from tests.support.paths import PROJECT
 
-STUDY = PROJECT / "experiments/harness-method-comparison"
+STUDY = PROJECT / "examples/searchqa_harness/variants/jiuwenswarm-sampled"
 
 
 @pytest.mark.parametrize("path", sorted(STUDY.glob("jiuwenswarm-*.yaml")))

@@ -1,7 +1,7 @@
 schema_version: 1
 name: kitchen-selfplay-baseline
 target:
-  source: selfplay_task
+  source: seeds/self-play
   context: ../../adapters/benchmarks/games/kitchen/context
   exclude: ["**/__pycache__/**", "**/*.pyc"]
   include: [agents/**, context/**]
@@ -16,13 +16,13 @@ orchestrator:
     rollout: {use: full_or_random_sampler}
     diagnose: {use: raw_passthrough}
     optimize:
-      module: examples.kitchen_coop.practice_service
+      module: examples.kitchen_coop.src.shared_policy_optimizer
       name: SelfPlayArtifactAgent
       config:
         timeout: 1900
         benchmark_tools: [practice]
         session_service:
-          module: examples.kitchen_coop.practice_service
+          module: examples.kitchen_coop.src.practice_service
           name: SelfPlayPracticeService
           config: {max_calls: 32, history_directory: selfplay-history, worker_uid: &worker_uid "21000"}
         agent:

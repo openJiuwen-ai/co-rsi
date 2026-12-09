@@ -6,8 +6,9 @@ def test_native_player_sends_delta_in_the_actual_model_request(tmp_path, monkeyp
     import asyncio
 
     from adapters.benchmarks.games.werewolf.context.game import players
-    from examples.werewolf_arena.game import LANES, Game
-    from examples.werewolf_arena.players import Player
+    from adapters.benchmarks.games.werewolf.context.game.game import LANES, Game
+    from adapters.benchmarks.games.werewolf.context.game.players import Player
+    from examples.werewolf_arena.src.seed import baseline
     from tests.support.liteagent_http import provider
 
     async def transform(product, method, payload, timeout):
@@ -26,7 +27,7 @@ def test_native_player_sends_delta_in_the_actual_model_request(tmp_path, monkeyp
             lane = next(lane for lane in LANES if lane["backend"] == "liteagent")
             game = Game(1)
             game.phase = "vote"
-            player = Player(lane, mode="native", work=tmp_path)
+            player = Player(lane, baseline(lane), mode="native", work=tmp_path)
             try:
                 _, _, error = await player.decide(game.observation(2), 30)
                 assert error is None

@@ -5,7 +5,7 @@ import pytest
 
 from corsi.contracts.models import SurfaceView
 from corsi.contracts.validation import InvalidOperatorOutput
-from examples.paper_refinement.task import DIMENSIONS, acceptance_checks, normalize_diagnosis
+from examples.paper_refinement.src.task import DIMENSIONS, acceptance_checks, normalize_diagnosis
 from tests.unit_tests.examples.paper_refinement.revision_cases import (
     CONCL,
     diagnose,

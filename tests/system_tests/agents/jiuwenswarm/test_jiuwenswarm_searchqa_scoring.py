@@ -35,7 +35,7 @@ def test_jiuwen_one_question_searchqa_baseline_uses_original_scorer(tmp_path, mo
         f"from adapters.benchmarks.searchqa import data\ndata.definition = lambda: {definition!r}\n"
     )
     monkeypatch.syspath_prepend(str(fixture))
-    source = PROJECT / "experiments/harness-method-comparison/jiuwenswarm-searchqa-baseline.yaml"
+    source = PROJECT / "examples/searchqa_harness/variants/jiuwenswarm-sampled/jiuwenswarm-searchqa-baseline.yaml"
     config = yaml.safe_load(source.read_bytes())
     config["benchmark"]["config"]["counts"] = dict(train=1, val=1, test=1)
     config["agent"]["target"].update(container_image=image, max_turns=1, max_calls=10, timeout=120)

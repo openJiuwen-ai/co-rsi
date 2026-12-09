@@ -1,10 +1,10 @@
 from __future__ import annotations
 
+from corsi.contracts.models import ScopeView
+from library.algorithms.model_harness_rsi.operators.filter.jev_hook_live_guard import JevHookLiveGuard
+
 
 def test_jev_hook_live_guard_require_all_hooks_enabled_blocks_disabling() -> None:
-    from corsi.contracts.models import ScopeView
-    from library.algorithms.model_harness_rsi.operators.filter.jev_hook_live_guard import JevHookLiveGuard
-
     guard = JevHookLiveGuard(require_jev_gate=True, require_all_hooks_enabled=True)
     valid_gate_py = (
         b"async def before_tool(n, a, c): return None\n"

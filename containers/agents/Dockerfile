@@ -18,7 +18,9 @@ COPY apps ./apps
 COPY adapters ./adapters
 COPY config ./config
 COPY examples/searchqa_harness/*.yaml ./examples/searchqa_harness/
+COPY examples/searchqa_harness/variants ./examples/searchqa_harness/variants/
 COPY examples/hello_world ./examples/hello_world/
+COPY examples/aime_harness/*.yaml ./examples/aime_harness/
 RUN --mount=type=bind,source=examples,target=/opt/corsi-build/examples,readonly \
     --mount=type=cache,target=/root/.cache/uv \
     uv build --wheel --out-dir /tmp/corsi-wheels && \

@@ -242,7 +242,7 @@ def run(mode, rounds):
 def export(snapshot, filename):
     if not re.fullmatch("[a-f0-9]{64}", snapshot) or not re.fullmatch(r"[a-zA-Z0-9_.-]+\.zip", filename):
         raise ValueError("Invalid export request")
-    from examples.cannbench_operator.cannbench_product import export_product
+    from examples.cannbench.src.optimize_operator import export_product
 
     exports = _PUBLIC / "exports"
     exports.mkdir(exist_ok=True)

@@ -6,7 +6,7 @@ import json
 def test_prepare_hybrid_workspace_isolates_group_blob_stores(tmp_path) -> None:
     import yaml
 
-    from experiments.model_harness_rsi.hybrid_coevolution.prepare_hybrid_workspace import build_recipes
+    from docs.research.hybrid_coevolution.reproduction.prepare_hybrid_workspace import build_recipes
 
     ds_dir = tmp_path / "ds"
     ds_dir.mkdir()

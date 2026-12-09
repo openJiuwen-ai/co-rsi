@@ -16,7 +16,7 @@ def test_tetris_training_rejects_missing_feature_rows(mode, tmp_path, monkeypatc
 
     arena = tmp_path / "context/tools/tetris_arena"
     formal = PROJECT / "adapters/benchmarks/games/tetris/context/tools"
-    case = PROJECT / "examples/artifact_optimization/tasks/tetris_legacy_six/context/tools"
+    case = PROJECT / "examples/tetris_group/seed/context/tools"
     shutil.copytree(formal / "tetris_arena", arena)
     shutil.copytree(formal / "tetris_battle", arena.parent / "tetris_battle")
     shutil.copytree(case / "tetris_arena", arena, dirs_exist_ok=True)

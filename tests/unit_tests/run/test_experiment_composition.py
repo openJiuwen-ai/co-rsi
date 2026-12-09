@@ -27,12 +27,11 @@ def assets(tmp_path):
     comparison = PROJECT / "tests/fixtures/experiment-composition"
     for folder in ("datasets", "evolution-policies"):
         shutil.copytree(comparison / folder, root / folder)
-    agents = PROJECT / "config/legacy/harness"
+    agents = PROJECT / "tests/fixtures/experiment-composition/harness"
     local = root / "_base"
     local.mkdir()
     for backend in ("liteagent", "jiuwenswarm"):
         (root / backend).mkdir()
-        shutil.copy(agents / f"components-{backend}.yaml", local)
         source = "liteagent-runtime.yaml" if backend == "liteagent" else "jiuwenswarm.yaml"
         shutil.copy(agents / source, local / f"{backend}.yaml")
     return root

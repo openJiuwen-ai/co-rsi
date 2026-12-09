@@ -41,7 +41,6 @@ Look up the name bound by a recipe under each stage.
 | optimize | `artifact_patch` | [ArtifactPatch](../../../library/common/operators/optimize/artifact.py) |
 | optimize | `artifact_single_agent` | [ArtifactSingleAgent](../../../library/common/operators/optimize/artifact_single.py) |
 | optimize | `artifact_single_patch` | [ArtifactSinglePatch](../../../library/common/operators/optimize/artifact_single.py) |
-| optimize | `artifact_single_session` | [ArtifactSingleSession](../../../library/common/operators/optimize/artifact_single.py) |
 | optimize | `direct_llm_patch` | [DirectLLMPatch](../../../library/common/operators/optimize/direct_llm_patch.py) |
 | optimize | `gepa_instruction` | [GEPAInstructionMutator](../../../library/algorithms/gepa/operators/optimize/gepa_instruction_mutator.py) |
 | optimize | `opro_text` | [OPROTextOptimizer](../../../library/algorithms/opro/operators/optimize/opro_text.py) |

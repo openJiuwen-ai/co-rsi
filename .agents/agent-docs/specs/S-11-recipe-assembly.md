@@ -264,7 +264,7 @@ profile复用native初始资源字节；旧benchmark-initial仍强制零候选�
 
 `transfer-provenance.json` 记录来源运行、初始和选中快照、文件摘要与可执行位、删除路径和 Target 绑定。新运行以准备后的资源创建自己的初始快照，并以评估编排执行 Test。恢复依据该运行的提交记录。 [执行与恢复](S-12-unified-cli.md#310-experiment-执行模式与最终留出)
 
-当前配置入口与 SearchQA 到 NQ、SearchQA 到 TriviaQA、HotpotQA 到 MuSiQue 的历史配方位置见 [迁移实验说明](../../../experiments/transfer/README.md)。单文件入口可通过 `transfer_method` 指定源方法，必须同时声明 `transfer_resources`。框架核验源 Recipe 的方法，并记录 `source_method`。省略该字段时沿用历史 V1 接受规则。
+当前配置入口与 SearchQA 到 NQ、SearchQA 到 TriviaQA、HotpotQA 到 MuSiQue 的历史配方位置见 [冻结迁移操作指南](../../../docs/zh/how-to/manage-runs.md#评估冻结-harness-的迁移)。单文件入口可通过 `transfer_method` 指定源方法，必须同时声明 `transfer_resources`。框架核验源 Recipe 的方法，并记录 `source_method`。省略该字段时沿用历史 V1 接受规则。
 
 `transfer_from` 采用各配方中声明的源运行路径。Compose 路径 `/work` 指向宿主 `local_runs/`。源任务完成后，目标通过 `corsi evaluate` 执行 Test。
 
@@ -272,7 +272,7 @@ profile复用native初始资源字节；旧benchmark-initial仍强制零候选�
 
 ### 3.8 Train epoch 训练装配
 
-AIME、SearchQA 及四种官方上下文 QA 的 Experiment 中，三个 `benchmark.counts` 可同时填 `all`，使用固定发布中符合角色和排除规则的完整题池。正式准备清单保存具体题数。全量配置用显式 `loop.max_attempts`，不使用 epoch 调度时声明 `training: null`。SearchQA 的 `experiments/harness-method-comparison/*-full.yaml` 中的方法配方默认三轮及无 Token 上限；固定包保持既有固定成员。
+AIME、SearchQA 及四种官方上下文 QA 的 Experiment 中，三个 `benchmark.counts` 可同时填 `all`，使用固定发布中符合角色和排除规则的完整题池。正式准备清单保存具体题数。全量配置用显式 `loop.max_attempts`，不使用 epoch 调度时声明 `training: null`。SearchQA 全量方法配方默认三轮，且不设累计 Token 上限。固定包保留既有成员。[SearchQA 方法变体](../../../examples/searchqa_harness/README.md#方法变体与配对基线)
 
 正式 benchmark 演进用正整数 `training.num_epochs` 和 `training.batch_size` 声明完整 Train 遍历。具体顺序、尾批与重建见 [S-08 §3.2.1](S-08-basic-operators.md#321-train-epoch-采样)。
 

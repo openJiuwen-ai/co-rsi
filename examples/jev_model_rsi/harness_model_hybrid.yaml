@@ -1,0 +1,195 @@
+# LiteAgent → portable JEV → LiteAgent, with local fixtures prepared by prepare_hybrid.
+schema_version: 1
+name: liteagent-jev-hmh
+target:
+  source: ./workspace_seed
+  include:
+  - agent.yaml
+  - components.yaml
+  - prompts/**
+  - skills/**
+  - tools/**
+  - tool_descriptions/**
+  - runtime/**
+  - rails/**
+  - middleware/**
+  - model/checkpoint_ref.json
+  - recipe/**
+  - data_pool/**
+  exclude:
+  - '**/*.safetensors'
+  - '**/*.bin'
+  adapter:
+    module: corsi.adapters.targets.harness
+    name: HybridJevAgentTarget
+    config:
+      backend: liteagent
+      api_key_env: CORSI_EXAMPLE_API_KEY
+      base_url_env: CORSI_EXAMPLE_BASE_URL
+      model_env: CORSI_EXAMPLE_MODEL
+      provider: openai
+      max_tokens: 128
+      max_turns: 4
+      timeout: 20
+      failure_policy: score
+      jev_backend: portable_jev
+      blob_store_dir: ./shared_blobs
+trainer:
+  module: corsi.adapters.trainers.jev_trainer
+  name: JevDecisionTrainerAdapter
+  config:
+    blob_store_dir: ./shared_blobs
+    engine: portable_jev
+    feature_dim: 512
+    save_every_steps: 2
+    keep_rejected_blobs_for_merge: 2
+scope:
+  editable:
+  - prompts/**
+  - middleware/**
+  - model/checkpoint_ref.json
+  - recipe/**
+  readonly:
+  - agent.yaml
+  - components.yaml
+  - runtime/**
+  - rails/**
+  - skills/**
+  - tools/**
+  - tool_descriptions/**
+  - data_pool/**
+  no_access:
+  - datasets/**
+  - shared_blobs/**
+orchestrator:
+  use: composite
+  config:
+    mode: sequence
+    outer_rounds: 1
+    stages:
+    - id: stage_harness
+      phase: harness
+      loop:
+        max_attempts: 1
+      scope:
+        editable:
+        - prompts/**
+        - middleware/**
+      operators:
+        diagnose:
+          module: examples.jev_model_rsi.src.prompt_operators
+          name: HybridHarnessPromptDiagnoser
+          config: {}
+        optimize:
+          module: examples.jev_model_rsi.src.prompt_operators
+          name: HybridHarnessPromptOptimizer
+          config:
+            mode: add_verify_rule
+        filter:
+          use: jev_hook_live_guard
+          config:
+            require_jev_gate: true
+        gate:
+          module: library.algorithms.model_harness_rsi.operators.gate.agent_gate
+          name: AgentGate
+          config:
+            require_strict_improvement: true
+            minimum_retention: 1.0
+            maximum_token_ratio: 3.0
+    - id: stage_model
+      phase: model
+      loop:
+        max_attempts: 1
+      scope:
+        editable:
+        - model/checkpoint_ref.json
+        - recipe/**
+      operators:
+        diagnose:
+          use: jev_slice_diagnoser
+          config:
+            enable_trace_bridge: true
+            merge_after_promoted_count: 5
+        optimize:
+          use: model_recipe_optimizer
+          config:
+            trace_bridge_fresh_ratio: 0.7
+            max_samples_per_train_run: 64
+        filter:
+          use: jev_prob_guard
+          config:
+            probe_task_count: 1
+        gate:
+          module: library.algorithms.model_harness_rsi.operators.gate.agent_gate
+          name: AgentGate
+          config:
+            require_strict_improvement: true
+            minimum_retention: 1.0
+            maximum_token_ratio: 3.0
+    - id: stage_harness_final
+      phase: harness
+      loop:
+        max_attempts: 1
+      scope:
+        editable:
+        - prompts/**
+        - middleware/**
+      operators:
+        diagnose:
+          module: examples.jev_model_rsi.src.prompt_operators
+          name: HybridHarnessPromptDiagnoser
+          config: {}
+        optimize:
+          module: examples.jev_model_rsi.src.prompt_operators
+          name: HybridHarnessPromptOptimizer
+          config:
+            mode: tighten_threshold
+        filter:
+          use: jev_hook_live_guard
+          config:
+            require_jev_gate: true
+        gate:
+          module: library.algorithms.model_harness_rsi.operators.gate.agent_gate
+          name: AgentGate
+          config:
+            require_strict_improvement: true
+            minimum_retention: 1.0
+            maximum_token_ratio: 3.0
+  operators:
+    select:
+      use: greedy_best
+    rollout:
+      use: full_or_random_sampler
+      config: {}
+    diagnose:
+      module: examples.jev_model_rsi.src.prompt_operators
+      name: HybridHarnessPromptDiagnoser
+      config: {}
+    optimize:
+      module: examples.jev_model_rsi.src.prompt_operators
+      name: HybridHarnessPromptOptimizer
+      config: {}
+    filter:
+      use: jev_hook_live_guard
+      config: {}
+    gate:
+      module: library.algorithms.model_harness_rsi.operators.gate.agent_gate
+      name: AgentGate
+      config: {}
+evaluation:
+  primary_metric: correct
+  repetitions: 1
+  execution_timeout: 20
+  grading_timeout: 10
+  benchmark:
+    module: examples.jev_model_rsi.src.offline_searchqa
+    name: OfflineSearchQABenchmark
+    config:
+      train: datasets/train.jsonl
+      val: datasets/val.jsonl
+      test: datasets/test.jsonl
+loop:
+  max_attempts: 3
+  run_seed: 42
+  stage_timeout: 60
+  max_retries: 0

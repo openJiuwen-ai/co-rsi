@@ -14,17 +14,17 @@ from tests.support.paths import PROJECT as ROOT
 from tests.system_tests.examples.games.test_game_interface import game_workspace
 
 CASES = [
-    ("tank", "adapters.targets.games.tank", "examples/tank_arena/task", dict(map_size=21, max_ticks=300, lives=3)),
+    ("tank", "adapters.targets.games.tank", "examples/tank_arena/seed", dict(map_size=21, max_ticks=300, lives=3)),
     (
         "tetris",
         "adapters.targets.games.tetris",
-        "examples/artifact_optimization/tasks/tetris_legacy_six",
+        "examples/tetris_group/seed",
         dict(maxTicks=300),
     ),
     (
         "werewolf",
         "adapters.targets.games.werewolf",
-        "examples/werewolf_arena/task",
+        "examples/werewolf_arena/seed",
         dict(mode="preview", decision_seconds=2, game_seconds=30),
     ),
 ]
@@ -284,7 +284,7 @@ def test_kitchen_capture_modes_and_formal_fragment_guard(tmp_path):
     from adapters.targets.games.game import archive_evidence
     from adapters.targets.games.kitchen import KitchenGame, Target
 
-    workspace = game_workspace(tmp_path, "kitchen", "examples/kitchen_coop/task")
+    workspace = game_workspace(tmp_path, "kitchen", "examples/kitchen_coop/seeds/team")
     descriptor = json.loads((workspace / "context/game.json").read_bytes())
     for player in descriptor["players"]:
         (workspace / player["policy"]).write_text("export function act(){return {action:{}};}")

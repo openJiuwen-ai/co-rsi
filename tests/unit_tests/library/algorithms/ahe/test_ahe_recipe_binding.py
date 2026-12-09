@@ -8,11 +8,11 @@ from corsi.kernel.recipe import normalize_recipe
 from corsi.run.experiment import load_experiment, plan_experiment
 from tests.support.paths import PROJECT
 
-ROOT = PROJECT / "experiments"
+ROOT = PROJECT / "examples/searchqa_harness/variants/jiuwenswarm-sampled"
 
 
 def test_jiuwen_ahe_compatibility_keeps_custom_operator_bindings_visible(tmp_path):
-    source = ROOT / "harness-method-comparison" / "jiuwenswarm-searchqa-ahe.yaml"
+    source = ROOT / "jiuwenswarm-searchqa-ahe.yaml"
     config = yaml.safe_load(source.read_text())
     operators = config["orchestrator"]["operators"]
     path = tmp_path / "derived-ahe.yaml"

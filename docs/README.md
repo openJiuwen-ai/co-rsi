@@ -35,7 +35,8 @@
 ## Examples and research
 
 - [SearchQA](../examples/searchqa_harness/README.md)
+- [AIME](../examples/aime_harness/README.md)
 - [Hello World](../examples/hello_world/README.md)
 - [Paper refinement](../examples/paper_refinement/README.md)
-- [Ascend C kernels](../examples/cannbench_operator/README.md)
-- [Research comparisons and migration](../experiments/README.md)
+- [Ascend C kernels](../examples/cannbench/README.md)
+- [Research comparisons and migration](research/README.md)

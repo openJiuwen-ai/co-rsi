@@ -29,7 +29,7 @@ resources: str
 task: str
 resource_manifest: str
 worker: str | None = None
-target: str = 'corsi.adapters.targets.harness.agent:AgentTarget'
+target: str = 'adapters.targets.harness.agent:AgentTarget'
 candidate_check: str | None = None
 smoke_resources: str | None = None
 task_options: tuple = ()
@@ -113,7 +113,7 @@ allows_incomplete_usage(evidence)
 classify_failure(error, trace)
 ```
 
-## [adapters/workers/liteagent.py](../../../../adapters/workers/liteagent.py)
+## [adapters/workers/liteagent/worker.py](../../../../adapters/workers/liteagent/worker.py)
 
 ### LiteAgentWorker
 

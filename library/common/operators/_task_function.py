@@ -4,6 +4,14 @@
 import importlib
 import inspect
 
+_MOVED_TASK_MODULES = {
+    "examples.paper_refinement.task": "examples.paper_refinement.src.task",
+    "examples.paper_refinement.checks": "examples.paper_refinement.src.checks",
+    "examples.paper_refinement.gate": "examples.paper_refinement.src.gate",
+    "examples.cannbench_operator.checks": "examples.cannbench.src.checks",
+    "examples.cannbench_operator.gate": "examples.cannbench.src.gate",
+}
+
 
 def _member(module, name):
     value = module
@@ -23,7 +31,8 @@ def load_task_function(reference):
         or any(not isinstance(value, str) or not value for value in reference.values())
     ):
         raise ValueError("Task function requires module and name")
-    module = importlib.import_module(reference["module"])
+    path = reference["module"]
+    module = importlib.import_module(_MOVED_TASK_MODULES.get(path, path))
     normalize = reference.get("normalize_parameters")
     return _member(module, reference["name"]), _member(module, normalize) if normalize else None
 

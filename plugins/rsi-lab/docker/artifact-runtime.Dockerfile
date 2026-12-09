@@ -12,6 +12,5 @@ COPY adapters adapters
 COPY config config
 COPY examples examples
 COPY tools tools
-COPY experiments experiments
 RUN /opt/rsi-agents/bin/python3 -m pip install --no-cache-dir --no-deps . && rm -rf /tmp/corsi-package
 WORKDIR /opt/corsi

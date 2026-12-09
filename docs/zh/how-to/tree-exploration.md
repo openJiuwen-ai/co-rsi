@@ -71,7 +71,7 @@ loop:
 
 新建 CANN 实验显式指定 `--optimization-flow tree_exploration`，默认 `--exploration-workers 4 --evaluation-workers 4`。Python 调用需同时将 `prepare_seed` 和 `build_recipe` 的 `optimization_flow` 设为 `tree_exploration`。默认CLI仍支持原单线配置；RSI Lab 可选择并行方法并设置探索/测评数量。已冻结运行保留原算法，新建并行配置默认使用批量函数选择，也可显式选择Agent策略。
 
-新任务文件在 `examples/cannbench_operator/task/parallel/`。知识库、规格和任务说明仍是只读文件。一个诊断 Agent 联合比较全部父本，不运行测评；实现 Agent 使用平台提供的 `probe.py --public-suite` 运行官方 `scripts/run_evaluation.sh --no-perf`，完整公开用例通过后才能交付。回执绑定最终源码摘要，之后修改源码必须重验；单 case 或 A/B 回执不能代替完整验证。编译、运行异常和精度失败返回公开诊断日志。
+新任务文件在 `examples/cannbench/task/parallel/`。知识库、规格和任务说明仍是只读文件。一个诊断 Agent 联合比较全部父本，不运行测评；实现 Agent 使用平台提供的 `probe.py --public-suite` 运行官方 `scripts/run_evaluation.sh --no-perf`，完整公开用例通过后才能交付。回执绑定最终源码摘要，之后修改源码必须重验；单 case 或 A/B 回执不能代替完整验证。编译、运行异常和精度失败返回公开诊断日志。
 
 实现 Agent 的模型调用并行。Rollout 先收齐采样计划，再统一批量评测；最终正式测评在交付屏障后也走 batch 调度。CANN 新建并行配置默认启用负载感知分卡，按利用率升序、空闲 HBM 降序选择健康卡。本批次不同分支使用不同卡；正式父本与候选按配对分组固定同卡、先后测量，卡不足分波执行。每个候选仍有独立官方报告和分数。分配计划归档冻结，恢复不重新分卡。独立公开验证按调用时负载选卡，可能与其他调用选中同卡。选卡不使用占用锁；动态模式为每次评测创建私有 Python venv 和 OPP vendors 安装目录，移除已识别的全局 evaluation.lock 包裹；旧固定卡配置保留原命令。CANN 的探索 Gate 保留所有完整、正确且分数有效的候选，包括比父本慢的版本；选中交付版本仍由正式分数决定。
 

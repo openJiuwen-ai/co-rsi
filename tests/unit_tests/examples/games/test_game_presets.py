@@ -31,7 +31,7 @@ def game_workspace(tmp_path, game_id, source):
     [
         pytest.param(
             "kitchen",
-            "examples/kitchen_coop/task",
+            "examples/kitchen_coop/seeds/team",
             "KitchenGame",
             {},
             [101, 211, 307],
@@ -42,7 +42,7 @@ def game_workspace(tmp_path, game_id, source):
         ),
         pytest.param(
             "tank",
-            "examples/tank_arena/task",
+            "examples/tank_arena/seed",
             "TankGame",
             {},
             [101, 211, 307],
@@ -53,7 +53,7 @@ def game_workspace(tmp_path, game_id, source):
         ),
         pytest.param(
             "tetris",
-            "examples/artifact_optimization/tasks/tetris_legacy_six",
+            "examples/tetris_group/seed",
             "TetrisGame",
             {},
             [101, 211, 307],
@@ -64,7 +64,7 @@ def game_workspace(tmp_path, game_id, source):
         ),
         pytest.param(
             "werewolf",
-            "examples/werewolf_arena/task",
+            "examples/werewolf_arena/seed",
             "WerewolfGame",
             {"cohorts": 1},
             [101],

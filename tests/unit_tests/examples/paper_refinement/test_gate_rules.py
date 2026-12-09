@@ -3,7 +3,7 @@
 
 import pytest
 
-from examples.paper_refinement.gate import decide
+from examples.paper_refinement.src.gate import decide
 
 pytestmark = pytest.mark.unit
 

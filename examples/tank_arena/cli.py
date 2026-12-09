@@ -65,7 +65,7 @@ def main():
             server.server_close()
     else:
         args.output.mkdir(parents=True, exist_ok=True)
-        task = HERE / "task"
+        task = HERE / "seed"
         request = dict(
             seed=args.seed,
             rules=dict(max_ticks=args.max_ticks),

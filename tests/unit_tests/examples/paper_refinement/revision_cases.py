@@ -20,7 +20,7 @@ SCENARIO = PROJECT / "examples/paper_refinement"
 
 def diagnose_operator(parameters=None, **config):
     return ArtifactDiagnoser(
-        function=dict(module="examples.paper_refinement.task", name="diagnosis_input"),
+        function=dict(module="examples.paper_refinement.src.task", name="diagnosis_input"),
         parameters=parameters,
         **{"output_retries": 1, **config},
     )
@@ -29,7 +29,7 @@ def diagnose_operator(parameters=None, **config):
 def patch_config(**parameters):
     return dict(
         function=dict(
-            module="examples.paper_refinement.task",
+            module="examples.paper_refinement.src.task",
             name="patch_input",
             normalize_parameters="normalize_patch",
         ),

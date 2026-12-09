@@ -26,7 +26,7 @@ def test_real_tank_recipe_group_evaluations_and_resume(tmp_path):
 
     config = yaml.safe_load((CASE / "recipe.yaml").read_text())
     rules = dict(map_size=21, max_ticks=300, lives=3)
-    config["target"]["source"] = str(CASE / "task")
+    config["target"]["source"] = str(CASE / "seed")
     config["target"]["adapter"]["config"] = rules
     config["evaluation"]["benchmark"]["config"] = rules
     config["loop"]["max_attempts"] = 1
@@ -77,7 +77,7 @@ def test_real_tank_recipe_group_evaluations_and_resume(tmp_path):
         assert result["complete"] and result["reason"] in ("time_limit", "last_standing")
         changed = []
         for player in result["roster"]:
-            expected = hashlib.sha256((CASE / f"task/agents/{player['id']}/policy.js").read_bytes()).hexdigest()
+            expected = hashlib.sha256((CASE / f"seed/agents/{player['id']}/policy.js").read_bytes()).hexdigest()
             if expected != player["source_sha256"]:
                 changed.append(player["id"])
         assert len(changed) <= 1

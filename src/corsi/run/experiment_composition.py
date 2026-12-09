@@ -310,29 +310,6 @@ def validate_action(resolved, action):
     return True
 
 
-def _workspace_fragment(entry, fragment, role, mode):
-    # Earlier Lab baseline/transfer drafts may still refer to removed fragments.
-    # Match only the known workspace layouts and the exact old reference paths.
-    if mode in ("baseline", "transfer") and role in ("dataset", "method") and not fragment.exists():
-        structured = (
-            entry.parts[-6:-2] == ("local_runs", ".rsi_lab", "configs", "datasets")
-            and entry.name == "baseline.yaml"
-            and role == "method"
-            and mode == "baseline"
-        )
-        generated = entry.parts[-5:-1] == ("local_runs", ".rsi_lab", "configs", "generated")
-        if structured or generated:
-            root = entry.parents[5 if structured else 4]
-            if fragment.is_relative_to(root):
-                from corsi.run.profiles import _SOURCE_ROOT
-
-                path = _SOURCE_ROOT / "config/legacy/workspace_experiment_fragments.json"
-                content = json.loads(path.read_text(encoding="utf-8")).get(fragment.relative_to(root).as_posix())
-                if content is not None:
-                    return read_document(fragment, content=content.encode())
-    return read_document(fragment)
-
-
 def _compose_experiment(path, *, document=None, _raw=False):
     from corsi.agents.registry import harness as registered_harness
     from corsi.run.experiment import _bind_evolution, _validate_config
@@ -364,7 +341,7 @@ def _compose_experiment(path, *, document=None, _raw=False):
     sources, fragments, refs = [entry_source], {}, {}
     for role in ("harness", "dataset", "method"):
         reference = _reference(entry.get(role), entry_path)
-        fragment_path, fragment, source = _workspace_fragment(entry_path, reference, role, mode)
+        fragment_path, fragment, source = read_document(reference)
         if fragment_path == entry_path:
             raise ExperimentError("Composition reference cycle")
         if "extends" in fragment:

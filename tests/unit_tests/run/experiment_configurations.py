@@ -18,7 +18,7 @@ def entry(benchmark="searchqa", method="component", mode="evolution", harness="l
         name=f"{harness}-{benchmark}-{method}-{mode}",
         harness=str(
             PROJECT
-            / "config/legacy/harness"
+            / "tests/fixtures/experiment-composition/harness"
             / ("liteagent-runtime.yaml" if harness == "liteagent" else "jiuwenswarm.yaml")
         ),
         dataset=str(ROOT / "datasets" / dataset / (benchmark + ".yaml")),

@@ -8,7 +8,28 @@
 
 开发文档的章节引用可用 `uv run --no-sync python scripts/agent_lint/check.py` 核对。
 
+| 要改变的行为 | 维护位置 |
+| --- | --- |
+| 选父本、抽取训练题、诊断、修改候选、初筛或准入 | `library/common/operators/<阶段>/` 或 `library/algorithms/<算法>/operators/` |
+| 决定阶段顺序、分支、循环和停止条件 | `library/common/orchestrators/` 或 `library/algorithms/<算法>/orchestrator.py` |
+| 使用论文或 CANNBench 等领域知识指导演进 | `library/domains/<领域>/` 或场景目录 |
+| 维护扩展共用接口、数据模型和记录 | `src/corsi/contracts/` |
+| 执行候选 | `adapters/targets/`，通用绑定在 `src/corsi/adapters/targets/` |
+| 准备任务并评分 | `adapters/benchmarks/`，正式名单在 `adapters/benchmarks/registry.py`，通用绑定在 `src/corsi/adapters/benchmarks/` |
+| 调用 Worker 后端 | `adapters/workers/` 与共享层 `src/corsi/adapters/workers/` |
+| 维护 Harness 实现、初始材料和专属环境 | `src/corsi/agents/<后端>/` |
+| 绑定算子、适配输入和发起受管调用 | `src/corsi/orchestration/` |
+| 调度执行，判定已执行步骤能否复用 | `src/corsi/kernel/` |
+| 执行权限约束、管理快照、计量和归档 | `src/corsi/substrate/` |
+| 准备运行输入、选择运行入口、处理恢复命令 | `src/corsi/run/` |
+| 从归档读取运行视图与生成报告 | `src/corsi/views/` |
+| 交付官方用例 | `examples/` |
+| 发布研究设计、结论和复现附件 | `docs/research/<研究>/` |
+| 维护公共默认配置 | `config/` |
+| 接入 WorkSwarm 前端、选择模板、管理用户运行工作区 | `apps/rsi_lab/` 与 `plugins/rsi-lab/` |
+
 独立 RSI Lab 页面、共享产品 API、Agent 服务与用户运行工作区由 `apps/rsi_lab/` 维护；WorkSwarm 宿主接入和插件发布包组装由 `plugins/rsi-lab/` 维护。
+
 每个内置 Operator 在算法库有唯一的实现位置。注册名供用户选择，Recipe 负责绑定。`EpochBatchSampler` 由 `library/common/operators/rollout/` 维护，SearchQA 默认演进配置选用这项通用采样策略。[采样实现](library/common/operators/rollout/epoch_batch.py) · [案例演进配置](examples/searchqa_harness/searchqa.yaml)
 
 ## 2. 跨模块职责边界
@@ -17,7 +38,7 @@
 - **研究定义与运行能力**。`examples/` 提供正式运行入口；`docs/research/` 说明条件之间的对照关系，引用对应版本的案例并保存研究专属附件。 `src/corsi/run/` 负责准备、启动和恢复运行。
 
 - **Optimize 与 Worker**。Optimize 根据诊断制定修改任务，并解释候选改动。Worker 负责启动后端、管理会话、交接工作区和取回回执。以 JiuwenSwarm Optimize 重试为例，重新制定修改方案归 Optimize，重连同一次调用归 Worker，平台重启后判定是否重新派发归内核的运行恢复逻辑。[连续会话配置](library/README.md#显式连续会话-optimize) · [会话执行](src/corsi/adapters/workers/continuous_session/turn.py)
-- **Benchmark 与 Gate**。CANNBench 的领域策略根据性能反馈决定下一轮优化哪个环节。Benchmark 负责上传候选、执行官方测量、核对报告与当前候选的身份并提取分数。Gate 消费评分并作准入决策。[CANNBench Gate](examples/cannbench_operator/gate.py) · [CANNBench Benchmark](adapters/benchmarks/cannbench/benchmark.py)
+- **Benchmark 与 Gate**。CANNBench 的领域策略根据性能反馈决定下一轮优化哪个环节。Benchmark 负责上传候选、执行官方测量、核对报告与当前候选的身份并提取分数。Gate 消费评分并作准入决策。[CANNBench Gate](examples/cannbench/src/gate.py) · [CANNBench Benchmark](adapters/benchmarks/cannbench/benchmark.py)
 - **Filter 与 Scope**。通用候选筛选归 `library/common/operators/filter/`，算法或领域专用筛选随其实现维护。底座对所有算子和编排方式强制执行文件访问限制，更换 Filter 后同一 Scope 继续生效。[Scope 执行](src/corsi/substrate/storage/scope_guard.py)
 
 ## 3. 核心组件的新增与变更

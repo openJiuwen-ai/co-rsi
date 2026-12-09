@@ -101,7 +101,7 @@ def test_unsupported_profile_and_duplicate_registration_fail_before_launch(tmp_p
 
 def test_filter_requires_final_source_and_ordered_ablation():
     from adapters.benchmarks.cannbench.tools import delivery_source_digest
-    from examples.cannbench_operator.checks import check_artifact
+    from examples.cannbench.src.checks import check_artifact
 
     files = {
         "project/build.sh": b"build",

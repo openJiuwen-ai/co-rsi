@@ -46,6 +46,6 @@ flowchart LR
 | `werewolf-arena` | 游戏状态、玩家会话与多角色候选评估 | [狼人杀场景](designs/D-20261123-werewolf-arena/design.md) |
 | `host-runtime` | 选择、启动和复用本地或外部 Broker | [宿主运行环境](designs/D-20261124-host-runtime/design.md) |
 
-D 使用 `D-YYYYMMDD-<module>` 目录，S 使用全局唯一编号的 `specs/S-NN-<topic>.md` 平铺，N 使用 `N-YYYYMMDD-<topic>.md` 平铺，通过 `modules` 与相关 D 关联。日期表示首次建立日期，普通修订不改名。模块内部的源码分布见各 D 的实现入口。旧阶段目录、F/B 分类和 INDEX 已收敛；原文标识及署名在承接文档保留，历史正文由 Git 追溯。研究条件与实验结果仍由[研究配方](../../experiments/harness-method-comparison/README.md)维护。
+D 使用 `D-YYYYMMDD-<module>` 目录，S 使用全局唯一编号的 `specs/S-NN-<topic>.md` 平铺，N 使用 `N-YYYYMMDD-<topic>.md` 平铺，通过 `modules` 与相关 D 关联。日期表示首次建立日期，普通修订不改名。模块内部的源码分布见各 D 的实现入口。旧阶段目录、F/B 分类和 INDEX 已收敛；原文标识及署名在承接文档保留，历史正文由 Git 追溯。研究条件与实验结果仍由[方法比较研究](../../docs/research/harness-method-comparison/README.md)维护。
 
 文档写作与只读校验见[维护规则](../skills/corsi-doc-writing/references/document-metadata.md)。

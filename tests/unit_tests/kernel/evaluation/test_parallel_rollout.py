@@ -180,9 +180,10 @@ def test_shared_resource_slots_bound_unrelated_processes(tmp_path):
 
 
 def test_rollout_and_optimize_limits_are_independent(tmp_path):
-    from examples.werewolf_arena.managed import TASK, recipe
+    from examples.werewolf_arena.src.managed import recipe
+    from examples.werewolf_arena.src.seed import SEED
 
-    config = recipe(TASK, optimizer_workers=8, rollout_workers=4)
+    config = recipe(SEED, optimizer_workers=8, rollout_workers=4)
     assert config["orchestrator"]["config"]["optimization_workers"] == 8
     assert config["orchestrator"]["config"]["rollout_workers"] == 4
     assert config["target"]["adapter"]["config"]["resource_slots"] == 4

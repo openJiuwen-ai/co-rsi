@@ -9,7 +9,7 @@ import yaml
 
 
 def main():
-    args = [sys.executable, "-m", "examples.cannbench_operator.cannbench_product", *sys.argv[1:]]
+    args = [sys.executable, "-m", "examples.cannbench.optimize_operator", *sys.argv[1:]]
     if os.environ.get("CORSI_EXPERIENCE_ENABLED", "0") == "1" and "--experience-config" not in args:
         config = yaml.safe_load(Path("/run/corsi-private/model-config/config.yaml").read_text())
         models = config["models"]["defaults"]

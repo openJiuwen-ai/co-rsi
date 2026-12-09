@@ -3,8 +3,8 @@ import asyncio
 import unittest
 from collections import Counter
 
-from examples.werewolf_arena.arena import schedule
-from examples.werewolf_arena.game import LANES, ROLES, Game
+from adapters.benchmarks.games.werewolf.context.game.game import LANES, ROLES, Game
+from examples.werewolf_arena.src.arena import schedule
 
 
 def test_six_seats_three_backends_and_complete_role_rotation():
@@ -33,7 +33,7 @@ def test_guard_blocks_wolf_attack_and_cannot_repeat_or_leak():
 
 class GameTests(unittest.TestCase):
     def game(self):
-        from examples.werewolf_arena.game import LEGACY_ROLES
+        from adapters.benchmarks.games.werewolf.context.game.game import LEGACY_ROLES
 
         lanes = [
             dict(id=f"{b}-{d}", backend=b, direction=d, name=d)
@@ -133,12 +133,12 @@ class GameTests(unittest.TestCase):
 
 
 def test_six_rotations_have_equal_faction_weight(monkeypatch, tmp_path):
-    from examples.werewolf_arena.managed import TASK
+    from examples.werewolf_arena.src.managed import SEED
 
-    monkeypatch.syspath_prepend(str(TASK))
+    monkeypatch.syspath_prepend(str(SEED))
     from adapters.benchmarks.games.werewolf.context.tools import match as entry
 
-    monkeypatch.chdir(TASK)
+    monkeypatch.chdir(SEED)
     winner = ["wolf"]
 
     async def fake_play(plan, *args, **kwargs):
@@ -187,9 +187,9 @@ def test_local_probe_exposes_records_without_native_session_storage(monkeypatch,
     from pathlib import Path
     from types import SimpleNamespace
 
-    from examples.werewolf_arena.managed import CONTEXT, TASK
+    from examples.werewolf_arena.src.managed import CONTEXT, SEED
 
-    shutil.copytree(TASK / "agents", tmp_path / "agents")
+    shutil.copytree(SEED / "agents", tmp_path / "agents")
     shutil.copytree(CONTEXT, tmp_path / "context")
     created = []
 

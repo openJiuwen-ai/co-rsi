@@ -79,7 +79,7 @@ def profile(runtime):
     for key, (_, directory) in _MOUNTS.items():
         value = data.get(key)
         if key == "GRADING_CONFIG" and not value:
-            value = "examples/cannbench_operator/grading.ssh.yaml"
+            value = "examples/cannbench/grading.ssh.yaml"
         path = _resource(runtime, value)
         if path and key == "CANNBENCH_ROOT":
             path /= "tasks"
@@ -92,13 +92,16 @@ def profile(runtime):
             paths[key] = path
         else:
             missing.append(key)
-    example = runtime / "examples/cannbench_operator"
+    example = runtime / "examples/cannbench"
     task_files = (
-        "cannbench_product.py",
-        "checks.py",
-        "gate.py",
-        "operator_options.json",
-        "task/operators.yaml",
+        "optimize_operator.py",
+        "src/optimize_operator.py",
+        "src/checks.py",
+        "src/gate.py",
+        "config/operator_options.json",
+        "config/operators.yaml",
+        "knowledge/build_bundle.py",
+        "knowledge/knowledge_query.py",
         "task/task.json",
         "task/KNOWLEDGE.md",
         "task/DIAGNOSIS.md",
@@ -146,7 +149,7 @@ def catalog(core, runtime, key, manifest, check_image=True):
 
 
 def operator_options(runtime):
-    return json.loads((runtime / "examples/cannbench_operator/operator_options.json").read_text(encoding="utf-8"))
+    return json.loads((runtime / "examples/cannbench/config/operator_options.json").read_text(encoding="utf-8"))
 
 
 def configuration(core, runtime, payload):
@@ -257,38 +260,24 @@ def _base(core, runtime, run_root, *, readonly=False):
         core.docker_mount(runtime / "examples/__init__.py", "/opt/corsi/examples/__init__.py", readonly=True),
         "--mount",
         core.docker_mount(
-            runtime / "examples/cannbench_operator/cannbench_product.py",
-            "/opt/corsi/examples/cannbench_operator/cannbench_product.py",
+            runtime / "examples/cannbench/optimize_operator.py",
+            "/opt/corsi/examples/cannbench/optimize_operator.py",
             readonly=True,
         ),
         "--mount",
         core.docker_mount(
-            runtime / "examples/cannbench_operator/checks.py",
-            "/opt/corsi/examples/cannbench_operator/checks.py",
-            readonly=True,
+            runtime / "examples/cannbench/task", "/opt/corsi/examples/cannbench/task", readonly=True
         ),
         "--mount",
         core.docker_mount(
-            runtime / "examples/cannbench_operator/gate.py",
-            "/opt/corsi/examples/cannbench_operator/gate.py",
+            runtime / "examples/cannbench/knowledge",
+            "/opt/corsi/examples/cannbench/knowledge",
             readonly=True,
         ),
         "--mount",
-        core.docker_mount(
-            runtime / "examples/cannbench_operator/operator_options.json",
-            "/opt/corsi/examples/cannbench_operator/operator_options.json",
-            readonly=True,
-        ),
+        core.docker_mount(runtime / "examples/cannbench/src", "/opt/corsi/examples/cannbench/src", readonly=True),
         "--mount",
-        core.docker_mount(
-            runtime / "examples/cannbench_operator/task", "/opt/corsi/examples/cannbench_operator/task", readonly=True
-        ),
-        "--mount",
-        core.docker_mount(
-            runtime / "examples/cannbench_operator/knowledge",
-            "/opt/corsi/examples/cannbench_operator/knowledge",
-            readonly=True,
-        ),
+        core.docker_mount(runtime / "examples/cannbench/config", "/opt/corsi/examples/cannbench/config", readonly=True),
         "--mount",
         core.docker_mount(helper.parent, "/rsi-lab", readonly=True),
         "--mount",

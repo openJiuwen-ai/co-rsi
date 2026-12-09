@@ -2,7 +2,6 @@
 """Public baseline and evaluation-only runs use migrated experiment inputs."""
 
 import json
-import os
 from dataclasses import replace
 
 import pytest
@@ -19,7 +18,7 @@ from tests.unit_tests.run.experiment_fixture_materialization import write_fixtur
 pytestmark = pytest.mark.usefixtures("local_component_checks")
 
 
-def test_old_workspace_baseline_completes_and_resumes_without_replaying_test(tmp_path, monkeypatch):
+def test_workspace_baseline_completes_and_resumes_without_replaying_test(tmp_path, monkeypatch):
     monkeypatch.setitem(
         HARNESSES,
         "liteagent",
@@ -33,13 +32,6 @@ def test_old_workspace_baseline_completes_and_resumes_without_replaying_test(tmp
     selected = tmp_path / "local_runs/.rsi_lab/configs/generated/baseline.yaml"
     selected.parent.mkdir(parents=True)
     config = entry(mode="baseline", dataset="sampled")
-    for role, removed in (
-        ("dataset", "experiments/harness-method-comparison/datasets/sampled/searchqa.yaml"),
-        ("method", "experiments/harness-method-comparison/methods/component.yaml"),
-    ):
-        path = tmp_path / removed
-        assert not path.exists()
-        config[role] = os.path.relpath(path, selected.parent)
     config["overrides"] = {"benchmark": {"config": {"counts": {"train": 2, "val": 1, "test": 1}}}}
     selected.write_text(yaml.safe_dump(config), encoding="utf-8")
     migrated = selected.with_name("single.yaml")

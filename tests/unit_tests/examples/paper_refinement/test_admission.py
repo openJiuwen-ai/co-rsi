@@ -9,7 +9,7 @@ from tests.unit_tests.examples.paper_refinement.revision_cases import summary
 
 pytestmark = pytest.mark.unit
 
-GATE = dict(module="examples.paper_refinement.gate", name="admit", normalize_parameters="normalize_parameters")
+GATE = dict(module="examples.paper_refinement.src.gate", name="admit", normalize_parameters="normalize_parameters")
 
 
 @pytest.mark.parametrize(

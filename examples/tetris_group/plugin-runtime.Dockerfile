@@ -10,7 +10,6 @@ COPY config /opt/corsi/config
 COPY pyproject.toml /opt/corsi/pyproject.toml
 COPY examples/__init__.py /opt/corsi/examples/__init__.py
 COPY examples/tetris_group /opt/corsi/examples/tetris_group
-COPY examples/artifact_optimization /opt/corsi/examples/artifact_optimization
 RUN /opt/corsi-env/bin/python -c "import pathlib,site; paths=[pathlib.Path('/opt/corsi/examples'),*[pathlib.Path(p)/'examples' for p in site.getsitepackages()]]; [p.chmod(0o700) for p in paths if p.exists()]"
 ENV PYTHONPATH="/opt/corsi/src:/opt/corsi"
 WORKDIR /work

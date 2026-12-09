@@ -9,9 +9,10 @@ import secrets
 import sys
 import time
 import os
-from .arena import evaluate, play, schedule, score
-from .game import LANES
-from .harness import baseline, digest, dumps, publish, validate
+from .src.arena import evaluate, play, schedule, score
+from adapters.benchmarks.games.werewolf.context.game.game import LANES
+from .src.seed import baseline
+from adapters.benchmarks.games.werewolf.context.game.harness import digest, dumps, publish, validate
 
 
 async def probe(workspace, games=1, agent_id=None):
@@ -65,7 +66,7 @@ def main():
             p.add_argument('--warmup-from', type=Path)
     args = parser.parse_args()
     if args.command == 'serve':
-        from .server import serve
+        from .src.server import serve
         serve(args.host, args.port, args.output)
         return
     if args.command == 'probe':
@@ -78,7 +79,7 @@ def main():
             args.output, mode=args.mode, decision_seconds=args.decision_seconds, game_seconds=args.game_seconds,
             workers=args.match_workers))
     else:
-        from .optimize import evolve
+        from .src.optimize import evolve
         result = asyncio.run(evolve(args.output, rounds=args.rounds, optimize_seconds=args.optimize_seconds,
             evaluation_games=args.games, decision_seconds=args.decision_seconds, game_seconds=args.game_seconds,
             match_workers=args.match_workers, optimizer_workers=args.optimizer_workers, warmup_from=args.warmup_from))

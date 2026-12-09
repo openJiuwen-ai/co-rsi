@@ -7,9 +7,9 @@ id: D-20261112-paper-refinement
 modules:
 - paper-refinement
 files:
-- examples/paper_refinement/task.py
-- examples/paper_refinement/checks.py
-- examples/paper_refinement/gate.py
+- examples/paper_refinement/src/task.py
+- examples/paper_refinement/src/checks.py
+- examples/paper_refinement/src/gate.py
 - adapters/benchmarks/paper/pairwise_evaluator.py
 sources:
 - id: D-20261112-2041-paper-artifact-refinement
@@ -39,9 +39,9 @@ sources:
 
 ```text
 .
-├── examples/paper_refinement/task.py
-├── examples/paper_refinement/checks.py
-├── examples/paper_refinement/gate.py
+├── examples/paper_refinement/src/task.py
+├── examples/paper_refinement/src/checks.py
+├── examples/paper_refinement/src/gate.py
 └── adapters/benchmarks/paper/pairwise_evaluator.py
 ```
 

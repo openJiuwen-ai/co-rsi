@@ -1,0 +1,4 @@
+{"task_id": "train-0", "group": "g-tr-0", "prompt": "SingleHop-Train-0: Capital of Germany?", "expected": "[\"Berlin\"]", "grading": "skillopt_hard_f1"}
+{"task_id": "train-1", "group": "g-tr-1", "prompt": "MultiHop-Train-0: Capital of the country hosting Shibuya?", "expected": "[\"Tokyo\"]", "grading": "skillopt_hard_f1"}
+{"task_id": "train-2", "group": "g-tr-2", "prompt": "SingleHop-Train-1: Capital of Canada?", "expected": "[\"Ottawa\"]", "grading": "skillopt_hard_f1"}
+{"task_id": "train-3", "group": "g-tr-3", "prompt": "MultiHop-Train-1: Capital of the country hosting Sydney?", "expected": "[\"Canberra\"]", "grading": "skillopt_hard_f1"}

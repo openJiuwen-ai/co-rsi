@@ -29,7 +29,7 @@ resources: str
 task: str
 resource_manifest: str
 worker: str | None = None
-target: str = 'corsi.adapters.targets.harness.agent:AgentTarget'
+target: str = 'adapters.targets.harness.agent:AgentTarget'
 candidate_check: str | None = None
 smoke_resources: str | None = None
 task_options: tuple = ()
@@ -206,7 +206,7 @@ max_turns: 1
 
 LiteAgent 配方使用 `rails/<name>.py`、`sub_agents/<name>.md` 和 `skills/<name>/SKILL.md`。Skill 元数据中的 `name` 与目录一致，并提供 `description`。可编辑路径和筛选条件直接引用这些资源。
 
-## [adapters/workers/liteagent.py](../../../../adapters/workers/liteagent.py)
+## [adapters/workers/liteagent/worker.py](../../../../adapters/workers/liteagent/worker.py)
 
 ### LiteAgentWorker
 

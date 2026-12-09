@@ -117,6 +117,7 @@ def install(
             package = Path(assembled) / PACKAGE_ID
             shutil.copytree(source, package, ignore=IGNORED)
             shutil.copytree(SHARED_APP / "tools", package / "tools", dirs_exist_ok=True, ignore=IGNORED)
+            shutil.copytree(SHARED_APP / "config", package / "config", dirs_exist_ok=True, ignore=IGNORED)
             shutil.copytree(SHARED_APP / "frontend", package / "frontend/dist", dirs_exist_ok=True, ignore=IGNORED)
             (package / BUNDLED_RECORDS).write_bytes(SHARED_RECORDS.read_bytes())
             return install(destination, source=package, upgrade=upgrade, backup_dir=backup_dir)

@@ -8,10 +8,11 @@ import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
-from examples.werewolf_arena.arena import evaluate, play, schedule
-from examples.werewolf_arena.game import LANES, ROLES, Game
-from examples.werewolf_arena.harness import baseline, digest
-from examples.werewolf_arena.players import Player
+from adapters.benchmarks.games.werewolf.context.game.game import LANES, ROLES, Game
+from adapters.benchmarks.games.werewolf.context.game.harness import digest
+from adapters.benchmarks.games.werewolf.context.game.players import Player
+from examples.werewolf_arena.src.arena import evaluate, play, schedule
+from examples.werewolf_arena.src.seed import baseline
 
 
 class ArenaTests(unittest.TestCase):
@@ -45,9 +46,9 @@ class ArenaTests(unittest.TestCase):
         asyncio.run(asyncio.wait_for(run(), timeout=5))
 
     def test_reused_native_training_game_replays_and_does_not_reuse_scores(self):
-        from examples.werewolf_arena.harness import publish
-        from examples.werewolf_arena.optimize import reuse_training_history
-        from examples.werewolf_arena.players import preview_action
+        from adapters.benchmarks.games.werewolf.context.game.harness import publish
+        from adapters.benchmarks.games.werewolf.context.game.players import preview_action
+        from examples.werewolf_arena.src.optimize import reuse_training_history
 
         products = {lane["id"]: baseline(lane) for lane in LANES}
         game = Game(42, roles=ROLES)
@@ -108,7 +109,7 @@ class ArenaTests(unittest.TestCase):
                     active -= 1
 
             products = {lane["id"]: baseline(lane) for lane in LANES}
-            with patch("examples.werewolf_arena.arena.play", match):
+            with patch("examples.werewolf_arena.src.arena.play", match):
                 records, scores = await evaluate(schedule(42)[:4], products, output, workers=3)
             self.assertLess(completed.index(1), completed.index(0))
             self.assertEqual([row["plan_index"] for row in records], [0, 1, 2, 3])
@@ -134,7 +135,7 @@ class ArenaTests(unittest.TestCase):
                     cleaned.append(plan["index"])
 
             products = {lane["id"]: baseline(lane) for lane in LANES}
-            with patch("examples.werewolf_arena.arena.play", match):
+            with patch("examples.werewolf_arena.src.arena.play", match):
                 with self.assertRaisesRegex(RuntimeError, "fixture infrastructure failure"):
                     await evaluate(schedule(42)[:2], products, output, workers=2)
             self.assertEqual(cleaned, [1])
@@ -149,8 +150,8 @@ class ArenaTests(unittest.TestCase):
             game = Game(7, roles=ROLES)
             game.phase, game.queue = "speech", [4]
             observation = game.observation(4)
-            player = Player(LANES[0], mode="native", work=work / "a")
-            other = Player(LANES[4], mode="native", work=work / "b")
+            player = Player(LANES[0], baseline(LANES[0]), mode="native", work=work / "a")
+            other = Player(LANES[4], baseline(LANES[4]), mode="native", work=work / "b")
             answer = {"action": {"speech": "hello"}, "memory": {"own": 4}}
             player.conversation = AsyncMock()
             player.conversation.ask.return_value = (json.dumps(answer), {"error": None})
@@ -169,7 +170,7 @@ class ArenaTests(unittest.TestCase):
         from corsi.substrate.evaluation.evaluator import ExecutionUncertain
 
         with tempfile.TemporaryDirectory() as tmp:
-            player = Player(LANES[0], mode="native", work=Path(tmp))
+            player = Player(LANES[0], baseline(LANES[0]), mode="native", work=Path(tmp))
             player.conversation = AsyncMock()
             player.conversation.ask.side_effect = ExecutionUncertain("Owned process cleanup unconfirmed")
             observation = Game(7, roles=ROLES).observation(0)

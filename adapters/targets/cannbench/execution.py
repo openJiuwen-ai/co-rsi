@@ -46,14 +46,8 @@ class CannBenchExecution:
 
     def score_project(self, snapshot_id, task, data, project, *, timeout):
         """Execute once and publish a receipt; Benchmark accepts it independently."""
-        if self.config["mode"] == "stub":
-            from adapters.benchmarks.cannbench.benchmark import _stub_scores
-
-            measured = dict(scores=_stub_scores(data), artifacts=[project])
-            evidence = {"project": project}
-        else:
-            measured = self.grade_official_project(task, data, project, timeout=timeout)
-            evidence = dict(project=project, report=measured["artifacts"][1], execution=measured["artifacts"][2])
+        measured = self.grade_official_project(task, data, project, timeout=timeout)
+        evidence = dict(project=project, report=measured["artifacts"][1], execution=measured["artifacts"][2])
         return dict(
             schema_version=1, snapshot_id=snapshot_id, task_id=task.task_id,
             content_id=task.content_id, repetition=task.repetition,

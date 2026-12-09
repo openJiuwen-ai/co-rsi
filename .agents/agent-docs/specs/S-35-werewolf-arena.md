@@ -7,12 +7,12 @@ id: S-35-werewolf-arena
 modules:
 - werewolf-arena
 files:
-- examples/werewolf_arena/game.py
-- examples/werewolf_arena/harness.py
-- examples/werewolf_arena/players.py
-- examples/werewolf_arena/arena.py
-- examples/werewolf_arena/optimize.py
-- examples/werewolf_arena/server.py
+- adapters/benchmarks/games/werewolf/context/game/game.py
+- adapters/benchmarks/games/werewolf/context/game/harness.py
+- adapters/benchmarks/games/werewolf/context/game/players.py
+- examples/werewolf_arena/src/arena.py
+- examples/werewolf_arena/src/optimize.py
+- examples/werewolf_arena/src/server.py
 ---
 
 
@@ -22,7 +22,7 @@ files:
 
 ## 范围
 
-默认场景为六人守卫局，复用 artifact_group、artifact_single_agent 和 group_lexicographic。规则、角色、方向、产品、提示与本地试跑仍在 examples/werewolf_arena/task。旧八人冻结运行使用原源码与原配方；不得将新规则套进原运行恢复。
+默认场景为六人守卫局，复用 artifact_group、artifact_single_agent 和 group_lexicographic。游戏规则、身份和本地探测工具由 adapters/benchmarks/games/werewolf/context 提供。各方向的起始 Harness、目标与优化器设置位于 examples/werewolf_arena/seed。旧八人冻结运行使用原源码与原配方；不得将新规则套进原运行恢复。
 
 ## 不变量
 
@@ -45,7 +45,7 @@ Codex 玩家复用固定官方SDK的原生thread和循环，使用独立目录�
 
 ## 配方和迁移
 
-RSI Lab 按 optimization_object: harness 展示「狼人杀 · 六人 Harness 群体优化」。正式包中的 `examples/werewolf_arena/task/context/task.json` 声明六个可编辑产品。`examples/werewolf_arena/task/recipe.yaml` 绑定六个优化 Worker，并将游戏材料声明为只读。配方在准备时把游戏材料与六个种子 Harness 捕获到同一初始快照。
+RSI Lab 按 optimization_object: harness 展示「狼人杀 · 六人 Harness 群体优化」。正式包中的 `examples/werewolf_arena/seed/context/task.json` 声明六个可编辑产品。`examples/werewolf_arena/recipe.yaml` 绑定六个优化 Worker，并将游戏材料声明为只读。配方在准备时把游戏材料与六个种子 Harness 捕获到同一初始快照。
 
 本次替代 D-20261123-1607-werewolf-harness 的八席阵容与单次独立玩家调用部分；游戏可见性、文件Scope、严格晋升与中间产物机制继续有效。用户明确要求直接开发，不新增或伪造设计批准。
 ## 玩家增量观察与表达

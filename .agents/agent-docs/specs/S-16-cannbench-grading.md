@@ -10,8 +10,8 @@ files:
 - adapters/benchmarks/cannbench/benchmark.py
 - adapters/benchmarks/cannbench/client.py
 - src/corsi/substrate/process/command.py
-- examples/cannbench_operator/cannbench.py
-- examples/cannbench_operator/grade_project.py
+- examples/cannbench/src/optimize_brief.py
+- examples/cannbench/src/grade_project.py
 - adapters/benchmarks/cannbench/feedback.py
 ---
 
@@ -22,11 +22,12 @@ files:
 
 ## 输入与评分
 
-一个 Task 对应一个算子。Target 归档源码工程 tar.gz，执行官方测量并返回 `score_receipt`、原始报告和日志。Benchmark 检查快照、任务内容、重复次数、条件身份、工件 SHA-256 与原始分数后接纳；有回执时正式 `grade()` 不启动测量；无回执时调用同一测评执行器一次，再校验接纳。stub 只验证流程，其身份与 official 分离。
+一个 Task 对应一个算子。Target 归档源码工程 tar.gz，执行官方测量并返回 `score_receipt`、原始报告和日志。Benchmark 检查快照、任务内容、重复次数、条件身份、工件 SHA-256 与原始分数后接纳；有回执时正式 `grade()` 不启动测量；无回执时调用同一测评执行器一次，再校验接纳。流程回归测试在外部执行边界提供测试产物与报告。
+
 
 配方统一选择 `use: cannbench`，并显式指定 `variant`。`operator-split` 为 Train、Validation 和 Test 选取互斥算子。`fixed-operator` 为同一算子准备两个独立任务，Train 和 Validation 使用同一公开套件。准备结果冻结模式、任务、用例策略和指标。恢复评分器时核对冻结的任务和运行身份，报告读取已提交条件。
 
-official 由 `adapters/targets/cannbench/execution.py` 组织测量，通过同目录 `client.py` 在本地或 SSH 验证机执行官方评测命令。历史 Benchmark client 导入保留兼容入口。执行可同步取得官方分数，Benchmark 仍独立校验原报告。仅接收 `result_stage=final`、`contains_performance=true`、含唯一算子且 `rel_path/operator` 匹配当前 Task 的报告。总 case 数须为正整数，passed/failed 非负且和等于总数。`correct=passed_cases/total_cases`，`score=overall_score`；分数须有限且非负，不截断超过 100 的合法官方分数。不重新实现 HAP 公式，不将中间精度报告当正式性能评分。
+official 通过 `client.py` 将工程解包至独立目录，并在本地或 SSH 验证机上执行配置的官方评测命令。仅接收 `result_stage=final`、`contains_performance=true`、含唯一算子且 `rel_path/operator` 匹配当前 Task 的报告。总 case 数须为正整数，passed/failed 非负且和等于总数。`correct=passed_cases/total_cases`，`score=overall_score`；分数须有限且非负，不截断超过 100 的合法官方分数。不重新实现 HAP 公式，不将中间精度报告当正式性能评分。
 
 精度失败的已完成正式报告保留官方部分分数；该适配器不额外承诺“必须全部精度通过才接受”，晋升条件由上层 Gate 定义。缺失或不可用的正式报告作为 AdapterError，不伪造测量结果。
 
@@ -46,11 +47,11 @@ Evaluator 只转存 Benchmark 显式发布的反馈；Train、Validation 和 Tes
 
 ## 指定验证环境
 
-示例 `examples/cannbench_operator/grading.ssh.example.yaml` 使用 verifier.example.invalid、现有 `/srv/cannbench/venv`、`/srv/cannbench/cann-bench`，先 source CANN 环境，再运行官方评测脚本。示例使用设备 6 及独立 flock 锁，锁只协调使用同一锁文件的调用，不能阻止其他评测程序占用设备或改装共享包。数据集本地路径需按部署修改，远端 task 版本须与准备时一致。
+示例 `examples/cannbench/grading.ssh.example.yaml` 使用 verifier.example.invalid、现有 `/srv/cannbench/venv`、`/srv/cannbench/cann-bench`，先 source CANN 环境，再运行官方评测脚本。示例使用设备 6 及独立 flock 锁，锁只协调使用同一锁文件的调用，不能阻止其他评测程序占用设备或改装共享包。数据集本地路径需按部署修改，远端 task 版本须与准备时一致。
 
 默认命令将本次 project 和评测仓 src 显式放在 PYTHONPATH 首部，使评测子进程优先加载本次构建的候选包，降低共享 venv 中其他 cann_bench 安装对模块搜索路径的干扰。Torch/torch_npu 等依赖仍来自指定 venv；此设置不隔离其他任务对 venv 或 NPU 的并发修改。
 
-`examples/cannbench_operator/grade_project.py` 为已有算子产物的单算子验收入口。它准备单个任务，交给同一评分器执行官方测量。证据目录必须不存在，保留 preparation、源码、正式报告与 result.json。单算子评分配置显式声明 `variant: operator-split` 并只选一项。
+`examples/cannbench/grade_project.py` 为已有算子产物的单算子验收入口。它准备单个任务，交给同一评分器执行官方测量。证据目录必须不存在，保留 preparation、源码、正式报告与 result.json。单算子评分配置显式声明 `variant: operator-split` 并只选一项。
 
 固定算子演进的 Benchmark 适配器同时提供公开逐例反馈和受管诊断测量。代表性 profiling、主动公开 case 测量和隔离微实验复用同一指标投影。调用条件见 [S-17](S-17-cannbench-product-tuning.md#benchmark-测量能力)。
 

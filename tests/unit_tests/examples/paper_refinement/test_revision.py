@@ -9,7 +9,7 @@ import pytest
 from corsi.contracts.models import FileChange, SurfaceSpec, SurfaceView
 from corsi.substrate.storage.scope_guard import ScopeGuard
 from corsi.substrate.storage.snapshot_store import CandidateDirectory, ScopeViolation
-from examples.paper_refinement.checks import check_artifact
+from examples.paper_refinement.src.checks import check_artifact
 from tests.unit_tests.examples.paper_refinement.revision_cases import CONCL, case_files, located, mutate
 
 KNOWLEDGE = "context/KNOWLEDGE.md"

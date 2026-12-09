@@ -14,7 +14,10 @@ from tests.unit_tests.agents.jiuwenswarm.planning_fixtures import _native
 @pytest.mark.parametrize("execution", [None, "broker", "process"])
 def test_experiment_freezes_selected_worker_execution(tmp_path, monkeypatch, execution):
     value = yaml.safe_load(
-        (PROJECT / "experiments/harness-method-comparison/jiuwenswarm-searchqa-component-prompt.yaml").read_text()
+        (
+            PROJECT / "examples/searchqa_harness/variants/jiuwenswarm-sampled"
+            / "jiuwenswarm-searchqa-component-prompt.yaml"
+        ).read_text()
     )
     worker = value["agent"]["worker"]
     worker.pop("execution", None)
@@ -22,6 +25,7 @@ def test_experiment_freezes_selected_worker_execution(tmp_path, monkeypatch, exe
     if execution is not None:
         worker["execution"] = execution
     if execution != "process":
+        worker.pop("environment")
         worker.update(container_image="fixture:jiuwen", model_only_network=True, trusted_model_gateway=True)
     native = _native(tmp_path, monkeypatch)
     path = tmp_path / "experiment.yaml"
@@ -39,6 +43,9 @@ def test_experiment_freezes_selected_worker_execution(tmp_path, monkeypatch, exe
         assert "container_image" not in normalized
         assert normalized["source_dir"] == native["source_dir"]
         assert normalized["python_executable"] == native["python_executable"]
+        target = recipe["target"]["adapter"]["config"]
+        assert target["container_image"] == "corsi-jiuwenswarm:latest"
+        assert not {"environment", "source_dir", "python_executable"} & target.keys()
     else:
         assert frozen["runtime_identity"]
         assert all(normalized[key] is None for key in ("environment", "source_dir", "python_executable"))
@@ -48,9 +55,13 @@ def test_experiment_freezes_selected_worker_execution(tmp_path, monkeypatch, exe
 
 def test_experiment_defaults_to_container_without_worker_image(tmp_path):
     value = yaml.safe_load(
-        (PROJECT / "experiments/harness-method-comparison/jiuwenswarm-searchqa-component-prompt.yaml").read_text()
+        (
+            PROJECT / "examples/searchqa_harness/variants/jiuwenswarm-sampled"
+            / "jiuwenswarm-searchqa-component-prompt.yaml"
+        ).read_text()
     )
     value["agent"]["worker"].pop("execution")
+    value["agent"]["worker"].pop("environment")
     path = tmp_path / "experiment.yaml"
     path.write_text(yaml.safe_dump(value))
     resolved = load_experiment(path)

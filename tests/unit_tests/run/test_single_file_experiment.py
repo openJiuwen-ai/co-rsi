@@ -12,7 +12,7 @@ from tests.support.paths import PROJECT
 
 
 def test_experiment_yaml_size_limit_in_bytes(tmp_path):
-    source = PROJECT / "experiments/harness-method-comparison/liteagent-searchqa-ace.yaml"
+    source = PROJECT / "examples/searchqa_harness/variants/liteagent-sampled/liteagent-searchqa-ace.yaml"
     prefix = source.read_bytes() + "\n# 注释".encode()
     content = prefix.ljust(256 * 1024, b" ")
     path = tmp_path / "experiment.yaml"
@@ -45,7 +45,9 @@ def test_lab_cli_and_recipe_share_anchor_semantics(tmp_path, recipe_config):
     lab = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(lab)
 
-    raw = (PROJECT / "experiments/harness-method-comparison/liteagent-searchqa-ace.yaml").read_text()
+    raw = (
+        PROJECT / "examples/searchqa_harness/variants/liteagent-sampled/liteagent-searchqa-ace.yaml"
+    ).read_text()
     config = yaml.safe_load(raw)
     flow = config["orchestrator"]
     raw = raw.replace("  stage_timeout: 7200", "  stage_timeout: &timeout 7200", 1)

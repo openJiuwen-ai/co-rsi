@@ -4,6 +4,8 @@
 
 ## 选择运行时
 
+选择要自检的 Harness，并使用对应配方。
+
 | 后端 | 配方 | Broker 模型接口 |
 | --- | --- | --- |
 | `codex` | [codex.yaml](codex.yaml) | Responses |

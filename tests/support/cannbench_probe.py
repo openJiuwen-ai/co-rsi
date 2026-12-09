@@ -92,7 +92,7 @@ class StageTools:
 
 
 def check_delivery(service, files, policy="ablation"):
-    from examples.cannbench_operator.checks import check_artifact
+    from examples.cannbench.src.checks import check_artifact
 
     receipts = [row for key, row in service.records.items() if key.endswith("-result")]
     parent = SimpleNamespace(files=service.original, snapshot_id="parent")

@@ -8,11 +8,11 @@ modules:
 - paper-refinement
 files:
 - examples/paper_refinement/recipe.yaml
-- examples/paper_refinement/checks.py
-- examples/paper_refinement/task.py
-- examples/paper_refinement/_paper_latex.py
+- examples/paper_refinement/src/checks.py
+- examples/paper_refinement/src/task.py
+- examples/paper_refinement/src/_paper_latex.py
 - plugins/rsi-lab/tools/rsi_lab_core.py
-- examples/paper_refinement/gate.py
+- examples/paper_refinement/src/gate.py
 - adapters/targets/paper.py
 - adapters/benchmarks/paper/benchmark.py
 - adapters/benchmarks/paper/pairwise_evaluator.py
@@ -36,7 +36,7 @@ files:
 
 Optimize 从诊断定位到的可编辑文件出发，将主文件、引言及结论纳入局部视图。通用 Patch 仅允许替换视图内可编辑文件、重写白名单内已有章节，拒绝删除、空批次和超过 400 行的改动。论文任务为模型提供证据和写作指引，框架在提交前应用 Scope 并核对实际差异。
 
-`TaskFunctionFilter` 调用 `check_artifact` 检查只读材料、引用、数字、图片与参考标签、结构、diff 比例及 LaTeX 构建，保留具体失败阶段及原因。有硬失败时结束候选筛选，不为该候选发起正式 Judge；可继承问题仅按检查器的父稿对照规则处理。编译结果可复用，`chktex` 警告作为诊断。公共快照与 Diff 完整性见 [S-02](S-02-snapshot-management.md)。 [案例配方](../../../examples/paper_refinement/recipe.yaml) · [L0 检查器](../../../examples/paper_refinement/checks.py)
+`TaskFunctionFilter` 调用 `check_artifact` 检查只读材料、引用、数字、图片与参考标签、结构、diff 比例及 LaTeX 构建，保留具体失败阶段及原因。有硬失败时结束候选筛选，不为该候选发起正式 Judge；可继承问题仅按检查器的父稿对照规则处理。编译结果可复用，`chktex` 警告作为诊断。公共快照与 Diff 完整性见 [S-02](S-02-snapshot-management.md)。 [案例配方](../../../examples/paper_refinement/recipe.yaml) · [L0 检查器](../../../examples/paper_refinement/src/checks.py)
 
 ## 2. Judge 报告与交接
 
@@ -61,7 +61,7 @@ Train 用章节级 General 反馈；Gate 用同条件的父稿和候选正式 L1
 | L1 通过，位置冲突或无效比较 | 比较两种顺序 | 否，弃权 | `abstain:position_conflict` 或 `abstain:invalid` |
 | L1 通过，平局 | 比较两种顺序 | 仅 `accept_tie=true` | `accept:tie` 或 `reject:tie` |
 
-显式关闭跳过可执行 L2，但 Gate 仍优先执行 L1 裁决。跳过回执含 `outcome=skipped` 和 `skipped_because`；L2 阶段裁决的原因包含 `l2_reference=parent`，Gate 在原因码后附上父子分数、L2 结果和阈值事实。弃权表示无法可靠裁决，拒绝表示已触发明确规则。两者均不晋升。 [Gate 规则与原因码](../../../examples/paper_refinement/gate.py)
+显式关闭跳过可执行 L2，但 Gate 仍优先执行 L1 裁决。跳过回执含 `outcome=skipped` 和 `skipped_because`；L2 阶段裁决的原因包含 `l2_reference=parent`，Gate 在原因码后附上父子分数、L2 结果和阈值事实。弃权表示无法可靠裁决，拒绝表示已触发明确规则。两者均不晋升。 [Gate 规则与原因码](../../../examples/paper_refinement/src/gate.py)
 
 ## 4. 版本交付和验证入口
 
@@ -73,4 +73,4 @@ Train 用章节级 General 反馈；Gate 用同条件的父稿和候选正式 L1
 
 候选源文件按 `snapshot_id` 从 `run/snapshots/` 读取。文件差异以该快照自身的 `parent_id` 为基线，与父快照同路径的文本比较。父快照可读而文件是新增时，以空文本为基线。根稿、父快照不可读或无法进行文本比较时，返回文件内容或相应状态，diff 为空。
 
-PDF 构建键与 L0 编译缓存共用口径，由编译源树摘要、编译镜像摘要及主 TeX 文件确定。编译源树排除 `private/`。预览以所选快照定位 `<cache_dir>/build/<key>/result.json` 和主文件对应的 PDF。没有构建结果时可请求编译，完成后返回构建状态与诊断。缓存 PDF 生成的页图存放在运行目录的 `paper-preview/<key>/`。这些派生文件独立于正式的版本接受记录。 [构建实现](../../../examples/paper_refinement/_paper_latex.py) · [产品预览接口](S-26-artifact-recipes.md#论文候选预览)
+PDF 构建键与 L0 编译缓存共用口径，由编译源树摘要、编译镜像摘要及主 TeX 文件确定。编译源树排除 `private/`。预览以所选快照定位 `<cache_dir>/build/<key>/result.json` 和主文件对应的 PDF。没有构建结果时可请求编译，完成后返回构建状态与诊断。缓存 PDF 生成的页图存放在运行目录的 `paper-preview/<key>/`。这些派生文件独立于正式的版本接受记录。 [构建实现](../../../examples/paper_refinement/src/_paper_latex.py) · [产品预览接口](S-26-artifact-recipes.md#论文候选预览)

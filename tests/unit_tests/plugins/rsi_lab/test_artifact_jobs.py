@@ -201,7 +201,8 @@ def test_tetris_generic_parameters_survive_catalog_preview_save_and_plan(artifac
     catalog, warnings = core.list_artifact_templates(PROJECT)
     task = next(row for row in catalog if row["path"] == "artifact:tetris_group")
     assert "artifact_single_agent" in task["operator_choices"]["optimize"]
-    binding = core.artifact_method(PROJECT, "artifact_group")["orchestrator"]["operators"]["optimize"]
+    preset = core.artifact_method(PROJECT, "artifact_group")
+    binding = preset["orchestrator"]["operators"]["optimize"]
     assert binding["use"] == "artifact_single_agent"
     assert binding["config"]["session"]["enabled"] is True
     assert task["operator_choices"]["diagnose"] == []
@@ -349,7 +350,7 @@ def test_single_method_preserves_task_protocols(artifact_api):
     assert bindings["filter"]["use"] == "task_function_filter"
     assert bindings["filter"]["config"]["parameters"]["max_diff_ratio"] == 0.3
     assert bindings["gate"]["use"] == "task_function_gate"
-    assert bindings["gate"]["config"]["function"]["module"] == "examples.paper_refinement.gate"
+    assert bindings["gate"]["config"]["function"]["module"] == "examples.paper_refinement.src.gate"
     # Selecting the existing method preserves its task-owned stage bindings.
     for stage in ("diagnose", "optimize"):
         assert bindings[stage] == original["orchestrator"]["operators"][stage]

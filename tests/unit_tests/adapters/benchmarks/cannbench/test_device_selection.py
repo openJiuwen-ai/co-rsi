@@ -98,14 +98,13 @@ def test_private_installations_remove_only_known_global_grading_lock():
 
 
 def test_policy_is_frozen_and_legacy_config_unchanged():
-    fixed = _eval_config(dict(command="unused", device="6"), "official")
+    fixed = _eval_config(dict(command="unused", device="6"))
     assert "device_selection" not in fixed
     dynamic = _eval_config(
         dict(
             command="bash scripts/run_evaluation.sh --device-id {device}",
             device_selection=dict(policy="least_busy", devices=[0, 1]),
         ),
-        "official",
     )
     assert _grading_identity(dict(mode="official", eval=dynamic))["device_selection"]["devices"] == ["0", "1"]
     for devices in ([], [1, 1], [True], ["../0"]):

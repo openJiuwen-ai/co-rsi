@@ -4,9 +4,9 @@
 import json
 import sys
 
-from examples.werewolf_arena.arena import paired
+from adapters.benchmarks.games.werewolf.context.game.game import LANES
 from examples.werewolf_arena.cli import main
-from examples.werewolf_arena.game import LANES
+from examples.werewolf_arena.src.arena import paired
 
 
 def test_full_preview_batch_and_paired_score(tmp_path, monkeypatch, capsys):

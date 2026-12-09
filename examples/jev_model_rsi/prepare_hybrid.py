@@ -2,7 +2,7 @@
 
 import argparse
 import json
-from copy import deepcopy
+import shutil
 from pathlib import Path
 
 import yaml
@@ -11,8 +11,6 @@ from corsi.agents.liteagent import RESOURCES as LITEAGENT_RESOURCES
 from corsi.agents.liteagent import materialize as materialize_liteagent
 from corsi.contracts.model_rsi import ModelRef
 from corsi.substrate.storage.blob_store import BlobStore
-
-COMPONENT_MODULE = "examples.jev_model_rsi.hybrid_support"
 
 
 def prepare_seed(root: Path) -> tuple[Path, Path]:
@@ -106,271 +104,19 @@ def prepare_seed(root: Path) -> tuple[Path, Path]:
 
 
 def prepare_example(directory: Path, *, container_options=None):
-    """Return the generated Recipe and answers for the optional model fixture."""
+    """Prepare the joint evolution inputs and return the generated Recipe path."""
     directory = directory.resolve()
     container_options = dict(container_options or {})
     prepare_seed(directory)
-    datasets_dir = directory / "datasets"
-    datasets_dir.mkdir(parents=True, exist_ok=True)
-
-    # 4 train (2 single-hop + 2 multihop), 2 val, 2 test tasks
-    answers = {
-        "SingleHop-Train-0": "Berlin",
-        "SingleHop-Train-1": "Ottawa",
-        "MultiHop-Train-0": "Tokyo",
-        "MultiHop-Train-1": "Canberra",
-        "SingleHop-Val": "Rome",
-        "MultiHop-Val": "Madrid",
-        "SingleHop-Test": "Cairo",
-        "MultiHop-Test": "Seoul",
-    }
-    split_rows = {
-        "train": [
-            {
-                "task_id": "train-0",
-                "group": "g-tr-0",
-                "prompt": "SingleHop-Train-0: Capital of Germany?",
-                "expected": json.dumps(["Berlin"]),
-                "grading": "skillopt_hard_f1",
-            },
-            {
-                "task_id": "train-1",
-                "group": "g-tr-1",
-                "prompt": "MultiHop-Train-0: Capital of the country hosting Shibuya?",
-                "expected": json.dumps(["Tokyo"]),
-                "grading": "skillopt_hard_f1",
-            },
-            {
-                "task_id": "train-2",
-                "group": "g-tr-2",
-                "prompt": "SingleHop-Train-1: Capital of Canada?",
-                "expected": json.dumps(["Ottawa"]),
-                "grading": "skillopt_hard_f1",
-            },
-            {
-                "task_id": "train-3",
-                "group": "g-tr-3",
-                "prompt": "MultiHop-Train-1: Capital of the country hosting Sydney?",
-                "expected": json.dumps(["Canberra"]),
-                "grading": "skillopt_hard_f1",
-            },
-        ],
-        "val": [
-            {
-                "task_id": "val-0",
-                "group": "g-va-0",
-                "prompt": "SingleHop-Val: Capital of Italy?",
-                "expected": json.dumps(["Rome"]),
-                "grading": "skillopt_hard_f1",
-            },
-            {
-                "task_id": "val-1",
-                "group": "g-va-1",
-                "prompt": "MultiHop-Val: Capital of Spain after hopping?",
-                "expected": json.dumps(["Madrid"]),
-                "grading": "skillopt_hard_f1",
-            },
-        ],
-        "test": [
-            {
-                "task_id": "test-0",
-                "group": "g-te-0",
-                "prompt": "SingleHop-Test: Capital of Egypt?",
-                "expected": json.dumps(["Cairo"]),
-                "grading": "skillopt_hard_f1",
-            },
-            {
-                "task_id": "test-1",
-                "group": "g-te-1",
-                "prompt": "MultiHop-Test: Capital of South Korea after hopping?",
-                "expected": json.dumps(["Seoul"]),
-                "grading": "skillopt_hard_f1",
-            },
-        ],
-    }
-    split_files = {}
-    for split, rows in split_rows.items():
-        p = datasets_dir / f"{split}.jsonl"
-        p.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
-        split_files[split] = str(p)
-    recipe_dict = dict(
-        schema_version=1,
-        name="liteagent-jev-hmh",
-        target=dict(
-            source="./workspace_seed",
-            include=[
-                "agent.yaml",
-                "components.yaml",
-                "prompts/**",
-                "skills/**",
-                "tools/**",
-                "tool_descriptions/**",
-                "runtime/**",
-                "rails/**",
-                "middleware/**",
-                "model/checkpoint_ref.json",
-                "recipe/**",
-                "data_pool/**",
-            ],
-            exclude=["**/*.safetensors", "**/*.bin"],
-            adapter=dict(
-                module="corsi.adapters.targets.harness",
-                name="HybridJevAgentTarget",
-                config=dict(
-                    backend="liteagent",
-                    api_key_env="CORSI_EXAMPLE_API_KEY",
-                    base_url_env="CORSI_EXAMPLE_BASE_URL",
-                    model_env="CORSI_EXAMPLE_MODEL",
-                    provider="openai",
-                    max_tokens=128,
-                    max_turns=4,
-                    timeout=20,
-                    failure_policy="score",
-                    jev_backend="portable_jev",
-                    blob_store_dir="./shared_blobs",
-                    **container_options,
-                ),
-            ),
-        ),
-        trainer=dict(
-            module="corsi.adapters.trainers.jev_trainer",
-            name="JevDecisionTrainerAdapter",
-            config=dict(
-                blob_store_dir="./shared_blobs",
-                engine="portable_jev",
-                feature_dim=512,
-                save_every_steps=2,
-                keep_rejected_blobs_for_merge=2,
-            ),
-        ),
-        scope=dict(
-            editable=[
-                "prompts/**",
-                "middleware/**",
-                "model/checkpoint_ref.json",
-                "recipe/**",
-            ],
-            readonly=["agent.yaml", "components.yaml", "runtime/**", "rails/**", "skills/**", "tools/**", "tool_descriptions/**", "data_pool/**"],
-            no_access=["datasets/**", "shared_blobs/**"],
-        ),
-        orchestrator=dict(
-            use="composite",
-            config=dict(
-                mode="sequence",
-                outer_rounds=1,
-                stages=[
-                    dict(
-                        id="stage_harness",
-                        phase="harness",
-                        loop=dict(max_attempts=1),
-                        scope=dict(editable=["prompts/**", "middleware/**"]),
-                        operators=dict(
-                            diagnose=dict(
-                                module=COMPONENT_MODULE,
-                                name="HybridHarnessPromptDiagnoser",
-                                config={},
-                            ),
-                            optimize=dict(
-                                module=COMPONENT_MODULE,
-                                name="HybridHarnessPromptOptimizer",
-                                config=dict(mode="add_verify_rule"),
-                            ),
-                            filter=dict(
-                                use="jev_hook_live_guard",
-                                config=dict(require_jev_gate=True),
-                            ),
-                            gate=dict(
-                                module="library.algorithms.model_harness_rsi.operators.gate.agent_gate",
-                                name="AgentGate",
-                                config=dict(
-                                    require_strict_improvement=True,
-                                    minimum_retention=1.0,
-                                    maximum_token_ratio=3.0,
-                                ),
-                            ),
-                        ),
-                    ),
-                    dict(
-                        id="stage_model",
-                        phase="model",
-                        loop=dict(max_attempts=1),
-                        scope=dict(editable=["model/checkpoint_ref.json", "recipe/**"]),
-                        operators=dict(
-                            diagnose=dict(
-                                use="jev_slice_diagnoser",
-                                config=dict(
-                                    enable_trace_bridge=True,
-                                    merge_after_promoted_count=5,
-                                ),
-                            ),
-                            optimize=dict(
-                                use="model_recipe_optimizer",
-                                config=dict(
-                                    trace_bridge_fresh_ratio=0.70,
-                                    max_samples_per_train_run=64,
-                                ),
-                            ),
-                            filter=dict(
-                                use="jev_prob_guard",
-                                config=dict(probe_task_count=1),
-                            ),
-                            gate=dict(
-                                module="library.algorithms.model_harness_rsi.operators.gate.agent_gate",
-                                name="AgentGate",
-                                config=dict(
-                                    require_strict_improvement=True,
-                                    minimum_retention=1.0,
-                                    maximum_token_ratio=3.0,
-                                ),
-                            ),
-                        ),
-                    ),
-                ],
-            ),
-            operators=dict(
-                select=dict(use="greedy_best"),
-                rollout=dict(use="full_or_random_sampler", config={}),
-                diagnose=dict(module=COMPONENT_MODULE, name="HybridHarnessPromptDiagnoser", config={}),
-                optimize=dict(module=COMPONENT_MODULE, name="HybridHarnessPromptOptimizer", config={}),
-                filter=dict(use="jev_hook_live_guard", config={}),
-                gate=dict(
-                    module="library.algorithms.model_harness_rsi.operators.gate.agent_gate",
-                    name="AgentGate",
-                    config={},
-                ),
-            ),
-        ),
-        evaluation=dict(
-            primary_metric="correct",
-            repetitions=1,
-            execution_timeout=20,
-            grading_timeout=10,
-            benchmark=dict(
-                module=COMPONENT_MODULE,
-                name="OfflineSearchQABenchmark",
-                config=dict(
-                    train=split_files["train"],
-                    val=split_files["val"],
-                    test=split_files["test"],
-                ),
-            ),
-        ),
-        loop=dict(
-            max_attempts=3,
-            run_seed=42,
-            stage_timeout=60,
-            max_retries=0,
-        ),
-    )
-    stages = recipe_dict["orchestrator"]["config"]["stages"]
-    final_harness = deepcopy(stages[0])
-    final_harness["id"] = "stage_harness_final"
-    final_harness["operators"]["optimize"]["config"]["mode"] = "tighten_threshold"
-    stages.append(final_harness)
-    recipe_path = directory / "hybrid_m2.yaml"
+    shutil.copytree(Path(__file__).with_name("task"), directory / "datasets")
+    template = Path(__file__).with_name("harness_model_hybrid.yaml")
+    recipe_dict = yaml.safe_load(template.read_text(encoding="utf-8"))
+    target = recipe_dict["target"]["adapter"]
+    target["config"] = dict(**target["config"], **container_options)
+    recipe_path = directory / "harness_model_hybrid.yaml"
     recipe_path.write_text(yaml.safe_dump(recipe_dict, sort_keys=False), encoding="utf-8")
 
-    return recipe_path, answers
+    return recipe_path
 
 
 if __name__ == "__main__":
@@ -379,7 +125,7 @@ if __name__ == "__main__":
     parser.add_argument("--task-image", required=True)
     parser.add_argument("--jev-bind-host", default="0.0.0.0")
     options = parser.parse_args()
-    path, _ = prepare_example(options.directory, container_options=dict(
+    path = prepare_example(options.directory, container_options=dict(
         container_image=options.task_image, model_only_network=True, trusted_model_gateway=True,
         reasoning_effort="high", jev_bind_host=options.jev_bind_host,
     ))

@@ -7,10 +7,10 @@ id: D-20261123-werewolf-arena
 modules:
 - werewolf-arena
 files:
-- examples/werewolf_arena/game.py
-- examples/werewolf_arena/players.py
-- examples/werewolf_arena/harness.py
-- examples/werewolf_arena/optimize.py
+- adapters/benchmarks/games/werewolf/context/game/game.py
+- adapters/benchmarks/games/werewolf/context/game/players.py
+- adapters/benchmarks/games/werewolf/context/game/harness.py
+- examples/werewolf_arena/src/optimize.py
 sources:
 - id: S_23_werewolf-arena
   author: guoyork

@@ -36,10 +36,10 @@ def test_production_recipe_and_plugin_declare_private_roles():
     manifest = yaml.safe_load((case / "rsi-lab-artifact.yaml").read_text(encoding="utf-8"))
     assert "orchestrator.operators.optimize.config.history_directory" in manifest["run_paths"]
 
-    task = json.loads((case / "task/context/task.json").read_text())
+    task = json.loads((case / "seed/context/task.json").read_text())
     assert {role["id"] for role in task["agents"]} == set(ROLES)
     for role in task["agents"]:
-        assert (case / "task" / role["objective_file"]).is_file()
+        assert (case / "seed" / role["objective_file"]).is_file()
     prepared = Benchmark.prepare({}, None)
     assert prepared["conditions"]["execution"]["rules"] == Target.normalize_config({}, base_dir=case)
 

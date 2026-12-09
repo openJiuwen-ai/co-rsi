@@ -12,7 +12,7 @@ from corsi.contracts.benchmark import AdapterError, Task
 from corsi.substrate.evaluation.evaluator import _execution_result
 from corsi.substrate.preparation import ScoringContext
 from corsi.substrate.storage.snapshot_store import FileRules, SnapshotStore
-from examples.cannbench_operator.cannbench_product import prepare_seed
+from examples.cannbench.src.optimize_operator import prepare_seed
 from tests.unit_tests.adapters.benchmarks.cannbench.product_inputs import inputs
 
 

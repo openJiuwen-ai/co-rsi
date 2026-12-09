@@ -1,7 +1,7 @@
 schema_version: 1
 name: kitchen-emergent-cooperation
 target:
-  source: task
+  source: seeds/team
   context: ../../adapters/benchmarks/games/kitchen/context
   exclude: ["**/__pycache__/**", "**/*.pyc"]
   include:
@@ -42,7 +42,7 @@ orchestrator:
         uid_base: 21000
         benchmark_tools: [practice]
         session_service:
-          module: examples.kitchen_coop.practice_service
+          module: examples.kitchen_coop.src.practice_service
           name: PracticeService
           config:
             max_calls: 32

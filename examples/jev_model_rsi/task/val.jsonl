@@ -1,0 +1,2 @@
+{"task_id": "val-0", "group": "g-va-0", "prompt": "SingleHop-Val: Capital of Italy?", "expected": "[\"Rome\"]", "grading": "skillopt_hard_f1"}
+{"task_id": "val-1", "group": "g-va-1", "prompt": "MultiHop-Val: Capital of Spain after hopping?", "expected": "[\"Madrid\"]", "grading": "skillopt_hard_f1"}

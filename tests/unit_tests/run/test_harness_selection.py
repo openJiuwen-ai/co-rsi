@@ -96,7 +96,10 @@ def test_experiment_plan_checks_paths_within_registered_category(tmp_path, monke
     from corsi.run.experiment import _merge
 
     template = yaml.safe_load(
-        (PROJECT / "experiments/harness-method-comparison/jiuwenswarm-searchqa-component-prompt.yaml").read_text()
+        (
+            PROJECT
+            / "examples/searchqa_harness/variants/jiuwenswarm-sampled/jiuwenswarm-searchqa-component-prompt.yaml"
+        ).read_text()
     )
     value = _merge(
         template,

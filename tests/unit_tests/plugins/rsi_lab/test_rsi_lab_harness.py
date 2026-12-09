@@ -24,7 +24,7 @@ def test_harness_template_drives_the_preview_and_run(tmp_path, monkeypatch):
     monkeypatch.setattr(core, "list_operators", lambda _: [{"name": "agentic_mutator"}])
     monkeypatch.setattr(core, "_image_python", lambda _: "/opt/corsi-env/bin/python")
 
-    base = "experiments/harness-method-comparison/jiuwenswarm-searchqa-component-prompt.yaml"
+    base = "examples/searchqa_harness/variants/jiuwenswarm-sampled/jiuwenswarm-searchqa-component-prompt.yaml"
     template = tmp_path / base
     template.parent.mkdir(parents=True)
     shutil.copyfile(project / base, template)

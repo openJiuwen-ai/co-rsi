@@ -2,7 +2,9 @@
 
 import argparse
 import hashlib
+import json
 import logging
+import runpy
 import shutil
 import subprocess
 import sys
@@ -152,11 +154,89 @@ def diagnostics(root, paths=None, parsed=None):
     return issues
 
 
+def unique_keys(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"重复的登记名：{key}")
+        result[key] = value
+    return result
+
+
+def example_diagnostics(root):
+    import yaml
+    from markdown_it import MarkdownIt
+
+    parser = MarkdownIt("commonmark").enable("table")
+    examples = root / "examples"
+    catalog = root / "config/official_cases.json"
+    tracked = git_paths(root, "ls-files", "--cached", "--", "examples")
+    if not tracked and not examples.exists() and not catalog.exists():
+        return []
+    issues = []
+    dirs = {path.relative_to(examples).parts[0] for path in tracked
+            if len(path.relative_to(examples).parts) > 1}
+    for name in sorted(dirs):
+        if not (examples / name / "README.md").is_file():
+            issues.append(f"examples/{name}/README.md EXAMPLE_README 缺少案例说明")
+
+    index = examples / "README.md"
+    if not index.is_file():
+        issues.append("examples/README.md EXAMPLE_INDEX 缺少案例索引")
+    else:
+        for line, href in document_links(parser.parse(index.read_text())):
+            url = urlsplit(href)
+            if url.scheme or url.netloc:
+                continue
+            target = (examples / unquote(url.path)).resolve() if url.path else index
+            valid = target.is_relative_to(root) and target.exists()
+            if valid and url.fragment and target.suffix.lower() == ".md":
+                valid = unquote(url.fragment) in heading_ids(parser.parse(target.read_text()))
+            if not valid:
+                issues.append(f"examples/README.md:{line} EXAMPLE_INDEX 无效链接：{href}")
+
+    try:
+        entries = json.loads(catalog.read_text(), object_pairs_hook=unique_keys)
+        if not isinstance(entries, dict):
+            raise ValueError("需要 JSON 对象")
+        for section in ("configurations", "artifacts"):
+            mapping = entries.get(section)
+            if not isinstance(mapping, dict):
+                raise ValueError(f"{section} 需要名称到路径的映射")
+            for name, filename in mapping.items():
+                try:
+                    if not isinstance(filename, str) or Path(filename).is_absolute():
+                        raise ValueError("需要仓内相对路径")
+                    path = (root / filename).resolve()
+                    if not path.is_relative_to(root) or path.suffix.lower() not in (".yml", ".yaml"):
+                        raise ValueError("需要仓内 YAML 文件")
+                    doc = yaml.safe_load(path.read_text())
+                    if not isinstance(doc, dict):
+                        raise ValueError("需要 YAML 映射")
+                    if section == "artifacts":
+                        if "runner" in doc:
+                            runner_module = root / "apps/rsi_lab/tools/rsi_lab_cannbench.py"
+                            runner = runpy.run_path(str(runner_module))["RUNNER"]
+                            if doc["runner"] != runner:
+                                raise ValueError(f"未知 runner：{doc['runner']}")
+                        else:
+                            recipe = (path.parent / doc.get("recipe", "recipe.yaml")).resolve()
+                            if (not recipe.is_relative_to(path.parent) or not recipe.is_file()
+                                    or recipe.suffix not in (".yaml", ".yml")):
+                                raise ValueError(f"无法定位模板配方：{recipe}")
+                except (OSError, ValueError, TypeError, yaml.YAMLError) as exc:
+                    issues.append(f"config/official_cases.json EXAMPLE_CONFIG {section}.{name} → {filename}：{exc}")
+    except (OSError, ValueError) as exc:
+        issues.append(f"config/official_cases.json EXAMPLE_CONFIG {exc}")
+    return issues
+
+
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("paths", nargs="*", type=Path)
     args = cli.parse_args()
     issues = diagnostics(ROOT, {p.resolve() for p in args.paths} or None)
+    issues.extend(example_diagnostics(ROOT))
     logging.basicConfig(stream=sys.stdout, format="%(message)s")
     for issue in issues:
         logging.error("%s", issue)

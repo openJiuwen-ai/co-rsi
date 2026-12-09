@@ -1115,7 +1115,7 @@ function supportsFullPool(item) {
 }
 
 function usesPresetDefaults(item) {
-  return Boolean(item?.research_group || item?.execution_mode);
+  return Boolean(item?.research_group || item?.official_variant || item?.execution_mode);
 }
 
 function applyBaseDefaults(item) {
@@ -1227,7 +1227,7 @@ function currentMethod() {
 function renderMethodOptions(base) {
   $("paperModels").hidden = base?.path !== "examples/paper_refinement/recipe.yaml";
   const select = $("methodSelect");
-  const preset = base?.research_group && base.method;
+  const preset = (base?.research_group || base?.official_variant) && base.method;
   const label = preset ? `沿用配方 · ${preset.toUpperCase()}` : "沿用任务模板 / 手动配置";
   select.replaceChildren(new Option(base ? label : "暂无兼容方法", ""));
   const artifact = isFileRecipe(base);

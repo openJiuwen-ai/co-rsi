@@ -15,7 +15,7 @@ files:
 - apps/rsi_lab/tools/rsi_lab_cannbench.py
 - apps/rsi_lab/tools/rsi_lab_cannbench_runtime.py
 - examples/paper_refinement/rsi-lab-artifact.yaml
-- examples/cannbench_operator/rsi-lab-artifact.yaml
+- examples/cannbench/rsi-lab-artifact.yaml
 updated: '2026-12-01'
 ---
 

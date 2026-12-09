@@ -6,18 +6,13 @@ modified. This adapter only supplies the platform-owned seed bundle
 (``brief.md``) and projects the resulting operator directory back into the run
 archive.
 
-``mode: agent`` invokes the RSIagent CLI in a private shadow workspace:
+The adapter invokes the RSIagent CLI in a private shadow workspace:
 
     node --experimental-strip-types src/cli.ts cannforge \\
         --workspace <shadow> --task level1/exp --rounds N --agent-mode single \\
         --docker-image rsi-cannbench:clean --json-out <shadow>/cannforge-result.json
-
-``mode: stub`` writes a deterministic synthetic project so the platform-side
-flow (snapshot -> target -> grading -> archive) can be exercised without Docker,
-NPU or model credentials.
 """
 
-import hashlib
 import json
 import time
 import uuid
@@ -57,10 +52,12 @@ class CannforgeAgent:
         result["dataset_root"] = _path(result["dataset_root"], base_dir, "dataset_root")
         if not isinstance(result["rsi_root"], str):
             raise ConfigurationError("rsi_root", "Expected text")
-        result["rsi_root"] = _path(result["rsi_root"], base_dir, "rsi_root") if result["rsi_root"].strip() else ""
-        if result["mode"] not in ("agent", "stub"):
-            raise ConfigurationError("mode", "Expected one of: agent, stub")
-        if result["mode"] == "agent" and not result["rsi_root"]:
+        result["rsi_root"] = (
+            _path(result["rsi_root"], base_dir, "rsi_root") if result["rsi_root"].strip() else ""
+        )
+        if result["mode"] != "agent":
+            raise ConfigurationError("mode", "Expected agent")
+        if not result["rsi_root"]:
             raise ConfigurationError("rsi_root", "Agent mode requires the RSIagent checkout")
         if result["agent_mode"] not in ("single", "dual"):
             raise ConfigurationError("agent_mode", "Expected one of: single, dual")
@@ -107,10 +104,7 @@ class CannforgeAgent:
             if not brief_path.is_file():
                 raise ValueError(f"Seed snapshot is missing {BRIEF_FILE}")
             brief = brief_path.read_text(encoding="utf-8")
-        if self.config["mode"] == "stub":
-            result = self._stub(task, brief, workspace, started)
-        else:
-            result = self._agent(snapshot_id, task, brief, workspace, started, timeout)
+        result = self._agent(task, brief, workspace, started, timeout)
         if result["status"] == "completed":
             remaining = timeout - (time.monotonic() - started)
             if remaining <= 0:
@@ -126,36 +120,7 @@ class CannforgeAgent:
             result["elapsed"] = time.monotonic() - started
         return result
 
-    def _stub(self, task, brief, workspace, started):
-        project = workspace / "project"
-        marker = hashlib.sha256(f"{task.task_id}\n{brief}".encode()).hexdigest()
-        files = {
-            "README.md": f"# {task.task_id} stub project\n\nmarker: {marker}\n",
-            "build.sh": "#!/bin/sh\nexit 0\n",
-            f"src/{_slug(task.task_id)}.cpp": (
-                f"// stub kernel for {task.public_input['official_name']}\n// brief sha256: {marker}\n"
-            ),
-            "note.md": "stub 目标：只验证平台流程，没有运行真实 agent，也没有真实评测。\n",
-        }
-        for name, content in files.items():
-            path = project / name
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(content, encoding="utf-8")
-        return self._result(
-            task,
-            project,
-            dict(
-                experiment_id=None,
-                agent_mode="stub",
-                rounds=0,
-                note=files["note.md"],
-                slots=[],
-                log="",
-            ),
-            started,
-        )
-
-    def _agent(self, snapshot_id, task, brief, workspace, started, timeout):
+    def _agent(self, task, brief, workspace, started, timeout):
         shadow = workspace / "workspace"
         task_dir = shadow / "cann-bench" / "tasks" / task.public_input["spec_dir"]
         task_dir.mkdir(parents=True, exist_ok=True)
@@ -193,7 +158,7 @@ class CannforgeAgent:
         outcome = run(
             command,
             cwd=self.config["rsi_root"],
-            timeout=min(timeout, self.config["timeout"]),
+            timeout=min(timeout, self.execution_timeout),
         )
         summary = _read_json(summary_file)
         experiment_id = (summary or {}).get("experimentId") or _experiment_id(outcome["stdout"])
@@ -212,7 +177,7 @@ class CannforgeAgent:
             evidence["reason"] = "Agent produced no operator directory" + (
                 " before the deadline" if outcome["timed_out"] else ""
             )
-            return self._failed(task, workspace, evidence, started)
+            return self._failed(task, evidence, started)
         return self._result(task, project, evidence, started)
 
     def _result(self, task, project, evidence, started):
@@ -236,7 +201,7 @@ class CannforgeAgent:
             elapsed=time.monotonic() - started,
         )
 
-    def _failed(self, task, workspace, evidence, started):
+    def _failed(self, task, evidence, started):
         report = dict(
             evidence,
             task_id=task.task_id,
@@ -263,7 +228,9 @@ class CannforgeAgent:
 
 
 def _slug(task_id):
-    return "".join(character if character.isalnum() or character in "._-" else "-" for character in task_id)
+    return "".join(
+        character if character.isalnum() or character in "._-" else "-" for character in task_id
+    )
 
 
 def _path(value, base_dir, path):
@@ -271,7 +238,9 @@ def _path(value, base_dir, path):
     candidate = Path(value)
     if not candidate.is_absolute():
         if base_dir is None:
-            raise ConfigurationError(path, "Absolute path is required when the base directory is unknown")
+            raise ConfigurationError(
+                path, "Absolute path is required when the base directory is unknown"
+            )
         candidate = Path(base_dir) / candidate
     return str(candidate.resolve())
 

@@ -5,17 +5,9 @@ The dataset lives in the ``cann-bench`` repository (``tasks/levelN/<operator>``)
 One Task is one operator: the agent under test writes a complete Ascend C
 project for it and the frozen grader replays the official evaluation script.
 
-Two grading modes exist:
-
-``official``
-    Run the configured ``run_evaluation.sh`` command against the submitted
-    project and score the resulting ``cann_final_eval_*.json`` report. The
-    official ``overall_score`` (0-100, HAP-based) is the primary metric.
-
-``stub``
-    Deterministic local scoring without NPU or CANN. It exists only to check
-    the wiring (prepare/init/run/report); it is never evidence about kernels.
-    The mode is part of ``grader_id`` and ``runtime_id``.
+Run the configured verification command against the submitted project and
+score its official ``cann_final_eval_*.json`` report. The HAP-based
+``overall_score`` is the primary metric.
 """
 
 import copy
@@ -195,13 +187,13 @@ class CannBench:
             integer(result[key], key, 0)
         if result["val"] < 1:
             raise ConfigurationError("val", "At least one Validation operator is required")
-        if result["mode"] not in ("official", "stub"):
-            raise ConfigurationError("mode", "Expected one of: official, stub")
+        if result["mode"] != "official":
+            raise ConfigurationError("mode", "Expected official grading")
         text(result["report_glob"], "report_glob")
         text(result["fallback_glob"], "fallback_glob")
-        result["eval"] = _eval_config(result["eval"], result["mode"])
+        result["eval"] = _eval_config(result["eval"])
         evaluation = result["eval"]
-        if evaluation and evaluation.get("device_selection"):
+        if evaluation.get("device_selection"):
             if max(result[key] for key in ("train", "val", "test")) > 1:
                 raise ConfigurationError("counts", "Dynamic batch dispatch requires one operator per evaluation")
         if variant == "fixed-operator":
@@ -209,8 +201,6 @@ class CannBench:
                 raise ConfigurationError("operators", "Fixed mode requires exactly one operator")
             if (result["train"], result["val"], result["test"]) != (1, 1, 0):
                 raise ConfigurationError("counts", "Fixed operator requires train=1, val=1, test=0")
-            if result["mode"] != "official":
-                raise ConfigurationError("mode", "Fixed mode requires official verification")
             result["profiling"] = profiling
             result["tool_implementation"] = identity
         return result
@@ -385,34 +375,30 @@ class CannBench:
         proof = receipt.get("evidence", {})
         if not isinstance(proof, dict) or proof.get("project") != project:
             raise AdapterError("External score project mismatch", fatal=True)
-        if self.mode == "stub":
-            expected = _stub_scores(data)
-            feedback = {}
-        else:
-            report = self._score_evidence(proof.get("report"), receipt)
-            execution = self._score_evidence(proof.get("execution"), receipt)
-            if report.get("result_stage") != "final" or report.get("contains_performance") is not True:
-                raise AdapterError("External score requires a final performance report", fatal=True)
-            operators = report.get("operators")
-            if not isinstance(operators, list) or len(operators) != 1 or not isinstance(operators[0], dict):
-                raise AdapterError("External score operator mismatch", fatal=True)
-            operator = operators[0]
-            if (operator.get("rel_path"), operator.get("operator")) != (
-                task.public_input["spec_dir"], task.public_input["official_name"],
-            ):
-                raise AdapterError("External score operator mismatch", fatal=True)
-            expected = _scores(report)
-            feedback = self._executor().feedback_facts(report, task, execution)
-            public = feedback.get("public_feedback", {})
-            supplied = receipt.get("public_feedback", {})
-            diagnostics = {"profiler", "collection", "reuse"}
-            if not isinstance(supplied, dict) or any(
-                supplied.get(k) != v for k, v in public.items() if k not in diagnostics
-            ):
-                raise AdapterError("External score feedback does not match its report", fatal=True)
-            for key in diagnostics:
-                if key in supplied:
-                    public[key] = copy.deepcopy(supplied[key])
+        report = self._score_evidence(proof.get("report"), receipt)
+        execution = self._score_evidence(proof.get("execution"), receipt)
+        if report.get("result_stage") != "final" or report.get("contains_performance") is not True:
+            raise AdapterError("External score requires a final performance report", fatal=True)
+        operators = report.get("operators")
+        if not isinstance(operators, list) or len(operators) != 1 or not isinstance(operators[0], dict):
+            raise AdapterError("External score operator mismatch", fatal=True)
+        operator = operators[0]
+        if (operator.get("rel_path"), operator.get("operator")) != (
+            task.public_input["spec_dir"], task.public_input["official_name"],
+        ):
+            raise AdapterError("External score operator mismatch", fatal=True)
+        expected = _scores(report)
+        feedback = self._executor().feedback_facts(report, task, execution)
+        public = feedback.get("public_feedback", {})
+        supplied = receipt.get("public_feedback", {})
+        diagnostics = {"profiler", "collection", "reuse"}
+        if not isinstance(supplied, dict) or any(
+            supplied.get(k) != v for k, v in public.items() if k not in diagnostics
+        ):
+            raise AdapterError("External score feedback does not match its report", fatal=True)
+        for key in diagnostics:
+            if key in supplied:
+                public[key] = copy.deepcopy(supplied[key])
         if expected is None or receipt["scores"] != expected:
             raise AdapterError("External scores do not match the official report", fatal=True)
         return dict(scores=expected, artifacts=receipt["artifacts"], **feedback)
@@ -489,11 +475,9 @@ def _selected(config):
     return records
 
 
-def _eval_config(value, mode):
+def _eval_config(value):
     if value is None:
-        if mode == "official":
-            raise ConfigurationError("eval", "Official grading requires an eval mapping")
-        return None
+        raise ConfigurationError("eval", "Official grading requires an eval mapping")
     result = fields(
         value,
         dict(
@@ -543,8 +527,6 @@ def _eval_config(value, mode):
 
 
 def _grading_identity(config):
-    if config["mode"] == "stub":
-        return dict(mode="stub", command="stub")
     evaluation = config["eval"]
     identity = dict(
         mode="official",
@@ -591,12 +573,6 @@ def _scores(report):
     if not _finite(score) or score < 0:
         return None
     return dict(correct=float(correct), score=float(score))
-
-
-def _stub_scores(data):
-    """Deterministic plumbing-only score; never evidence about a real kernel."""
-    value = int(digest(data)[:8], 16)
-    return dict(correct=1.0, score=round(40 + (value % 4000) / 100, 2))
 
 
 def _path(value, base_dir, path):

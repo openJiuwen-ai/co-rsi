@@ -2,7 +2,6 @@
 """RRSI example settings and the Recipe's single-controller contract."""
 
 import pytest
-import yaml
 
 from corsi.kernel.assembly import create_run
 from corsi.kernel.recipe import RecipeError, normalize_recipe

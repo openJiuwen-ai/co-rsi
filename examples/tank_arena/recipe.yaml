@@ -1,7 +1,7 @@
 schema_version: 1
 name: tank-four-directions
 target:
-  source: task
+  source: seed
   context: ../../adapters/benchmarks/games/tank/context
   include:
   - agents/**

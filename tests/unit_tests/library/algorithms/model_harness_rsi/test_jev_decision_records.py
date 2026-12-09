@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from library.algorithms.model_harness_rsi.operators._shared.model_data.trace_bridge import (
+from library.algorithms.model_harness_rsi.operators._shared.model_data import (
     extract_decision_records_from_rollout,
 )
 

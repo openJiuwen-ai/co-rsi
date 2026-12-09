@@ -18,7 +18,7 @@ def test_task_filter_reports_frozen_bibliography(change_bibliography, tmp_path):
     if change_bibliography:
         child.files["refs.bib"] += b"\n% changed"
     parameters = dict(compile_latex=False, cache_dir=str(tmp_path))
-    generic = TaskFunctionFilter(dict(module="examples.paper_refinement.checks", name="check_artifact"), parameters)
+    generic = TaskFunctionFilter(dict(module="examples.paper_refinement.src.checks", name="check_artifact"), parameters)
     import json
 
     decision = generic.check(parent, child, [], {}, None)

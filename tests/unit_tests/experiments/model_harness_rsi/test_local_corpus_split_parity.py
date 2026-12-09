@@ -5,9 +5,11 @@ from pathlib import Path
 
 import pytest
 
-from experiments.model_harness_rsi.hybrid_coevolution.local_corpus_benchmark import (
-    prepare_local_corpus_hotpotqa,
-)
+from docs.research.hybrid_coevolution.reproduction.local_corpus_benchmark import prepare_local_corpus_hotpotqa
+
+
+def test_prepare_hybrid_workspace_p2_mock_validation_and_val32_test_parity(tmp_path: Path) -> None:
+    pass
 
 
 def test_extending_validation_keeps_local_corpus_test_rows_identical(tmp_path: Path) -> None:

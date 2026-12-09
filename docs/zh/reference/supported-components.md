@@ -28,12 +28,12 @@ Benchmark 负责准备任务和评分。选择时确认数据格式、评分协�
 | AppWorld（`appworld`） | 多轮代码操作应用，官方任务完成率与断言通过率 | `appworld==0.1.3.post1`、官方数据和专用 `appworld` Target；支持 Linux 与外层 Docker，执行状态由独立官方评分进程判分 | [AppWorld 案例](../../../examples/appworld/README.md) |
 | SearchQA（`searchqa`） | `skillopt-hard-f1` 或 `text-em-f1` | `skillopt2000` 或符合格式的 JSONL | [SearchQA 案例](../../../examples/searchqa_harness/README.md) |
 | `jev`（HarnessJevBench 和 DataJevBench） | 选择准确率、概率距离、接口有效率及延迟 | JEV choice 清单与对应模型 | [JEV Recipe](../../../examples/jev_model_rsi/README.md) |
-| AIME（`aime`） | 数学题整数答案评分 | 固定 AIME 题池或对应缓存 | [研究配置](../../../experiments/harness-method-comparison/liteagent-aime-component.yaml) |
+| AIME（`aime`） | 数学题整数答案评分 | 固定 AIME 题池或对应缓存 | [AIME 案例](../../../examples/aime_harness/README.md) |
 | HotpotQA（`hotpotqa`） | 多跳问答，答案 EM/F1 | HotpotQA JSONL | [实验配置](experiment-config.md) |
 | SWE-bench（`swebench`） | 仓库修复，官方补丁评分 | SWE-bench Lite 固定实例或带摘要的本地清单，Linux 与 Docker | [SWE-bench 双轨迹演进](../../../experiments/swebench/README.md) |
 | MuSiQue（`musique`） | MuSiQue-Ans，答案别名最大 EM/F1 | MuSiQue-Ans JSONL | [实验配置](experiment-config.md) |
 | Natural Questions（`nq`）、TriviaQA（`triviaqa`） | 上下文问答，文本 EM/F1 | MRQA v2 格式 JSONL | [实验配置](experiment-config.md) |
-| CANNBench（`cannbench`，模式 `operator-split` 或 `fixed-operator`） | 官方编译、正确性和性能测量 | 官方测量环境或配方声明的本地替身。阶段具名工具支持 Codex 和隔离 UID 下的 Pi | [CANNBench 案例](../../../examples/cannbench_operator/README.md) |
+| CANNBench（`cannbench`，模式 `operator-split` 或 `fixed-operator`） | 官方编译、正确性和性能测量 | CANNBench 官方测量环境。阶段具名工具支持 Codex 和隔离 UID 下的 Pi | [CANNBench 案例](../../../examples/cannbench/README.md) |
 | Paper（`paper`） | 分章节与全文 Judge | 冻结文稿、证据及 Judge 配置 | [论文案例](../../../examples/paper_refinement/README.md) |
 | 合作厨房（`kitchen`） | 四席团队得分、完成度与故障数，选择 `team` 或 `self-play` | 合作厨房策略工作区 | [厨房案例](../../../examples/kitchen_coop/README.md) |
 | 坦克竞技场（`tank`） | 局内名次、得分与策略故障数 | 坦克对战工作区 | [坦克案例](../../../examples/tank_arena/README.md) |
@@ -73,9 +73,11 @@ Benchmark 负责准备任务和评分。选择时确认数据格式、评分协�
 | 案例或集成 | 用途 | 主要运行条件 | 使用入口 |
 | --- | --- | --- | --- |
 | JEV 模型演进 | 在 CPU 上验证模型训练、权重谱系和准入 | Python、回环网络 | [JEV 案例](../../../examples/jev_model_rsi/README.md) |
-| SearchQA Harness | 评测并演进 Harness | LiteAgent、模型服务、题库和 Docker | [SearchQA](../../../examples/searchqa_harness/README.md) |
+| LiteAgent 与 JEV 联合演进 | 验证 Harness、模型、Harness 三阶段交接与准入 | Docker、LiteAgent Task 镜像、CPU、宿主机回环网络 | [联合案例](../../../examples/jev_model_rsi/README.md#liteagent-与-jev-联合演进) |
+| SearchQA Harness | 评测并演进 Harness | LiteAgent 或 JiuwenSwarm、模型服务、题库和 Docker | [SearchQA](../../../examples/searchqa_harness/README.md) |
+| AIME Harness | 评测并演进数学解题 Harness | LiteAgent 或 JiuwenSwarm、模型服务、固定 AIME 题池和 Docker | [AIME](../../../examples/aime_harness/README.md) |
 | 论文修订 | 根据证据修订论文并评审 | LaTeX 初稿、证据目录、TeX 容器、编辑模型和模型裁判 | [论文修订](../../../examples/paper_refinement/README.md) |
-| CANNBench 算子 | 评测或演进 Ascend C 工程 | 算子工程、验证数据、Ascend 验证机及支持的编译环境；SSH 送评需相应依赖 | [CANNBench](../../../examples/cannbench_operator/README.md) |
+| CANNBench 算子 | 评测或演进 Ascend C 工程 | 算子工程、验证数据、Ascend 验证机及支持的编译环境；SSH 送评需相应依赖 | [CANNBench](../../../examples/cannbench/README.md) |
 | 俄罗斯方块群体优化 | 六方向策略、固定留出种子和最佳版本回放 | Node、游戏运行镜像及优化模型 | [统一游戏任务](../how-to/games.md) |
 | 坦克竞技场 | 四方向策略、私有练习与竞技排名 | Node、Linux UID/Landlock、游戏镜像及优化模型 | [坦克](../../../examples/tank_arena/README.md) |
 | 合作厨房 | 四角色独立策略或四席共享策略、原生私有练习与合作得分 | Node、Linux UID/Landlock、游戏镜像及优化模型 | [合作厨房](../../../examples/kitchen_coop/README.md) |
@@ -83,7 +85,7 @@ Benchmark 负责准备任务和评分。选择时确认数据格式、评分协�
 | 独立网页版 RSI Lab | 在浏览器配置、启动、比较和恢复实验 | Python 环境；执行实验另需 Docker 与案例资源，助手另需本机 Codex CLI | [网页入口](../how-to/run-in-browser.md) |
 | WorkSwarm RSI Lab（可选） | 在页面配置、启动和恢复运行 | WorkSwarm、RSI Lab、项目源码、Docker 和所选案例环境 | [插件入口](../../../plugins/rsi-lab/README.md) |
 
-独立研究的配置与对照条件见[研究实验](../../../experiments/README.md)。具体后端版本、平台和资源要求以所选配置及其使用指南为准。
+独立研究的配置与对照条件见[研究实验](../../research/README.md)。具体后端版本、平台和资源要求以所选配置及其使用指南为准。
 
 ## 轮间配置热修复
 

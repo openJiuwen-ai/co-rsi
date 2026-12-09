@@ -1,6 +1,0 @@
-{
-  "experiments/harness-method-comparison/harnesses/jiuwenswarm/aime.yaml": "experiments/harness-method-comparison/jiuwenswarm-aime-component.yaml",
-  "experiments/harness-method-comparison/harnesses/miniagent/aime.yaml": "experiments/harness-method-comparison/liteagent-aime-component.yaml",
-  "harness-method-comparison/harnesses/jiuwenswarm/aime.yaml": "experiments/harness-method-comparison/jiuwenswarm-aime-component.yaml",
-  "harness-method-comparison/harnesses/miniagent/aime.yaml": "experiments/harness-method-comparison/liteagent-aime-component.yaml"
-}

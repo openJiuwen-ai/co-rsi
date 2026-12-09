@@ -169,7 +169,7 @@ def paper_operator_binding(binding_reference, *, frozen):
     parameters = binding_reference.get("config", {})
     config = dict(
         function=dict(
-            module=f"examples.paper_refinement.{task}",
+            module=f"examples.paper_refinement.src.{task}",
             name=function,
             normalize_parameters=normalizer,
         ),

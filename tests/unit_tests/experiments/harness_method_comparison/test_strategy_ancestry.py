@@ -11,7 +11,7 @@ pytestmark = pytest.mark.unit
 def test_a_configuration_has_no_legacy_strategy_ancestors():
     from corsi.run.experiment import load_experiment
 
-    path = PROJECT / "experiments/harness-method-comparison/jiuwenswarm-searchqa-component.yaml"
+    path = PROJECT / "examples/searchqa_harness/variants/jiuwenswarm-sampled/jiuwenswarm-searchqa-component.yaml"
     result = load_experiment(path)
     assert all("/tests/" not in s["path"].replace("\\", "/") for s in result["sources"])
     assert result["config"]["evolution"]["strategy"] == "component_rca"

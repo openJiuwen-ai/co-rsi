@@ -1,5 +1,5 @@
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
-from examples.werewolf_arena.game import LANES, ROLES
+from adapters.benchmarks.games.werewolf.context.game.game import LANES, ROLES
 
 
 def test_local_probe_exposes_records_without_native_session_storage(tmp_path, monkeypatch, capsys):

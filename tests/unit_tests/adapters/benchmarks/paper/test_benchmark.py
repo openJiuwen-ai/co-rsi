@@ -295,7 +295,7 @@ def gate_projection(composite, valid=1, flag=0):
     ],
 )
 def test_pairwise_skipped_when_l1_already_rejects(run, cand, parent, reason):
-    from examples.paper_refinement.gate import admit
+    from examples.paper_refinement.src.gate import admit
 
     b, _, pc = bench(run)
     ctx = dict(

@@ -66,7 +66,7 @@ def test_automatic_docker_build_receives_only_runtime_sources(
         "examples/.env",
         "examples/nested/.env.production",
         "examples/recipe.local.yaml",
-        "examples/cannbench_operator/grading.ssh.yaml",
+        "examples/cannbench/grading.ssh.yaml",
         "examples/paper_refinement/.paper_cache/paper.pdf",
         "examples/.cache/data.json",
         "src/corsi/__pycache__/code.pyc",

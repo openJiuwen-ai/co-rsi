@@ -32,6 +32,10 @@ in the role's owned directory.
 
 Dataset sizes, final Test, independent showcase and token reporting follow the
 [shared game contract](../../docs/zh/how-to/games.md). Seed policies, optimization goals
-and training helpers live under `examples/artifact_optimization/tasks/tetris_legacy_six`.
+and training helpers live under `seed/`.
 The engine and formal rules live under `adapters/benchmarks/games/tetris`. The Recipe
 captures both roots in the initial snapshot.
+
+The six initial policies come from the first-round parents of the historical arena run. Each role can edit its own directory under `seed/agents/`. Its goal is bound by `seed/context/task.json`: expectimax searches future pieces, monte-carlo samples rollouts, tactics selects placement modes, adaptive responds to opponents, distillation learns from a teacher, and self-play learns from local games.
+
+Inside the managed task container, run `python -m examples.tetris_group.run --platform /opt/corsi --root /work/experiment --export /out --model-env /model.env` with a fresh run directory. The launcher freezes this checkout and its official recipe, sets the model and role-history directory in the frozen copy, and runs doctor, prepare, run and report. The run archive stays under `--root`; `--export` receives the effective recipe and plan status. Supply MODEL_NAME, OPENAI_BASE_URL and OPENAI_API_KEY in the mounted environment file.

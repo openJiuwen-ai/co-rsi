@@ -10,7 +10,7 @@
 
 ## 挂载与权限
 
-Compose 只读挂载平台源码、官方用例和准备好的 950DT 知识包。Diagnose 和 Optimize 使用通用产物算子，各自启动 UID 10001 的独立 WorkSwarm 会话。任务文件和完整知识包冻结到只读 context。平台在私有目录读取 `config.yaml` 及 `.env`，启动时复制到容器内 Agent home。验证机密码留在平台环境。知识准备见[资源说明](../../examples/cannbench_operator/RESOURCES.md)。
+Compose 只读挂载平台源码、官方用例和准备好的 950DT 知识包。Diagnose 和 Optimize 使用通用产物算子，各自启动 UID 10001 的独立 WorkSwarm 会话。任务文件和完整知识包冻结到只读 context。平台在私有目录读取 `config.yaml` 及 `.env`，启动时复制到容器内 Agent home。验证机密码留在平台环境。知识准备见[资源说明](../../examples/cannbench/RESOURCES.md)。
 
 运行归档在 Linux 命名卷 `corsi-cannbench_runs`，避免 Windows bind mount 的快照硬链接和权限问题。平台 runs 目录为 0700；临时交付目录按轮次交给 Agent。Agent 启动 wrapper 使用独立 UID 并清空继承环境，再加载自己的模型配置。启动前探测 UID、验证机密码是否被继承、平台进程环境是否可读；不通过则不启动 Agent。
 
@@ -22,7 +22,7 @@ Compose 只读挂载平台源码、官方用例和准备好的 950DT 知识包�
 
 实验结果保存在 Docker 命名卷中。在容器内，`/work/runs/<RUN_NAME>` 保存该实验的记录，`/work/runs/<RUN_NAME>-selected` 保存最终选中的算子源码。恢复时使用原来的命名卷、实验名、镜像、代码、知识卡和模型配置。
 
-要从单个算子的准备和评分开始，请看[基础算子案例](../../examples/cannbench_operator/README.md)。
+要从单个算子的准备和评分开始，请看[基础算子案例](../../examples/cannbench/README.md)。
 
 ## 优化方向与旧 cannforge 的对应
 
@@ -84,7 +84,7 @@ experience:
 
 ## 本地私有配置
 
-复制 examples/cannbench_operator/grading.ssh.example.yaml 为被忽略的 grading.ssh.local.yaml，按本机部署填写连接参数，并将 GRADING_CONFIG 指向该文件。将 containers/cannbench/.env.example 复制为被忽略的 .env 后填写本地挂载路径；示例只有占位值。
+复制 examples/cannbench/grading.ssh.example.yaml 为被忽略的 grading.ssh.local.yaml，按本机部署填写连接参数，并将 GRADING_CONFIG 指向该文件。将 containers/cannbench/.env.example 复制为被忽略的 .env 后填写本地挂载路径；示例只有占位值。
 
 验证机账号、认证材料和模型 API key 只保存在本地凭据存储或被忽略的配置中，不写入源码、镜像、受管文档或提交信息。Windows 可用 Export-Clixml 保存 PSCredential，由当前用户加密；按现有平台 password_env 接口在启动时注入。模型配置继续从本地只读挂载。
 

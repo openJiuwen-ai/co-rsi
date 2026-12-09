@@ -20,6 +20,24 @@ uv run corsi report --output ./runs/searchqa/evolution --compare ./runs/searchqa
 
 如果选中的仍是初始版本，可以写成「本次演进没有采用候选，最终 Test 评测的是初始 Harness」。演进报告的总用量还包含搜索阶段。比较单次答题成本时，查看报告中单列的最终 Test 用量。
 
+## 评估冻结 Harness 的迁移
+
+冻结迁移从一次已完成的演进中取出选中版本的 Harness 资源，在目标 Benchmark 的同一批 Test 上比较初始 Harness 和迁入资源的 Harness。
+
+1. 在工作区准备目标基线和迁移两份 Experiment。两份配置使用相同的初始 Harness、答题模型、执行预算、Test 成员及顺序和评分协议。目标 Benchmark 可以只提供 Test。 [自备问答数据](../tutorial/01-first-evolution.md#使用自己的问答数据)
+2. 基线配置设 `mode: baseline`。迁移配置设 `mode: transfer`，用 `transfer_from` 指向已完成的源运行归档，例如 `runs/source/run`，相对路径以配置文件所在目录为基准。用 `transfer_resources` 指定迁入的组件，涵盖源选中版本中所有发生变化的组件。两份配置都设 `loop.max_attempts: 0` 和 `training: null`。
+3. 在两个独立输出目录运行评估。确认两份报告的 `final_complete` 都为 `true`，再执行配对比较。迁移目录中的 `input/transfer-provenance.json` 记录源运行、选中快照及迁移文件。
+
+```sh
+uv run corsi evaluate --config target-baseline.yaml --output runs/baseline
+uv run corsi evaluate --config target-transfer.yaml --output runs/transfer
+uv run corsi report --output runs/transfer --compare runs/baseline
+```
+
+### 历史迁移配方和数据
+
+历史配方覆盖 SearchQA → MRQA NQ、SearchQA → MRQA TriviaQA 和 HotpotQA → MuSiQue。固定包依次为三个目标提供 75、75、30 道 Test。抽样配方从 FlashRSI 发布题池按各配方的切分参数取样。恢复既有运行时使用创建该运行的 Co-RSI 版本与冻结输入。 [历史配方与路线表](https://gitcode.com/Agent_RSI/CO-RSI/tree/9084a0fa153125acc68f0e8dcc5f3f30c872bed1/experiments/transfer) · [发布题池的版本、校验值与切分记录](https://gitcode.com/Agent_RSI/CO-RSI/blob/9084a0fa153125acc68f0e8dcc5f3f30c872bed1/src/corsi/adapters/benchmarks/context_qa/assets/sources.json) · [固定包来源](../../research/harness-method-comparison/README.md#历史基线与主表对照)
+
 ## 恢复或另开一次运行
 
 演进中断时沿用原输出目录。恢复会复用已提交的阶段和评测，仍需完成的调用可能产生模型费用。回到同一份报告，检查新保存的尝试和最终 Test。 [执行与恢复](../explanation/execution-and-recovery.md#中断发生在哪一步)

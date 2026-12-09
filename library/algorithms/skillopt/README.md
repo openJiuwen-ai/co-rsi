@@ -4,11 +4,11 @@
 
 ## 使用
 
-将 [recipe.yaml](recipe.yaml) 合入完整 Recipe；Scope 仅开放 `skills/**`，需要至少一个已有 UTF-8 Skill、非空 Train/Validation。Target 必须实际加载 Skill。LiteAgent/SearchQA 示例见 [liteagent-searchqa-skillopt.yaml](../../../experiments/harness-method-comparison/liteagent-searchqa-skillopt.yaml)。准备模型、数据、Docker 与 Broker，设置 MODEL_NAME、WORKER_MODEL_NAME、OPENAI_API_KEY、OPENAI_BASE_URL 后运行：
+将 [recipe.yaml](recipe.yaml) 合入完整 Recipe；Scope 仅开放 `skills/**`，需要至少一个已有 UTF-8 Skill、非空 Train/Validation。Target 必须实际加载 Skill。LiteAgent/SearchQA 示例见 [liteagent-searchqa-skillopt.yaml](../../../examples/searchqa_harness/variants/liteagent-sampled/liteagent-searchqa-skillopt.yaml)。准备模型、数据、Docker 与 Broker，设置 MODEL_NAME、WORKER_MODEL_NAME、OPENAI_API_KEY、OPENAI_BASE_URL 后运行：
 
 ```sh
-corsi doctor --experiment experiments/harness-method-comparison/liteagent-searchqa-skillopt.yaml --components
-corsi run --config experiments/harness-method-comparison/liteagent-searchqa-skillopt.yaml --output local_runs/searchqa/skillopt --audit-final
+corsi doctor --experiment examples/searchqa_harness/variants/liteagent-sampled/liteagent-searchqa-skillopt.yaml --components
+corsi run --config examples/searchqa_harness/variants/liteagent-sampled/liteagent-searchqa-skillopt.yaml --output local_runs/searchqa/skillopt --audit-final
 ```
 
 结束后用以下命令查看报告：
