@@ -141,8 +141,8 @@ def test_continuous_session_fragment_is_explicit_and_not_retry_safe(recipe_confi
     path.write_text(yaml.safe_dump(value))
     resolved = load_recipe(path)
     binding = resolved.config["orchestrator"]["operators"]["optimize"]
-    assert binding["module"] == "library.common.operators.optimize.continuous_session_mutator"
-    assert binding["name"] == "ContinuousSessionMutator"
+    assert binding["module"] == "library.common.operators.optimize.agentic_mutator"
+    assert binding["name"] == "AgenticMutator"
     assert binding["config"]["session"]["backend"] == "jiuwenswarm"
     assert resolved.implementations["orchestrator.operators.optimize"]["retry_safe"] is False
     assert not (tmp_path / "conversation").exists()
@@ -155,3 +155,14 @@ def test_continuous_session_fragment_is_explicit_and_not_retry_safe(recipe_confi
     assert entry.implementation == "AgenticMutator"
     with pytest.raises(ValueError):
         registry.resolve("optimize", "continuous_session_mutator")
+
+
+@pytest.mark.usefixtures("configuration_checks")
+def test_session_opt_in_requires_optimize_scope_interface(recipe_config, tmp_path):
+    original = normalize_recipe(recipe_config, base_dir=tmp_path)
+    binding = recipe_config["orchestrator"]["operators"]["optimize"]
+    binding.setdefault("config", {})["session"] = {"enabled": False}
+    assert normalize_recipe(recipe_config, base_dir=tmp_path).config == original.config
+    binding["config"]["session"]["enabled"] = True
+    with pytest.raises(RecipeError, match="Operator must implement session_scope"):
+        normalize_recipe(recipe_config, base_dir=tmp_path)

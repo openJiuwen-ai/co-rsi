@@ -19,6 +19,8 @@ flips, not merely score gains. Files remain subject to the platform Editable Sco
 
 
 class AHEAgenticMutator(AgenticMutator):
+    session_scope = None
+
     @classmethod
     def normalize_config(cls, config, *, base_dir):
         value = dict(config)

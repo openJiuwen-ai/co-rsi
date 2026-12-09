@@ -19,7 +19,7 @@ def create_worker(llm_config, backend=None, **options):
     worker = harness(backend).worker
     execution = options.pop("worker_execution", None)
     if backend == "jiuwenswarm":
-        from adapters.workers.jiuwenswarm import worker_reference
+        from adapters.workers.jiuwenswarm.worker import worker_reference
 
         worker = worker_reference(worker, execution)
     elif execution is not None:

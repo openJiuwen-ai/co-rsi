@@ -100,7 +100,7 @@ uv run --all-extras python scripts/select_ut.py --check-rules
 | 改动 | 验证入口 | 关键断言 |
 | --- | --- | --- |
 | 算法与编排 | `uv run pytest tests/system_tests/library/common/orchestrators/test_basic_operator_pipeline.py tests/unit_tests/library/common/operators/rollout/test_epoch_training.py tests/system_tests/kernel/recovery/test_epoch_training.py` | 相同输入产生预期阶段结果，正式配方的归档记录所选实现和裁决。 |
-| Harness 与 Benchmark | `uv run pytest tests/unit_tests/run/test_harness_selection.py tests/unit_tests/run/test_benchmark_binding.py tests/unit_tests/adapters/workers/continuous_session/ tests/unit_tests/library/common/operators/optimize/test_continuous_session_mutator.py` | 核对 Harness 选择、Benchmark 配置绑定和 Worker 连续会话行为。验证评分时，从[各 Benchmark 的测试](unit_tests/adapters/benchmarks)选择直接调用评分入口并断言分数的用例。 |
+| Harness 与 Benchmark | `uv run pytest tests/unit_tests/run/test_harness_selection.py tests/unit_tests/run/test_benchmark_binding.py tests/unit_tests/adapters/workers/continuous_session/ tests/unit_tests/library/common/operators/optimize/test_agentic_worker_session.py` | 核对 Harness 选择、Benchmark 配置绑定和 Worker 连续会话行为。验证评分时，从[各 Benchmark 的测试](unit_tests/adapters/benchmarks)选择直接调用评分入口并断言分数的用例。 |
 | CLI、插件与恢复 | `uv run pytest tests/system_tests/cli/test_cli.py::test_prepare_resumes_before_recipe_identity_is_published tests/unit_tests/plugins/rsi_lab/test_rsi_lab.py`。JavaScript 验证见[按场景查找](#按场景查找)。 | 用户入口选择预期配置。身份写入前中断时可用原 Recipe 继续准备，已提交步骤沿用原调用记录。 |
 
 ## 直接运行测试

@@ -80,7 +80,7 @@ def test_broker_edits_verify_scope_before_writeback(tmp_path, monkeypatch, outsi
 
 
 def test_task_uses_trusted_template_not_candidate_agent(tmp_path, monkeypatch):
-    from adapters.workers import jiuwenswarm as native
+    from adapters.workers.jiuwenswarm import worker as native
 
     observed = []
 

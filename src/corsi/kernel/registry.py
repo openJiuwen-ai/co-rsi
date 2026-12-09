@@ -134,12 +134,6 @@ def builtin_registry() -> OperatorRegistry:
             "ArtifactSingleAgent",
         ),
         (
-            "optimize",
-            "artifact_single_session",
-            "library.common.operators.optimize.artifact_single",
-            "ArtifactSingleSession",
-        ),
-        (
             "filter",
             "task_function_filter",
             "library.common.operators.filter.task_function",

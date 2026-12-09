@@ -13,12 +13,12 @@ files:
 - src/corsi/adapters/workers/agentic/workspace.py
 - src/corsi/kernel/registry.py
 - src/corsi/kernel/execution/worker_model.py
-- library/common/operators/optimize/continuous_session_mutator.py
+- src/corsi/adapters/workers/continuous_session/turn.py
 - src/corsi/adapters/workers/continuous_session/manager.py
 - src/corsi/adapters/workers/continuous_session/dispatch.py
-- src/corsi/adapters/workers/continuous_session/drivers/base.py
-- src/corsi/adapters/workers/continuous_session/drivers/registry.py
-- adapters/workers/continuous_session/drivers/jiuwenswarm.py
+- src/corsi/adapters/workers/continuous_session/driver.py
+- src/corsi/adapters/workers/continuous_session/registry.py
+- adapters/workers/jiuwenswarm/session.py
 ---
 
 # 通用 Agentic Mutator 与专用算子分类
@@ -37,7 +37,7 @@ CANNBench 默认使用 ArtifactAgentDiagnoser / ArtifactAgent，按冻结任务�
 
 ## 通用入口与默认配置
 
-默认注册名 optimize/agentic_mutator，对应 library.common.operators.optimize.agentic_mutator.AgenticMutator；retry_safe=false，不需要 worker.model。objective 默认保持现有行为与公共接口、依据任务/诊断/经验改进产物，用户可覆盖，但不能覆盖平台交付协议和 Scope。默认后端 workswarm，command/model/provider 留空时分别采用后端可执行名和后端自身模型配置。timeout=1200 秒，max_product_bytes=64 MiB，max_log_bytes=1 MiB（每文件），最多归档 64 个会话文件。示例位于 examples/jiuwenswarm_harness/agentic.yaml。
+默认注册名 optimize/agentic_mutator，对应 library.common.operators.optimize.agentic_mutator.AgenticMutator；retry_safe=false，不需要 worker.model。objective 默认保持现有行为与公共接口、依据任务/诊断/经验改进产物，用户可覆盖，但不能覆盖平台交付协议和 Scope。默认后端 workswarm，command/model/provider 留空时分别采用后端可执行名和后端自身模型配置。timeout=1200 秒，max_product_bytes=64 MiB，max_log_bytes=1 MiB（每文件），最多归档 64 个会话文件。配置见[使用外部 Agent 修改候选](../../../library/README.md#使用外部-agent-修改候选)。
 
 agent 包含 backend、command、args、model、provider、env、stdin。backend 为 workswarm/codex/pi/command，env 仅接受变量名称，内置协议禁止直接在参数传递 --api-key/--password/--token/--authorization。可执行文件需预先安装，不自动安装或修改认证配置。额外配置由用户的 Agent profile 或 wrapper 承担。
 
@@ -74,7 +74,7 @@ AgenticMutator 的配置、编辑交接和隔离限制如下：
 
 OperatorEntry.scope 默认为 generic，可声明 specialized；register 和 list 支持该分类。builtin_registry() 提供通用策略与方法条目，RRSI 的四个条目随可选方法提供；连续会话算子仍通过 module/name 显式选择，不增加默认注册项。分类不改变同阶段命名唯一性，不改变 Stage 的六步枚举。
 
-CANNBench 通过 examples/cannbench_operator/task/operators.yaml 选择 builtin_registry 中的通用项，不再维护专用 catalog。旧归档和源码保留；引用退役实现的旧冻结运行不直接恢复，新实验加载当前任务和实现身份。其他领域 catalog 不受本次迁移影响。
+CANNBench 通过 examples/cannbench/config/operators.yaml 选择 builtin_registry 中的通用项，不再维护专用 catalog。旧归档和源码保留；引用退役实现的旧冻结运行不直接恢复，新实验加载当前任务和实现身份。其他领域 catalog 不受本次迁移影响。
 
 
 ## 受管会话服务扩展
@@ -88,9 +88,9 @@ AgenticMutator先调用agentic_cli.launch生成参数和backend运行目录，�
 
 ## 显式连续会话算子
 
-`library.common.operators.optimize.continuous_session_mutator.ContinuousSessionMutator` 通过现有 `orchestrator.operators.optimize.module/name`
-显式选择，不进入默认注册表，不修改通用 AgenticMutator、AgentCommand、Kernel、Context、Select 或 Gate。
-算子复用通用暂存、监督、完整 diagnosis/history、Scope 差异校验和候选导入；只增加原生会话生命周期及回执校验。
+在普通 Optimize 绑定中设置 `config.session.enabled: true` 后启用。省略和显式 `false` 均使用普通调用。
+装配要求启用的算子实现 `session_scope(ctx)`。算子提供单对象或角色的稳定键并组织请求；框架提供运行、阶段、绑定与修订身份，
+Worker 以这些身份及作用域定位会话，负责租约、交付工作区和回执。通用 Scope 校验仍在候选导入路径生效。
 
 `session` 必含 `directory/scope_id/backend/model/input_fingerprint/driver`，可选
 `history_policy/adapter/bundle_digest`。目录为宿主 run 自有持久目录，scope 为 16–128 位唯一安全标识，
@@ -100,15 +100,15 @@ AgenticMutator先调用agentic_cli.launch生成参数和backend运行目录，�
 组合 ACE 时，Optimize 配置可额外声明 `optimization_object: {kind: instruction, paths: [相对文件路径]}`，
 只接受单个规范相对路径。该声明参与会话绑定并进入任务提示，Kernel 提供的 `ace_phase` 同样进入提示；
 这只适配 ACE 的对象声明与阶段传递，不替代所选 Optimize 策略或任务 Filter 的语义检查。
-未声明该字段的既有配置行为不变，通用 AgenticMutator 不接收或处理它。
+该字段可在启用会话的 AgenticMutator 绑定中使用。
 
 同 scope 只允许一个 POSIX 文件锁持有者。状态为 `ready/active/blocked`；派发前持久化 active，
-重复 attempt 不重发。允许普通 `attempt-N`、ACE `attempt-N-tally`、反思与整理身份；
+Worker 用 `call_key` 去重。一个 attempt 内的不同 key 可顺序执行。回执也保留 `attempt_id`，供归档和批量候选限制使用。允许普通 `attempt-N`、ACE `attempt-N-tally`、反思与整理身份；
 `attempt-N-candidate-M` 并行 sibling 需要 verified fork，当前不支持。
 本轮交付失败不等于会话不可续接：所属进程及其受管范围均确认结束，且原生身份、模型、项目目录与历史校验通过时，失败回执可声明 safe_to_resume=true；本轮仍失败并保留父版本，下一新 attempt 使用当前父本继续同一会话。缺少可信停止证据、身份/历史冲突或进程清理不确定时仍阻断。
 原生已完成且停止安全、但 Scope 导入失败时，仅把该 attempt 标为 failed，会话仍可继续；候选是否接纳由平台决定。
 
-成功交付必须带 schema/scope/binding/backend/attempt/sequence 一致的回执、同一原生会话 ID 及 `safe_to_resume=true`。
+成功交付必须带 schema/scope/binding/backend/attempt/call_key/sequence 一致的回执、同一原生会话 ID 及 `safe_to_resume=true`。
 回执只由受信宿主 Driver 产生，状态文件原子替换并拒绝符号链接；这不是同 UID 对抗沙箱。
 `session-continuity` 记录实际身份、恢复标志、历史证据与进程生命周期。
 用量仍按通用外部 Agent 的 incomplete 回执处理，不修改已有预算与晋升约束。
@@ -143,7 +143,7 @@ run/preflight 时限、max_turns、max_tokens 与环境变量名列表。模型�
 `best_effort` 表示恢复 Jiuwen 原生历史并验证持久消息数，不保证模型收到完整且未经压缩的历史。
 当前 Driver 不具备完整消息观测及压缩控制能力，故 `full_required` 派发前拒绝。
 时限包含源码检查、原生查询、模型/API 等待、进程退出和清理；外层 Optimize/stage/total 时限仍有权提前终止。
-配置示例与各层时限开销见 `examples/jiuwenswarm_harness/continuous_session.yaml` 和 `library/README.md`。
+配置示例、各层时限开销及旧归档范围见[连续会话配置](../../../library/README.md#显式连续会话-optimize)。
 
 
 原生超时且协议未提供可验证会话身份时，仅在每次 ProcessRun 都明确 process_exited/scope_assigned/scope_closed=true 且 cleanup_error=null 后，才将当前运行持有且设备号/inode 未变化的 native 目录原子移入同级 failed-turns/ 留存。失败回执声明 reset_session=true 与 safe_to_resume=true；SessionManager 复核停止证据后清除原生会话 ID，保留失败 attempt 并递增序号，使下一新 attempt 从当前父版本建立新原生会话。归档失败、目录替换或停止未确认仍 blocked。此路径不重放同一 attempt，不接纳失败候选，不删训练/历史证据，也不自动修补旧 blocked 状态。

@@ -116,12 +116,72 @@ select = registry.resolve("select", "greedy_best")
 
 离线完整运行和恢复的入口分别为 `tests/system_tests/library/common/orchestrators/test_advanced_operators.py` 与 `tests/system_tests/kernel/recovery/test_advanced_pipeline.py`。该测试通过公共 Recipe API、真实受管子进程和确定性模型完成链路，独立核对 Target 执行次数与模型用量；不代表真实模型收益或真实服务验收。
 
+## 使用外部 Agent 修改候选
+
+要让外部 Agent 编辑当前候选，在完整 Recipe 的 `orchestrator.operators.optimize` 中选择 `agentic_mutator`。将下面的 `optimize` 配置和 `loop.stage_timeout` 合并到配方的对应位置，保留其他阶段设置。
+
+```yaml
+loop:
+  stage_timeout: 1320
+orchestrator:
+  operators:
+    optimize:
+      use: agentic_mutator
+      config:
+        objective: Preserve existing behavior and public interfaces; improve the current artifact using the task, diagnosis and prior experience.
+        timeout: 1200
+        agent:
+          backend: workswarm
+          command: jiuwenswarm-process
+          args: []
+          model: ""
+          provider: ""
+          env: []
+          stdin: false
+```
+
+本例通过 `agent.command` 启动 `jiuwenswarm-process`。编辑器最多运行 1200 秒，外层阶段预留 1320 秒，以便完成启动和交付。
+
 ## 显式连续会话 Optimize
 
-`library.operators.optimize.continuous_session_mutator.ContinuousSessionMutator` 是可选算子，配置片段见
-[continuous_session.yaml](recipes/continuous_session.yaml)。通过完整 `module/name` 引用启用，不增加默认注册项。
-Select、Gate、Scope、内核和通用 `AgenticMutator` 保持原契约。它在每次 Optimize 使用 Co-RSI 当前父本的新工作区，
-同时通过 Jiuwen 原生 `session_id` 和持久化目录继续先前对话；历史中的候选可能已被拒绝，不能据此覆盖当前父本。
+在现有 Recipe 的 Optimize 绑定中设置 `config.session.enabled: true`。省略或设为 `false` 时使用独立调用。
+`agentic_mutator` 和 `artifact_agent` 以单对象续接，`artifact_single_agent` 以任务角色续接。
+启用前装配会检查算子是否提供 `session_scope(ctx)`。扩展实现返回稳定的非空字符串，表示需要共享会话的对象或角色。
+
+将下列绑定合入现有 Recipe，填写运行目录、输入摘要、实际模型和固定后端路径。
+
+```yaml
+loop:
+  stage_timeout: 1380
+orchestrator:
+  operators:
+    optimize:
+      use: agentic_mutator
+      config:
+        timeout: 1320
+        session:
+          enabled: true
+          directory: /absolute/run-owned/conversation
+          scope_id: example-run-session
+          backend: jiuwenswarm
+          model: provider-model-name
+          input_fingerprint: "<固定任务、数据和 Scope 的 64 位十六进制 SHA-256>"
+          history_policy: best_effort
+          driver:
+            source_dir: /absolute/pinned/JiuwenSwarm
+            core_source_dir: /absolute/pinned/agent-core
+            python_executable: /absolute/jiuwen-venv/bin/python
+            api_key_env: CORSI_MODEL_API_KEY
+            base_url_env: CORSI_MODEL_BASE_URL
+            timeout: 900
+            preflight_timeout: 60
+```
+
+框架按 run、stage、绑定及其修订、算子返回的作用域定位会话。每个会话目录中的 `session.json` 保存状态，
+归档中的 `session-continuity` 记录原生会话身份和续接证据。群体模板的绑定见 [artifact_group](../config/artifact_methods/artifact_group.yaml)。
+同一会话每轮从当前选择的父本准备候选，历史对话继续提供推理上下文。
+启用时由会话 Driver 决定 Worker 命令。该绑定拒绝另配 `role_agents` 或使用 `workspace_uid`。
+容器模式通过 `sandbox.profile: container` 选择，需要支持 `native_session_v1` 的 Broker 和匹配的运行镜像。
 Jiuwen 会固定首次绑定的项目路径，因此 Driver 使用会话自有的 `native/workspace`，每轮完整重置为当前父本，
 并把本轮任务中的工作区路径映射到该目录。原生完成且停止经确认后，全部交付文件复制回本轮暂存区，
 继续由通用 Scope 检查越权修改；不会只复制 Editable 文件来隐藏其他差异。
@@ -132,7 +192,8 @@ Jiuwen 会固定首次绑定的项目路径，因此 Driver 使用会话自有�
 宿主计算固定任务、数据与 Scope 的 SHA-256 填入 `input_fingerprint`。这些信息连同 Driver、模型、实现摘要绑定后，
 变更需新建 run/会话目录。候选父本可随 Select 改变，不属于这项固定输入摘要。
 
-同一会话串行执行。重复 attempt、绑定变化、并行 batch sibling，以及无法确认停止或历史身份的恢复均被拒绝；
+同一会话串行执行。Worker 按受管 `call_key` 去重，同一 attempt 可用不同 key 顺序调用同一绑定。
+回执同时保存 `call_key` 和 `attempt_id`，后者继续用于归档及并行 batch sibling 限制。绑定变化或无法确认停止与历史身份时拒绝续接；
 不自动重试或静默开启新会话。`session.json` 的 `blocked/active` 需人工核查，不能只删除状态重跑。
 支持普通 `attempt-N`、ACE `attempt-N-tally`、反思 `attempt-N-reflection-M` 和整理 `attempt-N-curate`，不提供会话 fork。
 首轮尚未派发且没有既有会话时，临时准备故障会先清理本轮认领且身份未变的初始化目录，成功后允许下一新 attempt；
@@ -142,11 +203,11 @@ Jiuwen 会固定首次绑定的项目路径，因此 Driver 使用会话自有�
 组合 ACE 调度时，在 Optimize 的 `config` 中额外声明
 `optimization_object: {kind: instruction, paths: [prompts/system.md]}`，并配置与目标一致的 Scope 和 Filter。
 当前仅接受一个规范相对文件路径。对象声明参与会话绑定，本次操作及来源反思通过受管输入传给 Agent。
-这使连续算子接通 ACE 的 tally/curate 调度，具体修改仍由显式选择的 Agentic Optimize 和 Filter 决定，
+这使启用会话的 Agentic Optimize 接通 ACE 的 tally/curate 调度，具体修改仍由显式选择的 Agentic Optimize 和 Filter 决定，
 不等同于原 `ace_playbook_updater` 的确定性 tally/ADD 实现。
 
 每轮保留完整诊断和平台历史，提示外层时限、当前父本及交付规则。原生工具只开放文件读取、写入和列目录，
-不开放 shell/MCP/网络工具；这不构成宿主断网或 OS 权限隔离。强隔离由运行容器或 UID 提供。
+不开放 shell/MCP/网络工具；这不构成宿主断网或 OS 权限隔离。启用会话时可用 Broker 容器提供进程隔离。
 用量沿用现有外部 Agent 的不完整回执，算子不绕过其预算/晋升规则，也不能据此声称没有模型费用。
 
 时限从内向外留足开销：示例原生 run 900 秒，源码检查最多两次各 60 秒，恢复前后查询各 70 秒，
@@ -157,10 +218,13 @@ Jiuwen 会固定首次绑定的项目路径，因此 Driver 使用会话自有�
 后续 Agent 实现 `SessionDriver` 的配置校验、`run_turn`、能力声明和实现文件清单，再在 `session.adapter` 中显式指定
 可信 Python `module/name`。Driver 必须提供身份绑定的成功/失败回执和停止证明；未知后端不会退回独立会话。
 
+已冻结的受管调用按原归档身份恢复。旧专用绑定及缺少 `call_key` 的会话归档需要原版本；
+迁移旧配方时改用上述绑定并新建运行。冻结的 Agentic 实现摘要也按现有恢复规则核对。
+
 ## 可选 RRSI
 
 `latest_accepted`、`rrsi_patch`、`rrsi_critic`、`rrsi_gate` 配合显式 orchestrator.use=rrsi 使用。Critic 声明 model 能力，其调用同样归 Worker 计量；缺失证据或调用错误不放行。配置、质量/成本口径、轮次恢复及工程适配差异见 [RRSI 说明](../docs/zh/how-to/configure-rrsi.md)。单独替换 Gate 不等于完整轮次策略。
 
 RRSI 可组合失败优先采样和结构化诊断，proposer 接收摘要及全部 findings。高阶 Optimize / Filter 未提供 RRSI 专用证据，不能直接替换；其他 Gate 与 RRSI 编排规则取交集。组合边界与配置示例见上述说明。
 
-RRSI 与连续会话是独立选项。当前 `ContinuousSessionMutator` 不提供 RRSI 的提案证据，不能直接替换 `rrsi_patch`；初始化会在调用 Agent 前拒绝。单次运行也不能同时选择 RRSI、multi_candidate、population、ACE 或 AHE 多个控制器。
+RRSI 与连续会话是独立选项。启用会话的 `agentic_mutator` 不提供 RRSI 的提案证据，不能直接替换 `rrsi_patch`；初始化会在调用 Agent 前拒绝。单次运行也不能同时选择 RRSI、multi_candidate、population、ACE 或 AHE 多个控制器。

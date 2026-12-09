@@ -133,7 +133,7 @@ class ArtifactAgent(TaskAgentIsolation, AgenticMutator):
         return AgenticMutator.optimize(bound, candidate, diagnosis, ctx)
 
     def delivery_instructions(self, ctx):
-        return self.task_instructions
+        return "\n".join(filter(None, (super().delivery_instructions(ctx), self.task_instructions)))
 
 
 class _Proposal:

@@ -12,10 +12,11 @@ orchestrator:
     rollout: {use: full_or_random_sampler}
     diagnose: {use: raw_passthrough}
     optimize:
-      use: artifact_single_session
+      use: artifact_single_agent
       config:
         timeout: 1900  # Outer supervision includes native shutdown and history verification.
         session:
+          enabled: true
           directory: /work/sessions
           scope_id: tetris-legacy-six-new-run
           backend: jiuwenswarm

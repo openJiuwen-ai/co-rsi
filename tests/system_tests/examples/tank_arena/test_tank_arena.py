@@ -31,7 +31,7 @@ def test_real_tank_recipe_group_evaluations_and_resume(tmp_path):
     config["evaluation"]["benchmark"]["config"] = rules
     config["loop"]["max_attempts"] = 1
     config["loop"]["total_timeout"] = 600
-    session = session_config(tmp_path)["session"]
+    session = dict(session_config(tmp_path)["session"], enabled=True)
     session.update(
         adapter=dict(module="tests.support.tank_arena", name="Driver"),
         driver=dict(trace=str(tmp_path / "turns"), env_names=["PYTHONPATH"]),
@@ -44,7 +44,7 @@ def test_real_tank_recipe_group_evaluations_and_resume(tmp_path):
         report_train=False,
     )
     config["orchestrator"]["operators"]["optimize"] = dict(
-        use="artifact_single_session", config=dict(session=session, timeout=45)
+        use="artifact_single_agent", config=dict(session=session, timeout=45)
     )
     directory = tmp_path / "run"
 

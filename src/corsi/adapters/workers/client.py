@@ -39,7 +39,7 @@ class AgentClient:
         selected = harness(backend)
         broker_worker = bool(config.get("container_image")) and selected.broker_worker
         if backend == "jiuwenswarm":
-            from adapters.workers.jiuwenswarm import normalize_worker_execution
+            from adapters.workers.jiuwenswarm.worker import normalize_worker_execution
 
             config, broker_worker = normalize_worker_execution(config)
         if broker_worker:
@@ -96,7 +96,7 @@ class AgentClient:
         llm = await asyncio.to_thread(native_llm, config)
         scope_options = dict(scope=scope) if scope is not None else {}
         if operation == "workspace_turn":
-            from adapters.workers.liteagent import workspace_turn
+            from adapters.workers.liteagent.worker import workspace_turn
 
             result = await asyncio.to_thread(workspace_turn, llm, config["timeout"], instruction)
             return redact(result, [llm.get("api_key"), llm.get("base_url")])

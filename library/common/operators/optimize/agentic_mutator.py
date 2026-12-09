@@ -7,13 +7,17 @@ import importlib
 import inspect
 import json
 import os
+from contextlib import nullcontext
 from pathlib import Path
 
 from corsi.adapters.workers.agentic import cli as agentic_cli
 from corsi.adapters.workers.agentic.workspace import WorkspaceExecution, delivery, execute, staging
+from corsi.adapters.workers.continuous_session import turn as session_worker
+from corsi.adapters.workers.continuous_session.container import validate_container_session
 from corsi.contracts.interfaces import OptimizeOperator
+from corsi.contracts.models import validate_relative_path
 from corsi.contracts.validation import InvalidOperatorOutput
-from corsi.substrate.configuration import fields, integer, number, text
+from corsi.substrate.configuration import ConfigurationError, fields, integer, number, text
 from corsi.substrate.storage.experience import render_history
 
 DEFAULT_OBJECTIVE = (
@@ -203,18 +207,81 @@ def evidence_reference(state, name, value, *, limit=8192):
     )
 
 
+def normalize_instruction_object(value):
+    try:
+        result = fields(value, {}, ("kind", "paths"))
+    except ConfigurationError as error:
+        raise ConfigurationError(
+            ".".join(filter(None, ("optimization_object", error.path))), error.reason
+        ) from error
+    if result["kind"] != "instruction":
+        raise ConfigurationError("optimization_object.kind", "Expected instruction")
+    if not isinstance(result["paths"], list) or len(result["paths"]) != 1:
+        raise ConfigurationError(
+            "optimization_object.paths", "Expected exactly one instruction file"
+        )
+    try:
+        validate_relative_path(result["paths"][0])
+    except ValueError as error:
+        raise ConfigurationError("optimization_object.paths", str(error)) from error
+    return result
+
+
 class AgenticMutator(OptimizeOperator):
     retry_safe = False
 
     @classmethod
     def normalize_config(cls, config, *, base_dir):
-        return normalize(config)
+        options = dict(config)
+        session = session_worker.session_options(options)
+        obj = options.pop("optimization_object", None) if session else None
+        if session:
+            session = session_worker.configure(options, base_dir=base_dir)
+        options.pop("session", None)
+        result = normalize(options)
+        if session:
+            result["session"] = session
+            if obj is not None:
+                result["optimization_object"] = normalize_instruction_object(obj)
+            if cls.configured_retry_safe(result):
+                validate_container_session(result)
+        return result
+
+    @classmethod
+    def configured_retry_safe(cls, config):
+        if session_worker.session_options(config):
+            return config["sandbox"]["profile"] == "container"
+        return cls.retry_safe
 
     def __init__(self, **config):
-        self.config = normalize(config)
+        self.config = AgenticMutator.normalize_config(config, base_dir=None)
+        self.optimization_object = self.config.get("optimization_object")
+
+    def session_scope(self, ctx):
+        """One conversation follows this Optimize binding across selected parents."""
+        return "object"
 
     def delivery_instructions(self, ctx):
-        return ""
+        if not session_worker.session_options(self.config):
+            return ""
+        instructions = (
+            "The current WORKSPACE contains the parent chosen by CO-RSI for this turn. "
+            "Use these files as authoritative even when earlier conversation messages describe "
+            "another version. Earlier candidates may have been rejected or rolled back. "
+            "Preserve useful reasoning from the conversation; do not restore old source blindly. "
+            f"This turn has a {self.config['timeout']}-second outer wall-clock limit, "
+            "including API waits."
+        )
+        if self.optimization_object is not None:
+            instructions += "\nOPTIMIZATION OBJECT: " + json.dumps(
+                self.optimization_object, ensure_ascii=False
+            )
+        if "operation" in ctx.inputs and "reflection" in ctx.inputs:
+            instructions += "\nACE PHASE: " + ctx.inputs["operation"]
+            instructions += "\nACE REFLECTION: " + json.dumps(
+                ctx.inputs["reflection"], ensure_ascii=False
+            )
+        return instructions
 
     def platform_instructions(self):
         return (
@@ -262,7 +329,6 @@ class AgenticMutator(OptimizeOperator):
 
     def tool_endpoint(self, workspace, state, candidate, ctx, service=None):
         import time
-        from contextlib import nullcontext
 
         names = self.config["benchmark_tools"]
         if not names:
@@ -331,7 +397,12 @@ class AgenticMutator(OptimizeOperator):
             )
             else ()
         )
-        with staging(before, self.config["max_product_bytes"], shared_readonly=shared) as (
+        session = session_worker.session_options(self.config)
+        turn_context = (
+            session_worker.worker_turn(self.config, ctx, candidate.parent_id, self.session_scope(ctx))
+            if session else nullcontext()
+        )
+        with turn_context as turn, staging(before, self.config["max_product_bytes"], shared_readonly=shared) as (
             root,
             workspace,
             state,
@@ -376,6 +447,12 @@ class AgenticMutator(OptimizeOperator):
             prompt_file = state / "TASK.md"
             prompt_file.write_text(prompt, encoding="utf-8")
             prompt_file.chmod(0o444)
+
+            def prepare(workspace, state, prompt_file, ctx):
+                self.prepare_session(workspace, state, prompt_file, ctx)
+                if turn is not None:
+                    turn.prepare(state)
+
             with self.tool_endpoint(workspace, state, candidate, ctx, service) as endpoint:
                 result, log = execute(
                     self.config,
@@ -390,11 +467,16 @@ class AgenticMutator(OptimizeOperator):
                     ctx,
                     service=service,
                     tool_endpoint=endpoint,
-                    prepare_session=self.prepare_session,
-                    execute_container=self.execute_container,
+                    prepare_session=prepare,
+                    execute_container=(
+                        turn.container.execute if turn is not None and turn.container is not None
+                        else self.execute_container
+                    ),
                 )
                 self.record_delivery(candidate, before, workspace, state, log, result, ctx)
             after = delivery(self.config, workspace, log, result)
+            if turn is not None:
+                turn.validate_delivery(state)
             after = self.prepare_delivery(candidate, before, after, state, log, ctx)
             if service is not None and hasattr(service, "validate_delivery"):
                 # Check trusted receipts against the final bytes before importing any edit.

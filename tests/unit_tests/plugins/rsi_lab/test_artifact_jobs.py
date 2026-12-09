@@ -75,7 +75,6 @@ def test_operator_catalog_lists_every_registered_operator_in_supported_stages(ar
         ("diagnose", "artifact_agent_diagnoser"),
         ("optimize", "artifact_agent"),
         ("optimize", "artifact_single_agent"),
-        ("optimize", "artifact_single_session"),
     ):
         assert registered[key]["summary"]
 
@@ -201,7 +200,10 @@ def test_tetris_generic_parameters_survive_catalog_preview_save_and_plan(artifac
     monkeypatch.setattr(core, "docker_text", lambda *args, **kwargs: "sha256:test-image")
     catalog, warnings = core.list_artifact_templates(PROJECT)
     task = next(row for row in catalog if row["path"] == "artifact:tetris_group")
-    assert "artifact_single_session" in task["operator_choices"]["optimize"]
+    assert "artifact_single_agent" in task["operator_choices"]["optimize"]
+    binding = core.artifact_method(PROJECT, "artifact_group")["orchestrator"]["operators"]["optimize"]
+    assert binding["use"] == "artifact_single_agent"
+    assert binding["config"]["session"]["enabled"] is True
     assert task["operator_choices"]["diagnose"] == []
     assert len(task["task_agents"]) == 6 and len(task["editable_files"]) == 6
     form = dict(

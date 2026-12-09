@@ -22,6 +22,7 @@ from corsi.substrate.sandbox.options import (
     effective_resources,
     local_role_upstreams,
     model_timeout_limit,
+    request_options,
     uses_role_upstreams,
 )
 from corsi.substrate.sandbox.payload import (
@@ -38,7 +39,6 @@ NATIVE_TYPES = {
     ("corsi.adapters.targets.harness.agent", "AgentTarget"),
     WORKER_TYPE,
 }
-CONTINUOUS_SESSION = ("library.common.operators.optimize.continuous_session_mutator", "ContinuousSessionMutator")
 NATIVE_OPTIMIZE = ("library.common.operators.optimize.native_agent", "NativeOptimize")
 BROKER_ENV = "CORSI_BROKER_URL", "CORSI_BROKER_SECRET_FILE"
 _CONNECTION_POLICY = ContextVar("corsi_broker_connection_policy", default=None)
@@ -186,16 +186,18 @@ def hotfix_environment(kernel, role):
     return environment
 
 
-def container_session_options(config):
-    reference = config.get("orchestrator", {}).get("operators", {}).get("optimize", {})
-    options = reference.get("config", {})
-    sandbox = options.get("sandbox", {})
-    implementation = (reference.get("module"), reference.get("name"))
-    if implementation != CONTINUOUS_SESSION or config.get("loop", {}).get("max_attempts") == 0:
-        return None
-    if isinstance(sandbox, dict) and sandbox.get("profile") == "container":
-        return options
-    return None
+def container_sessions(config):
+    if config.get("loop", {}).get("max_attempts") == 0:
+        return
+    operators = config.get("orchestrator", {}).get("operators", {})
+    for role, reference in operators.items():
+        options = reference.get("config", {})
+        sandbox = options.get("sandbox")
+        session = options.get("session")
+        if not isinstance(session, dict) or session.get("enabled") is not True:
+            continue
+        if isinstance(sandbox, dict) and sandbox.get("profile") == "container":
+            yield role, options
 
 
 def requirements(config):
@@ -209,8 +211,7 @@ def requirements(config):
     if external is not None:
         yield dict(external, external_target=True), None
 
-    options = container_session_options(config)
-    if options:
+    for _, options in container_sessions(config):
         session = options["session"]
         driver = session["driver"]
         yield (
@@ -224,11 +225,7 @@ def requirements(config):
                 base_url_env=driver.get("base_url_env", "OPENAI_BASE_URL"),
                 max_turns=driver.get("max_turns", 1),
                 timeout=options.get("timeout", 1200),
-                **{
-                    k: v
-                    for k, v in options["sandbox"].items()
-                    if k in ("container_resources", "model_request_timeout", "model_roles")
-                },
+                **request_options(options["sandbox"]),
             ),
             HARNESSES.get(session["backend"]),
         )

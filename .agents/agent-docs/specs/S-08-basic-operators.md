@@ -33,7 +33,7 @@ files:
 - tests/system_tests/library/algorithms/rrsi/test_rrsi_runtime.py
 - library/common/operators/diagnose/agentic_diagnoser.py
 - library/common/operators/optimize/agentic_mutator.py
-- library/common/operators/optimize/continuous_session_mutator.py
+- src/corsi/adapters/workers/continuous_session/turn.py
 - library/common/operators/rollout/epoch_batch.py
 - library/algorithms/ahe/operators/filter/ahe_manifest_filter.py
 - library/common/operators/diagnose/artifact.py
@@ -250,11 +250,11 @@ AgenticDiagnoser 继承并复用 AgenticMutator 的暂存、CLI 协议、嵌套�
 
 AgenticMutator 提供 `platform_instructions()`、`prepare_session(workspace,state,prompt_file,ctx)`、`diagnosis_prompt(diagnosis,ctx)` 与 `history_prompt(ctx,state)` 扩展点。默认保持原交付规则、完整诊断和历史渲染，会话准备为空；现有 `delivery_instructions` / `prepare_delivery` 扩展点继续有效。宿主子类可按角色投影上下文、配置 UID 和只读资源，执行、进程清理与暂存交接分别遵循 S-10 和 S-15。CANNBench 实现子类移除历史和原始反馈，诊断子类限制初始历史预算，不改变其他通用算子的默认输入。
 
-默认注册名 optimize/agentic_mutator，对应 library.common.operators.optimize.agentic_mutator.AgenticMutator；retry_safe=false，不需要 worker.model。objective 默认保持现有行为与公共接口、依据任务/诊断/经验改进产物，用户可覆盖，但不能覆盖平台交付协议和 Scope。默认后端 workswarm，command/model/provider 留空时分别采用后端可执行名和后端自身模型配置。执行和回执限额见 [S-15](S-15-agent-components.md#外部-agent-请求与暂存交接)。示例位于 examples/jiuwenswarm_harness/agentic.yaml。
+默认注册名 optimize/agentic_mutator，对应 library.common.operators.optimize.agentic_mutator.AgenticMutator；retry_safe=false，不需要 worker.model。objective 默认保持现有行为与公共接口、依据任务/诊断/经验改进产物，用户可覆盖，但不能覆盖平台交付协议和 Scope。默认后端 workswarm，command/model/provider 留空时分别采用后端可执行名和后端自身模型配置。执行和回执限额见 [S-15](S-15-agent-components.md#外部-agent-请求与暂存交接)。配置见[使用外部 Agent 修改候选](../../../library/README.md#使用外部-agent-修改候选)。
 
 Optimize 使用当前父本可见资源、诊断、历史与 Scope 制定编辑任务。默认提示要求通过受限文件修改交付源码，验证与接纳仍由平台负责。Worker 返回完成回执和经校验的实际差异；Optimize 解释合法增删改或无改动，再用 CandidateWorkspace 应用。CLI 正常退出只是交付核验的输入。写回 I/O 失败时 Kernel 丢弃本次候选，普通外部 Candidate 实现没有事务承诺。平台保存实际操作和权限结果，不以 Agent 自报改动替代真实 Diff。
 
-`ContinuousSessionMutator` 通过显式 `module/name` 装配且复用同一候选导入路径。组合 ACE 时，Optimize 配置可额外声明 `optimization_object: {kind: instruction, paths: [相对文件路径]}`，
+带 `config.session.enabled: true` 的 `agentic_mutator` 复用同一候选导入路径。组合 ACE 时，Optimize 配置可额外声明 `optimization_object: {kind: instruction, paths: [相对文件路径]}`，
 只接受单个规范相对路径。该声明参与会话绑定并进入任务提示，Kernel 提供的 `ace_phase` 同样进入提示；
 这只适配 ACE 的对象声明与阶段传递，不替代所选 Optimize 策略或任务 Filter 的语义检查。
 未声明该字段的既有配置行为不变，通用 AgenticMutator 不接收或处理它。

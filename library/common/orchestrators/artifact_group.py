@@ -17,32 +17,23 @@ from library.common.operators._artifact_task import roles
 
 
 def normalize_config(config):
-    value = fields(
-        config,
-        dict(
-            num_agents=None,
-            optimization_workers=6,
-            rollout_workers=1,
-            seed=0,
-            persistent_sessions=True,
-            showcase=False,
-            evaluation_seed=None,
-            report_train=False,
-        ),
-    )
-    if not isinstance(value["report_train"], bool):
-        raise ValueError("report_train must be boolean")
-    if not value["report_train"]:
-        value.pop("report_train")
-    if value["evaluation_seed"] is None:
-        value.pop("evaluation_seed")  # Preserve existing frozen Recipe identities.
+    defaults = dict(persistent_sessions=False) if "persistent_sessions" in config else {}
+    value = fields(config, dict(num_agents=None, optimization_workers=6, rollout_workers=1,
+                               seed=0, showcase=False,
+                               evaluation_seed=None, report_train=False, **defaults))
+    if not isinstance(value['report_train'], bool):
+        raise ValueError('report_train must be boolean')
+    if not value['report_train']:
+        value.pop('report_train')
+    if value['evaluation_seed'] is None:
+        value.pop('evaluation_seed')  # Preserve existing frozen Recipe identities.
     else:
-        integer(value["evaluation_seed"], "evaluation_seed", 0)
-    if not isinstance(value["showcase"], bool):
-        raise ValueError("showcase must be boolean")
-    if not value["showcase"]:
-        value.pop("showcase")  # Existing recipes keep their frozen identities.
-    if not isinstance(value["persistent_sessions"], bool):
+        integer(value['evaluation_seed'], 'evaluation_seed', 0)
+    if not isinstance(value['showcase'], bool):
+        raise ValueError('showcase must be boolean')
+    if not value['showcase']:
+        value.pop('showcase')  # Existing recipes keep their frozen identities.
+    if not isinstance(value.get("persistent_sessions", False), bool):
         raise ValueError("persistent_sessions must be boolean")
     if value["num_agents"] is not None:
         integer(value["num_agents"], "num_agents", 2)
@@ -56,8 +47,10 @@ def normalize_config(config):
 
 def prepare(config, *, operators, **requirements):
     value = normalize_config(config)
-    if value["persistent_sessions"] and operators["optimize"]["name"] != "ArtifactSingleSession":
-        raise ValueError("Persistent group optimization requires artifact_single_session")
+    if value.get("persistent_sessions") and not (
+        operators["optimize"]["config"].get("session") or {}
+    ).get("enabled"):
+        raise ValueError("Set optimize.config.session.enabled to enable persistent group sessions")
     return value, {}, None
 
 

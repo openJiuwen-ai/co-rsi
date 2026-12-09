@@ -2,19 +2,15 @@
 """One role's optimization; group scheduling, evaluation and promotion live upstream."""
 
 import copy
-import hashlib
 from dataclasses import dataclass, replace
-from pathlib import Path
 
 from corsi.adapters.workers.agentic.cli import normalize_agent
 from library.common.operators._artifact_task import (
-    TaskAgentIsolation,
     check_readonly,
     files_of,
     roles,
 )
 from library.common.operators.optimize.artifact import ArtifactAgent, ArtifactPatch, _Proposal
-from library.common.operators.optimize.continuous_session_mutator import ContinuousSessionMutator
 
 
 @dataclass
@@ -23,7 +19,6 @@ class _RoleBinding:
 
     objective: str | None = None
     config: dict | None = None
-    session: dict | None = None
 
 
 class _Role:
@@ -105,6 +100,8 @@ class ArtifactSingleAgent(_AgentRole, ArtifactAgent):
         if not isinstance(agents, dict) or any(not isinstance(k, str) or not k for k in agents):
             raise ValueError("role_agents must map task agent IDs to Worker commands")
         result = super().normalize_config(value, base_dir=base_dir)
+        if agents and result.get("session"):
+            raise ValueError("role_agents cannot override the continuous session driver")
         if agents:
             result["role_agents"] = {key: normalize_agent(agent) for key, agent in agents.items()}
         return result
@@ -112,30 +109,8 @@ class ArtifactSingleAgent(_AgentRole, ArtifactAgent):
     def __init__(self, role_agents=None, **config):
         self.role_agents = {key: normalize_agent(agent) for key, agent in (role_agents or {}).items()}
         super().__init__(**config)
+        if self.role_agents and self.config.get("session"):
+            raise ValueError("role_agents cannot override the continuous session driver")
 
-
-class ArtifactSingleSession(_AgentRole, TaskAgentIsolation, ContinuousSessionMutator):
-    @property
-    def session(self):
-        return self._binding.session
-
-    @session.setter
-    def session(self, value):
-        self._binding.session = value
-
-    def _role_binding(self, role, ctx):
-        binding = super()._role_binding(role, ctx)
-        identity = hashlib.sha256((ctx.config["run_id"] + ":" + role["id"]).encode()).hexdigest()
-        session = dict(
-            self.session,
-            directory=str(Path(self.session["directory"]) / identity),
-            scope_id=hashlib.sha256((self.session["scope_id"] + identity).encode()).hexdigest(),
-        )
-        return replace(binding, session=session)
-
-    def delivery_instructions(self, ctx):
-        return super().delivery_instructions(ctx) + "\n" + self.task_instructions
-
-    def optimize(self, candidate, diagnosis, ctx):
-        bound = self.bind_task_instructions(files_of(candidate))
-        return super(ArtifactSingleSession, bound).optimize(candidate, diagnosis, ctx)
+    def session_scope(self, ctx):
+        return ctx.config["agent_id"]

@@ -3,7 +3,7 @@
 import re
 from pathlib import Path
 
-from corsi.adapters.workers.continuous_session.manager import write_json
+from corsi.adapters.workers.continuous_session.manager import TURN_IDENTITY, write_json
 from corsi.substrate.configuration import fields
 from tests.fixtures.continuous_session_driver import OfflineSessionDriver
 
@@ -25,7 +25,7 @@ class Driver(OfflineSessionDriver):
         trace = Path(config["trace"])
         trace.mkdir(parents=True, exist_ok=True)
         write_json(trace / (role + ".json"), dict(sequence=turn["sequence"], role=role))
-        receipt = {key: turn[key] for key in ("schema", "scope_id", "binding", "backend", "attempt_id", "sequence")}
+        receipt = {key: turn[key] for key in TURN_IDENTITY}
         receipt.update(
             status="completed",
             dispatched=True,

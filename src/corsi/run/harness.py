@@ -7,7 +7,7 @@ from pathlib import Path
 
 import yaml
 
-from adapters.workers.jiuwenswarm import JIUWEN_WORKER_IMAGE, jiuwen_worker_execution
+from adapters.workers.jiuwenswarm.worker import JIUWEN_WORKER_IMAGE, jiuwen_worker_execution
 from corsi.adapters.benchmarks.binding import (
     dataset_provider,
     experiment_name,

@@ -279,33 +279,32 @@ def test_native_optimize_history_requires_capable_broker_at_readiness(monkeypatc
 
 def test_continuous_session_broker_uses_frozen_model_and_driver_budget(monkeypatch):
     from corsi.run.broker_environment import (
-        CONTINUOUS_SESSION,
         gateway_policy,
+        local_request,
         required_capabilities,
     )
 
-    module, name = CONTINUOUS_SESSION
-    recipe = dict(
-        orchestrator=dict(
-            operators=dict(
-                optimize=dict(
-                    module=module,
-                    name=name,
-                    config=dict(
-                        sandbox=dict(profile="container", image="session:test"),
-                        session=dict(
-                            backend="jiuwenswarm",
-                            model="session-model",
-                            driver=dict(api_key_env="SESSION_KEY", base_url_env="SESSION_URL", max_turns=21),
-                        ),
-                        timeout=810,
-                    ),
-                )
-            )
-        )
-    )
+    module = "library.common.operators.optimize.agentic_mutator"
+    name = "AgenticMutator"
+    recipe = dict(orchestrator=dict(operators=dict(optimize=dict(
+        module=module, name=name,
+        config=dict(
+            sandbox=dict(
+                profile="container", image="session:test", max_artifact_bytes=768,
+                model_roles={"editor": {"temperature": 0.2}},
+                model_request_timeout=30, container_resources={"memory_mib": 512},
+            ),
+            session=dict(
+                enabled=True, backend="jiuwenswarm", model="session-model",
+                driver=dict(api_key_env="SESSION_KEY", base_url_env="SESSION_URL", max_turns=21),
+            ),
+            timeout=810,
+        ),
+    ))))
     selected = list(requirements(recipe))
-    assert "native_session_v1" in required_capabilities(selected)
+    assert {"native_session_v1", "model_role_policy_v1"} <= required_capabilities(selected)
+    assert selected[0][0]["container_resources"] == {"memory_mib": 512}
+    assert selected[0][0]["model_request_timeout"] == 30
     monkeypatch.delenv("SESSION_KEY", raising=False)
     monkeypatch.delenv("SESSION_URL", raising=False)
     checks = environment_checks(recipe, include_host=False)
@@ -316,25 +315,29 @@ def test_continuous_session_broker_uses_frozen_model_and_driver_budget(monkeypat
     monkeypatch.delenv("CORSI_BROKER_MAX_CALLS", raising=False)
     gateway = gateway_policy(selected)["gateways"]["session-model"]
     assert gateway["worker_max_calls"] == 21 and gateway["worker_timeout"] == 810
+    assert gateway["model_roles"] == {"editor": {"temperature": 0.2}}
+    monkeypatch.setenv("CORSI_BROKER_MAX_ARTIFACT_BYTES", "512")
+    with pytest.raises(ValueError, match="max_artifact_bytes=768 exceeds Broker limit 512"):
+        local_request(selected)
 
 
 def test_continuous_session_model_normalizes_to_existing_gateway_identity(tmp_path):
-    from library.common.operators.optimize.continuous_session_mutator import (
-        ContinuousSessionMutator,
+    from library.common.operators.optimize.agentic_mutator import (
+        AgenticMutator,
     )
     from tests.unit_tests.adapters.workers.continuous_session.session_inputs import config
 
     raw = dict(config(tmp_path), sandbox=dict(profile="container", image="session:test"))
-    omitted = ContinuousSessionMutator.normalize_config(raw, base_dir=tmp_path)
+    omitted = AgenticMutator.normalize_config(raw, base_dir=tmp_path)
     model = raw["session"]["model"]
     assert omitted["sandbox"]["gateway_ref"] == model
     assert "gateway_ref" not in raw["sandbox"]
 
     raw["sandbox"]["gateway_ref"] = model
-    assert ContinuousSessionMutator.normalize_config(raw, base_dir=tmp_path) == omitted
+    assert AgenticMutator.normalize_config(raw, base_dir=tmp_path) == omitted
     raw["sandbox"]["gateway_ref"] = "other-model"
     with pytest.raises(ValueError, match="gateway_ref must match session.model"):
-        ContinuousSessionMutator.normalize_config(raw, base_dir=tmp_path)
+        AgenticMutator.normalize_config(raw, base_dir=tmp_path)
 
 
 def test_doctor_reports_invalid_container_worker_as_structured_check(tmp_path):

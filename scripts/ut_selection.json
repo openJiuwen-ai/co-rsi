@@ -128,7 +128,8 @@
     },
     "continuous-session-worker-profile": {
       "sources": [
-        "examples/jiuwenswarm_harness/continuous_session.yaml"
+        "adapters/workers/jiuwenswarm/session.py",
+        "src/corsi/adapters/workers/continuous_session/turn.py"
       ],
       "tests": [
         "tests/unit_tests/adapters/workers/continuous_session/test_continuous_session_jiuwenswarm.py",

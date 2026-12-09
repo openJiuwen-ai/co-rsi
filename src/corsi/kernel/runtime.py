@@ -362,13 +362,18 @@ class Kernel:
             revision = self.round_configuration.components.get(role, 0)
             directory = self.archive.directory / "component-state" / role / str(revision)
             directory.mkdir(parents=True, exist_ok=True)
-            args = [
-                *args[:-1],
-                dataclasses.replace(
-                    args[-1],
-                    config=dict(args[-1].config, component_state_dir=str(directory), component_revision=revision),
-                ),
-            ]
+            context_config = dict(
+                args[-1].config, component_state_dir=str(directory), component_revision=revision
+            )
+            session = self.operators[role].get("config", {}).get("session")
+            if isinstance(session, dict) and session.get("enabled") is True:
+                context_config.update(
+                    run_id=self.archive.run_id,
+                    worker_session=json.dumps([self.archive.run_id, stage, role, revision]),
+                    worker_session_call=key,
+                    worker_session_attempt=attempt,
+                )
+            args = [*args[:-1], dataclasses.replace(args[-1], config=context_config)]
         probe_service = None
         history_service = None
         if stage == "diagnose" and self.operators[role].get("config", {}).get("history_enabled", False):

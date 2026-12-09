@@ -5,21 +5,21 @@ import sys
 
 import pytest
 
-from corsi.adapters.workers.continuous_session.drivers.base import DriverCapabilities, SessionDriver
-from corsi.adapters.workers.continuous_session.drivers.registry import (
-    BUILTIN_DRIVERS,
+from corsi.adapters.workers.continuous_session.driver import DriverCapabilities, SessionDriver
+from corsi.adapters.workers.continuous_session.manager import SessionManager
+from corsi.adapters.workers.continuous_session.registry import (
+    builtin_driver,
     driver_sources,
     resolve_driver,
 )
-from corsi.adapters.workers.continuous_session.manager import SessionManager
 
 
 @pytest.fixture
 def extension(tmp_path, monkeypatch):
     path = tmp_path / "continuous_session_test_extension.py"
     path.write_text("""from pathlib import Path
-from corsi.adapters.workers.continuous_session.drivers.base import DriverCapabilities, SessionDriver
-from corsi.adapters.workers.continuous_session.manager import write_json
+from corsi.adapters.workers.continuous_session.driver import DriverCapabilities, SessionDriver
+from corsi.adapters.workers.continuous_session.manager import TURN_IDENTITY, write_json
 class FakeDriver(SessionDriver):
     backend = "fake-agent"
     capabilities = DriverCapabilities(True, False, False, True)
@@ -29,7 +29,7 @@ class FakeDriver(SessionDriver):
         return {}
     def run_turn(self, turn, workspace, prompt_file, state_dir):
         session = turn.get("previous_session_id") or "same-native-session"
-        receipt = {key: turn[key] for key in ("schema", "scope_id", "binding", "backend", "attempt_id", "sequence")}
+        receipt = {key: turn[key] for key in TURN_IDENTITY}
         write_json(Path(turn["receipt_path"]), dict(receipt, status="completed", dispatched=True,
                    safe_to_resume=True, native_session_id=session))
         return {"native_session_id": session}
@@ -40,12 +40,11 @@ class FakeDriver(SessionDriver):
 
 
 def test_only_jiuwen_is_built_in_and_other_backends_never_fall_back():
-    assert set(BUILTIN_DRIVERS) == {"jiuwenswarm"}
-    assert BUILTIN_DRIVERS["jiuwenswarm"] == {
-        "module": "adapters.workers.continuous_session.drivers.jiuwenswarm",
+    assert builtin_driver("jiuwenswarm") == {
+        "module": "adapters.workers.jiuwenswarm.session",
         "name": "JiuwenSwarmSessionDriver",
     }
-    for backend in ("codex", "claude", "pi", "command"):
+    for backend in ("codex", "claude", "pi", "dsh", "liteagent", "command"):
         with pytest.raises(ValueError, match="No session adapter is enabled"):
             resolve_driver(backend)
 
@@ -142,8 +141,8 @@ def test_shipped_recipe_fragment_resolves_jiuwen_without_dispatch(recipe_config,
     recipe = normalize_recipe(config, base_dir=tmp_path)
     binding = recipe.config["orchestrator"]["operators"]["optimize"]
     implementation = recipe.implementations["orchestrator.operators.optimize"]
-    assert binding["module"] == "library.common.operators.optimize.continuous_session_mutator"
-    assert binding["name"] == "ContinuousSessionMutator"
+    assert binding["module"] == "library.common.operators.optimize.agentic_mutator"
+    assert binding["name"] == "AgenticMutator"
     assert implementation["retry_safe"] is False
     assert binding["config"]["session"]["backend"] == "jiuwenswarm"
     assert not (tmp_path / "conversation").exists()
@@ -192,12 +191,10 @@ def test_shipped_recipe_fragment_resolves_jiuwen_without_dispatch(recipe_config,
     ],
 )
 def test_relocated_jiuwen_driver_loads_frozen_binding(tmp_path, module_prefix, frozen):
-    from library.common.operators.optimize.continuous_session_mutator import (
-        normalize_session,
-    )
+    from corsi.adapters.workers.continuous_session.turn import normalize_session
 
     driver, current = resolve_driver("jiuwenswarm")
-    previous = dict(current, module=module_prefix + current["module"])
+    previous = dict(current, module=module_prefix + "adapters.workers.continuous_session.drivers.jiuwenswarm")
     old, _ = resolve_driver("jiuwenswarm", previous)
     assert type(old) is type(driver)
     archived = dict(
@@ -215,21 +212,22 @@ def test_relocated_jiuwen_driver_loads_frozen_binding(tmp_path, module_prefix, f
             base_url_env="TEST_URL",
         ),
     )
-    restored = normalize_session(archived, base_dir=None)
-    assert restored["adapter"] == previous
-    assert restored["bundle_digest"] == frozen
+    with pytest.raises(ValueError, match="implementation changed"):
+        normalize_session(archived, base_dir=None)
     with pytest.raises(ValueError, match="implementation changed"):
         normalize_session(dict(archived, bundle_digest="0" * 64), base_dir=None)
 
 
-def test_container_session_sends_driver_name_supported_by_old_images(tmp_path, monkeypatch):
+def test_container_session_interoperates_with_old_image_receipts(tmp_path, monkeypatch):
     import json
+    import time
     from types import SimpleNamespace
     from urllib.parse import urlsplit
 
     from corsi.adapters.workers.continuous_session import container
+    from corsi.adapters.workers.continuous_session.manager import TURN_IDENTITY, SessionLease, write_json
 
-    current = BUILTIN_DRIVERS["jiuwenswarm"]
+    current = builtin_driver("jiuwenswarm")
     instance = container.ContainerSession(
         dict(directory=str(tmp_path), model="fixture", driver={}, adapter=current, history_policy="best_effort"),
         dict(timeout=10, max_product_bytes=100),
@@ -237,15 +235,36 @@ def test_container_session_sends_driver_name_supported_by_old_images(tmp_path, m
     instance.checkpoint_root.mkdir()
     state = tmp_path / "state"
     state.mkdir()
-    lease = SimpleNamespace(
-        state={},
-        turn=dict(previous_session_id=None, binding="frozen", attempt_id="attempt-0"),
+    turn = dict(
+        schema="continuous-session-v1",
+        scope_id="old-image-test-scope",
+        backend="jiuwenswarm",
+        sequence=1,
+        previous_session_id=None,
+        binding="frozen",
+        attempt_id="attempt-0",
+        call_key="optimize:attempt-0",
+        parent_snapshot="a" * 64,
+        receipt_path=str(tmp_path / "controller-receipt.json"),
     )
+    lease = SessionLease(None, {}, turn)
     context = SimpleNamespace(record=object(), config={"run_id": "run"})
     monkeypatch.setenv("CORSI_EXECUTION_ID", "execution")
     monkeypatch.setattr(container, "client_from_environment", lambda: SimpleNamespace(url=urlsplit("http://localhost")))
     instance.prepare_session(lease, state, context)
 
     payload = json.loads((state / "broker-session.json").read_bytes())
-    assert payload["adapter"] == dict(current, module="corsi." + current["module"])
+    assert payload["adapter"] == dict(current, module="corsi.adapters.workers.continuous_session.drivers.jiuwenswarm")
     assert instance.session["adapter"] == current
+
+
+    (state / "conversation").rename(tmp_path / "conversation")
+    receipt = {key: turn[key] for key in (*TURN_IDENTITY, "parent_snapshot") if key != "call_key"}
+    receipt.update(status="completed", safe_to_resume=True, native_session_id="retained", finished_at=time.time())
+    receipt_path = state / "broker-session-receipt.json"
+    write_json(receipt_path, dict(receipt, call_key="some-other-call"))
+    with pytest.raises(ValueError, match="does not match the leased turn"):
+        instance.prepare_delivery(lease, state)
+    write_json(receipt_path, receipt)
+    instance.prepare_delivery(lease, state)
+    assert lease.validate_delivery()["call_key"] == turn["call_key"]

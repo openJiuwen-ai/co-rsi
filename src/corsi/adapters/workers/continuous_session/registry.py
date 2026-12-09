@@ -8,14 +8,20 @@ import inspect
 import re
 from pathlib import Path
 
-from corsi.adapters.workers.continuous_session.drivers.base import DriverCapabilities, SessionDriver
+from corsi.adapters.workers.continuous_session.driver import DriverCapabilities, SessionDriver
 
-BUILTIN_DRIVERS = {
-    "jiuwenswarm": {
-        "module": "adapters.workers.continuous_session.drivers.jiuwenswarm",
-        "name": "JiuwenSwarmSessionDriver",
-    },
-}
+
+def builtin_driver(backend):
+    """Read the optional native session entry from a registered Worker package."""
+    from corsi.agents.registry import HARNESSES
+
+    harness = HARNESSES.get(backend)
+    if harness is None or harness.worker is None:
+        return None
+    package = harness.worker.split(":")[0]
+    module = importlib.import_module(f"{package}.session")
+    name = module.SESSION_DRIVER
+    return {"module": module.__name__, "name": name} if name is not None else None
 
 
 def resolve_driver(backend: str, adapter: dict | None = None) -> tuple[SessionDriver, dict]:
@@ -27,10 +33,10 @@ def resolve_driver(backend: str, adapter: dict | None = None) -> tuple[SessionDr
     if not isinstance(backend, str) or not re.fullmatch(r"[a-z][a-z0-9_-]{0,63}", backend):
         raise ValueError("Invalid Agent session backend name")
     if adapter is None:
-        adapter = BUILTIN_DRIVERS.get(backend)
+        adapter = builtin_driver(backend)
         if adapter is None:
             raise ValueError(
-                f"No session adapter is enabled for {backend}; only jiuwenswarm is built in. "
+                f"No session adapter is enabled for {backend}. "
                 "Implement SessionDriver and specify adapter.module and adapter.name."
             )
     invalid = "A session adapter requires Python module and class name"

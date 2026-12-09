@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from corsi.adapters.workers.continuous_session.manager import read_json, write_json
+from corsi.adapters.workers.continuous_session.manager import TURN_IDENTITY, read_json, write_json
 from corsi.kernel.assembly import create_run, resume_run
 from corsi.kernel.recipe import normalize_recipe
 from corsi.substrate.configuration import fields
@@ -41,7 +41,7 @@ def test_group_uses_frozen_opponents_and_resumes_native_roles(tmp_path):
             )
         )
     )
-    session = session_config(tmp_path)["session"]
+    session = dict(session_config(tmp_path)["session"], enabled=True)
     session.update(
         adapter=dict(module=__name__, name="Driver"),
         driver=dict(trace=str(tmp_path / "turns.jsonl"), env_names=["PYTHONPATH"]),
@@ -62,7 +62,9 @@ def test_group_uses_frozen_opponents_and_resumes_native_roles(tmp_path):
                 select=dict(use="greedy_best"),
                 rollout=dict(use="full_or_random_sampler"),
                 diagnose=dict(use="raw_passthrough"),
-                optimize=dict(use="artifact_single_session", config=dict(session=session, timeout=45)),
+                optimize=dict(
+                    use="artifact_single_agent", config=dict(session=session, timeout=45)
+                ),
                 filter=dict(use="resource_guard"),
                 gate=dict(
                     use="group_lexicographic",
@@ -228,7 +230,10 @@ class Driver(OfflineSessionDriver):
         write_json(path, previous)
         with open(config["trace"], "a") as log:
             log.write(json.dumps(entry) + "\n")
-        receipt = {key: turn[key] for key in ("schema", "scope_id", "binding", "backend", "attempt_id", "sequence")}
+        receipt = {
+            key: turn[key]
+            for key in TURN_IDENTITY
+        }
         receipt.update(
             status="completed",
             dispatched=True,

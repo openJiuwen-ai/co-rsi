@@ -25,7 +25,6 @@ _OPERATOR_MOVES = {
     "agent_gate": ("gate", "agent_gate"),
     "experience": ("experience", "summary"),
     "resource_guard": ("filter", "resource_guard"),
-    "continuous_session.mutator": ("optimize", "continuous_session_mutator"),
 }
 _SPLIT_OPERATORS = {
     "agentic": {

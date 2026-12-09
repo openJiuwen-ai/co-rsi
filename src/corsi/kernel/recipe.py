@@ -241,7 +241,24 @@ class ComponentCheck:
             if kind != "benchmark":
                 inspect.signature(getattr(cls, method)).bind(None, *([None] * arity), **keywords)
             resolve_config = cls.resolve_config if kind == "benchmark" else cls.normalize_config
-            config = resolve_config(reference["config"], base_dir=Path(base_dir))
+            options = reference["config"]
+            session = None
+            if kind in ("select", "rollout", "diagnose", "optimize", "filter", "gate") and "session" in options:
+                from corsi.adapters.workers.continuous_session.turn import session_options
+
+                session = session_options(options)
+                if session:
+                    scope = getattr(cls, "session_scope", None)
+                    if not callable(scope):
+                        raise ConfigurationError(
+                            "config.session.enabled", "Operator must implement session_scope(ctx)"
+                        )
+                    inspect.signature(scope).bind(None, None)
+                else:
+                    options = {key: value for key, value in options.items() if key != "session"}
+            config = resolve_config(options, base_dir=Path(base_dir))
+            if session and not session_options(config):
+                raise ConfigurationError("config.session.enabled", "Operator dropped the enabled session")
             config = json_copy(config)
             _no_secrets(config)
             if kind in ("target", "pairwise", "trainer"):

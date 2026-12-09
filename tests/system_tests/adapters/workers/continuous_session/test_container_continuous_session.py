@@ -4,6 +4,7 @@
 import hashlib
 import json
 import os
+from pathlib import Path
 
 import pytest
 
@@ -11,27 +12,35 @@ from corsi.kernel.assembly import create_run, resume_run
 from corsi.kernel.recipe import normalize_recipe
 from corsi.substrate.sandbox.docker_api import DockerAPI
 from corsi.substrate.sandbox.experiment_broker import ExperimentBroker
-from library.common.operators.optimize.continuous_session_mutator import ContinuousSessionMutator
+from library.common.operators.optimize.agentic_mutator import AgenticMutator
 from tests.support.container_resources import assert_removed
 from tests.support.sandbox_broker import SECRET, service
-from tests.unit_tests.adapters.workers.continuous_session.session_inputs import config
+from tests.unit_tests.adapters.workers.continuous_session.session_inputs import config, session_directory
 
 
-class ExitBeforeResult(ContinuousSessionMutator):
+class ExitBeforeResult(AgenticMutator):
     def optimize(self, candidate, diagnosis, ctx):
         result = super().optimize(candidate, diagnosis, ctx)
-        witness = self._container.checkpoint_root / "injected-exit.json"
+        from corsi.adapters.workers.continuous_session.turn import session_location
+
+        location = session_location(self.config["session"], ctx, self.session_scope(ctx))
+        checkpoint_root = Path(location["directory"]) / "broker-checkpoints"
+        witness = checkpoint_root / "injected-exit.json"
         if ctx.call_id == "attempt-1" and not witness.exists():
-            witness.write_bytes((self._container.checkpoint_root.parent / "session.json").read_bytes())
+            witness.write_bytes((checkpoint_root.parent / "session.json").read_bytes())
             os._exit(79)
         return result
 
 
-class ExitBeforeClaim(ContinuousSessionMutator):
+class ExitBeforeClaim(AgenticMutator):
     def prepare_session(self, workspace, state, prompt_file, ctx):
-        witness = self._container.checkpoint_root / "injected-exit.json"
+        from corsi.adapters.workers.continuous_session.turn import session_location
+
+        location = session_location(self.config["session"], ctx, self.session_scope(ctx))
+        checkpoint_root = Path(location["directory"]) / "broker-checkpoints"
+        witness = checkpoint_root / "injected-exit.json"
         if ctx.call_id == "attempt-1" and not witness.exists():
-            witness.write_bytes((self._container.checkpoint_root.parent / "session.json").read_bytes())
+            witness.write_bytes((checkpoint_root.parent / "session.json").read_bytes())
             os._exit(79)
         return super().prepare_session(workspace, state, prompt_file, ctx)
 
@@ -49,8 +58,8 @@ def container_run(tmp_path, recipe_config, monkeypatch):
     operators = recipe_config["orchestrator"]["operators"]
     operators["filter"]["config"]["required_entries"] = {"main.py": True}
     operators["optimize"] = {
-        "module": "library.common.operators.optimize.continuous_session_mutator",
-        "name": "ContinuousSessionMutator",
+        "module": "library.common.operators.optimize.agentic_mutator",
+        "name": "AgenticMutator",
         "config": dict(
             config(tmp_path),
             sandbox=dict(profile="container", image=image),
@@ -104,7 +113,7 @@ def test_container_session_resumes_verified_history_after_interrupted_turn(tmp_p
     with resume_run(tmp_path / "run") as run:
         restored = run.run()
         assert restored["selected_version"] == result["selected_version"]
-    root = tmp_path / "conversation/broker-checkpoints"
+    root = session_directory(tmp_path) / "broker-checkpoints"
     state = json.loads((root / "2/offline-native.json").read_bytes())
     assert [row["attempt_id"] for row in state["history"]] == ["attempt-0", "attempt-2"]
     assert "# edited by offline turn" in state["history"][1]["parent"]
@@ -126,7 +135,7 @@ def test_container_session_recovers_outer_publication_windows(tmp_path, containe
             name="ExitBeforeClaim" if window == "before_claim" else "ExitBeforeResult",
         )
     run_dir = tmp_path / "run"
-    root = tmp_path / "conversation/broker-checkpoints"
+    root = session_directory(tmp_path) / "broker-checkpoints"
     with create_run(normalize_recipe(recipe, base_dir=tmp_path), run_dir=run_dir) as run:
 
         def stop_after_interrupted_execution(label):

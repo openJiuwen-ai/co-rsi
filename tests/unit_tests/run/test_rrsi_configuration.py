@@ -35,15 +35,13 @@ def test_rrsi_rejects_continuous_mutator_without_proposal_evidence_before_dispat
     monkeypatch.setenv("CORSI_MODEL_API_KEY", "offline-test-placeholder")
     monkeypatch.setenv("CORSI_MODEL_BASE_URL", "http://127.0.0.1:1")
     value = recipe(tmp_path)
-    fragment = yaml.safe_load((PROJECT / "examples/jiuwenswarm_harness/continuous_session.yaml").read_text())
-    optimize = fragment["orchestrator"]["operators"]["optimize"]
-    optimize["config"]["session"].update(
-        directory=str(tmp_path / "conversation"),
-        scope_id="independent-methods-0001",
-        model="offline",
-        input_fingerprint="a" * 64,
+    from tests.unit_tests.adapters.workers.continuous_session.session_inputs import (
+        recipe_with_continuous_session,
     )
-    value["orchestrator"]["operators"]["optimize"] = optimize
+
+    worker = value["worker"]
+    recipe_with_continuous_session(value, tmp_path)
+    value["worker"] = worker
     with pytest.raises(ValueError, match="declaring corsi.rrsi.proposal.v1"):
         with create_run(normalize_recipe(value, base_dir=tmp_path), run_dir=tmp_path / "run"):
             pytest.fail("Continuous delivery bypassed RRSI proposal evidence")

@@ -16,10 +16,11 @@ orchestrator:
     diagnose:
       use: raw_passthrough
     optimize:
-      use: artifact_single_session
+      use: artifact_single_agent
       config:
         timeout: 1900
         session:
+          enabled: true
           directory: group-sessions
           scope_id: rsi-artifact-group-method
           backend: jiuwenswarm

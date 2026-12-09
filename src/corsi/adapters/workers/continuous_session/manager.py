@@ -15,6 +15,12 @@ from pathlib import Path
 from filelock import lock_descriptor
 
 SCHEMA = "corsi.session-operator.v1"
+TURN_IDENTITY = ("schema", "scope_id", "binding", "backend", "attempt_id", "call_key", "sequence")
+
+
+def receipt_name(scope_id: str, call_key: str) -> str:
+    token = hashlib.sha256((scope_id + "\0" + call_key).encode()).hexdigest()
+    return token + ".json"
 
 
 def write_json(path: Path, value: dict) -> None:
@@ -62,7 +68,7 @@ class SessionManager:
         self.state_file = self.root / "session.json"
 
     @contextmanager
-    def turn(self, *, attempt_id: str, parent_snapshot: str):
+    def turn(self, *, attempt_id: str, parent_snapshot: str, call_key: str | None = None):
         if not isinstance(attempt_id, str) or not re.fullmatch(
             r"attempt-\d+(?:-candidate-\d+|-reflection-\d+|-tally|-curate|-agent-[A-Za-z0-9_-]{1,64})?",
             attempt_id,
@@ -70,6 +76,9 @@ class SessionManager:
             raise ValueError("Invalid attempt identity")
         if "-candidate-" in attempt_id:
             raise ValueError("Batch siblings require a separate verified fork strategy")
+        call_key = attempt_id if call_key is None else call_key
+        if not isinstance(call_key, str) or not call_key:
+            raise ValueError("Invalid session call key")
         if not re.fullmatch(r"[0-9a-f]{64}", parent_snapshot or ""):
             raise ValueError("Invalid parent snapshot")
         self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -93,6 +102,7 @@ class SessionManager:
                     sequence=0,
                     native_session_id=None,
                     attempts=[],
+                    call_keys=[],
                 )
             )
             identity = dict(schema=SCHEMA, scope_id=self.scope_id, binding=self.binding, backend=self.backend)
@@ -100,11 +110,14 @@ class SessionManager:
                 raise ValueError("Conversation checkpoint belongs to a different run or Agent")
             if state.get("status") != "ready":
                 raise ValueError("Previous session outcome is uncertain; inspect before resuming")
-            if attempt_id in state.get("attempts", []):
-                raise ValueError("Attempt was already dispatched; refusing a duplicate turn")
+            if "call_keys" not in state:
+                raise ValueError(
+                    "Conversation checkpoint predates managed call keys; use the original release to resume"
+                )
+            if call_key in state["call_keys"]:
+                raise ValueError("Call was already dispatched; refusing a duplicate turn")
             sequence = state["sequence"] + 1
-            token = hashlib.sha256((self.scope_id + "\0" + attempt_id).encode()).hexdigest()
-            receipt = self.root / "receipts" / (token + ".json")
+            receipt = self.root / "receipts" / receipt_name(self.scope_id, call_key)
             if receipt.exists() or receipt.is_symlink():
                 raise ValueError("A receipt already exists for this attempt")
             turn = dict(
@@ -113,6 +126,7 @@ class SessionManager:
                 binding=self.binding,
                 backend=self.backend,
                 attempt_id=attempt_id,
+                call_key=call_key,
                 parent_snapshot=parent_snapshot,
                 sequence=sequence,
                 previous_session_id=state.get("native_session_id"),
@@ -141,7 +155,7 @@ class SessionLease:
         if not path.exists():
             return None
         value = read_json(path)
-        for key in ("schema", "scope_id", "binding", "backend", "attempt_id", "sequence"):
+        for key in TURN_IDENTITY:
             if value.get(key) != self.turn[key]:
                 raise ValueError("Session receipt identity differs from the active turn")
         return value
@@ -178,12 +192,14 @@ class SessionLease:
         ready = safe_stopped or safe_pre_dispatch
         state = dict(self.state)
         state["attempts"] = [*state.get("attempts", []), self.turn["attempt_id"]]
+        state["call_keys"] = [*state["call_keys"], self.turn["call_key"]]
         state["status"] = "ready" if ready else "blocked"
         if safe_stopped:
             state["native_session_id"] = session
             state["sequence"] = self.turn["sequence"]
         state["last_turn"] = dict(
             attempt_id=self.turn["attempt_id"],
+            call_key=self.turn["call_key"],
             parent_snapshot=self.turn["parent_snapshot"],
             status="completed" if success else "failed",
             safe_to_resume=ready,

@@ -1,7 +1,7 @@
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
-"""Backend contract for the continuous-session Optimize operator.
+"""Backend contract for managed Worker sessions.
 
-CO-RSI owns parent selection. The operator owns leases, parent alignment and
+CO-RSI owns parent selection. The Worker manages leases, parent alignment and
 delivery import. A driver owns native session startup/resumption, execution,
 checkpointing and stop evidence.
 """
@@ -36,7 +36,8 @@ class SessionDriver(ABC):
     """Implement this contract to add another Agent without changing Optimize.
 
     ``run_turn`` must write the identity-bound receipt at
-    ``turn['receipt_path']`` on success and failure. It may report
+    ``turn['receipt_path']`` on success and failure. Copy the fields in
+    ``TURN_IDENTITY``, including ``call_key`` and ``attempt_id``. It may report
     ``safe_to_resume=True`` after dispatch only with verified native session
     identity and positive termination evidence for all owned execution.
     """

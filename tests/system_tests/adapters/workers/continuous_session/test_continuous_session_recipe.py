@@ -1,18 +1,22 @@
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Explicit Recipe assembly and offline continuous-turn execution."""
 
+import json
 import os
 from pathlib import Path
 
 import pytest
 import yaml
 
-from corsi.adapters.workers.continuous_session.drivers.base import DriverCapabilities, SessionDriver
-from corsi.adapters.workers.continuous_session.manager import read_json, write_json
+from corsi.adapters.workers.continuous_session.driver import DriverCapabilities, SessionDriver
+from corsi.adapters.workers.continuous_session.manager import TURN_IDENTITY, read_json, write_json
 from corsi.kernel.assembly import create_run, resume_run
 from corsi.kernel.recipe import load_recipe
 from tests.support.paths import PROJECT
-from tests.unit_tests.adapters.workers.continuous_session.session_inputs import recipe_with_continuous_session
+from tests.unit_tests.adapters.workers.continuous_session.session_inputs import (
+    recipe_with_continuous_session,
+    session_directory,
+)
 
 
 class RecipeSessionDriver(SessionDriver):
@@ -44,7 +48,10 @@ class RecipeSessionDriver(SessionDriver):
         )
         source.write_text(source.read_text() + f"# offline candidate {len(history)}\n")
         write_json(checkpoint, dict(session_id=sid, history=history))
-        identity = {key: turn[key] for key in ("schema", "scope_id", "binding", "backend", "attempt_id", "sequence")}
+        identity = {
+            key: turn[key]
+            for key in TURN_IDENTITY
+        }
         write_json(
             Path(turn["receipt_path"]),
             dict(
@@ -78,7 +85,7 @@ def test_formal_recipe_two_turns_keep_session_and_rejected_parent(recipe_config,
     path.write_text(yaml.safe_dump(value))
     with create_run(load_recipe(path), run_dir=tmp_path / "run") as run:
         binding = run._kernel.config["operators"]["optimize"]
-        assert binding["name"] == "ContinuousSessionMutator" and binding["retry_safe"] is False
+        assert binding["name"] == "AgenticMutator" and binding["retry_safe"] is False
         assert not (tmp_path / "conversation").exists()
         assert not (tmp_path / "model.jsonl").exists()
         result = run.run()
@@ -91,17 +98,17 @@ def test_formal_recipe_two_turns_keep_session_and_rejected_parent(recipe_config,
     ]
     candidates = [row["terminal"]["event"]["candidate"]["snapshot_id"] for row in result["attempts"]]
     assert len(set(candidates)) == 2
-    checkpoint = read_json(tmp_path / "conversation/recipe-native.json")
+    checkpoint = read_json(session_directory(tmp_path) / "recipe-native.json")
     assert [row["attempt_id"] for row in checkpoint["history"]] == ["attempt-0", "attempt-1"]
     assert [row["parent_snapshot"] for row in checkpoint["history"]] == [root, root]
     assert [row["parent"] for row in checkpoint["history"]] == [(tmp_path / "seed/solver.py").read_text()] * 2
     assert '"status": "rejected_gate"' in checkpoint["history"][1]["prompt"]
-    state = read_json(tmp_path / "conversation/session.json")
+    state = read_json(session_directory(tmp_path) / "session.json")
     assert state["status"] == "ready" and state["sequence"] == 2
     assert state["native_session_id"] == checkpoint["session_id"]
     with resume_run(tmp_path / "run") as run:
         assert run.run() == result
-    assert len(read_json(tmp_path / "conversation/recipe-native.json")["history"]) == 2
+    assert len(read_json(session_directory(tmp_path) / "recipe-native.json")["history"]) == 2
     assert not (tmp_path / "model.jsonl").exists()
 
 
@@ -140,7 +147,7 @@ def test_formal_ace_tally_and_curate_share_session_and_current_parent(recipe_con
     with create_run(load_recipe(path), run_dir=tmp_path / "run") as run:
         result = run.run()
         root = run.root_id
-    checkpoint = read_json(tmp_path / "conversation/recipe-native.json")
+    checkpoint = read_json(session_directory(tmp_path) / "recipe-native.json")
     history = checkpoint["history"]
     assert [row["attempt_id"] for row in history] == ["attempt-0-tally", "attempt-0-curate"]
     original = (tmp_path / "seed/solver.py").read_text()
@@ -157,11 +164,68 @@ def test_formal_ace_tally_and_curate_share_session_and_current_parent(recipe_con
     assert "ACE PHASE: tally" in history[0]["prompt"]
     assert "ACE PHASE: curate" in history[1]["prompt"]
     assert '"kind": "instruction", "paths": ["solver.py"]' in history[0]["prompt"]
-    state = read_json(tmp_path / "conversation/session.json")
+    state = read_json(session_directory(tmp_path) / "session.json")
     assert state["status"] == "ready" and state["sequence"] == 2
     assert state["native_session_id"] == checkpoint["session_id"]
     with resume_run(tmp_path / "run") as run:
         assert run.run() == result
-    assert read_json(tmp_path / "conversation/recipe-native.json")["history"] == history
+    assert read_json(session_directory(tmp_path) / "recipe-native.json")["history"] == history
     reflections = (tmp_path / "model.jsonl").read_text().splitlines()
     assert len(reflections) == 1 and "[ACE: reflect]" in reflections[0]
+
+
+@pytest.mark.skipif(os.name != "posix", reason="Managed executor requires POSIX")
+def test_same_role_and_attempt_use_distinct_call_keys_and_replay(tmp_path, recipe_config, monkeypatch):
+    from corsi.contracts.models import DiagnosisReport, OperatorContext
+    from corsi.orchestration.runtime import OrchestrationRuntime
+
+    monkeypatch.setenv("PYTHONPATH", os.pathsep.join((str(PROJECT / "src"), str(PROJECT))))
+    recipe = recipe_with_continuous_session(recipe_config, tmp_path)
+    binding = recipe["orchestrator"]["operators"]["optimize"]
+    binding["use"] = "artifact_single_agent"
+    binding["config"]["timeout"] = 20
+    binding["config"]["session"].update(
+        backend="recipe-offline",
+        adapter=dict(module=__name__, name="RecipeSessionDriver"),
+        driver=dict(env_names=["PYTHONPATH"]),
+    )
+    task = tmp_path / "seed/context/task.json"
+    task.parent.mkdir()
+    task.write_text(json.dumps(dict(agents=[
+        dict(id="alpha", objective="Improve solver", editable=["solver.py"]),
+        dict(id="beta", objective="Review solver", editable=["solver.py"]),
+    ])))
+    recipe["target"]["include"].append("context/task.json")
+    recipe["scope"]["readonly"].append("context/task.json")
+    path = tmp_path / "recipe.yaml"
+    path.write_text(yaml.safe_dump(recipe))
+    attempt = "attempt-0-agent-alpha"
+    keys = ("role-alpha:edit-first", "role-alpha:edit-second")
+
+    def calls(run):
+        runtime = OrchestrationRuntime(run._kernel)
+        ctx = OperatorContext(call_id=attempt, config=dict(agent_id="alpha", num_agents=2))
+        item = dict(attempt=attempt, parent=run.root_id, ctx=ctx, history=(),
+                    diagnosis=DiagnosisReport(run.root_id, "Improve solver"))
+        return [runtime.call(runtime.operators.optimize, stage_input=item, key=key) for key in keys]
+
+    directory = tmp_path / "run"
+    with create_run(load_recipe(path), run_dir=directory) as run:
+        OrchestrationRuntime(run._kernel).start(attempt, parent=run.root_id)
+        results = calls(run)
+
+    session = session_directory(tmp_path)
+    checkpoint = read_json(session / "recipe-native.json")
+    receipts = sorted(
+        (read_json(path) for path in (session / "receipts").glob("*.json")),
+        key=lambda receipt: receipt["sequence"],
+    )
+    assert [(r["call_key"], r["attempt_id"], r["sequence"]) for r in receipts] == [
+        (keys[0], attempt, 1), (keys[1], attempt, 2),
+    ]
+    assert [r["resumed"] for r in receipts] == [False, True]
+    assert {r["native_session_id"] for r in receipts} == {checkpoint["session_id"]}
+    assert len(checkpoint["history"]) == 2
+    with resume_run(directory) as run:
+        assert calls(run) == results
+    assert read_json(session / "recipe-native.json") == checkpoint

@@ -1108,7 +1108,7 @@ def _artifact_operator_options(root: Path, recipe: dict[str, Any]) -> dict[str, 
     """Use the registry of the checkout that will execute the Recipe."""
     registered = _registry_entries(root)
     group = recipe.get("orchestrator", {}).get("use") == "artifact_group"
-    group_only = {"artifact_single_patch", "artifact_single_agent", "artifact_single_session", "group_lexicographic"}
+    group_only = {"artifact_single_patch", "artifact_single_agent", "group_lexicographic"}
     choices = {stage: set() for stage in STAGES}
     for entry in registered:
         stage, name = entry["stage"], entry["name"]

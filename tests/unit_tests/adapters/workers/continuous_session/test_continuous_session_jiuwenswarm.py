@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import pytest
 import yaml
 
-from corsi.adapters.workers.continuous_session.drivers import jiuwenswarm as native
+from adapters.workers.jiuwenswarm import session as native
 from corsi.adapters.workers.continuous_session.manager import SCHEMA, SessionManager, read_json
 
 
@@ -169,6 +169,7 @@ def turn_for(runtime, sequence=1, previous=None):
         binding="a" * 64,
         backend="jiuwenswarm",
         attempt_id=f"attempt-{sequence - 1}",
+        call_key=f"attempt-{sequence - 1}:optimize",
         sequence=sequence,
         directory=str(runtime.root / "conversation"),
         receipt_path=str(state / "receipt.json"),

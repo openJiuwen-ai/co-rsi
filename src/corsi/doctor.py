@@ -202,7 +202,7 @@ def environment_checks(
     local_images, process_backends = set(), set()
     from corsi.adapters.workers.client import AgentClient
     from corsi.agents.registry import HARNESSES
-    from corsi.run.broker_environment import NATIVE_TYPES, WORKER_TYPE, container_session_options
+    from corsi.run.broker_environment import NATIVE_TYPES, WORKER_TYPE, container_sessions
 
     broker_backends = {name for name, entry in HARNESSES.items() if entry.container_entry}
     # Only these known native adapters define backend/path fields. Arbitrary
@@ -214,15 +214,16 @@ def environment_checks(
             continue
         if (module, name) in NATIVE_TYPES:
             native_configs[path + ".config"] = (module, name)
-    session_container = container_session_options(config)
-    if session_container is not None:
+    session_drivers = set()
+    for role, session_container in container_sessions(config):
+        session_drivers.add(f"orchestrator.operators.{role}.config.session.driver")
         session_image = session_container["sandbox"].get("image")
         if isinstance(session_image, str):
             images.add(session_image)
     for path, item in nodes(config):
         if not active_reference(config, path):
             continue
-        if session_container and path == "orchestrator.operators.optimize.config.session.driver":
+        if path in session_drivers:
             continue  # Provider credentials belong to the Broker gateway.
         if native_configs.get(path) == WORKER_TYPE:
             try:

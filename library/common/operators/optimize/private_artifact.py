@@ -54,6 +54,8 @@ class PrivateView:
 class PrivateArtifactAgent(AgenticMutator):
     benchmark_tools_for_filter = False
 
+    session_scope = None
+
     @staticmethod
     def state_file(path, state):
         return (

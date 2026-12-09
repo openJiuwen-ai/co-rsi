@@ -52,19 +52,19 @@ CANNBench 场景通过 `runner: cannbench-product` 使用专用启动绑定。�
 
 ### CANNBench 手动算子选择
 
-阶段候选由所属 checkout 的 examples/cannbench_operator/operator_options.json 提供，继承项保留原有绑定和参数。通用诊断可选 artifact_agent_diagnoser 或 raw_passthrough，须搭配 artifact_agent；旧专用 CANNBenchMutator 已退役。ProductGate 的官方全用例正确性要求保持固定。预览、保存与启动包含同一选择，详情不再写死默认算子名。
+阶段候选由所属 checkout 的 examples/cannbench/config/operator_options.json 提供，继承项保留原有绑定和参数。通用诊断可选 artifact_agent_diagnoser 或 raw_passthrough，须搭配 artifact_agent；旧专用 CANNBenchMutator 已退役。ProductGate 的官方全用例正确性要求保持固定。预览、保存与启动包含同一选择，详情不再写死默认算子名。
 
 自定义选择固化在运行 input/operators.json，通过只读挂载传入正式产品 CLI 的 --operators-config。选择只在 create_run 前装配，最终仍由框架 normalize_recipe 校验并归档；resume 使用原归档。启动说明明确通用 Worker 不隐含提供专用 profiler 工具。
 
 prepare_seed 在 context/ 放入统一任务知识与目标；实际 CLI 准备时将验证后的任务知识包复制到 context/knowledge/，作为只读快照资源。generic Agent 继承既有 Worker 配置、超时及 UID 隔离，不改变任务评分、密钥传递、正式评估与恢复身份。
 
-群体策略的正式入口是 artifact_group 编排，绑定 per-role artifact_single_session（或显式关闭持久会话后使用另两种执行方式）。普通单体配方的下拉候选不展示这些依赖 agent_id 的内部角色绑定或 group_lexicographic。构建群体 Recipe 参见 examples/artifact_optimization/README.md；本插件未新增一个绕过原 Recipe 的群体启动协议。
+群体策略通过 artifact_group 编排，通用方法模板绑定 artifact_single_agent 并通过 config.session.enabled 启用按角色续接。普通单体配方的下拉候选不展示这些依赖 agent_id 的内部角色绑定或 group_lexicographic。构建群体 Recipe 参见 examples/tetris_group/README.md；本插件未新增一个绕过原 Recipe 的群体启动协议。
 
-阶段候选由所属 checkout 的 examples/cannbench_operator/operator_options.json 提供，默认继承 task/operators.yaml 的通用绑定。诊断可选 artifact_agent_diagnoser 或 raw_passthrough，实施为 artifact_agent，Filter/Gate 默认调用案例 checks.py / gate.py。仅保留正式模式，准备完整知识与任务文件；Gate 保持官方全量正确性和性能增益要求。预览、保存与启动包含同一选择，详情展示实际绑定。旧专用实现已退役，引用其身份的旧运行不直接恢复，新任务新建实验。
+阶段候选由所属 checkout 的 examples/cannbench/config/operator_options.json 提供，默认继承 config/operators.yaml 的通用绑定。诊断可选 artifact_agent_diagnoser 或 raw_passthrough，实施为 artifact_agent，Filter/Gate 默认调用案例 `src/checks.py` 与 `src/gate.py` 中的任务函数。仅保留正式模式，准备完整知识与任务文件；Gate 保持官方全量正确性和性能增益要求。预览、保存与启动包含同一选择，详情展示实际绑定。旧专用实现已退役，引用其身份的旧运行不直接恢复，新任务新建实验。
 
 ### 通用群体方法与任务表单
 
-examples/artifact_optimization/artifact_group.yaml 注册为 artifact 专用方法模板 artifact_group，独立于游戏；方法只提供群体编排与执行默认值。任务须提供 context/task.json 多角色目标/编辑范围及 Target/Benchmark 群体评价接口。单体任务未声明多角色时方法显示不兼容。config/official_cases.json 登记 examples/tetris_group/rsi-lab-artifact.yaml，默认提供原六方向俄罗斯方块任务；任务仍拥有知识、规则、指标和原生运行镜像。
+config/artifact_methods/artifact_group.yaml 注册为 artifact 专用方法模板 artifact_group，独立于游戏；方法只提供群体编排与执行默认值。任务须提供 context/task.json 多角色目标/编辑范围及 Target/Benchmark 群体评价接口。单体任务未声明多角色时方法显示不兼容。config/official_cases.json 登记 examples/tetris_group/rsi-lab-artifact.yaml，默认提供原六方向俄罗斯方块任务；任务仍拥有知识、规则、指标和原生运行镜像。
 
 POST /api/experiment 的产物表单支持 method=artifact_group、orchestrator_config 和 operator_configs（按阶段的 JSON 参数补丁），以及并发字段 max_operator_calls/max_active_workers。参数逐层合并、拒绝明文凭据，预览/保存/启动共用同一路径；运行状态目录按 manifest.run_paths 固定到当前 /work 内。input_fingerprint=task_snapshot 在装配时按声明纳入的任务文件生成摘要。恢复继续使用原冻结输入。表单隐藏群体 Recipe 中未派发调用的 Select、Rollout、Diagnose 绑定。可选执行策略和参数来自运行时注册表及方法模板。 [群体绑定规则](S-11-recipe-assembly.md#39-显式绑定准备与冻结)
 

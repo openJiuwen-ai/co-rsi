@@ -17,7 +17,6 @@ from library.common.operators.optimize.artifact import ArtifactAgent, ArtifactPa
 from library.common.operators.optimize.artifact_single import (
     ArtifactSingleAgent,
     ArtifactSinglePatch,
-    ArtifactSingleSession,
 )
 from tests.support.paths import PROJECT
 from tests.unit_tests.adapters.workers.continuous_session.session_inputs import config as session_config
@@ -238,16 +237,20 @@ def test_single_session_isolates_concurrent_roles_and_reuses_their_turns(tmp_pat
     rendezvous = Barrier(2, timeout=10)
     bound_sessions = []
 
-    class Session(ArtifactSingleSession):
+    class Session(ArtifactSingleAgent):
         def prepare_session(self, workspace, state, prompt_file, ctx):
             role = ctx.config["agent_id"]
             assert f"USER OBJECTIVE:\nObjective for {role}\n" in prompt_file.read_text()
-            bound_sessions.append((role, self.session["directory"], self.session["scope_id"]))
+            from corsi.adapters.workers.continuous_session.turn import session_location
+
+            location = session_location(self.config["session"], ctx, self.session_scope(ctx))
+            bound_sessions.append((role, location["directory"], location["scope_id"]))
             rendezvous.wait()
             super().prepare_session(workspace, state, prompt_file, ctx)
 
     session = Session(**session_config(tmp_path))
-    base_session, base_config = session.session, session.config
+    base_config = session.config
+    base_session = base_config["session"]
 
     def optimize(role, turn):
         candidate = role_candidate(main_only=True)
@@ -257,7 +260,8 @@ def test_single_session_isolates_concurrent_roles_and_reuses_their_turns(tmp_pat
             DiagnosisReport(candidate.parent_id, "Review"),
             OptimizeContext(
                 call_id=f"attempt-{turn}-agent-{role}",
-                config={"agent_id": role, "run_id": "run"},
+                config={"agent_id": role, "run_id": "run",
+                        "worker_session": '["run","optimize","optimize",0]'},
                 record=records.__setitem__,
             ),
         )
@@ -272,8 +276,8 @@ def test_single_session_isolates_concurrent_roles_and_reuses_their_turns(tmp_pat
         assert len({binding for binding in bound_sessions if binding[0] == role}) == 1
     assert len({directory for _, directory, _ in bound_sessions}) == 2
     assert len({scope for _, _, scope in bound_sessions}) == 2
-    assert session.session is base_session and session.config is base_config
-    assert session._lease is None
+    assert session.config is base_config
+    assert session.config["session"] is base_session
 
 
 @pytest.mark.skipif(os.name != "posix", reason="Managed Agent process supervision requires POSIX")

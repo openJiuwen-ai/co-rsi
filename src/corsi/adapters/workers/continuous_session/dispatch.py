@@ -32,7 +32,7 @@ if __package__ in (None, ""):
 
 
 def dispatch_turn(turn, workspace, prompt_file, state_dir):
-    from corsi.adapters.workers.continuous_session.drivers.registry import resolve_driver
+    from corsi.adapters.workers.continuous_session.registry import resolve_driver
 
     driver, _ = resolve_driver(turn["backend"], turn.get("adapter"))
     driver.capabilities.validate_policy(turn.get("history_policy", "best_effort"))

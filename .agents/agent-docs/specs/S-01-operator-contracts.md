@@ -133,7 +133,7 @@ RRSI screening 的正常拒绝也须产出 corsi.rrsi.screen.v1 回执：parent_
 
 原 S-13 §1–2 的注册表规则和原 S-19 的 `generic`、`specialized` 分类由本节承接，专用算子注册表由装配入口选择。原 S-13 §3–4 的引用与冻结身份见 [S-11 算子引用与冻结身份](S-11-recipe-assembly.md#322-算子引用与冻结身份)。
 
-产物策略可通过阶段和注册名解析。Diagnose 提供 `artifact_diagnoser`、`artifact_agent_diagnoser`。Optimize 提供 `artifact_patch`、`artifact_agent`，以及需要角色上下文的 `artifact_single_patch`、`artifact_single_agent`、`artifact_single_session`。Gate 提供 `group_lexicographic`。`artifact_group` 由编排注册入口加载。已撤下的开发草稿名称 `multi_agent_artifact` 和 `multi_agent_artifact_agent` 不可解析。 [产物算子行为](S-08-basic-operators.md#通用产物策略与任务知识) · [群体编排](S-21-orchestration.md#14-群体产物编排)
+产物策略可通过阶段和注册名解析。Diagnose 提供 `artifact_diagnoser`、`artifact_agent_diagnoser`。Optimize 提供 `artifact_patch`、`artifact_agent`，以及需要角色上下文的 `artifact_single_patch` 和 `artifact_single_agent`。后者通过 `config.session.enabled` 启用按角色续接。Gate 提供 `group_lexicographic`。`artifact_group` 由编排注册入口加载。已撤下的开发草稿名称 `multi_agent_artifact` 和 `multi_agent_artifact_agent` 不可解析。 [产物算子行为](S-08-basic-operators.md#通用产物策略与任务知识) · [群体编排](S-21-orchestration.md#14-群体产物编排)
 
 ## 多父本选择契约
 

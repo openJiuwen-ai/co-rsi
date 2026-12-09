@@ -12,9 +12,9 @@ from corsi.adapters.workers.continuous_session import dispatch
 from corsi.adapters.workers.continuous_session.manager import read_json
 from corsi.contracts.models import DiagnosisReport
 from corsi.contracts.validation import InvalidOperatorOutput
-from library.common.operators.optimize.continuous_session_mutator import ContinuousSessionMutator
+from library.common.operators.optimize.agentic_mutator import AgenticMutator
 from tests.unit_tests.adapters.workers.candidate_workspace import candidate
-from tests.unit_tests.adapters.workers.continuous_session.session_inputs import config, context
+from tests.unit_tests.adapters.workers.continuous_session.session_inputs import config, context, session_directory
 from tests.unit_tests.adapters.workers.continuous_session.session_inputs import (
     fixture_import_path as fixture_import_path,
 )
@@ -42,7 +42,7 @@ def test_resume_with_different_native_identity_is_rejected(tmp_path):
     store, parent, guard, scope = candidate(tmp_path)
     # The first fixture receipt establishes the fake identity. The second turn
     # must then reject the fixture's actual checkpoint with another identity.
-    mutator = ContinuousSessionMutator(**config(tmp_path, "wrong_session"))
+    mutator = AgenticMutator(**config(tmp_path, "wrong_session"))
     with store.edit(parent, guard) as view:
         mutator.optimize(view, DiagnosisReport(parent.snapshot_id, "Improve"), context(scope, {}, "attempt-0"))
     with store.edit(parent, guard) as view:
@@ -53,7 +53,7 @@ def test_resume_with_different_native_identity_is_rejected(tmp_path):
                 context(scope, {}, "attempt-1"),
             )
         assert view.read_bytes("main.py") == parent.files["main.py"].content
-    assert read_json(tmp_path / "conversation/session.json")["status"] == "blocked"
+    assert read_json(session_directory(tmp_path) / "session.json")["status"] == "blocked"
 
 
 @pytest.mark.parametrize("mode", ["missing_receipt", "failed_receipt"])
@@ -61,7 +61,7 @@ def test_resume_with_different_native_identity_is_rejected(tmp_path):
 @pytest.mark.skipif(os.name != "posix", reason="Managed executor requires POSIX")
 def test_unverified_receipt_blocks_future_turns(tmp_path, mode):
     store, parent, guard, scope = candidate(tmp_path)
-    mutator = ContinuousSessionMutator(**config(tmp_path, mode))
+    mutator = AgenticMutator(**config(tmp_path, mode))
     with store.edit(parent, guard) as view:
         with pytest.raises(ValueError, match="verified stopped-session receipt"):
             mutator.optimize(
@@ -70,7 +70,7 @@ def test_unverified_receipt_blocks_future_turns(tmp_path, mode):
                 context(scope, {}, "attempt-0"),
             )
         assert view.read_bytes("main.py") == parent.files["main.py"].content
-    assert read_json(tmp_path / "conversation/session.json")["status"] == "blocked"
+    assert read_json(session_directory(tmp_path) / "session.json")["status"] == "blocked"
     with store.edit(parent, guard) as view:
         with pytest.raises(ValueError, match="uncertain"):
             mutator.optimize(
@@ -78,4 +78,4 @@ def test_unverified_receipt_blocks_future_turns(tmp_path, mode):
                 DiagnosisReport(parent.snapshot_id, "Improve"),
                 context(scope, {}, "attempt-1"),
             )
-    assert len(read_json(tmp_path / "conversation/offline-native.json")["history"]) == 1
+    assert len(read_json(session_directory(tmp_path) / "offline-native.json")["history"]) == 1

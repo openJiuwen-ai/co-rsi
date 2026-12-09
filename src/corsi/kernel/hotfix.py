@@ -37,13 +37,9 @@ def state_binding(binding, directory, revision):
         return result
     config = result.setdefault("config", {})
     session = config.get("session")
-    if isinstance(session, dict):
-        from corsi.kernel.runtime import operator_class
-        from library.common.operators.optimize.continuous_session_mutator import ContinuousSessionMutator
-
-        if issubclass(operator_class(binding), ContinuousSessionMutator):
-            session["directory"] = str(Path(directory) / "session")
-            session["scope_id"] = hashlib.sha256(str(directory).encode()).hexdigest()
+    if isinstance(session, dict) and session.get("enabled") is True:
+        session["directory"] = str(Path(directory) / "session")
+        session["scope_id"] = hashlib.sha256(str(directory).encode()).hexdigest()
     return result
 
 

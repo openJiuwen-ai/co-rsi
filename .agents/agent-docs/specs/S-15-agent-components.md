@@ -10,7 +10,7 @@ files:
 - src/corsi/agents/jiuwenswarm/source/build.py
 - src/corsi/agents/jiuwenswarm/source/task.py
 - src/corsi/agents/jiuwenswarm/runner.py
-- adapters/workers/jiuwenswarm.py
+- adapters/workers/jiuwenswarm/worker.py
 - src/corsi/agents/codex/runner.py
 - src/corsi/agents/codex/source/build.py
 - src/corsi/agents/dsh/runner.py
@@ -21,7 +21,7 @@ files:
 - src/corsi/agents/node_source.py
 - src/corsi/agents/source_artifact.py
 - src/corsi/substrate/sandbox/gateways/messages.py
-- adapters/workers/codex.py
+- adapters/workers/codex/worker.py
 - src/corsi/substrate/sandbox/gateways/responses.py
 - library/common/operators/filter/resource_guard.py
 - src/corsi/agents/jiuwenswarm/runtime/run_agent.py
@@ -43,7 +43,7 @@ files:
 - adapters/targets/harness/pi.py
 - adapters/targets/harness/claude.py
 - adapters/targets/harness/liteagent.py
-- adapters/workers/liteagent.py
+- adapters/workers/liteagent/worker.py
 - src/corsi/agents/codex/runtime/run_agent.py
 - src/corsi/agents/liteagent/runtime/run_agent.py
 - src/corsi/substrate/sandbox/gateways/chat.py
@@ -74,9 +74,9 @@ files:
 - src/corsi/adapters/workers/agentic/workspace.py
 - src/corsi/adapters/workers/continuous_session/manager.py
 - src/corsi/adapters/workers/continuous_session/dispatch.py
-- src/corsi/adapters/workers/continuous_session/drivers/base.py
-- src/corsi/adapters/workers/continuous_session/drivers/registry.py
-- adapters/workers/continuous_session/drivers/jiuwenswarm.py
+- src/corsi/adapters/workers/continuous_session/driver.py
+- src/corsi/adapters/workers/continuous_session/registry.py
+- adapters/workers/jiuwenswarm/session.py
 - src/corsi/agents/project_source.py
 ---
 
@@ -215,9 +215,9 @@ run/preflight 时限、max_turns、max_tokens 与环境变量名列表。模型�
 `best_effort` 表示恢复 Jiuwen 原生历史并验证持久消息数，不保证模型收到完整且未经压缩的历史。
 当前 Driver 不具备完整消息观测及压缩控制能力，故 `full_required` 派发前拒绝。
 时限包含源码检查、原生查询、模型/API 等待、进程退出和清理；外层 Optimize/stage/total 时限仍有权提前终止。
-配置示例与各层时限开销见 `examples/jiuwenswarm_harness/continuous_session.yaml` 和 `library/README.md`。
+配置示例与各层时限开销见[连续会话配置](../../../library/README.md#显式连续会话-optimize)。
 
-已派发调用的恢复须沿原原生会话与已核对身份；新逻辑尝试仍须通过 Manager 的状态和重复身份检查。后端协议支持重连时，由 Worker 核对回执并在原调用身份下重连。当前 Jiuwen Driver 通过已确认回执复用原生会话处理下一轮；已派发且终态不明的 attempt 保持 blocked。Kernel 的重派许可独立按 S-07 检查。 [会话管理器](../../../src/corsi/adapters/workers/continuous_session/manager.py) · [Driver 测试](../../../tests/unit_tests/adapters/workers/continuous_session/test_continuous_session_driver.py) · [进程恢复测试](../../../tests/unit_tests/library/common/operators/optimize/test_continuous_session_mutator.py)
+已派发调用的恢复须沿原原生会话与已核对身份；新逻辑尝试仍须通过 Manager 的状态和重复身份检查。后端协议支持重连时，由 Worker 核对回执并在原调用身份下重连。当前 Jiuwen Driver 通过已确认回执复用原生会话处理下一轮；已派发且终态不明的 attempt 保持 blocked。Kernel 的重派许可独立按 S-07 检查。 [会话管理器](../../../src/corsi/adapters/workers/continuous_session/manager.py) · [Driver 测试](../../../tests/unit_tests/adapters/workers/continuous_session/test_continuous_session_driver.py) · [进程恢复测试](../../../tests/unit_tests/library/common/operators/optimize/test_agentic_worker_session.py)
 
 ## 3. Worker 计量与进程生命周期
 
@@ -235,7 +235,7 @@ AgentClient 声明 usage_protocol=corsi.external-agent.v1，由 worker_model.bui
 
 LiteAgent 容器 Worker 需要 Broker 提供 `liteagent_workspace_worker`。LiteAgent Task 和 Worker 需要 Broker 提供兼容能力名 `liteagent_task_gateway`。该能力约定任务的模型地址、token 与网关审计，由框架的公共 Chat Completions 网关实现。Target 和 Worker 使用各自注册的容器入口，共用任务包和回执传输。宿主继续读取旧镜像发出的事件。超过调用截止时间生成的交付不进入 CandidateWorkspace。
 
-配置 `sandbox.profile: container` 的 `ContinuousSessionMutator` 由宿主会话租约串行派发。每轮将最近一个已确认的原生检查点和当前父候选交给独立容器。宿主验证 Broker 清理、回执身份、父快照和原生会话后写入检查点，并保留上一检查点与本次外层执行身份。下一次调用先确认旧执行清理，再通过受管执行器核对上一轮的 Optimize 结果。可复用结果保留对应检查点。旧执行已终止且无可复用结果时，撤销本轮检查点和回执，恢复上一会话状态。是否重派由 [S-07](S-07-kernel-runtime.md) 的重试次数、截止时间和身份规则决定。会话检查点用于恢复，保存在会话目录。该入口要求 Broker 支持 `native_session_v1`。
+同时启用 `session.enabled` 和 `sandbox.profile: container` 的 Worker 由宿主会话租约串行派发。每轮将最近一个已确认的原生检查点和当前父候选交给独立容器。宿主验证 Broker 清理、回执身份、父快照和原生会话后写入检查点，并保留上一检查点与本次外层执行身份。下一次调用先确认旧执行清理，再通过受管执行器核对上一轮的 Optimize 结果。可复用结果保留对应检查点。旧执行已终止且无可复用结果时，撤销本轮检查点和回执，恢复上一会话状态。是否重派由 [S-07](S-07-kernel-runtime.md) 的重试次数、截止时间和身份规则决定。会话检查点用于恢复，保存在会话目录。该入口要求 Broker 支持 `native_session_v1`。
 
 Worker 调用组的退出确认、父进程退出及 Windows Job 清理遵循 [S-10](S-10-managed-execution.md#外部-agent-的监督与清理)。
 

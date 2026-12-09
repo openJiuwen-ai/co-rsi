@@ -13,6 +13,8 @@ from library.common.operators.optimize.agentic_mutator import AgenticMutator
 
 
 class AgentTreeSelector(TaskAgentIsolation, AgenticMutator, SelectOperator):
+    session_scope = None
+
     multiple_parents = True
 
     @classmethod

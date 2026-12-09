@@ -258,11 +258,15 @@ registry.register(
 recipe = load_recipe("recipe.yaml", registry=registry)
 ```
 
-独立 JSON Playbook 也可通过阶段绑定组合：在 `default` 编排下选择 `ace_reflection` 和 `ace_playbook`，分别配置 `optimization_object: {kind: playbook, paths: [knowledge/playbook.json]}`，诊断配置的 `components.playbook` 指向同一文件，Scope 开放相应资源。默认 ACE 配方则使用指令中的 Playbook；按任务选择对应资源形式。
+默认 ACE 配方把 Playbook 放在 `prompts/system.md` 的末尾。可从普通指令文件开始。预置 Playbook 时，在指令后留一个空行，再写入独占一行的 `<!-- flashrsi:ace-playbook -->`，后续各行填写 Playbook 内容。 [默认 ACE 配方](../../../library/algorithms/ace/recipe.yaml)
+
+使用独立 JSON Playbook 时，在候选目录创建 `knowledge/playbook.json`，初始内容可为 `{"entries": []}`。在 `default` 编排下选择 `ace_reflection` 和 `ace_playbook`，分别配置 `optimization_object: {kind: playbook, paths: [knowledge/playbook.json]}`。诊断配置的 `components.playbook` 指向同一文件，并在 Scope 中将该文件设为可编辑。
 
 ### 1.5 接口与行为要求
 
 Operator 的输入输出应符合阶段接口，配置在装配时完成校验。Orchestrator 通过受管 runtime 调用阶段，为逻辑步骤使用稳定的调用键，并明确各分支的终态和停止条件。开发者根据自己的策略保证实现与这些约定一致。
+
+使用受管 Agentic Worker 的 Optimize 可以通过 `session_scope(ctx)` 返回稳定的对象或角色标识。配方在该算子绑定的 `config.session.enabled` 开启续接。算子组织本轮修改请求并解释交付结果，Worker 管理会话租约、工作区和回执。 [连续会话配置](../../../library/README.md#显式连续会话-optimize)
 
 ## 2 新增 Benchmark
 
@@ -461,7 +465,11 @@ JiuwenSwarm 的 `materialize_benchmark` 准备初始目录，`resources.yaml` �
 
 JiuwenSwarm 的 [Worker 适配器](../../../adapters/workers/jiuwenswarm.py) 提供编辑调用和回执处理；其 Broker Worker 通过容器任务执行。Worker 接收允许编辑的工作区和任务，返回实际修改及执行记录。算法 Optimize 决定修改目标和要求，Worker 负责后端调用与工作区交接。
 
-新增 Worker 时，复用现有暂存、受管执行和回执机制，按契约写回允许路径内的改动并返回执行状态。真实后端需要的依赖锁、镜像入口及来源说明随实现交付。Target 与 Worker 可以使用不同后端，角色选择示例见 [JiuwenSwarm 配置](../../../experiments/harness-method-comparison/jiuwenswarm-searchqa-component-prompt.yaml)。
+在 `adapters/workers/<后端>/` 下，`worker.py` 提供普通调用，`session.py` 通过 `SESSION_DRIVER` 声明该后端的原生续接能力。已接入的后端提供 `SessionDriver` 实现，其余后端声明 `None`，开启连续会话时会在装配阶段报错。公共会话管理和派发维护在 `src/corsi/adapters/workers/continuous_session/`。目前 JiuwenSwarm 提供内置原生续接。
+
+JiuwenSwarm 的 [Worker 适配器](../../../adapters/workers/jiuwenswarm/worker.py) 提供编辑调用和回执处理；其 Broker Worker 通过容器任务执行。Worker 接收允许编辑的工作区和任务，返回实际修改及执行记录。算法 Optimize 决定修改目标和要求，Worker 负责后端调用与工作区交接。
+
+新增 Worker 时，复用现有暂存、受管执行和回执机制，按契约写回允许路径内的改动并返回执行状态。真实后端需要的依赖锁、镜像入口及来源说明随实现交付。Target 与 Worker 可以使用不同后端，角色选择示例见 [JiuwenSwarm Target 与 LiteAgent Worker](../../../examples/searchqa_harness/variants/jiuwenswarm-sampled/jiuwenswarm-searchqa-ahe.yaml)。
 
 ### 3.5 接口与行为要求
 

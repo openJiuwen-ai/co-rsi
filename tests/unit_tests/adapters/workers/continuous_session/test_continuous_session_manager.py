@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from corsi.adapters.workers.continuous_session.manager import SessionManager, read_json, write_json
+from corsi.adapters.workers.continuous_session.manager import TURN_IDENTITY, SessionManager, read_json, write_json
 
 
 def manager(tmp_path, **changes):
@@ -15,8 +15,13 @@ def manager(tmp_path, **changes):
 
 
 def receipt(lease, **changes):
-    result = {key: lease.turn[key] for key in ("schema", "scope_id", "binding", "backend", "attempt_id", "sequence")}
-    result.update(status="completed", dispatched=True, safe_to_resume=True, native_session_id="native-1")
+    result = {
+        key: lease.turn[key]
+        for key in TURN_IDENTITY
+    }
+    result.update(
+        status="completed", dispatched=True, safe_to_resume=True, native_session_id="native-1"
+    )
     result.update(changes)
     write_json(Path(lease.turn["receipt_path"]), result)
 
@@ -61,7 +66,7 @@ def test_ace_calls_use_distinct_supported_turns(tmp_path, attempt):
 @pytest.mark.parametrize("attempt", ["attempt-0-candidate-1", "attempt-99-candidate-0"])
 def test_batch_siblings_require_verified_forks(tmp_path, attempt):
     with pytest.raises(ValueError, match="Batch siblings"):
-        with manager(tmp_path).turn(attempt_id=attempt, parent_snapshot="a" * 64):
+        with manager(tmp_path).turn(attempt_id=attempt, call_key="custom:optimize", parent_snapshot="a" * 64):
             pass
     assert not manager(tmp_path).state_file.exists()
 
@@ -126,6 +131,7 @@ def test_completed_import_failure_records_failed_but_session_is_safe(tmp_path):
         ("backend", "other-agent"),
         ("sequence", 12),
         ("attempt_id", "attempt-2"),
+        ("call_key", "another:optimize"),
     ],
 )
 def test_mismatched_receipt_blocks(tmp_path, field, value):

@@ -1,7 +1,6 @@
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Checkpoint an existing native conversation between owned Broker turns."""
 
-import hashlib
 import math
 import os
 import posixpath
@@ -13,7 +12,7 @@ from tempfile import TemporaryDirectory
 
 from filelock import FileLock
 
-from corsi.adapters.workers.continuous_session.manager import read_json, write_json
+from corsi.adapters.workers.continuous_session.manager import TURN_IDENTITY, read_json, receipt_name, write_json
 from corsi.substrate.sandbox.agentic import execute_edit
 from corsi.substrate.sandbox.client import client_from_environment
 
@@ -31,6 +30,20 @@ def validate_container_session(normalized):
         )
         if any(session["driver"][key] != path for key, path in expected.items()):
             raise ValueError("JiuwenSwarm container session must use the image's pinned runtime")
+
+
+_JIUWEN_IMAGE_DRIVER = {
+    "module": "corsi.adapters.workers.continuous_session.drivers.jiuwenswarm",
+    "name": "JiuwenSwarmSessionDriver",
+}
+
+
+def _builtin_jiuwen(adapter):
+    return adapter.get("name") == _JIUWEN_IMAGE_DRIVER["name"] and adapter.get("module") in (
+        _JIUWEN_IMAGE_DRIVER["module"],
+        _JIUWEN_IMAGE_DRIVER["module"].removeprefix("corsi."),
+        "adapters.workers.jiuwenswarm.session",
+    )
 
 
 class ContainerSession:
@@ -85,7 +98,7 @@ class ContainerSession:
         previous = claim["previous_state"]
         if state != previous:
             turn = state.get("active_turn", state.get("last_turn", {}))
-            if turn.get("attempt_id") != claim["attempt_id"]:
+            if (turn.get("call_key"), turn.get("attempt_id")) != (claim["call_key"], claim["attempt_id"]):
                 raise ValueError("Pending container turn differs from the active session")
         committed = None
         if claim["managed"]:
@@ -100,8 +113,8 @@ class ContainerSession:
             orphan = root / str(previous["sequence"] + 1)
             if orphan.exists():
                 shutil.rmtree(orphan)
-            token = hashlib.sha256((self.session["scope_id"] + "\0" + claim["attempt_id"]).encode()).hexdigest()
-            (root.parent / "receipts" / (token + ".json")).unlink(missing_ok=True)
+            receipt = receipt_name(self.session["scope_id"], claim["call_key"])
+            (root.parent / "receipts" / receipt).unlink(missing_ok=True)
             write_json(state_path, previous)
         pending.unlink()
 
@@ -121,6 +134,7 @@ class ContainerSession:
             dict(
                 binding=turn["binding"],
                 attempt_id=turn["attempt_id"],
+                call_key=turn["call_key"],
                 run_id=ctx.config["run_id"],
                 execution_id=outer_execution_id + ":edit",
                 outer_execution_id=outer_execution_id,
@@ -136,12 +150,8 @@ class ContainerSession:
         payload = {key: value for key, value in turn.items() if key != "receipt_path"}
         for key in ("model", "driver", "adapter", "history_policy"):
             payload[key] = self.session[key]
-        if payload["adapter"] == {
-            "module": "adapters.workers.continuous_session.drivers.jiuwenswarm",
-            "name": "JiuwenSwarmSessionDriver",
-        }:
-            # Published images before the relocation only import the old path.
-            payload["adapter"] = dict(payload["adapter"], module="corsi." + payload["adapter"]["module"])
+        if _builtin_jiuwen(payload["adapter"]):
+            payload["adapter"] = _JIUWEN_IMAGE_DRIVER
         payload["max_product_bytes"] = self.config["max_product_bytes"]
         write_json(state / "broker-session.json", payload)
 
@@ -175,7 +185,12 @@ class ContainerSession:
     def prepare_delivery(self, lease, state):
         turn = lease.turn
         receipt = read_json(state / "broker-session-receipt.json")
-        for key in ("schema", "scope_id", "binding", "backend", "attempt_id", "sequence", "parent_snapshot"):
+        # Native v1 images echo the lease identity without the new call key.
+        # Match all the original identity fields before accepting that receipt.
+        identity = (*TURN_IDENTITY, "parent_snapshot")
+        if "call_key" not in receipt and _builtin_jiuwen(self.session["adapter"]):
+            identity = tuple(key for key in identity if key != "call_key")
+        for key in identity:
             if receipt.get(key) != turn[key]:
                 raise ValueError("Container session receipt does not match the leased turn")
         session = receipt.get("native_session_id")
@@ -193,4 +208,4 @@ class ContainerSession:
             checkpoint = Path(staging) / "checkpoint"
             shutil.copytree(state.parent / "conversation", checkpoint)
             checkpoint.rename(root / str(turn["sequence"]))
-        write_json(Path(turn["receipt_path"]), receipt)
+        write_json(Path(turn["receipt_path"]), dict(receipt, call_key=turn["call_key"]))

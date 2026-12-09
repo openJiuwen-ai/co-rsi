@@ -6,7 +6,6 @@ import json
 import os
 
 import pytest
-import yaml
 
 from corsi.contracts.interfaces import OptimizeContext
 from tests.support.paths import PROJECT
@@ -14,6 +13,7 @@ from tests.support.paths import PROJECT
 
 def config(tmp_path, mode="edit", **session_overrides):
     session = dict(
+        enabled=True,
         directory=str(tmp_path / "conversation"),
         scope_id="0123456789abcdef",
         backend="offline-test",
@@ -29,7 +29,8 @@ def config(tmp_path, mode="edit", **session_overrides):
 def context(scope, records, call_id):
     return OptimizeContext(
         call_id=call_id,
-        config=dict(scope=json.dumps(dataclasses.asdict(scope))),
+        config=dict(scope=json.dumps(dataclasses.asdict(scope)),
+                    worker_session='["test-run","optimize","optimize",0]'),
         record=lambda name, value: records.setdefault(name, value),
     )
 
@@ -42,14 +43,34 @@ def fixture_import_path(monkeypatch):
 
 
 def recipe_with_continuous_session(recipe_config, tmp_path):
-    fragment = yaml.safe_load((PROJECT / "examples/jiuwenswarm_harness/continuous_session.yaml").read_text())
-    recipe_config["orchestrator"]["operators"]["optimize"] = fragment["orchestrator"]["operators"]["optimize"]
-    recipe_config["loop"].update(fragment["loop"])
-    recipe_config["worker"] = None
-    recipe_config["orchestrator"]["operators"]["optimize"]["config"]["session"].update(
-        directory=str(tmp_path / "conversation"),
-        scope_id="0123456789abcdef",
-        model="offline-model",
-        input_fingerprint="a" * 64,
+    recipe_config["orchestrator"]["operators"]["optimize"] = dict(
+        use="agentic_mutator",
+        config=dict(timeout=1320, session=dict(
+            enabled=True,
+            directory=str(tmp_path / "conversation"),
+            scope_id="0123456789abcdef",
+            backend="jiuwenswarm",
+            model="offline-model",
+            input_fingerprint="a" * 64,
+            driver=dict(
+                source_dir="/absolute/pinned/JiuwenSwarm",
+                core_source_dir="/absolute/pinned/agent-core",
+                python_executable="/absolute/jiuwen-venv/bin/python",
+                api_key_env="CORSI_MODEL_API_KEY",
+                base_url_env="CORSI_MODEL_BASE_URL",
+                timeout=900,
+                preflight_timeout=60,
+                max_turns=30,
+                max_tokens=4096,
+                env_names=[],
+            ),
+        )),
     )
+    recipe_config["loop"]["stage_timeout"] = 1380
+    recipe_config["worker"] = None
     return recipe_config
+
+
+def session_directory(root):
+    (directory,) = (root / "conversation").iterdir()
+    return directory

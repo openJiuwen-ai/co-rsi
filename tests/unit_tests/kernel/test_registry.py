@@ -62,7 +62,6 @@ def test_builtin_discovery_without_imports(monkeypatch):
             ("optimize", "artifact_agent"),
             ("optimize", "artifact_single_patch"),
             ("optimize", "artifact_single_agent"),
-            ("optimize", "artifact_single_session"),
             ("gate", "group_lexicographic"),
             ("optimize", "direct_llm_patch"),
             ("optimize", "gepa_instruction"),

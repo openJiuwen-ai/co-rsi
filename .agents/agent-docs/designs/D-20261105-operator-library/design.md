@@ -124,6 +124,9 @@ Filter --> 正式评估与Gate
 
 SkillOpt 的反思与更新由 `library/algorithms/skillopt/operators/diagnose/skillopt_reflection.py` 与 `operators/optimize/skillopt_update.py` 维护，复用 Skill 文本补丁协议。原版完整提示词按 MIT 许可保存在 `prompt_templates.py`。快速阶段先分成功／失败再洗牌切组、分层合并并排序至当步预算内；元经验传入反思、合并和排序，生成下一份时提供旧元经验。epoch 步骤缓冲提供训练失败模式、拒绝补丁和 Validation 聚合分数，不提供 Validation 逐题事实。慢速阶段生成受保护指导及优化者元经验。独立编排传入方法配置；旧快速策略及专属算子已移除，共享文本补丁工具与 BoundedPatchOptimize 保留。[支持清单](../../../../docs/zh/reference/supported-components.md)
 
+连续会话由具体绑定的 `config.session.enabled` 启用。Agentic Optimize 提供 `session_scope(ctx)` 并使用当前父本及诊断组织请求。
+框架把 run、stage、绑定与修订身份交给 Worker。Worker 将这些身份和作用域映射到独立会话目录，在同一次受管调用中执行暂存、原生交接与回执核验。群体算子使用角色 ID 隔离历史，Select 仍独立选择父本。恢复先复用已提交的调用结果，未确认的会话由 Worker 按租约和回执判断。
+
 ## 行为契约与经验
 
 - [压缩后空交付的识别](../../notes/N-20261126-compaction-empty-delivery.md)

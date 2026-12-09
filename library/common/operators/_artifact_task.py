@@ -123,11 +123,15 @@ class TaskAgentIsolation:
             raise ValueError("workspace_uid must be a positive integer")
         normalized = super().normalize_config(value, base_dir=base_dir)
         if uid is not None:
+            if normalized.get("session"):
+                raise ValueError("Continuous session does not support workspace_uid")
             normalized["workspace_uid"] = uid
         return normalized
 
     def __init__(self, workspace_uid=None, **config):
         super().__init__(**config)
+        if workspace_uid is not None and self.config.get("session"):
+            raise ValueError("Continuous session does not support workspace_uid")
         self.workspace_uid = workspace_uid
         self._task_instructions = ""
 

@@ -43,6 +43,8 @@ class _DiagnosisWorkspace:
 class AgenticDiagnoser(AgenticMutator, DiagnoseOperator):
     """Report-only diagnosis using the same supervised agentic session template."""
 
+    session_scope = None
+
     report_path = _DiagnosisWorkspace.report_path
 
     def platform_instructions(self):

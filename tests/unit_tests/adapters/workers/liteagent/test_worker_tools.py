@@ -46,7 +46,7 @@ def test_broker_worker_returns_actual_scoped_edit(tmp_path, monkeypatch):
     import json
     import struct
 
-    from adapters.workers import liteagent
+    from adapters.workers.liteagent import worker as liteagent
     from corsi.adapters.shared import broker_task, task_entry
     from corsi.adapters.workers.client import AgentClient
     from corsi.substrate.sandbox.gateways.local import run_chat_task

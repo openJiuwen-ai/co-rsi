@@ -8,8 +8,8 @@ network client is imported and no production behavior selects this driver.
 import time
 from pathlib import Path
 
-from corsi.adapters.workers.continuous_session.drivers.base import DriverCapabilities, SessionDriver
-from corsi.adapters.workers.continuous_session.manager import read_json, write_json
+from corsi.adapters.workers.continuous_session.driver import DriverCapabilities, SessionDriver
+from corsi.adapters.workers.continuous_session.manager import TURN_IDENTITY, read_json, write_json
 
 
 class OfflineSessionDriver(SessionDriver):
@@ -73,7 +73,10 @@ class OfflineSessionDriver(SessionDriver):
             workspace.joinpath("reference.txt").write_text("tampered", encoding="utf-8")
         if mode == "missing_receipt":
             return dict(status="completed")
-        fields = {key: turn[key] for key in ("schema", "scope_id", "binding", "backend", "attempt_id", "sequence")}
+        fields = {
+            key: turn[key]
+            for key in TURN_IDENTITY
+        }
         write_json(
             Path(turn["receipt_path"]),
             dict(

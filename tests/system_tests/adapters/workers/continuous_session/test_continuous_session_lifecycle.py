@@ -21,7 +21,8 @@ from corsi.contracts.interfaces import OptimizeContext
 from corsi.contracts.models import DiagnosisReport, ScopeSpec
 from corsi.substrate.storage.scope_guard import ScopeGuard
 from corsi.substrate.storage.snapshot_store import FileRules, SnapshotStore
-from library.common.operators.optimize.continuous_session_mutator import ContinuousSessionMutator
+from library.common.operators.optimize.agentic_mutator import AgenticMutator
+from tests.unit_tests.adapters.workers.continuous_session.session_inputs import session_directory
 
 
 def exercise(root, source, core, *, image=None):
@@ -153,7 +154,7 @@ def exercise(root, source, core, *, image=None):
     )
     stack = ExitStack()
     try:
-        mutator_type, sandbox, python = ContinuousSessionMutator, {}, sys.executable
+        mutator_type, sandbox, python = AgenticMutator, {}, sys.executable
         if image:
             from corsi.substrate.sandbox.experiment_broker import ExperimentBroker
             from tests.support.container_resources import address
@@ -191,6 +192,7 @@ def exercise(root, source, core, *, image=None):
             timeout=420,
             **sandbox,
             session=dict(
+                enabled=True,
                 directory=str(root / "conversation"),
                 scope_id=f"native-smoke-{nonce}",
                 backend="jiuwenswarm",
@@ -214,7 +216,11 @@ def exercise(root, source, core, *, image=None):
                 os.environ["CORSI_EXECUTION_ID"] = f"{nonce}-turn-{index}"
             ctx = OptimizeContext(
                 call_id=f"attempt-{index - 1}",
-                config=dict(run_id=nonce, scope=json.dumps(dataclasses.asdict(scope))),
+                config=dict(
+                    run_id=nonce,
+                    worker_session=json.dumps([nonce, "optimize", "optimize", 0]),
+                    scope=json.dumps(dataclasses.asdict(scope)),
+                ),
                 record=records.setdefault,
             )
             with store.edit(selected, guard) as view:
@@ -230,7 +236,7 @@ def exercise(root, source, core, *, image=None):
             continuity = records.get("session-continuity")
             assert isinstance(continuity, dict), f"Missing session-continuity for turn {index}"
             evidence.append(continuity)
-        state = read_json(root / "conversation/session.json")
+        state = read_json(session_directory(root) / "session.json")
         assert state["status"] == "ready" and state["sequence"] == 2
         assert evidence[0]["native_session_id"] == evidence[1]["native_session_id"] == state["native_session_id"]
         assert evidence[0]["resumed"] is False and evidence[1]["resumed"] is True

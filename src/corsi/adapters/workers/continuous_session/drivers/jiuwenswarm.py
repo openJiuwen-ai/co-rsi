@@ -1,6 +1,6 @@
-"""Compatibility import for the relocated adapters.workers.continuous_session.drivers.jiuwenswarm module."""
+"""Native v1 image entry for archived JiuwenSwarm adapter references."""
 
 import sys
 from importlib import import_module
 
-sys.modules[__name__] = import_module("adapters.workers.continuous_session.drivers.jiuwenswarm")
+sys.modules[__name__] = import_module("adapters.workers.jiuwenswarm.session")
