@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import os
@@ -9,14 +10,17 @@ import shutil
 import stat
 import tempfile
 import time
+import uuid
 from collections.abc import Mapping
 from pathlib import Path
 
 from filelock import FileLock
 
 from corsi.contracts.model_rsi import ModelCatalogEntry, ModelRef
-from corsi.contracts.models import FileState
-from corsi.substrate.storage._archive_storage import durable_publish, encode_json
+from corsi.contracts.models import FileState, validate_relative_path
+from corsi.substrate.storage._archive_storage import durable_publish, encode_json, sync_directory
+from corsi.substrate.storage.hashing import stream_copy_and_hash, stream_file_sha256, try_reflink
+from corsi.substrate.storage.pin_store import PinRegistry
 
 FORBIDDEN_SNAPSHOT_EXTENSIONS: tuple[str, ...] = (
     ".safetensors",
@@ -31,9 +35,21 @@ FORBIDDEN_SNAPSHOT_EXTENSIONS: tuple[str, ...] = (
 MAX_WORKSPACE_BINARY_BYTES: int = 1024 * 1024  # 1 MiB
 MAX_CHECKPOINT_REF_BYTES: int = 16 * 1024  # 16 KiB (typical ModelRef JSON is < 1 KiB)
 
+_MANIFEST_LAYOUT_V1 = "manifest_leaves_v1"
+_HEX_CHARS = frozenset("0123456789abcdef")
+
 
 class LightweightSnapshotViolation(ValueError):
     """Candidate workspace attempted to embed raw model weights instead of a ModelRef."""
+
+
+class BlobIntegrityError(ValueError):
+    """Raised when a blob manifest, leaf, or materialized view fails integrity verification."""
+
+    def __init__(self, message: str, *, blob_sha256: str, rel_path: str | None = None) -> None:
+        super().__init__(message)
+        self.blob_sha256 = blob_sha256
+        self.rel_path = rel_path
 
 
 def validate_lightweight_model_workspace(files: Mapping[str, FileState | bytes]) -> None:
@@ -57,118 +73,229 @@ def validate_lightweight_model_workspace(files: Mapping[str, FileState | bytes])
             ModelRef.from_bytes(raw)
 
 
-def _directory_manifest_and_digest(source_dir: Path) -> tuple[str, int, list[tuple[str, Path]]]:
-    if not source_dir.is_dir():
-        raise FileNotFoundError(f"Blob source directory does not exist: {source_dir}")
-    entries: list[tuple[str, Path]] = []
-    for root, dirs, filenames in os.walk(source_dir, followlinks=False):
-        dirs.sort()
-        rel_root = Path(root).relative_to(source_dir)
-        for name in sorted(filenames):
-            full = Path(root) / name
-            if full.is_symlink():
-                raise ValueError(f"Symlinks are forbidden inside BlobStore payloads: {full}")
-            rel = (rel_root / name).as_posix() if rel_root != Path(".") else name
-            entries.append((rel, full))
-    if not entries:
-        raise ValueError(f"Blob source directory is empty: {source_dir}")
+def _is_sha256_hex(value: object) -> bool:
+    return isinstance(value, str) and len(value) == 64 and all(c in _HEX_CHARS for c in value)
 
+
+def _validate_sha256(value: object, label: str = "blob sha256") -> str:
+    if not _is_sha256_hex(value):
+        raise ValueError(f"Invalid {label}: {value!r}")
+    return str(value)
+
+
+def _compute_blob_digest(entries: list[tuple[str, int, str]]) -> tuple[str, int]:
     hasher = hashlib.sha256()
     total_bytes = 0
-    for rel, full in entries:
-        data = full.read_bytes()
-        total_bytes += len(data)
-        file_sha = hashlib.sha256(data).hexdigest()
-        hasher.update(f"{rel}\0{len(data)}\0{file_sha}\n".encode())
-    return hasher.hexdigest(), total_bytes, entries
+    for rel, size, leaf_sha in sorted(entries, key=lambda item: item[0]):
+        total_bytes += size
+        hasher.update(f"{rel}\0{size}\0{leaf_sha}\n".encode())
+    return hasher.hexdigest(), total_bytes
 
 
-def _mark_readonly(tree: Path) -> None:
-    if os.name != "posix":
-        return
-    for root, dirs, filenames in os.walk(tree, followlinks=False):
-        for name in filenames:
-            target = Path(root) / name
-            mode = target.stat().st_mode
-            os.chmod(target, mode & ~(stat.S_IWUSR | stat.S_IWGRP | stat.S_IWOTH))
+def _collect_source_entries(source: Path) -> list[tuple[str, Path, bool]]:
+    entries: list[tuple[str, Path, bool]] = []
+    for root, dirs, filenames in os.walk(source, followlinks=False):
+        dirs.sort()
+        root_path = Path(root)
         for dname in dirs:
-            dpath = Path(root) / dname
-            os.chmod(dpath, stat.S_IRUSR | stat.S_IXUSR | stat.S_IRGRP | stat.S_IXGRP)
+            dpath = root_path / dname
+            dinfo = dpath.lstat()
+            if stat.S_ISLNK(dinfo.st_mode):
+                raise ValueError(f"Symlinks are forbidden inside BlobStore payloads: {dpath}")
+            if not stat.S_ISDIR(dinfo.st_mode):
+                raise ValueError(f"Special files are forbidden inside BlobStore payloads: {dpath}")
+        if not dirs and not filenames and root_path != source:
+            raise ValueError(f"Empty directory is forbidden inside BlobStore payloads: {root_path}")
+        rel_root = root_path.relative_to(source)
+        for name in sorted(filenames):
+            full = root_path / name
+            info = full.lstat()
+            if stat.S_ISLNK(info.st_mode):
+                raise ValueError(f"Symlinks are forbidden inside BlobStore payloads: {full}")
+            if not stat.S_ISREG(info.st_mode):
+                raise ValueError(f"Special files are forbidden inside BlobStore payloads: {full}")
+            rel = (rel_root / name).as_posix() if rel_root != Path(".") else name
+            validate_relative_path(rel)
+            executable = bool(info.st_mode & 0o111)
+            entries.append((rel, full, executable))
+    if not entries:
+        raise ValueError(f"Blob source directory is empty: {source}")
+    entries.sort(key=lambda item: item[0])
+    return entries
 
 
 def _make_writable_for_remove(tree: Path) -> None:
-    if os.name != "posix" or not tree.exists():
+    if os.name != "posix" or tree.is_symlink() or not tree.exists():
         return
     os.chmod(tree, stat.S_IRWXU)
-    for root, dirs, filenames in os.walk(tree, followlinks=False):
+    for root, dirs, _ in os.walk(tree, topdown=True, followlinks=False):
         os.chmod(root, stat.S_IRWXU)
         for dname in dirs:
-            os.chmod(Path(root) / dname, stat.S_IRWXU)
-        for name in filenames:
-            os.chmod(Path(root) / name, stat.S_IRUSR | stat.S_IWUSR)
+            dpath = Path(root) / dname
+            if not dpath.is_symlink():
+                os.chmod(dpath, stat.S_IRWXU)
+
+
+def _remove_path(path: Path) -> None:
+    if path.is_symlink():
+        path.unlink()
+    elif path.exists():
+        if path.is_dir():
+            _make_writable_for_remove(path)
+            shutil.rmtree(path)
+        else:
+            path.unlink()
+
+
+def _is_valid_manifest_header(manifest: object, blob_sha256: str) -> bool:
+    if not isinstance(manifest, dict):
+        return False
+    return (
+        manifest.get("schema_version") == 1
+        and manifest.get("layout") == _MANIFEST_LAYOUT_V1
+        and manifest.get("blob_sha256") == blob_sha256
+    )
+
+
+def _is_valid_leaf_meta(meta: object) -> bool:
+    if not isinstance(meta, dict):
+        return False
+    leaf_sha = meta.get("sha256")
+    size = meta.get("size")
+    executable = meta.get("executable")
+    valid_size = not isinstance(size, bool) and isinstance(size, int) and size >= 0
+    return _is_sha256_hex(leaf_sha) and valid_size and isinstance(executable, bool)
+
+
+def _is_ready_view(view_dir: Path, marker_path: Path) -> bool:
+    view_ok = not view_dir.is_symlink() and view_dir.is_dir()
+    marker_ok = not marker_path.is_symlink() and marker_path.is_file()
+    return view_ok and marker_ok
 
 
 class BlobStore:
-    """Immutable content-addressed store for model weights, LoRA adapters, and compiled datasets."""
+    """Immutable leaf-deduplicated content-addressed store for model weights and adapters."""
 
-    def __init__(self, root: str | Path) -> None:
+    def __init__(self, root: str | Path, *, run_id: str | None = None) -> None:
         self.root = Path(root).resolve()
-        self.objects_dir = self.root / "sha256"
-        self.staging_dir = self.root / ".staging"
-        self.objects_dir.mkdir(parents=True, exist_ok=True)
-        self.staging_dir.mkdir(parents=True, exist_ok=True)
-
-    def _slot(self, blob_sha256: str) -> Path:
-        if (
-            not isinstance(blob_sha256, str)
-            or len(blob_sha256) != 64
-            or any(c not in "0123456789abcdef" for c in blob_sha256)
+        self.run_id = run_id
+        self.store_dir = self.root / ".corsi-store"
+        self.leaves_dir = self.store_dir / "leaves" / "sha256"
+        self.manifests_dir = self.store_dir / "manifests" / "sha256"
+        self.view_markers_dir = self.store_dir / "view-markers"
+        self.staging_dir = self.store_dir / "staging"
+        self.views_dir = self.root / "views" / "sha256"
+        self.pins = PinRegistry(self.store_dir / "pins.json", run_id=run_id)
+        for directory in (
+            self.leaves_dir,
+            self.manifests_dir,
+            self.view_markers_dir,
+            self.staging_dir,
+            self.views_dir,
         ):
-            raise ValueError(f"Invalid blob sha256: {blob_sha256!r}")
-        return self.objects_dir / blob_sha256[:2] / blob_sha256
+            directory.mkdir(parents=True, exist_ok=True)
+
+    def _leaf_path(self, leaf_sha256: str) -> Path:
+        sha = _validate_sha256(leaf_sha256, "leaf sha256")
+        return self.leaves_dir / sha[:2] / sha
+
+    def _manifest_path(self, blob_sha256: str) -> Path:
+        sha = _validate_sha256(blob_sha256, "blob sha256")
+        return self.manifests_dir / sha[:2] / f"{sha}.json"
+
+    def _view_dir(self, blob_sha256: str) -> Path:
+        sha = _validate_sha256(blob_sha256, "blob sha256")
+        return self.views_dir / sha[:2] / sha
+
+    def _view_marker_path(self, blob_sha256: str) -> Path:
+        sha = _validate_sha256(blob_sha256, "blob sha256")
+        return self.view_markers_dir / f"{sha}.ready"
 
     def exists(self, blob_sha256: str) -> bool:
-        slot = self._slot(blob_sha256)
-        return (slot / ".blob-manifest.json").is_file()
+        return self._manifest_path(blob_sha256).is_file()
+
+    def _ensure_leaf(self, source_file: Path, rel_path: str) -> tuple[str, int]:
+        leaf_sha, file_size = stream_file_sha256(source_file)
+        leaf_path = self._leaf_path(leaf_sha)
+        if leaf_path.exists() or leaf_path.is_symlink():
+            linfo = leaf_path.lstat()
+            if stat.S_ISLNK(linfo.st_mode) or not stat.S_ISREG(linfo.st_mode) or linfo.st_size != file_size:
+                raise BlobIntegrityError(
+                    f"Existing leaf corrupted for {rel_path!r} ({leaf_sha})",
+                    blob_sha256=leaf_sha,
+                    rel_path=rel_path,
+                )
+            return leaf_sha, file_size
+
+        leaf_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp_leaf = self.staging_dir / f".leaf-{uuid.uuid4().hex}"
+        try:
+            copied_sha, copied_size = stream_copy_and_hash(source_file, tmp_leaf, fsync=True)
+            if (copied_sha, copied_size) != (leaf_sha, file_size):
+                raise ValueError(f"Source file changed during publish for {rel_path!r}: {source_file}")
+            if os.name == "posix":
+                os.chmod(tmp_leaf, 0o444)
+            try:
+                os.link(tmp_leaf, leaf_path)
+            except FileExistsError:
+                try:
+                    existing_sha, existing_size = stream_file_sha256(leaf_path)
+                except (OSError, ValueError) as exc:
+                    raise BlobIntegrityError(
+                        f"Existing leaf corrupted for {rel_path!r} ({leaf_sha}): {exc}",
+                        blob_sha256=leaf_sha,
+                        rel_path=rel_path,
+                    ) from exc
+                if (existing_sha, existing_size) != (leaf_sha, file_size):
+                    raise BlobIntegrityError(
+                        f"Existing leaf checksum mismatch for {rel_path!r} ({leaf_sha})",
+                        blob_sha256=leaf_sha,
+                        rel_path=rel_path,
+                    ) from None
+            sync_directory(leaf_path.parent)
+        finally:
+            tmp_leaf.unlink(missing_ok=True)
+        return leaf_sha, file_size
 
     def put_directory(self, source_dir: str | Path) -> tuple[str, int]:
-        """Atomically publish a directory into the read-only content-addressed store."""
-        source = Path(source_dir).resolve()
-        digest, total_bytes, entries = _directory_manifest_and_digest(source)
-        slot = self._slot(digest)
-        if (slot / ".blob-manifest.json").is_file():
-            return digest, total_bytes
+        """Atomically publish a directory into deduplicated leaves and a V1 manifest."""
+        source_input = Path(source_dir)
+        if source_input.is_symlink():
+            raise ValueError(f"Symlinks are forbidden inside BlobStore payloads: {source_input}")
+        source = source_input.resolve()
+        if not source.is_dir():
+            raise FileNotFoundError(f"Blob source directory does not exist: {source_dir}")
 
-        slot.parent.mkdir(parents=True, exist_ok=True)
-        staging = Path(tempfile.mkdtemp(prefix=f"{digest[:12]}-", dir=str(self.staging_dir)))
+        entries = _collect_source_entries(source)
+        digest_entries: list[tuple[str, int, str]] = []
+        manifest_files: dict[str, dict[str, object]] = {}
+        for rel, full, executable in entries:
+            leaf_sha, file_size = self._ensure_leaf(full, rel)
+            digest_entries.append((rel, file_size, leaf_sha))
+            manifest_files[rel] = {
+                "sha256": leaf_sha,
+                "size": file_size,
+                "executable": executable,
+            }
+
+        blob_sha256, total_bytes = _compute_blob_digest(digest_entries)
+        manifest_path = self._manifest_path(blob_sha256)
+        manifest_path.parent.mkdir(parents=True, exist_ok=True)
+        manifest = {
+            "schema_version": 1,
+            "layout": _MANIFEST_LAYOUT_V1,
+            "blob_sha256": blob_sha256,
+            "total_bytes": total_bytes,
+            "files": manifest_files,
+        }
         try:
-            manifest_files = {}
-            for rel, full in entries:
-                dest = staging / rel
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                data = full.read_bytes()
-                dest.write_bytes(data)
-                manifest_files[rel] = dict(size=len(data), sha256=hashlib.sha256(data).hexdigest())
-            manifest = dict(
-                schema_version=1,
-                blob_sha256=digest,
-                total_bytes=total_bytes,
-                files=manifest_files,
-            )
-            (staging / ".blob-manifest.json").write_bytes(encode_json(manifest))
-            _mark_readonly(staging)
-            try:
-                staging.rename(slot)
-            except FileExistsError:
-                _make_writable_for_remove(staging)
-                shutil.rmtree(staging, ignore_errors=True)
-            else:
-                staging = None
-        finally:
-            if staging is not None and staging.exists():
-                _make_writable_for_remove(staging)
-                shutil.rmtree(staging, ignore_errors=True)
-        return digest, total_bytes
+            durable_publish(manifest_path, encode_json(manifest), replace=False)
+        except ValueError as exc:
+            raise BlobIntegrityError(
+                f"Corrupted existing manifest for {blob_sha256}: {exc}",
+                blob_sha256=blob_sha256,
+            ) from exc
+        return blob_sha256, total_bytes
 
     def put_bytes(self, content: bytes, *, filename: str = "payload.bin") -> tuple[str, int]:
         """Store a single byte payload inside an immutable blob directory."""
@@ -181,47 +308,296 @@ class BlobStore:
         finally:
             shutil.rmtree(temp, ignore_errors=True)
 
-    def resolve(self, blob_sha256: str, *, verify: bool = False) -> Path:
-        """Return the immutable local path for `blob_sha256`, optionally verifying file hashes."""
-        slot = self._slot(blob_sha256)
-        manifest_path = slot / ".blob-manifest.json"
-        if not manifest_path.is_file():
+    def _load_and_validate_manifest(self, blob_sha256: str) -> dict[str, dict[str, object]]:
+        _validate_sha256(blob_sha256, "blob sha256")
+        manifest_path = self._manifest_path(blob_sha256)
+        if not manifest_path.exists() and not manifest_path.is_symlink():
             raise FileNotFoundError(f"Missing blob in BlobStore: {blob_sha256}")
-        if verify:
+        if manifest_path.is_symlink() or not manifest_path.is_file():
+            raise BlobIntegrityError(f"Corrupted blob manifest identity: {blob_sha256}", blob_sha256=blob_sha256)
+        try:
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-            if manifest.get("blob_sha256") != blob_sha256:
-                raise ValueError(f"Corrupted blob manifest identity: {blob_sha256}")
-            for rel, meta in manifest.get("files", {}).items():
-                fpath = slot / rel
-                if not fpath.is_file():
-                    raise ValueError(f"Blob {blob_sha256} missing file {rel!r}")
-                actual = hashlib.sha256(fpath.read_bytes()).hexdigest()
-                if actual != meta["sha256"]:
-                    raise ValueError(f"Blob {blob_sha256} checksum mismatch on {rel!r}")
-        return slot
+        except (OSError, json.JSONDecodeError) as exc:
+            raise BlobIntegrityError(
+                f"Corrupted blob manifest identity: {blob_sha256}",
+                blob_sha256=blob_sha256,
+            ) from exc
+
+        if not _is_valid_manifest_header(manifest, blob_sha256):
+            raise BlobIntegrityError(f"Corrupted blob manifest identity: {blob_sha256}", blob_sha256=blob_sha256)
+
+        files = manifest.get("files")
+        if not isinstance(files, dict) or not files:
+            raise BlobIntegrityError(f"Corrupted blob manifest identity: {blob_sha256}", blob_sha256=blob_sha256)
+
+        digest_entries: list[tuple[str, int, str]] = []
+        validated_files: dict[str, dict[str, object]] = {}
+        for rel, meta in files.items():
+            if not isinstance(rel, str) or not isinstance(meta, dict):
+                raise BlobIntegrityError(f"Corrupted blob manifest identity: {blob_sha256}", blob_sha256=blob_sha256)
+            try:
+                validate_relative_path(rel)
+            except ValueError as exc:
+                raise BlobIntegrityError(
+                    f"Corrupted blob manifest path {rel!r}: {blob_sha256}",
+                    blob_sha256=blob_sha256,
+                    rel_path=rel,
+                ) from exc
+            if not _is_valid_leaf_meta(meta):
+                raise BlobIntegrityError(
+                    f"Corrupted blob manifest metadata for {rel!r}: {blob_sha256}",
+                    blob_sha256=blob_sha256,
+                    rel_path=rel,
+                )
+            leaf_sha = str(meta["sha256"])
+            size = int(meta["size"])
+            executable = bool(meta["executable"])
+            digest_entries.append((rel, size, leaf_sha))
+            validated_files[rel] = {
+                "sha256": leaf_sha,
+                "size": size,
+                "executable": executable,
+            }
+
+        recomputed_sha, total_bytes = _compute_blob_digest(digest_entries)
+        if recomputed_sha != blob_sha256 or manifest.get("total_bytes") != total_bytes:
+            raise BlobIntegrityError(f"Corrupted blob manifest identity: {blob_sha256}", blob_sha256=blob_sha256)
+        return validated_files
+
+    def _verify_leaves(self, blob_sha256: str, files: dict[str, dict[str, object]]) -> None:
+        for rel, meta in sorted(files.items()):
+            leaf_sha = str(meta["sha256"])
+            expected_size = int(meta["size"])
+            leaf_path = self._leaf_path(leaf_sha)
+            if not leaf_path.exists() and not leaf_path.is_symlink():
+                raise BlobIntegrityError(
+                    f"Blob {blob_sha256} missing file {rel!r}",
+                    blob_sha256=blob_sha256,
+                    rel_path=rel,
+                )
+            if leaf_path.is_symlink() or not stat.S_ISREG(leaf_path.lstat().st_mode):
+                raise BlobIntegrityError(
+                    f"Blob {blob_sha256} invalid leaf for {rel!r}",
+                    blob_sha256=blob_sha256,
+                    rel_path=rel,
+                )
+            try:
+                actual_sha, actual_size = stream_file_sha256(leaf_path)
+            except (OSError, ValueError) as exc:
+                raise BlobIntegrityError(
+                    f"Blob {blob_sha256} checksum mismatch on {rel!r}: {exc}",
+                    blob_sha256=blob_sha256,
+                    rel_path=rel,
+                ) from exc
+            if (actual_sha, actual_size) != (leaf_sha, expected_size):
+                raise BlobIntegrityError(
+                    f"Blob {blob_sha256} checksum mismatch on {rel!r}",
+                    blob_sha256=blob_sha256,
+                    rel_path=rel,
+                )
+
+    def _verify_view(self, blob_sha256: str, view_dir: Path, files: dict[str, dict[str, object]]) -> None:
+        for rel, meta in sorted(files.items()):
+            current = view_dir
+            parts = rel.split("/")
+            for part in parts[:-1]:
+                current = current / part
+                if not current.exists() and not current.is_symlink():
+                    raise BlobIntegrityError(
+                        f"Blob {blob_sha256} missing file {rel!r}",
+                        blob_sha256=blob_sha256,
+                        rel_path=rel,
+                    )
+                if current.is_symlink() or not stat.S_ISDIR(current.lstat().st_mode):
+                    raise BlobIntegrityError(
+                        f"Blob {blob_sha256} invalid view directory for {rel!r}",
+                        blob_sha256=blob_sha256,
+                        rel_path=rel,
+                    )
+
+            vpath = view_dir / rel
+            if not vpath.exists() and not vpath.is_symlink():
+                raise BlobIntegrityError(
+                    f"Blob {blob_sha256} missing file {rel!r}",
+                    blob_sha256=blob_sha256,
+                    rel_path=rel,
+                )
+            vinfo = vpath.lstat()
+            if stat.S_ISLNK(vinfo.st_mode) or not stat.S_ISREG(vinfo.st_mode):
+                raise BlobIntegrityError(
+                    f"Blob {blob_sha256} invalid view file {rel!r}",
+                    blob_sha256=blob_sha256,
+                    rel_path=rel,
+                )
+
+            leaf_sha = str(meta["sha256"])
+            expected_size = int(meta["size"])
+            leaf_path = self._leaf_path(leaf_sha)
+            linfo = leaf_path.lstat()
+            if (vinfo.st_dev, vinfo.st_ino) == (linfo.st_dev, linfo.st_ino) and vinfo.st_size == expected_size:
+                continue
+            try:
+                actual_sha, actual_size = stream_file_sha256(vpath)
+            except (OSError, ValueError) as exc:
+                raise BlobIntegrityError(
+                    f"Blob {blob_sha256} checksum mismatch on {rel!r}: {exc}",
+                    blob_sha256=blob_sha256,
+                    rel_path=rel,
+                ) from exc
+            if (actual_sha, actual_size) != (leaf_sha, expected_size):
+                raise BlobIntegrityError(
+                    f"Blob {blob_sha256} checksum mismatch on {rel!r}",
+                    blob_sha256=blob_sha256,
+                    rel_path=rel,
+                )
+
+    def _populate_view(
+        self,
+        blob_sha256: str,
+        view_dir: Path,
+        marker_path: Path,
+        files: dict[str, dict[str, object]],
+    ) -> None:
+        view_dir.parent.mkdir(parents=True, exist_ok=True)
+        staging_view: Path | None = Path(
+            tempfile.mkdtemp(prefix=f"view-{blob_sha256[:12]}-", dir=str(self.staging_dir))
+        )
+        try:
+            for rel, meta in sorted(files.items()):
+                leaf_sha = str(meta["sha256"])
+                expected_size = int(meta["size"])
+                leaf_path = self._leaf_path(leaf_sha)
+                if not leaf_path.exists() or leaf_path.is_symlink() or not stat.S_ISREG(leaf_path.lstat().st_mode):
+                    raise BlobIntegrityError(
+                        f"Blob {blob_sha256} missing file {rel!r}",
+                        blob_sha256=blob_sha256,
+                        rel_path=rel,
+                    )
+                dest = staging_view / rel
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                if not try_reflink(leaf_path, dest):
+                    try:
+                        os.link(leaf_path, dest)
+                    except OSError:
+                        copied_sha, copied_size = stream_copy_and_hash(leaf_path, dest, fsync=False)
+                        if (copied_sha, copied_size) != (leaf_sha, expected_size):
+                            raise BlobIntegrityError(
+                                f"Blob {blob_sha256} checksum mismatch on {rel!r}",
+                                blob_sha256=blob_sha256,
+                                rel_path=rel,
+                            ) from None
+                if os.name == "posix":
+                    os.chmod(dest, 0o555 if meta["executable"] else 0o444)
+
+            if os.name == "posix":
+                for root_dir, dirs, _ in os.walk(staging_view, topdown=False, followlinks=False):
+                    for dname in dirs:
+                        os.chmod(Path(root_dir) / dname, 0o555)
+
+            try:
+                staging_view.rename(view_dir)
+            except OSError as exc:
+                if isinstance(exc, FileExistsError) or exc.errno in (errno.EEXIST, errno.ENOTEMPTY):
+                    _remove_path(staging_view)
+                    staging_view = None
+                else:
+                    raise
+            else:
+                staging_view = None
+                if os.name == "posix":
+                    os.chmod(view_dir, 0o555)
+                sync_directory(view_dir.parent)
+
+            marker_payload = encode_json({"schema_version": 1, "blob_sha256": blob_sha256})
+            durable_publish(marker_path, marker_payload, replace=True)
+        finally:
+            if staging_view is not None and (staging_view.exists() or staging_view.is_symlink()):
+                _remove_path(staging_view)
+
+    def resolve(self, blob_sha256: str, *, verify: bool = True) -> Path:
+        """Materialize and return the read-only view directory for `blob_sha256`."""
+        files = self._load_and_validate_manifest(blob_sha256)
+        if verify:
+            self._verify_leaves(blob_sha256, files)
+
+        view_dir = self._view_dir(blob_sha256)
+        marker_path = self._view_marker_path(blob_sha256)
+        if _is_ready_view(view_dir, marker_path):
+            if verify:
+                self._verify_view(blob_sha256, view_dir, files)
+            return view_dir
+
+        lock = FileLock(str(self.view_markers_dir / f"{blob_sha256}.lock"))
+        with lock:
+            if _is_ready_view(view_dir, marker_path):
+                if verify:
+                    self._verify_view(blob_sha256, view_dir, files)
+                return view_dir
+            _remove_path(marker_path)
+            _remove_path(view_dir)
+            self._populate_view(blob_sha256, view_dir, marker_path, files)
+            if verify:
+                self._verify_view(blob_sha256, view_dir, files)
+        return view_dir
 
     def list_blobs(self) -> tuple[str, ...]:
         found: list[str] = []
-        if not self.objects_dir.exists():
+        if not self.manifests_dir.exists():
             return ()
-        for prefix_dir in sorted(self.objects_dir.iterdir()):
-            if not prefix_dir.is_dir():
+        for prefix_dir in sorted(self.manifests_dir.iterdir()):
+            if not prefix_dir.is_dir() or len(prefix_dir.name) != 2:
                 continue
-            for slot in sorted(prefix_dir.iterdir()):
-                if (slot / ".blob-manifest.json").is_file():
-                    found.append(slot.name)
+            for manifest_file in sorted(prefix_dir.iterdir()):
+                if not manifest_file.is_file() or manifest_file.suffix != ".json":
+                    continue
+                sha = manifest_file.stem
+                if _is_sha256_hex(sha) and sha.startswith(prefix_dir.name):
+                    found.append(sha)
         return tuple(found)
 
     def prune_unreferenced(self, keep_shas: set[str]) -> tuple[str, ...]:
-        """Remove unreferenced candidate blobs while retaining promoted & merge-pool blobs."""
+        """Remove unreferenced blobs, views, and unreachable leaves while respecting pins."""
+        protected = set(keep_shas) | self.pins.pinned_ids("blob", all_runs=True)
         removed: list[str] = []
         for sha in self.list_blobs():
-            if sha in keep_shas:
+            if sha in protected:
                 continue
-            slot = self._slot(sha)
-            _make_writable_for_remove(slot)
-            shutil.rmtree(slot)
+            self._manifest_path(sha).unlink(missing_ok=True)
+            _remove_path(self._view_marker_path(sha))
+            _remove_path(self._view_dir(sha))
             removed.append(sha)
+
+        if self.views_dir.exists():
+            for prefix_dir in sorted(self.views_dir.iterdir()):
+                if not prefix_dir.is_dir() or len(prefix_dir.name) != 2:
+                    continue
+                for view_entry in sorted(prefix_dir.iterdir()):
+                    sha = view_entry.name
+                    if _is_sha256_hex(sha) and sha not in protected and not self.exists(sha):
+                        _remove_path(self._view_marker_path(sha))
+                        _remove_path(view_entry)
+
+        referenced_leaves: set[str] = set()
+        for sha in self.list_blobs():
+            manifest_path = self._manifest_path(sha)
+            try:
+                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                continue
+            files = manifest.get("files")
+            if isinstance(files, dict):
+                for meta in files.values():
+                    if isinstance(meta, dict) and isinstance(meta.get("sha256"), str):
+                        referenced_leaves.add(meta["sha256"])
+
+        if self.leaves_dir.exists():
+            for prefix_dir in sorted(self.leaves_dir.iterdir()):
+                if not prefix_dir.is_dir():
+                    continue
+                for leaf_entry in sorted(prefix_dir.iterdir()):
+                    if leaf_entry.name not in referenced_leaves:
+                        _remove_path(leaf_entry)
+
         return tuple(removed)
 
 
@@ -291,19 +667,26 @@ class ReadOnlyModelCatalog:
                     break
         return tuple(selected[:top_k])
 
-    def resolve_blob_path(self, blob_sha256: str) -> Path:
+    def resolve_blob_path(self, blob_sha256: str, *, verify: bool = True) -> Path:
         if self._blob_store is None:
             raise RuntimeError("BlobStore is not bound to this ModelCatalog view")
-        return self._blob_store.resolve(blob_sha256)
+        return self._blob_store.resolve(blob_sha256, verify=verify)
 
 
 class ModelCatalog:
     """Substrate-managed durable registry of historical models across branches of a run."""
 
-    def __init__(self, catalog_path: str | Path, blob_store: BlobStore | None = None) -> None:
+    def __init__(
+        self,
+        catalog_path: str | Path,
+        blob_store: BlobStore | None = None,
+        *,
+        run_id: str | None = None,
+    ) -> None:
         self.path = Path(catalog_path).resolve()
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.blob_store = blob_store
+        self.run_id = run_id if run_id is not None else (blob_store.run_id if blob_store is not None else None)
 
     def _load_raw(self) -> list[ModelCatalogEntry]:
         if not self.path.is_file():
@@ -317,6 +700,16 @@ class ModelCatalog:
             entries=[entry.to_dict() for entry in entries],
         )
         durable_publish(self.path, encode_json(payload), replace=True)
+
+    def _pin_promoted_entry(self, entry: ModelCatalogEntry) -> None:
+        if entry.promoted and self.blob_store is not None and entry.model_ref.blob_sha256 is not None:
+            self.blob_store.pins.pin(
+                "blob",
+                entry.model_ref.blob_sha256,
+                reason="promoted",
+                owner=f"model:{entry.model_ref.model_id}",
+                run_id=self.run_id,
+            )
 
     def register(
         self,
@@ -358,7 +751,8 @@ class ModelCatalog:
             if not replaced:
                 updated.append(new_entry)
             self._save_raw(updated)
-            return new_entry
+        self._pin_promoted_entry(new_entry)
+        return new_entry
 
     def bind_snapshot(
         self,
@@ -396,24 +790,27 @@ class ModelCatalog:
         *,
         keep_rejected_for_merge: int | None = None,
     ) -> None:
+        promoted_entries: list[ModelCatalogEntry] = []
         with FileLock(str(self.path) + ".lock"):
             entries = self._load_raw()
             updated: list[ModelCatalogEntry] = []
             for entry in entries:
                 if entry.snapshot_id == snapshot_id:
-                    updated.append(
-                        ModelCatalogEntry(
-                            model_ref=entry.model_ref,
-                            snapshot_id=entry.snapshot_id,
-                            attempt_id=entry.attempt_id,
-                            promoted=True,
-                            val_metrics=dict(val_metrics or entry.val_metrics),
-                            recorded_at=entry.recorded_at,
-                        )
+                    promoted_entry = ModelCatalogEntry(
+                        model_ref=entry.model_ref,
+                        snapshot_id=entry.snapshot_id,
+                        attempt_id=entry.attempt_id,
+                        promoted=True,
+                        val_metrics=dict(val_metrics or entry.val_metrics),
+                        recorded_at=entry.recorded_at,
                     )
+                    updated.append(promoted_entry)
+                    promoted_entries.append(promoted_entry)
                 else:
                     updated.append(entry)
             self._save_raw(updated)
+        for promoted_entry in promoted_entries:
+            self._pin_promoted_entry(promoted_entry)
         if keep_rejected_for_merge is not None and self.blob_store is not None:
             self.prune_rejected_blobs(keep_latest_rejected=keep_rejected_for_merge)
 

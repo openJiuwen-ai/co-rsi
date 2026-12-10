@@ -5698,16 +5698,17 @@ def _paper_events(run_dir: Path) -> list[dict[str, Any]]:
 def _load_snapshot(run_dir: Path, snapshot_id: str) -> dict[str, Any]:
     if not SNAPSHOT_ID_RE.fullmatch(snapshot_id or ""):
         raise LabError("SNAPSHOT_INVALID", f"快照 ID 不合法：{snapshot_id}")
-    data = _read_json(run_dir / "snapshots" / f"{snapshot_id}.json")
-    if not isinstance(data, dict) or not isinstance(data.get("files"), dict):
-        raise LabError("SNAPSHOT_NOT_FOUND", f"快照不存在：{snapshot_id[:12]}")
-    files: dict[str, bytes] = {}
-    for file_path, entry in data["files"].items():
-        try:
-            files[str(file_path)] = base64.b64decode((entry or {}).get("content") or "")
-        except (ValueError, TypeError):
-            files[str(file_path)] = b""
-    return {"id": snapshot_id, "parent_id": data.get("parent_id"), "files": files}
+    from corsi.substrate.storage.snapshot_store import FileRules, SnapshotError, SnapshotStore
+
+    try:
+        snapshot = SnapshotStore(run_dir, FileRules(lambda _: True, "rsi-lab"), create=False).load(snapshot_id)
+    except (SnapshotError, OSError) as exc:
+        raise LabError("SNAPSHOT_NOT_FOUND", f"快照不存在：{snapshot_id[:12]}") from exc
+    return {
+        "id": snapshot.snapshot_id,
+        "parent_id": snapshot.parent_id,
+        "files": {path: state.content for path, state in snapshot.files.items()},
+    }
 
 
 def _as_text(blob: bytes | None) -> str | None:
@@ -6551,6 +6552,7 @@ def checkpoint_request(root, payload):
                 entries=(
                     *CONTAINER_COPY_ENTRIES,
                     "snapshots",
+                    ".corsi-store/objects",
                     "checkpoints",
                     "preparation",
                     "executions",

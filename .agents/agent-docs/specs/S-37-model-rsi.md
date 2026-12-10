@@ -11,6 +11,9 @@ modules:
 - snapshot-storage
 files:
 - src/corsi/contracts/model_rsi.py
+- src/corsi/contracts/storage.py
+- src/corsi/substrate/storage/hashing.py
+- src/corsi/substrate/storage/pin_store.py
 - src/corsi/substrate/storage/blob_store.py
 - src/corsi/substrate/storage/decontaminate.py
 - src/corsi/kernel/execution/worker_model.py
@@ -24,7 +27,7 @@ Optimize 通过受管 Trainer 生成权重。候选快照保存权重引用及�
 
 ## 权重与训练回执
 
-`model/checkpoint_ref.json` 记录 `ModelRef`，包括基础模型、权重摘要、格式与父模型。BlobStore 按 SHA-256 保存只读文件树，并用清单校验权重字节。ModelCatalog 记录模型、候选快照、准入状态及评分。共享权重仓的删除需要调用方掌握完整的引用集合，候选准入只更新目录。
+`model/checkpoint_ref.json` 记录 `ModelRef`，包括基础模型、权重摘要、格式与父模型。`BlobStore` 采用 V1 共享叶子对象池与视图布局：内部元数据与对象收敛于 `<shared_blobs>/.corsi-store/`（`leaves/sha256/<ab>/<sha>`、V1 `manifests/sha256/<ab>/<digest>.json`（`schema_version: 1`、`layout: "manifest_leaves_v1"`）、`view-markers/<digest>.ready`、`staging/` 及跨运行 `pins.json`），对外通过 `views/sha256/<ab>/<digest>/` 暴露仅含纯净模型文件的只读视图，不再写入 `.blob-manifest.json`。`put_directory` 与 `resolve(..., verify=True)` 均以 4 MiB 分块流式计算与校验摘要，`resolve` 默认校验完整叶子与清单身份并在异常时抛出 `BlobIntegrityError`。`ModelCatalog` 记录模型、候选快照、准入状态及评分，并与内核 Pin 生命周期联动；`prune_unreferenced` 合并 `.corsi-store/pins.json` 中全部 `run_id` 的活跃 Pin 记录与调用方传入的引用集合后再回收未引用视图、清单与叶子，避免多运行并发时误删共享权重。
 
 受管 Trainer 按逻辑 Optimize 调用与训练序号记录派发，并绑定输入摘要。派发记录先于后端调用落盘。内置 Trainer 在返回结果前发布完成回执。候选目录尚未提交时，恢复校验回执对应的权重，并使用同一计量身份补记用量。只有派发记录时，当前调用以结果不确定终止，保留检查点和派发记录供核对，避免再次派发同一训练。
 

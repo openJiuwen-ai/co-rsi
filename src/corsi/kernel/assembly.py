@@ -35,14 +35,15 @@ from corsi.substrate.storage.archive import Archive
 from corsi.substrate.storage.scope_guard import ScopeGuard, _compile
 from corsi.substrate.storage.snapshot_store import (
     FileRules,
+    SnapshotError,
     SnapshotStore,
-    _read_file,
     build_snapshot,
 )
+from corsi.substrate.storage.workspace_manager import read_regular_file
 from corsi.substrate.telemetry.runtime_logging import emit, run_log_scope
 
 from .recipe import normalize_recipe
-from .runtime import Kernel
+from .runtime import Kernel, archive_workspace_artifacts
 
 
 class RunConflict(ValueError):
@@ -78,7 +79,7 @@ def _source_files(source, rules, *, prefix=""):
             local = (relative / name).as_posix()
             path = prefix + local
             if rules.managed(path) and not rules.excludes(path):
-                contents[path] = _read_file(source, local)
+                contents[path] = read_regular_file(source, local, error_cls=SnapshotError)
     return contents
 
 
@@ -252,6 +253,32 @@ def _validate_prepared(value, directory, config):
     if metering["mode"] != "none" and metering["no_model"]:
         raise RunConflict("Prepared Benchmark grading metering disagrees with the binding")
     return tuple(tasks)
+
+
+def _resumable_workspace_execution_ids(journal, store, run_id: str) -> set[str]:
+    """Return execution IDs whose uncommitted optimize stage will reuse its workspace on resume."""
+    prefix = f"{run_id}:"
+    resumable: set[str] = set()
+    for lease in store.workspaces.list_leases():
+        if lease.state not in ("provisioning", "active", "releasing") or not lease.execution_id:
+            continue
+        exec_id = lease.execution_id
+        if not exec_id.startswith(prefix):
+            continue
+        body = exec_id.removeprefix(prefix)
+        if ":" not in body:
+            continue
+        stage_key, ordinal_str = body.rsplit(":", 1)
+        if not ordinal_str.isdigit():
+            continue
+        if journal.get(stage_key) is not None or journal.get(f"{stage_key}:recovery:{ordinal_str}") is not None:
+            continue
+        started = journal.get(f"{stage_key}:start:{ordinal_str}")
+        if started is None or not isinstance(started.get("workspace"), dict):
+            continue
+        if started["workspace"].get("lease_id") == lease.lease_id:
+            resumable.add(exec_id)
+    return resumable
 
 
 def _invoke(
@@ -520,7 +547,7 @@ def _assemble(
             raise RunConflict("Run identity changed: " + ", ".join(sorted(set(differences))))
     if resume and execution_environment is not None:
         log_stack.enter_context(execution_environment(current.execution_config))
-    store = SnapshotStore(directory, _rules(config["target"]))
+    store = SnapshotStore(directory, _rules(config["target"]), run_id=identity["run_id"])
     archive = Archive(directory, identity["run_id"], snapshots={identity["run_id"]: store})
     from corsi.substrate.storage.run_events import RunEvents, event_scope
 
@@ -534,6 +561,11 @@ def _assemble(
     journal.put("recipe:identity", identity)
     executor = ProcessExecutor(directory / "executions", events=events)
     executor.reconcile()
+    store.reconcile_orphans(
+        workspace_parent=directory / "workspaces",
+        active_execution_ids=_resumable_workspace_execution_ids(journal, store, identity["run_id"]),
+        archive_callback=lambda ws_dir, lease: archive_workspace_artifacts(archive, ws_dir, lease),
+    )
     root_info = _invoke(
         journal,
         executor,
@@ -546,6 +578,13 @@ def _assemble(
         cancelled=cancelled,
     )
     root = store.load(root_info["root_id"])
+    store.pins.pin(
+        "snapshot",
+        root.snapshot_id,
+        reason="seed",
+        owner="run:seed",
+        run_id=identity["run_id"],
+    )
     benchmark = _invoke(
         journal,
         executor,
@@ -619,6 +658,22 @@ def _assemble(
         )
         trainer = bound(config["trainer"], "trainer", trainer_runtime)
         construct(trainer)
+        if "model/checkpoint_ref.json" in root.files:
+            from corsi.contracts.model_rsi import ModelRef
+            from corsi.substrate.storage.blob_store import BlobStore
+
+            seed_ref = ModelRef.from_bytes(root.files["model/checkpoint_ref.json"].content)
+            if seed_ref.blob_sha256:
+                blob_dir = (trainer.get("config") or {}).get("blob_store_dir") or str(directory / "shared_blobs")
+                seed_blob_store = BlobStore(blob_dir, run_id=identity["run_id"])
+                seed_blob_store.resolve(seed_ref.blob_sha256, verify=True)
+                seed_blob_store.pins.pin(
+                    "blob",
+                    seed_ref.blob_sha256,
+                    reason="seed",
+                    owner="run:seed",
+                    run_id=identity["run_id"],
+                )
     policy = journal.get("recipe:cost-policy")
     if policy is None:
         reason = None

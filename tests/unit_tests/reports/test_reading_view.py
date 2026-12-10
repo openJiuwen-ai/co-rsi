@@ -231,3 +231,18 @@ def test_descriptor_cache_is_bounded_without_losing_artifacts(recorded):
             )
         )
     assert view.read_report(root) == public_report(root)
+
+
+def test_reading_view_includes_cas_objects_for_snapshot_load(recorded):
+    root, ledger, _ = recorded
+    snapshot_id = ledger.query(kind="snapshot_recorded")[0]["event"]["snapshot"]["snapshot_id"]
+    source_store = SnapshotStore(root, FileRules(lambda _: True, "all"), create=False)
+    expected_snapshot = source_store.load(snapshot_id)
+    expected_objects = source_store.referenced_object_paths([snapshot_id])
+    assert expected_objects
+    with view.reading_scope():
+        native = view.reading_directory(root)
+        for rel in expected_objects:
+            assert (native / rel).is_file()
+        loaded = SnapshotStore(native, FileRules(lambda _: True, "all"), create=False).load(snapshot_id)
+        assert loaded == expected_snapshot

@@ -7,8 +7,14 @@ id: S-02-snapshot-management
 modules:
 - snapshot-storage
 files:
-- src/corsi/substrate/storage/snapshot_store.py
 - src/corsi/contracts/models.py
+- src/corsi/contracts/storage.py
+- src/corsi/substrate/storage/hashing.py
+- src/corsi/substrate/storage/pin_store.py
+- src/corsi/substrate/storage/cas.py
+- src/corsi/substrate/storage/snapshot_manifest.py
+- src/corsi/substrate/storage/workspace_manager.py
+- src/corsi/substrate/storage/snapshot_store.py
 ---
 
 
@@ -45,16 +51,16 @@ SnapshotStore 持有完整快照；CandidateDirectory 绑定父本和固定 Scop
 
 快照身份包含受管文件状态和父子关系。相同父本、根版本及文件状态产生相同 ID；不同父本即使产生相同文件状态，也产生不同 ID。多次调用产生相同快照时，由演进尝试记录区分调用过程。
 
-哈希输入由两部分组成：各受管文件的路径、Base64 编码内容和可执行位，以及快照的 `parent_id` 和后继快照的 `root_id`。底座将这些信息规范编码为 JSON 字节后计算 SHA-256，得到 `snapshot_id`。
+哈希输入由两部分组成：各受管文件的规范路径、文件内容字节摘要 `sha256`、字节大小 `size` 和布尔型 `executable`，以及清单的 `schema_version`（固定为 `1`）、`parent_id` 和后继快照的 `root_id`。底座将这些信息按固定键序规范编码为 JSON UTF-8 字节后计算 SHA-256，得到 `snapshot_id`。
 
 | 快照类型 | `parent_id` | `root_id` |
 | --- | --- | --- |
 | 根快照 | `None`，在哈希输入中编码为 `null` | 计算哈希时省略；计算后设为自身 `snapshot_id` |
 | 后继快照 | 直接父本的 `snapshot_id` | 继承父本的 `root_id`，参与哈希 |
 
-规范编码要求文件路径和 JSON 字段按固定顺序排序，文件字节采用标准 Base64，可执行位采用布尔值，并以固定 JSON 编码方式生成 UTF-8 字节。加载时从存储数据中提取上述哈希输入，再按同一规则编码；文件扫描顺序、字典插入顺序和存储 JSON 的缩进不影响身份。
+规范编码要求文件路径和 JSON 字段按固定顺序排序，`sha256` 为 lowercase hex、`size` 为非负整数、`executable` 为布尔值，`schema_version` 为整数 `1`。加载时先校验 `schema_version == 1` 与索引格式，再按同一规则重算身份并拒绝 V0.x 内联 Base64 格式；文件扫描顺序、字典插入顺序和存储 JSON 的缩进不影响身份。
 
-当前哈希范围仅包含上述字段。组件映射、对象类型和存储格式版本是否参与身份计算，留待相关设计确定。时间戳、诊断、成绩、成本、晋升决策及尝试标识归属演进尝试记录。
+当前哈希范围仅包含上述字段，与运行期租约、Stat 索引和 Pin 记录隔离。时间戳、诊断、成绩、成本、晋升决策及尝试标识归属演进尝试记录。
 
 ### 2.3 不变量
 
@@ -65,19 +71,20 @@ SnapshotStore 持有完整快照；CandidateDirectory 绑定父本和固定 Scop
 
 ## 3. 接口与行为
 
-`SnapshotStore.capture(source, paths)` 捕获根版本，`save(snapshot)` 与 `load(snapshot_id)` 保存和校验完整快照；`view(snapshot, scope)` 提供文件视图，`materialize(snapshot)` 提供运行目录，`edit(parent, scope)` 提供绑定父本的编辑目录。`create_candidate(parent, workspace)` 返回 CandidateResult；`actual_diff` 生成权限校验使用的结构化变更。
+`SnapshotStore.capture(source, paths)` 捕获根版本，`save(snapshot)` 与 `load(snapshot_id)` 保存和校验完整快照，`load_manifest(snapshot_id)` 加载轻量 `TreeManifest`；`view(snapshot, scope)` 提供文件视图，`materialize(snapshot)` 提供运行目录，`edit(parent, scope)` 与 `provision_workspace(parent, scope, ...)` 提供绑定父本与租约的编辑工作区。`create_candidate(parent, workspace)` 返回 CandidateResult，`release_workspace(lease_id)` 释放租约并清理工作区与 Stat 索引，`reconcile_orphans(...)` 在启动恢复后清理失联租约；`actual_diff` 生成权限校验使用的结构化变更。
 
-定义入口：[snapshot_store.py](../../../src/corsi/substrate/storage/snapshot_store.py)、[models.py](../../../src/corsi/contracts/models.py)。
+定义入口：[snapshot_store.py](../../../src/corsi/substrate/storage/snapshot_store.py)、[snapshot_manifest.py](../../../src/corsi/substrate/storage/snapshot_manifest.py)、[workspace_manager.py](../../../src/corsi/substrate/storage/workspace_manager.py)、[storage.py](../../../src/corsi/contracts/storage.py)、[models.py](../../../src/corsi/contracts/models.py)。
 
 ### 3.1 完整存储与加载
 
-每个快照保存为 `snapshots/<snapshot_id>.json`，包含完整受管文件状态和父子关系，文件内容采用 Base64。还原某个快照无需沿父本逐代应用补丁。已保存快照不可修改，后续文件修改保存为候选快照。
+V1 存储布局将对象池与元数据收敛在 `<run_dir>/.corsi-store/`（`objects/sha256/<ab>/<sha>` 只读 CAS 对象、`staging/` 原子暂存、`leases.json` 工作区租约注册表、`indexes/<lease_id>.stat.json` 外部 Stat 索引、`pins.json` 引用保护），`snapshots/<snapshot_id>.json` 保存轻量 `TreeManifest`（`schema_version: 1` 及各路径 `{sha256, size, executable}`），`workspaces/<lease_id>/` 保存受管编辑工作区。还原某个快照无需沿父本逐代应用补丁，严格拒绝无 `schema_version: 1` 的 V0.x Base64 JSON。
 
-保存成功返回后，正式名称对应完整、可校验的快照。写入中断不得向加载器暴露半成品，保存不得覆盖已有正式快照；临时资源不作为可加载快照。发布与同步机制见对应技术方案。
+保存成功返回后，所有文件内容对象先流式写入只读 CAS（`0o444`），再将 `TreeManifest` 原子发布到正式名称。写入中断不得向加载器暴露半成品，保存不得覆盖已有正式快照；临时资源停留在 `.corsi-store/staging/` 且不作为可加载快照。
 
-- 目标文件已存在时，加载并校验；与待保存快照一致则复用，损坏或不一致则报错。并发保存同一快照时，先完成发布的文件按此规则接受校验与复用。
-- 加载时检查格式、路径、文件数据及身份关系，并按“快照身份”节规则重算 ID。校验通过后才能使用。
-- 快照缺失或损坏时明确报错，不替换成其他版本或覆盖损坏文件。内核根据调用阶段处理失败。
+- 目标清单已存在时，加载并校验 `TreeManifest` 与对应 CAS 对象；与待保存快照一致则复用，损坏或不一致则报错。并发保存同一快照时，先完成发布的文件按此规则接受校验与复用。
+- 加载 `load(snapshot_id)` 时检查格式、`schema_version == 1`、路径、CAS 对象字节摘要及身份关系，并按“快照身份”节规则重算 ID。校验通过后才能使用。
+- 候选生成绑定外部 `StatIndex`（记录 `path -> {size, mtime_ns, ctime_ns, inode, mode, sha256}`）执行增量扫描，并在文件时间戳落入 racy-clean 安全窗口（`mtime_ns`/`ctime_ns` 距索引落盘时间不足容差）时强制重算内容哈希，保证增删改与可执行位变化零漏检。
+- 快照缺失、CAS 对象损坏或格式非 V1 时明确报错，不替换成其他版本或覆盖损坏文件。内核根据调用阶段处理失败。
 
 上述完成语义须在所支持的文件系统上验证。
 
@@ -122,14 +129,16 @@ SnapshotStore 持有完整快照；CandidateDirectory 绑定父本和固定 Scop
 
 ### 4.2 物化与完整性检查
 
-物化是将快照还原为可操作的文件目录。每次物化使用独立临时目录，不覆盖种子目录、父本目录或其他调用的目录。
+物化是将快照还原为可操作的文件目录。每次物化使用独立租约目录（`workspaces/<lease_id>/`）或独立目标目录，不覆盖种子目录、父本目录或其他调用的目录。
 
 | 用途 | 还原范围 |
 | --- | --- |
-| 编辑视图 | Scope 中 Editable 和 Readonly 文件，并施加当前阶段访问权限 |
+| 编辑视图 | Scope 中 Editable 和 Readonly 文件，并施加当前阶段访问权限与分级低拷贝策略 |
 | 运行目录 | 被演进对象的完整受管文件，供 TargetAdapter 执行 |
 
-底座写入文件字节并恢复可执行位；物化编辑视图时，Readonly 文件通过候选能力保持只读。写完后重新读取目录，核对文件路径集合、字节和可执行位，全部一致后才交给调用方。
+物化按 Scope 与可执行属性执行分级低拷贝策略：`EDITABLE` 文件依次尝试 `reflink` 或流式拷贝（禁止硬链接，避免经共享对象绕过隔离）；同 UID 可编辑工作区对非可执行 `READONLY` 文件默认采用 `reflink` 或独立 `0o444` 流式拷贝（`allow_readonly_hardlink=False`），防止非 CoW 文件系统上 `chmod +w` 污染共享 CAS，仅在显式隔离只读挂载传入 `allow_readonly_hardlink=True` 时才尝试 `os.link` 硬链接到 `0o444` CAS 对象；可执行 `READONLY` 文件采用 `reflink` 或流式拷贝并设为 `0o555`。与之配套，沙箱和工作区路径校验仅对已确认不可写（`mode & 0o222 == 0`）的 `READONLY` 普通文件放开 `st_nlink == 1` 限制，可写路径继续禁止多硬链接。物化后核对预期路径集合、字节（或同源 CAS 摘要）和可执行位，一致后交付并登记租约。
+
+工作区释放前，内核先归档产物，再调用 `release_workspace` 更新租约状态并清理工作区及对应 `StatIndex`。启动恢复时，内核在 `executor.reconcile()` 完成在途执行对账后调用 `reconcile_orphans`，依据执行器活跃集合与 `(owner_pid, host_boot_id)` 清理失联工作区。Pin 注册表（`.corsi-store/pins.json`）登记已晋升/关键快照以保护活跃引用对象。
 
 路径在目标文件系统上冲突，或还原内容与预期不一致时，物化失败，不交付半成品目录。工作区管理负责失败目录的清理。评估器和参考答案按“职责与文件范围”节的职责划分独立管理，不进入物化目录。
 
@@ -164,4 +173,4 @@ SnapshotStore 持有完整快照；CandidateDirectory 绑定父本和固定 Scop
 
 ## 选择性运行目录
 
-`SnapshotStore.materialize_selected(snapshot_id, select)` 用于只消费快照部分文件的可信执行器。它逐块读取由 `save` 写出的规范 JSON 文件内容，校验全部路径、Base64 规范性、可执行位、祖先及完整内容身份。仅解码和物化 `select` 选中的文件，未选择的文件内容以原编码参与完整哈希校验。文件内容支持超过 16 MiB，解析缓冲按块回收，选中文件的解码字节留在内存直至物化。发现非规范或损坏内容时拒绝交付工作区。已有规范 JSON 记录和快照身份继续有效。CANN Target 仅选择 `project/`，不会为评测展开知识库。
+`SnapshotStore.materialize_selected(snapshot_id, select)` 用于只消费快照部分文件的可信执行器。它加载并校验 `snapshots/<snapshot_id>.json` 中的 V1 `TreeManifest`（检查 `schema_version == 1`、全部规范路径、文件摘要/大小/可执行位元信息、祖先字段及重算的完整 `snapshot_id`），仅对 `select` 选中的文件从 `.corsi-store/objects/` 流式读取并校验 CAS 对象字节摘要，再按请求路径物化。未选中文件不展开对象字节，发现非 V1 格式、身份不匹配或选中 CAS 对象缺失/损坏时拒绝交付工作区。CANN Target 仅选择 `project/`，不会为评测展开知识库。

@@ -279,15 +279,17 @@ def test_paper_preview_reads_filter_build_parameters(artifact_api, tmp_path):
 
 
 def test_paper_artifacts_skip_malformed_archive_lines(artifact_api, tmp_path):
+    from corsi.contracts.models import FileState
+    from corsi.substrate.storage.snapshot_store import FileRules, SnapshotStore, build_snapshot
+
     for directory in ("examples", "src/corsi", "library"):
         (tmp_path / directory).mkdir(parents=True)
     run = tmp_path / "local_runs/paper/run"
-    snapshots = run / "snapshots"
-    snapshots.mkdir(parents=True)
-    (run.parent / "logs").mkdir()
-    before, after = "a" * 64, "b" * 64
-    for snapshot_id in (before, after):
-        (snapshots / f"{snapshot_id}.json").write_text('{"files": {}}', encoding="utf-8")
+    (run.parent / "logs").mkdir(parents=True)
+    store = SnapshotStore(run, FileRules(lambda _: True, "test"))
+    before_snapshot = store.save(build_snapshot({"main.tex": FileState(b"draft\n")}))
+    after_snapshot = store.save(build_snapshot({"main.tex": FileState(b"revised\n")}, parent=before_snapshot))
+    before, after = before_snapshot.snapshot_id, after_snapshot.snapshot_id
 
     def snapshot_event(snapshot_id):
         return json.dumps(
@@ -320,7 +322,8 @@ def test_paper_artifacts_skip_malformed_archive_lines(artifact_api, tmp_path):
     )
     assert response["success"], response
     assert [item["id"] for item in response["snapshots"]] == [before, after]
-    assert [item["file_count"] for item in response["snapshots"]] == [0, 0]
+    assert [item["file_count"] for item in response["snapshots"]] == [1, 1]
+    assert response["snapshots"][1]["changes"] == [{"path": "main.tex", "kind": "modified", "added": 1, "removed": 1}]
 
 
 def test_single_method_preserves_task_protocols(artifact_api):

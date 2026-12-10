@@ -31,8 +31,17 @@ class TaskFiles:
             raise ValueError("Reserved task path")
         if target.exists():
             info = target.stat()
-            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            if not stat.S_ISREG(info.st_mode):
                 raise ValueError("Expected a regular task file without hard links")
+            if info.st_nlink != 1:
+                readonly_hardlink = (
+                    not modify
+                    and self.scope is not None
+                    and self.scope.resolve(relative.as_posix()) == "readonly"
+                    and (info.st_mode & 0o222) == 0
+                )
+                if not readonly_hardlink:
+                    raise ValueError("Expected a regular task file without hard links")
         if self.scope is not None:
             permission = self.scope.resolve(relative.as_posix())
             allowed = ("editable",) if modify else ("readonly", "editable")

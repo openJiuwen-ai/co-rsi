@@ -137,6 +137,7 @@ class _Reading:
             prefix = b"".join(retained)
             (view / "archive.jsonl").write_bytes(prefix)
             artifacts.update(p for p in reader.files("snapshots") if p.endswith(".json"))
+            artifacts.update(reader.files(".corsi-store/objects"))
             artifacts.update(p for p in reader.files("evaluations") if p.endswith("/0.json"))
             for name in ("run-format.json", "preparation/prices.yaml"):
                 try:

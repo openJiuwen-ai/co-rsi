@@ -34,7 +34,7 @@ flowchart LR
 | `harness-integration` | 注册 Target 与 Worker、装载候选资源和后端环境 | [Harness 接入](designs/D-20261125-harness-integration/design.md) |
 | `run-views` | 从正式记录生成报告、进度和比较视图 | [运行视图](designs/D-20261109-run-views/design.md) |
 | `paper-refinement` | 论文候选、编译、双向盲评与领域准入 | [论文优化](designs/D-20261112-paper-refinement/design.md) |
-| `snapshot-storage` | 完整文件身份、受限工作区和候选提交 | [快照存储](designs/D-20261105-snapshot-storage/design.md) |
+| `snapshot-storage` | 双线内容寻址存储、受限工作区、租约与引用保护 | [快照存储](designs/D-20261105-snapshot-storage/design.md) |
 | `scope` | 文件可见性、只读优先级与实际差异约束 | [Scope 权限](designs/D-20261105-scope/design.md) |
 | `run-records` | 版本、尝试、正式事件与关联产物的持久化 | [运行记录](designs/D-20261105-run-records/design.md) |
 | `metering` | 物理调用用量、价格快照与预算保护 | [调用计量](designs/D-20261105-metering/design.md) |

@@ -9,8 +9,9 @@ import importlib.util
 import inspect
 import json
 import math
+import os
 import re
-import shutil
+import stat
 import time
 from pathlib import Path
 
@@ -46,6 +47,7 @@ from corsi.substrate.storage.change_summary import conditions_id
 from corsi.substrate.storage.run_events import event_operation, for_archive
 from corsi.substrate.storage.scope_guard import ScopeGuard
 from corsi.substrate.storage.snapshot_store import CandidateDirectory, ScopeViolation
+from corsi.substrate.storage.workspace_manager import force_rmtree
 from corsi.substrate.telemetry.runtime_logging import emit, logged_run
 
 from .scheduling import CallBatch, ExecutionRequest
@@ -54,6 +56,34 @@ _TRAIN_RECOVERY_SOURCE = re.compile(r"(attempt-(?:0|[1-9][0-9]*)):train")
 _TRAIN_RECOVERY_DESTINATION = re.compile(r"attempt-(?:0|[1-9][0-9]*):train:recovery:[1-9][0-9]*")
 _AHE_VALIDATION_SOURCE = re.compile(r"ahe:validation:(root|[a-f0-9]{64})")
 _AHE_VALIDATION_DESTINATION = re.compile(r"ahe:validation:(?:root|[a-f0-9]{64}):recovery:[1-9][0-9]*")
+_DIAGNOSTIC_EXTENSIONS = (".log", ".jsonl", ".stderr", ".stdout")
+
+
+def archive_workspace_artifacts(archive, ws_dir: Path, lease) -> None:
+    """Persist diagnostic logs and declared artifacts from a workspace before deletion."""
+    if getattr(archive, "read_only", False) or not ws_dir.is_dir():
+        return
+    globs = getattr(lease, "artifact_globs", ()) or ()
+    guard = ScopeGuard(ScopeSpec(editable_globs=tuple(globs))) if globs else None
+    for root_str, _, filenames in os.walk(ws_dir, followlinks=False):
+        root_path = Path(root_str)
+        for name in sorted(filenames):
+            full = root_path / name
+            if full.is_symlink():
+                continue
+            info = full.lstat()
+            if not stat.S_ISREG(info.st_mode):
+                continue
+            rel = full.relative_to(ws_dir).as_posix()
+            if rel.startswith("__pycache__/") or "/__pycache__/" in rel or rel.endswith(".pyc"):
+                continue
+            is_diag = rel.endswith(_DIAGNOSTIC_EXTENSIONS) or (guard is not None and guard.resolve(rel) == "editable")
+            if not is_diag:
+                continue
+            flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+            with os.fdopen(os.open(full, flags, mode=0o600), "rb") as stream:
+                data = stream.read()
+            archive.write_artifact(f"workspace-artifacts/{lease.lease_id}/{rel}", data)
 
 
 def _require_evaluation_facility(report):
@@ -349,10 +379,10 @@ class Kernel:
                 for ordinal in range(self.config["max_retries"] + 1):
                     started = self.journal.get(f"{key}:start:{ordinal}")
                     if started is not None and started["workspace"]:
-                        path = Path(started["workspace"]["path"])
-                        if path.exists():
+                        ws = started["workspace"]
+                        if Path(ws["path"]).exists() or ws.get("lease_id"):
                             self.executor.recover(started["execution_id"])
-                            shutil.rmtree(path)
+                            self._release_optimize_workspace(ws)
             return decode(committed["value"])
         emit("stage_started", attempt_id=attempt, stage=stage, call_id=key)
         environment = self.component_environment(role) if hasattr(self, "component_environment") else None
@@ -362,9 +392,7 @@ class Kernel:
             revision = self.round_configuration.components.get(role, 0)
             directory = self.archive.directory / "component-state" / role / str(revision)
             directory.mkdir(parents=True, exist_ok=True)
-            context_config = dict(
-                args[-1].config, component_state_dir=str(directory), component_revision=revision
-            )
+            context_config = dict(args[-1].config, component_state_dir=str(directory), component_revision=revision)
             session = self.operators[role].get("config", {}).get("session")
             if isinstance(session, dict) and session.get("enabled") is True:
                 context_config.update(
@@ -455,13 +483,31 @@ class Kernel:
                 if stop:
                     raise BudgetExhausted(stop)
                 if stage == "optimize":
-                    path = self.archive.directory / "workspaces" / hashlib.sha256(execution_id.encode()).hexdigest()
-                    path.parent.mkdir(exist_ok=True)
-                    if path.exists():
-                        shutil.rmtree(path)
-                    with self.snapshots.edit(parent, effective_scope_guard) as source:
-                        shutil.copytree(source.path, path)
-                    workspace = dict(path=str(path), parent_id=parent.snapshot_id, scope=effective_scope_dict)
+                    lease_id = hashlib.sha256(execution_id.encode()).hexdigest()
+                    existing_lease = self.snapshots.workspaces.get_lease(lease_id)
+                    if existing_lease is not None and existing_lease.state in ("provisioning", "active", "releasing"):
+                        self.snapshots.release_workspace(
+                            lease_id,
+                            archive_callback=lambda ws_dir, lease: archive_workspace_artifacts(
+                                self.archive, ws_dir, lease
+                            ),
+                        )
+                    legacy_path = self.archive.directory / "workspaces" / lease_id
+                    if legacy_path.exists():
+                        force_rmtree(legacy_path)
+                    managed = self.snapshots.provision_workspace(
+                        parent,
+                        effective_scope_guard,
+                        workspace_parent=self.archive.directory / "workspaces",
+                        lease_id=lease_id,
+                        execution_id=execution_id,
+                    )
+                    workspace = dict(
+                        path=str(managed.path),
+                        lease_id=managed.lease.lease_id,
+                        parent_id=parent.snapshot_id,
+                        scope=effective_scope_dict,
+                    )
                     if self.operators[role].get("workspace") is not None:
                         workspace["policy"] = self.operators[role]["workspace"]
                 started = self.journal.put(
@@ -558,8 +604,8 @@ class Kernel:
             self.journal.put(f"{key}:execution:{ordinal}", result)
             self.checkpoint(f"{stage}:result")
             if result["status"] != "completed":
-                if workspace and workspace.get("policy") and Path(workspace["path"]).exists():
-                    shutil.rmtree(workspace["path"])
+                if workspace:
+                    self._release_optimize_workspace(workspace)
                 if stage_deadline is None:
                     raise ExecutionUncertain("Stage start time cannot be established")
                 if result.get("budget_exhausted"):
@@ -628,12 +674,17 @@ class Kernel:
 
                     candidate = self.snapshots.create_candidate(
                         parent,
-                        CandidateDirectory(path, parent.snapshot_id, effective_scope_guard),
+                        CandidateDirectory(
+                            path,
+                            parent.snapshot_id,
+                            effective_scope_guard,
+                            lease_id=workspace.get("lease_id"),
+                        ),
                         validate=_validate_all if (scope_spec is not None or self.validate_candidate) else None,
                     )
                 except (InvalidOperatorOutput, ScopeViolation):
-                    if workspace.get("policy"):
-                        shutil.rmtree(path)
+                    if workspace:
+                        self._release_optimize_workspace(workspace)
                     raise
                 value = dict(
                     snapshot_id=candidate.snapshot.snapshot_id if candidate.snapshot else None,
@@ -657,9 +708,23 @@ class Kernel:
             self._record_stage(attempt, stage, value, call_key=key, role=role)
             self.checkpoint(f"{stage}:committed")
             if workspace:
-                shutil.rmtree(workspace["path"])
+                self._release_optimize_workspace(workspace)
             return value
         raise AssertionError("Unreachable recovery state")
+
+    def _release_optimize_workspace(self, workspace: dict | None) -> None:
+        if not workspace:
+            return
+        lease_id = workspace.get("lease_id")
+        if lease_id and self.snapshots.workspaces.get_lease(lease_id) is not None:
+            self.snapshots.release_workspace(
+                lease_id,
+                archive_callback=lambda ws_dir, lease: archive_workspace_artifacts(self.archive, ws_dir, lease),
+            )
+        else:
+            path = Path(workspace["path"])
+            if path.exists() or path.is_symlink():
+                force_rmtree(path)
 
     def _can_retry_stage(self, role):
         binding = self.operators[role]
@@ -1093,6 +1158,7 @@ class Kernel:
             **options,
         )
         _require_evaluation_facility(report)
+        self._pin_evaluated_snapshot(snapshot_id, evaluation_id)
         if split == "val" and recover_from is not None and not report["complete"]:
             raise RuntimeError(f"AHE Validation recovery is incomplete: {evaluation_id}")
         if attempt is not None and not (accept_completed_on_stop and report["complete"]):
@@ -1562,6 +1628,32 @@ class Kernel:
         """Return reusable Train reports for the recorded parent and baseline."""
         return self._cached_rollouts(parent_id, baseline)
 
+    def _pin_evaluated_snapshot(self, snapshot_id: str, evaluation_id: str) -> None:
+        self.snapshots.pins.pin(
+            "snapshot",
+            snapshot_id,
+            reason="evaluation",
+            owner=evaluation_id,
+            run_id=self.archive.run_id,
+        )
+        if self.trainer is not None:
+            manifest = self.snapshots.load_manifest(snapshot_id)
+            if "model/checkpoint_ref.json" in manifest.files:
+                from corsi.contracts.model_rsi import ModelRef
+
+                entry = manifest.files["model/checkpoint_ref.json"]
+                ref = ModelRef.from_bytes(
+                    self.snapshots.cas.read_bytes(entry.sha256, expected_size=entry.size, verify=True)
+                )
+                if ref.blob_sha256:
+                    self._model_catalog().blob_store.pins.pin(
+                        "blob",
+                        ref.blob_sha256,
+                        reason="evaluation",
+                        owner=evaluation_id,
+                        run_id=self.archive.run_id,
+                    )
+
     def _model_catalog(self):
         from corsi.substrate.storage.blob_store import BlobStore, ModelCatalog
 
@@ -1570,7 +1662,8 @@ class Kernel:
         catalog_path = ((self.trainer or {}).get("runtime") or {}).get("model_catalog_path") or str(
             self.archive.directory / "model_catalog.json"
         )
-        return ModelCatalog(catalog_path, blob_store=BlobStore(blob_dir))
+        run_id = self.archive.run_id
+        return ModelCatalog(catalog_path, blob_store=BlobStore(blob_dir, run_id=run_id), run_id=run_id)
 
     def _ensure_model_catalog_seed(self, root):
         from corsi.contracts.model_rsi import ModelRef

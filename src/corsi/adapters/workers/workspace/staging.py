@@ -27,8 +27,8 @@ class ScopeSpec:
     no_access_globs: list[str]
 
 
-def tree(root):
-    root = checked_directory(root, reject_hardlinks=True)
+def tree(root, *, allow_readonly_hardlink=None):
+    root = checked_directory(root, reject_hardlinks=True, allow_readonly_hardlink=allow_readonly_hardlink)
     result = {}
     for path in root.rglob("*"):
         if path.is_symlink():
@@ -100,8 +100,13 @@ def _runtime_artifact(path):
 async def edit_scoped(checkout_dir, instruction, scope, record, invoke, secrets):
     """Stage a trusted Scope, including authorized creation and deletion."""
     try:
-        root = checked_directory(checkout_dir, reject_hardlinks=True)
-        before, guard = tree(root), scope_guard(scope)
+        guard = scope_guard(scope)
+        root = checked_directory(
+            checkout_dir,
+            reject_hardlinks=True,
+            allow_readonly_hardlink=lambda rel: guard.resolve(rel) == "readonly",
+        )
+        before = tree(root, allow_readonly_hardlink=lambda rel: guard.resolve(rel) == "readonly")
         if not scope.editable_globs:
             raise ValueError("No editable scope selected")
         record["editable_rules"] = dict(
@@ -123,7 +128,7 @@ async def edit_scoped(checkout_dir, instruction, scope, record, invoke, secrets)
                 record["discarded_runtime_paths"] = sorted(discarded)
                 after = {name: value for name, value in after.items() if name not in discarded}
                 changed = scoped_changes(visible, after, scope)
-                if tree(root) != before:
+                if tree(root, allow_readonly_hardlink=lambda rel: guard.resolve(rel) == "readonly") != before:
                     raise ValueError("Checkout changed concurrently; refusing to overwrite")
                 for name in changed:
                     record.setdefault("write_attempted_paths", []).append(name)
@@ -166,8 +171,13 @@ async def edit_scoped(checkout_dir, instruction, scope, record, invoke, secrets)
 
 async def edit_existing(checkout_dir, instruction, scope, record, invoke, secrets):
     try:
-        root = checked_directory(checkout_dir, reject_hardlinks=True)
-        before = tree(root)
+        guard = scope_guard(scope)
+        root = checked_directory(
+            checkout_dir,
+            reject_hardlinks=True,
+            allow_readonly_hardlink=lambda rel: guard.resolve(rel) == "readonly",
+        )
+        before = tree(root, allow_readonly_hardlink=lambda rel: guard.resolve(rel) == "readonly")
         no_access = selected(root, scope.no_access_globs)
         readonly = selected(root, scope.readonly_globs)
         editable = selected(root, scope.editable_globs) - no_access - readonly
@@ -194,7 +204,7 @@ async def edit_existing(checkout_dir, instruction, scope, record, invoke, secret
                 changed = checked_changes(staged_before, after, editable)
                 if set(after) != set(staged_before):
                     raise ValueError("This prototype does not allow creating/deleting files")
-                if tree(root) != before:
+                if tree(root, allow_readonly_hardlink=lambda rel: guard.resolve(rel) == "readonly") != before:
                     raise ValueError("Checkout changed concurrently; refusing to overwrite")
                 writeback_existing(root, before, after, changed, record)
                 record.update(

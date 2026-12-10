@@ -252,7 +252,11 @@ def _plan(directory, selection, overrides, output, base_dir):
             f"{state['method']} checkpoint includes scoring-dependent state. "
             "Choose a candidate point to change evaluation conditions."
         )
-    paths = {*refs, *(f"snapshots/{sid}.json" for sid in snapshots)}
+    paths = {
+        *refs,
+        *(f"snapshots/{sid}.json" for sid in snapshots),
+        *store.referenced_object_paths(snapshots.keys()),
+    }
     payload_bytes = sum(len(read_regular(source.directory, path)) for path in paths)
     report_bytes = sum(len(encode_json(fact)) for _, fact in reports)
     scored = {fact["report"]["snapshot_id"] for _, fact in reports if fact["report"]["split"] == "val"}
@@ -333,6 +337,8 @@ def _import(stage, plan, cancelled):
     for snapshot in snapshots.values():
         store.save(snapshot)
     sync_directory(store.directory)
+    if store.cas.objects_dir.is_dir():
+        sync_directory(store.cas.objects_dir)
     root = snapshots[root_id]
     now = time.time()
     timeout = config["loop"]["total_timeout"]

@@ -4,7 +4,9 @@ from hashlib import sha256
 
 import pytest
 
+from corsi.contracts.models import FileState
 from corsi.reports.swebench_evolution_summary import audit_evolution, compare, verify_resume
+from corsi.substrate.storage.snapshot_store import FileRules, SnapshotStore, build_snapshot
 
 
 def write_json(root, path, value):
@@ -19,33 +21,31 @@ def prepared_run(root, reference=None):
     gate = {"value": {"$type": "Decision", "fields": {"accepted": False, "reason": "unchanged"}}}
     gate_path = "runtime/gate.json"
     gate_ref = {"path": gate_path, "sha256": write_json(root / "run", gate_path, gate)}
-    write_json(
-        root / "run",
-        "snapshots/initial.json",
-        dict(
-            snapshot_id="initial",
-            root_id="initial",
-            parent_id=None,
-            files={"prompts/system.md": "parent", "configuration": "fixed"},
-        ),
+    store = SnapshotStore(root / "run", FileRules(lambda _: True, "test"))
+    initial = store.save(
+        build_snapshot(
+            {
+                "prompts/system.md": FileState(b"parent"),
+                "configuration": FileState(b"fixed"),
+            }
+        )
     )
-    write_json(
-        root / "run",
-        "snapshots/candidate.json",
-        dict(
-            snapshot_id="candidate",
-            root_id="initial",
-            parent_id="initial",
-            files={"prompts/system.md": "revised", "configuration": "fixed"},
-        ),
+    candidate = store.save(
+        build_snapshot(
+            {
+                "prompts/system.md": FileState(b"revised"),
+                "configuration": FileState(b"fixed"),
+            },
+            parent=initial,
+        )
     )
     terminal = dict(kind="attempt_finished", status="rejected_gate", reason="unchanged")
     run = dict(
         status="stopped",
         complete_read=True,
         run_id=root.name,
-        root_id="initial",
-        selected_version="initial",
+        root_id=initial.snapshot_id,
+        selected_version=initial.snapshot_id,
         usage={"known_calls": 4, "known_tokens": 23},
         attempts=[
             dict(
@@ -59,7 +59,7 @@ def prepared_run(root, reference=None):
                 evaluation_id=name,
                 split=split,
                 complete=True,
-                snapshot_id="candidate" if name.endswith(":candidate-val") else "initial",
+                snapshot_id=candidate.snapshot_id if name.endswith(":candidate-val") else initial.snapshot_id,
                 conditions=dict(grader="swebench:4.1.0", tasks=[[split, "content"]]),
                 metrics=dict(resolved=0.0),
             )

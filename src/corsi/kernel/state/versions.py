@@ -57,3 +57,10 @@ def activate(kernel, snapshot_id, key):
 
 def promote(kernel, snapshot_id, key):
     kernel.journal.event(key, "version_promoted", snapshot=kernel.snapshot_reference(snapshot_id))
+    kernel.snapshots.pins.pin(
+        "snapshot",
+        snapshot_id,
+        reason="promoted",
+        owner=key,
+        run_id=kernel.archive.run_id,
+    )

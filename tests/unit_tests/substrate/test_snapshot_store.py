@@ -1,7 +1,6 @@
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """S_02 acceptance using real files and injected storage failure points."""
 
-import base64
 import hashlib
 import json
 import os
@@ -13,7 +12,7 @@ from dataclasses import replace
 import pytest
 
 from corsi.contracts.models import FileChange, FileState, ScopeSpec
-from corsi.substrate.storage import snapshot_store
+from corsi.substrate.storage import snapshot_manifest, workspace_manager
 from corsi.substrate.storage.scope_guard import ScopeGuard
 from corsi.substrate.storage.snapshot_store import (
     CandidateDirectory,
@@ -82,8 +81,13 @@ def test_capture_order_and_nonidentity_permissions_do_not_change_id(store, tmp_p
 
 
 def test_root_identity_matches_an_independently_encoded_hash():
-    snapshot = build_snapshot({"é.txt": FileState(b"\x00\xff", True)})
-    canonical = '{"files":{"é.txt":{"content":"AP8=","executable":true}},"parent_id":null}'
+    payload = b"\x00\xff"
+    snapshot = build_snapshot({"é.txt": FileState(payload, True)})
+    file_sha = hashlib.sha256(payload).hexdigest()
+    canonical = (
+        f'{{"files":{{"é.txt":{{"executable":true,"sha256":"{file_sha}","size":2}}}},'
+        f'"parent_id":null,"schema_version":1}}'
+    )
     assert snapshot.snapshot_id == hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
@@ -168,7 +172,7 @@ def test_interrupted_save_never_publishes_a_partial_snapshot(store, monkeypatch,
         raise OSError("injected storage failure")
 
     with monkeypatch.context() as patch:
-        patch.setattr(snapshot_store.os, failure_point, interrupt)
+        patch.setattr(snapshot_manifest.os, failure_point, interrupt)
         with pytest.raises(SnapshotError, match="Cannot save"):
             store.save(snapshot)
     assert not records(store)
@@ -186,6 +190,7 @@ from corsi.contracts.models import FileState
 from corsi.substrate.storage.snapshot_store import FileRules, SnapshotStore, build_snapshot
 
 store = SnapshotStore(Path(sys.argv[1]), FileRules(lambda path: True, "all"))
+store.cas.put_bytes(b"content")
 original = getattr(os, sys.argv[2])
 def exit_after_operation(*args, **kwargs):
     original(*args, **kwargs)
@@ -235,17 +240,20 @@ def test_invalid_identifiers_cannot_address_arbitrary_files(store, identifier):
 @pytest.mark.parametrize(
     "change",
     [
+        {"schema_version": 0},
+        {"schema_version": 2},
         {"snapshot_id": "0" * 64},
         {"root_id": "0" * 64},
         {"parent_id": "0" * 64},
         {"files": []},
         {"extra": "unrecognized"},
-        {"files": {"../outside": {"content": "YQ==", "executable": False}}},
-        {"files": {"a": {"content": "%%%", "executable": False}}},
-        {"files": {"a": {"content": "YR==", "executable": False}}},
-        {"files": {"a": {"content": 7, "executable": False}}},
-        {"files": {"a": {"content": "YQ==", "executable": 1}}},
-        {"files": {"a": {"content": "YQ=="}}},
+        {"files": {"../outside": {"sha256": "0" * 64, "size": 1, "executable": False}}},
+        {"files": {"a": {"sha256": "bad", "size": 1, "executable": False}}},
+        {"files": {"a": {"sha256": "0" * 64, "size": -1, "executable": False}}},
+        {"files": {"a": {"sha256": "0" * 64, "size": True, "executable": False}}},
+        {"files": {"a": {"sha256": "0" * 64, "size": 1, "executable": 1}}},
+        {"files": {"a": {"sha256": "0" * 64, "size": 1}}},
+        {"files": {"a": {"content": "YQ==", "executable": False}}},
     ],
 )
 def test_load_rejects_malformed_or_tampered_records(store, parent, change):
@@ -255,6 +263,19 @@ def test_load_rejects_malformed_or_tampered_records(store, parent, change):
     path.write_text(json.dumps(data))
     with pytest.raises(SnapshotError):
         store.load(parent.snapshot_id)
+
+
+def test_load_rejects_v0_base64_snapshot_format(store):
+    legacy_id = "a" * 64
+    legacy_payload = {
+        "snapshot_id": legacy_id,
+        "parent_id": None,
+        "root_id": legacy_id,
+        "files": {"a.txt": {"content": "YQ==", "executable": False}},
+    }
+    (store.directory / f"{legacy_id}.json").write_text(json.dumps(legacy_payload), encoding="utf-8")
+    with pytest.raises(SnapshotError):
+        store.load(legacy_id)
 
 
 def test_load_rejects_valid_record_under_wrong_filename(store, parent):
@@ -497,11 +518,14 @@ def test_candidate_capability_checks_permissions_before_writing(store, parent):
         assert store.create_candidate(parent, workspace).no_change
 
 
-def test_materialization_readback_mismatch_is_not_delivered_or_left_behind(store, parent, tmp_path, monkeypatch):
+def test_materialization_cas_mismatch_is_not_delivered_or_left_behind(store, parent, tmp_path):
     workspaces = tmp_path / "workspaces"
     workspaces.mkdir()
-    monkeypatch.setattr(snapshot_store, "_scan", lambda *args, **kwargs: {})
-    with pytest.raises(SnapshotError, match="read-back mismatch"):
+    target_sha = hashlib.sha256(parent.files["src/operator.py"].content).hexdigest()
+    cas_obj = store.cas.object_path(target_sha)
+    cas_obj.chmod(0o644)
+    cas_obj.write_bytes(b"corrupted-short")
+    with pytest.raises(SnapshotError, match=r"CAS object|materialize"):
         with store.materialize(parent, workspace_parent=workspaces):
             pytest.fail("Mismatched directory must not be delivered")
     assert not list(workspaces.iterdir())
@@ -510,16 +534,16 @@ def test_materialization_readback_mismatch_is_not_delivered_or_left_behind(store
 def test_materialization_collision_never_overwrites_a_file(store, parent, tmp_path, monkeypatch):
     workspaces = tmp_path / "workspaces"
     workspaces.mkdir()
-    original = snapshot_store._write_file
+    original = workspace_manager.resolve_safe_path
 
-    def collide(root, relative, state, *, readonly):
-        target = root / relative
+    def collide(root, relative, *, create_parents=False, error_cls=ValueError):
+        target = original(root, relative, create_parents=create_parents, error_cls=error_cls)
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(b"preexisting collision")
-        original(root, relative, state, readonly=readonly)
+        return target
 
-    monkeypatch.setattr(snapshot_store, "_write_file", collide)
-    with pytest.raises(SnapshotError, match="materialize"):
+    monkeypatch.setattr(workspace_manager, "resolve_safe_path", collide)
+    with pytest.raises(SnapshotError, match=r"CAS object|materialize"):
         with store.materialize(parent, workspace_parent=workspaces):
             pytest.fail("Colliding directory must not be delivered")
     assert not list(workspaces.iterdir())
@@ -578,9 +602,20 @@ def test_rename_checks_both_source_and_destination_permissions(store, parent):
 def test_load_validates_file_content_even_when_json_is_well_formed(store, parent):
     path = store.directory / f"{parent.snapshot_id}.json"
     data = json.loads(path.read_bytes())
-    data["files"]["src/operator.py"]["content"] = base64.b64encode(b"tampered").decode()
+    orig_sha = data["files"]["src/operator.py"]["sha256"]
+    data["files"]["src/operator.py"]["sha256"] = "f" * 64
     path.write_text(json.dumps(data))
     with pytest.raises(SnapshotError, match="identifier"):
+        store.load(parent.snapshot_id)
+
+    # Restore valid manifest and tamper underlying CAS object bytes -> load must reject.
+    data["files"]["src/operator.py"]["sha256"] = orig_sha
+    path.write_text(json.dumps(data))
+    cas_obj = store.cas.object_path(orig_sha)
+    cas_obj.chmod(0o644)
+    tampered = b"X" * len(parent.files["src/operator.py"].content)
+    cas_obj.write_bytes(tampered)
+    with pytest.raises(SnapshotError, match="Cannot load snapshot"):
         store.load(parent.snapshot_id)
 
 
@@ -613,6 +648,6 @@ def test_actual_target_filesystem_case_collision_behavior(store, tmp_path):
             assert (root / "a").read_bytes() == b"lower"
             assert (root / "A").read_bytes() == b"upper"
     else:
-        with pytest.raises(SnapshotError, match="materialize"):
+        with pytest.raises(SnapshotError, match=r"CAS object|materialize"):
             with store.materialize(snapshot):
                 pytest.fail("Case-colliding directory must not be delivered")

@@ -90,7 +90,8 @@ def scan_live(root, max_bytes):
                     flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
                     with os.fdopen(os.open(name, flags, dir_fd=descriptor), "rb") as stream:
                         info = os.fstat(stream.fileno())
-                        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                        readonly_hardlink = info.st_nlink > 1 and (info.st_mode & 0o222) == 0
+                        if not stat.S_ISREG(info.st_mode) or (info.st_nlink != 1 and not readonly_hardlink):
                             raise InvalidOperatorOutput("Agent workspace contains a special or hard-linked file")
                         data = stream.read(remaining + 1)
                 remaining -= len(data)

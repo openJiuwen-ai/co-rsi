@@ -862,7 +862,7 @@ class JevDecisionTrainerAdapter(TrainerAdapter):
         temp_dir = Path(tempfile.mkdtemp(prefix="qwen35-merge-", dir=str(self.blob_store.staging_dir)))
         try:
             for item in base_dir.iterdir():
-                if item.is_file() and item.suffix != ".safetensors" and item.name != ".blob-manifest.json":
+                if item.is_file() and item.suffix != ".safetensors":
                     shutil.copy2(item, temp_dir / item.name)
 
             density = float(recipe_config.ties_density)

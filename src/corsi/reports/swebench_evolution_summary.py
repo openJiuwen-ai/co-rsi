@@ -10,6 +10,7 @@ from pathlib import Path
 
 from adapters.benchmarks.swebench.official import EVALUATOR_VERSION
 from corsi.substrate.storage._archive_storage import read_regular
+from corsi.substrate.storage.snapshot_manifest import decode_manifest
 
 
 def read_json(path):
@@ -28,13 +29,11 @@ def snapshot_scope(run, parent_id, candidate_id):
     archive = run / "run"
     parent = read_regular(archive, f"snapshots/{parent_id}.json")
     candidate = read_regular(archive, f"snapshots/{candidate_id}.json")
-    old, new = json.loads(parent), json.loads(candidate)
-    invalid_snapshot = "Gate candidate is not derived from the evaluated parent"
-    if old["snapshot_id"] != parent_id or new["snapshot_id"] != candidate_id:
-        raise ValueError(invalid_snapshot)
-    if new["parent_id"] != parent_id or old["root_id"] != new["root_id"]:
-        raise ValueError(invalid_snapshot)
-    left, right = old["files"], new["files"]
+    old = decode_manifest(parent, expected_id=parent_id)
+    new = decode_manifest(candidate, expected_id=candidate_id)
+    if new.parent_id != parent_id or old.root_id != new.root_id:
+        raise ValueError("Gate candidate is not derived from the evaluated parent")
+    left, right = old.files, new.files
     changed = [path for path in sorted(left.keys() | right.keys()) if left.get(path) != right.get(path)]
     if changed != ["prompts/system.md"]:
         raise ValueError("Candidate changed files outside the SWE-bench prompt comparison")

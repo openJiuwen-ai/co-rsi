@@ -1,25 +1,16 @@
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
-"""Complete, content-addressed snapshots and candidate assembly (S_02).
-
-Managed-file selection is supplied by the substrate; ScopeGuard resolves file
-permissions. This module does not define glob syntax or perform version promotion.
-Capture and candidate scans require a quiescent source directory.
-"""
+"""Content-addressed V1 snapshots, lightweight TreeManifests, and candidate assembly (S_02)."""
 
 from __future__ import annotations
 
-import base64
 import difflib
 import hashlib
-import json
 import os
-import re
-import stat
-import tempfile
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import MappingProxyType
 
 from corsi.contracts.models import (
@@ -30,7 +21,28 @@ from corsi.contracts.models import (
     Snapshot,
     validate_relative_path,
 )
+from corsi.substrate.storage.cas import ContentAddressableStore
+from corsi.substrate.storage.pin_store import PinRegistry
 from corsi.substrate.storage.scope_guard import ScopeGuard, ScopeViolationDetail
+from corsi.substrate.storage.snapshot_manifest import (
+    ManifestFileEntry,
+    TreeManifest,
+    build_manifest,
+    compute_snapshot_id,
+    load_manifest,
+    save_manifest,
+    validate_manifest,
+)
+from corsi.substrate.storage.workspace_manager import (
+    ManagedWorkspace,
+    WorkspaceManager,
+    check_regular_dir,
+    materialize_tree,
+    read_regular_file,
+    resolve_safe_path,
+    scan_full_directory,
+    scan_incremental,
+)
 
 
 class SnapshotError(RuntimeError):
@@ -92,167 +104,44 @@ class CandidateResult:
         return self.snapshot is None
 
 
-def _canonical(data: dict) -> bytes:
-    return json.dumps(data, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
-
-
-def _file_records(files: Mapping[str, FileState]) -> dict:
+def _manifest_entries(files: Mapping[str, FileState]) -> dict[str, ManifestFileEntry]:
     return {
-        path: {
-            "content": base64.b64encode(state.content).decode("ascii"),
-            "executable": state.executable,
-        }
+        path: ManifestFileEntry(
+            sha256=hashlib.sha256(state.content).hexdigest(),
+            size=len(state.content),
+            executable=state.executable,
+        )
         for path, state in files.items()
     }
 
 
-def _identity(files: Mapping[str, FileState], parent_id: str | None, root_id: str | None) -> str:
-    payload = {"files": _file_records(files), "parent_id": parent_id}
-    if parent_id is not None:
-        payload["root_id"] = root_id
-    return hashlib.sha256(_canonical(payload)).hexdigest()
-
-
-def _check_id(value: object) -> None:
-    if not isinstance(value, str) or re.fullmatch(r"[0-9a-f]{64}", value) is None:
-        raise SnapshotError(f"Invalid snapshot identifier: {value!r}")
+def _snapshot_to_manifest(snapshot: Snapshot) -> TreeManifest:
+    return TreeManifest(
+        snapshot_id=snapshot.snapshot_id,
+        parent_id=snapshot.parent_id,
+        root_id=snapshot.root_id,
+        files=_manifest_entries(snapshot.files),
+    )
 
 
 def _validate_snapshot(snapshot: Snapshot) -> None:
-    _check_id(snapshot.snapshot_id)
-    _check_id(snapshot.root_id)
-    if snapshot.parent_id is None:
-        if snapshot.root_id != snapshot.snapshot_id:
-            raise SnapshotError("Root snapshot must reference itself as root_id")
-    else:
-        _check_id(snapshot.parent_id)
-        if snapshot.snapshot_id in (snapshot.parent_id, snapshot.root_id):
-            raise SnapshotError("Successor cannot be its own parent or root")
-    for path in snapshot.files:
-        for ancestor in Path(path).parents:
-            if ancestor.as_posix() in snapshot.files:
-                raise SnapshotError(f"File/directory path conflict: {path}")
-    if _identity(snapshot.files, snapshot.parent_id, snapshot.root_id) != snapshot.snapshot_id:
+    manifest = _snapshot_to_manifest(snapshot)
+    validate_manifest(manifest, error_cls=SnapshotError)
+    if compute_snapshot_id(manifest.files, snapshot.parent_id, snapshot.root_id) != snapshot.snapshot_id:
         raise SnapshotError("Snapshot content or ancestry does not match its identifier")
 
 
 def build_snapshot(files: Mapping[str, FileState], *, parent: Snapshot | None = None) -> Snapshot:
-    """Construct a root or successor with canonical identity and owned file state."""
+    """Construct a root or successor snapshot with V1 canonical TreeManifest identity."""
     files = dict(files)
+    parent_manifest: TreeManifest | None = None
     if parent is not None:
         _validate_snapshot(parent)
-    parent_id = parent.snapshot_id if parent is not None else None
-    root_id = parent.root_id if parent is not None else None
-    snapshot_id = _identity(files, parent_id, root_id)
-    snapshot = Snapshot(snapshot_id, parent_id, root_id or snapshot_id, files)
+        parent_manifest = _snapshot_to_manifest(parent)
+    manifest = build_manifest(_manifest_entries(files), parent=parent_manifest, error_cls=SnapshotError)
+    snapshot = Snapshot(manifest.snapshot_id, manifest.parent_id, manifest.root_id, files)
     _validate_snapshot(snapshot)
     return snapshot
-
-
-def _unique_object(pairs: list[tuple[str, object]]) -> dict:
-    result = {}
-    for key, value in pairs:
-        if key in result:
-            raise SnapshotError(f"Duplicate JSON field: {key}")
-        result[key] = value
-    return result
-
-
-def _decode_snapshot(raw: bytes) -> Snapshot:
-    try:
-        data = json.loads(raw, object_pairs_hook=_unique_object)
-        if not isinstance(data, dict) or set(data) != {
-            "snapshot_id",
-            "parent_id",
-            "root_id",
-            "files",
-        }:
-            raise SnapshotError("Invalid snapshot record fields")
-        if not isinstance(data["files"], dict):
-            raise SnapshotError("Snapshot files must be a path-indexed object")
-        files = {}
-        for path, entry in data["files"].items():
-            if not isinstance(entry, dict) or set(entry) != {"content", "executable"}:
-                raise SnapshotError(f"Invalid file record: {path}")
-            encoded = entry["content"]
-            if not isinstance(encoded, str):
-                raise SnapshotError(f"Invalid Base64 content: {path}")
-            content = base64.b64decode(encoded, validate=True)
-            if base64.b64encode(content).decode("ascii") != encoded:
-                raise SnapshotError(f"Noncanonical Base64 content: {path}")
-            files[path] = FileState(content, entry["executable"])
-        snapshot = Snapshot(data["snapshot_id"], data["parent_id"], data["root_id"], files)
-        _validate_snapshot(snapshot)
-        return snapshot
-    except (ValueError, TypeError) as exc:
-        raise SnapshotError(f"Invalid snapshot data: {exc}") from exc
-
-
-def _directory(path: Path) -> None:
-    if not stat.S_ISDIR(path.lstat().st_mode):
-        raise SnapshotError(f"Expected a directory without symlinks: {path}")
-
-
-def _file_path(root: Path, relative: str, *, create_parents: bool = False) -> Path:
-    validate_relative_path(relative)
-    _directory(root)
-    current = root
-    for part in relative.split("/")[:-1]:
-        current /= part
-        if create_parents:
-            try:
-                current.mkdir()
-            except FileExistsError:
-                pass
-        _directory(current)
-    return root / relative
-
-
-def _read_file(root: Path, relative: str) -> FileState:
-    path = _file_path(root, relative)
-    before = path.lstat()
-    if not stat.S_ISREG(before.st_mode):
-        raise SnapshotError(f"Expected a regular file without symlinks: {path}")
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
-    with os.fdopen(os.open(path, flags, mode=0o600), "rb") as stream:
-        opened = os.fstat(stream.fileno())
-        if not stat.S_ISREG(opened.st_mode) or (before.st_dev, before.st_ino) != (
-            opened.st_dev,
-            opened.st_ino,
-        ):
-            raise SnapshotError(f"File changed during capture: {path}")
-        return FileState(stream.read(), bool(opened.st_mode & 0o111))
-
-
-def _write_file(root: Path, relative: str, state: FileState, *, readonly: bool) -> None:
-    path = _file_path(root, relative, create_parents=True)
-    # Exclusive creation catches collisions on case-insensitive filesystems too.
-    with path.open("xb") as stream:
-        stream.write(state.content)
-    mode = 0o555 if state.executable else 0o444
-    path.chmod(mode if readonly else mode | 0o200)
-
-
-def _scan(root: Path, rules: FileRules | None = None) -> dict[str, FileState]:
-    _directory(root)
-    files = {}
-
-    def visit(directory: Path) -> None:
-        with os.scandir(directory) as entries:
-            for entry in entries:
-                path = Path(entry.path)
-                relative = path.relative_to(root).as_posix()
-                is_directory = entry.is_dir(follow_symlinks=False)
-                if rules is not None and rules.excludes(relative, directory=is_directory):
-                    continue
-                if is_directory:
-                    _directory(path)
-                    visit(path)
-                else:
-                    files[relative] = _read_file(root, relative)
-
-    visit(root)
-    return files
 
 
 def actual_diff(before: Mapping[str, FileState], after: Mapping[str, FileState]) -> tuple[FileChange, ...]:
@@ -309,6 +198,8 @@ class CandidateDirectory:
     scope: ScopeGuard
     max_operations: int | None = None
     resource_validator: Callable[[bytes], object] | None = None
+    lease_id: str | None = None
+    stat_index_path: Path | None = None
     _operations: int = field(default=0, init=False)
 
     def _reserve(self) -> None:
@@ -322,7 +213,7 @@ class CandidateDirectory:
         return tuple(
             sorted(
                 path
-                for path in _scan(self.path)
+                for path in scan_full_directory(self.path, error_cls=SnapshotError)
                 if self.scope.resolve(path) in (FileAccess.EDITABLE, FileAccess.READONLY)
             )
         )
@@ -335,7 +226,7 @@ class CandidateDirectory:
         validate_relative_path(path)
         if self.scope.resolve(path) not in (FileAccess.EDITABLE, FileAccess.READONLY):
             raise ScopeViolation((path,))
-        return _read_file(self.path, path).content
+        return read_regular_file(self.path, path, error_cls=SnapshotError).content
 
     def write_bytes(self, path: str, content: bytes) -> None:
         validate_relative_path(path)
@@ -346,9 +237,9 @@ class CandidateDirectory:
         self._reserve()
         if path == "agent.yaml" and self.resource_validator is not None:
             self.resource_validator(content)
-        destination = _file_path(self.path, path, create_parents=True)
+        destination = resolve_safe_path(self.path, path, create_parents=True, error_cls=SnapshotError)
         if destination.exists() or destination.is_symlink():
-            _read_file(self.path, path)
+            read_regular_file(self.path, path, error_cls=SnapshotError)
         flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
         with os.fdopen(os.open(destination, flags, 0o644), "wb") as stream:
             stream.write(content)
@@ -359,8 +250,8 @@ class CandidateDirectory:
         self._reserve()
         if path == "agent.yaml" and self.resource_validator is not None:
             raise ValueError("Agent resource configuration cannot be deleted")
-        _read_file(self.path, path)
-        _file_path(self.path, path).unlink()
+        read_regular_file(self.path, path, error_cls=SnapshotError)
+        (self.path / path).unlink()
 
     def _check_change(self, change: FileChange) -> None:
         violations = self.scope.violations((change,))
@@ -369,99 +260,112 @@ class CandidateDirectory:
 
 
 class SnapshotStore:
-    def __init__(self, directory: Path, rules: FileRules, *, create: bool = True) -> None:
-        self.directory = Path(directory) / "snapshots"
+    """V1 content-addressed SnapshotStore backed by read-only CAS and TreeManifests."""
+
+    def __init__(
+        self,
+        directory: Path,
+        rules: FileRules,
+        *,
+        create: bool = True,
+        run_id: str | None = None,
+    ) -> None:
+        self.run_root = Path(directory)
+        self.directory = self.run_root / "snapshots"
         if create:
             self.directory.mkdir(parents=True, exist_ok=True)
-        _directory(self.directory)
+        check_regular_dir(self.directory, error_cls=SnapshotError)
         self._rules = rules
+        self.cas = ContentAddressableStore(self.run_root)
+        self.workspaces = WorkspaceManager(self.run_root)
+        self.pins = PinRegistry(self.run_root / ".corsi-store" / "pins.json", run_id=run_id)
+
+    def _ensure_cas_for_snapshot(self, snapshot: Snapshot) -> TreeManifest:
+        manifest = _snapshot_to_manifest(snapshot)
+        for path, entry in manifest.files.items():
+            if not self.cas.exists(entry.sha256):
+                self.cas.put_bytes(snapshot.files[path].content)
+        return manifest
 
     def save(self, snapshot: Snapshot) -> Snapshot:
         _validate_snapshot(snapshot)
-        destination = self.directory / f"{snapshot.snapshot_id}.json"
-        record = {
-            "snapshot_id": snapshot.snapshot_id,
-            "parent_id": snapshot.parent_id,
-            "root_id": snapshot.root_id,
-            "files": _file_records(snapshot.files),
-        }
-        temporary = None
         try:
-            with tempfile.NamedTemporaryFile(dir=self.directory, prefix=".snapshot-", delete=False) as stream:
-                temporary = Path(stream.name)
-                stream.write(_canonical(record))
-                stream.flush()
-                os.fsync(stream.fileno())
-            try:
-                # A hard link atomically publishes the complete inode without replacement.
-                os.link(temporary, destination)
-            except FileExistsError:
-                existing = self.load(snapshot.snapshot_id)
-                if existing != snapshot:
-                    raise SnapshotError(f"Existing snapshot differs: {snapshot.snapshot_id}") from None
+            manifest = _snapshot_to_manifest(snapshot)
+            for state in snapshot.files.values():
+                self.cas.put_bytes(state.content)
+            save_manifest(self.directory, manifest, error_cls=SnapshotError)
             return snapshot
-        except OSError as exc:
+        except (OSError, ValueError) as exc:
             raise SnapshotError(f"Cannot save snapshot {snapshot.snapshot_id}: {exc}") from exc
-        finally:
-            if temporary is not None:
-                temporary.unlink(missing_ok=True)
+
+    def load_manifest(self, snapshot_id: str) -> TreeManifest:
+        return load_manifest(self.directory, snapshot_id, error_cls=SnapshotError)
 
     def load(self, snapshot_id: str) -> Snapshot:
-        _check_id(snapshot_id)
+        manifest = self.load_manifest(snapshot_id)
         try:
-            snapshot = _decode_snapshot(_read_file(self.directory, f"{snapshot_id}.json").content)
-        except OSError as exc:
+            files = {
+                path: FileState(
+                    self.cas.read_bytes(entry.sha256, expected_size=entry.size, verify=True),
+                    entry.executable,
+                )
+                for path, entry in manifest.files.items()
+            }
+        except (OSError, ValueError) as exc:
             raise SnapshotError(f"Cannot load snapshot {snapshot_id}: {exc}") from exc
-        if snapshot.snapshot_id != snapshot_id:
-            raise SnapshotError(f"Stored snapshot identifier does not match filename: {snapshot_id}")
-        return snapshot
+        return Snapshot(manifest.snapshot_id, manifest.parent_id, manifest.root_id, files)
+
+    def referenced_object_paths(self, snapshot_ids: Iterable[str]) -> set[str]:
+        """Return relative `.corsi-store/objects/...` paths referenced by `snapshot_ids`."""
+        paths: set[str] = set()
+        for sid in snapshot_ids:
+            manifest = self.load_manifest(sid)
+            for entry in manifest.files.values():
+                paths.add(self.cas.relative_object_path(entry.sha256))
+        return paths
 
     @contextmanager
-    def materialize_selected(self, snapshot_id, select, *, workspace_parent=None):
-        """Validate the entire stored identity, decoding/materializing selected files only.
-
-        Canonical records written by save are checked in chunks. Invalid or
-        noncanonical records fail before exposing a workspace.
-        """
-        from corsi.substrate.storage.snapshot_projection import read_selected
-
-        _check_id(snapshot_id)
-        path = _file_path(self.directory, f"{snapshot_id}.json")
-        before = path.lstat()
-        if not stat.S_ISREG(before.st_mode):
-            raise SnapshotError("Snapshot must be a regular file without symlinks")
-        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
-        with os.fdopen(os.open(path, flags, mode=0o600), "r", encoding="utf-8") as stream:
-            opened = os.fstat(stream.fileno())
-            if (opened.st_dev, opened.st_ino) != (before.st_dev, before.st_ino):
-                raise SnapshotError("Snapshot changed while opening")
-            files = read_selected(stream, snapshot_id, select)
-        with self._materialize(files, set(), workspace_parent) as root:
+    def materialize_selected(
+        self,
+        snapshot_id: str,
+        select: Callable[[str], bool],
+        *,
+        workspace_parent: Path | None = None,
+    ) -> Iterator[Path]:
+        """Validate lightweight TreeManifest identity and materialize selected CAS objects only."""
+        manifest = self.load_manifest(snapshot_id)
+        selected = {path: entry for path, entry in manifest.files.items() if select(path)}
+        with TemporaryDirectory(prefix="corsi-", dir=workspace_parent) as directory:
+            root = Path(directory)
+            materialize_tree(
+                selected,
+                self.cas,
+                root,
+                readonly_paths=frozenset(),
+                verify_cas=True,
+                error_cls=SnapshotError,
+            )
             yield root
 
     def capture(self, source: Path, paths: Iterable[str]) -> Snapshot:
-        """Capture explicit selected files; declaration expansion belongs to the caller.
-
-        Paths are filtered using the run's managed/exclusion rules before reading.
-        Only selected files and their ancestors are inspected, never unrelated trees.
-        """
+        """Capture explicit selected files; declaration expansion belongs to the caller."""
         source = Path(source)
-        files = {}
+        files: dict[str, FileState] = {}
         try:
-            _directory(source)
+            check_regular_dir(source, error_cls=SnapshotError)
             for path in paths:
                 validate_relative_path(path)
                 if self._rules.excludes(path) or not self._rules.managed(path):
                     continue
-                files[path] = _read_file(source, path)
+                files[path] = read_regular_file(source, path, error_cls=SnapshotError)
         except (OSError, ValueError) as exc:
             raise SnapshotError(f"Cannot capture {source}: {exc}") from exc
         if not files:
             raise SnapshotError(f"No managed files in {source}; rules: {self._rules.description}")
         return self.save(build_snapshot(files))
 
-    def _check_exclusions(self, snapshot: Snapshot) -> None:
-        conflicts = [path for path in snapshot.files if self._rules.excludes(path)]
+    def _check_exclusions(self, files: Mapping[str, object]) -> None:
+        conflicts = [path for path in files if self._rules.excludes(path)]
         if conflicts:
             raise SnapshotError(f"Exclusion rules conflict with existing snapshot files: {conflicts}")
 
@@ -474,29 +378,70 @@ class SnapshotStore:
         )
 
     @contextmanager
-    def _materialize(
-        self,
-        files: Mapping[str, FileState],
-        readonly: set[str],
-        workspace_parent: Path | None,
-    ) -> Iterator[Path]:
-        with tempfile.TemporaryDirectory(prefix="corsi-", dir=workspace_parent) as directory:
-            root = Path(directory)
-            try:
-                for path, state in files.items():
-                    _write_file(root, path, state, readonly=path in readonly)
-                if _scan(root) != files:
-                    raise SnapshotError(f"Materialization read-back mismatch: {root}")
-            except (OSError, ValueError) as exc:
-                raise SnapshotError(f"Cannot materialize snapshot in {root}: {exc}") from exc
-            yield root
-
-    @contextmanager
     def materialize(self, snapshot: Snapshot, *, workspace_parent: Path | None = None) -> Iterator[Path]:
         """Own a complete temporary runtime directory for the duration of the context."""
         _validate_snapshot(snapshot)
-        with self._materialize(snapshot.files, set(), workspace_parent) as root:
+        manifest = self._ensure_cas_for_snapshot(snapshot)
+        with TemporaryDirectory(prefix="corsi-", dir=workspace_parent) as directory:
+            root = Path(directory)
+            materialize_tree(
+                manifest.files,
+                self.cas,
+                root,
+                readonly_paths=frozenset(),
+                error_cls=SnapshotError,
+            )
             yield root
+
+    def provision_workspace(
+        self,
+        parent: Snapshot | TreeManifest,
+        scope: ScopeGuard,
+        *,
+        workspace_parent: Path | None = None,
+        lease_id: str | None = None,
+        execution_id: str | None = None,
+        artifact_globs: Iterable[str] = (),
+        allow_readonly_hardlink: bool = False,
+    ) -> ManagedWorkspace:
+        """Provision a leased workspace via graded low-copy and external StatIndex."""
+        if isinstance(parent, Snapshot):
+            _validate_snapshot(parent)
+            self._check_exclusions(parent.files)
+            parent_manifest = self._ensure_cas_for_snapshot(parent)
+        else:
+            validate_manifest(parent, error_cls=SnapshotError)
+            self._check_exclusions(parent.files)
+            parent_manifest = parent
+        return self.workspaces.provision(
+            parent_manifest,
+            self.cas,
+            scope,
+            workspace_parent=workspace_parent,
+            lease_id=lease_id,
+            execution_id=execution_id,
+            artifact_globs=artifact_globs,
+            allow_readonly_hardlink=allow_readonly_hardlink,
+            error_cls=SnapshotError,
+        )
+
+    def release_workspace(self, lease_id: str, *, archive_callback=None):
+        """Release a leased workspace after running any pre-release archive hook."""
+        return self.workspaces.release(lease_id, archive_callback=archive_callback)
+
+    def reconcile_orphans(
+        self,
+        *,
+        workspace_parent: Path | None = None,
+        active_execution_ids: Iterable[str] = (),
+        archive_callback=None,
+    ) -> dict[str, list[str]]:
+        """Reconcile stale leases and orphan directories after recovery."""
+        return self.workspaces.reconcile_orphans(
+            workspace_parent,
+            active_execution_ids=active_execution_ids,
+            archive_callback=archive_callback,
+        )
 
     @contextmanager
     def edit(
@@ -505,26 +450,50 @@ class SnapshotStore:
         scope: ScopeGuard,
         *,
         workspace_parent: Path | None = None,
+        allow_readonly_hardlink: bool = False,
+        on_before_release=None,
     ) -> Iterator[CandidateDirectory]:
-        _validate_snapshot(parent)
-        self._check_exclusions(parent)
-        visible = _visible(parent, scope)
-        readonly = {path for path in visible if scope.resolve(path) == FileAccess.READONLY}
-        with self._materialize(visible, readonly, workspace_parent) as root:
-            yield CandidateDirectory(root, parent.snapshot_id, scope)
+        managed = self.provision_workspace(
+            parent,
+            scope,
+            workspace_parent=workspace_parent,
+            allow_readonly_hardlink=allow_readonly_hardlink,
+        )
+        try:
+            yield CandidateDirectory(
+                managed.path,
+                parent.snapshot_id,
+                scope,
+                lease_id=managed.lease.lease_id,
+                stat_index_path=managed.stat_index_path,
+            )
+        finally:
+            self.release_workspace(managed.lease.lease_id, archive_callback=on_before_release)
 
     def create_candidate(self, parent: Snapshot, workspace: CandidateDirectory, *, validate=None) -> CandidateResult:
-        """Validate all actual changes before assembling or publishing a candidate."""
+        """Validate incremental changes against ScopeGuard before publishing a V1 candidate."""
         _validate_snapshot(parent)
         if workspace.parent_id != parent.snapshot_id:
             raise SnapshotError("Candidate workspace belongs to a different parent")
-        self._check_exclusions(parent)
+        self._check_exclusions(parent.files)
         visible = _visible(parent, workspace.scope, warn=False)
+        parent_visible_entries = _manifest_entries(visible)
+
+        stat_index = None
+        if workspace.lease_id is not None:
+            stat_index = self.workspaces.load_stat_index(workspace.lease_id)
+
         try:
-            after = _scan(workspace.path, self._rules)
+            after_entries, dirty_bytes, diff = scan_incremental(
+                workspace.path,
+                parent_visible_entries,
+                self._rules,
+                stat_index,
+                error_cls=SnapshotError,
+            )
         except (OSError, ValueError) as exc:
             raise SnapshotError(f"Cannot scan candidate {workspace.path}: {exc}") from exc
-        diff = actual_diff(visible, after)
+
         violations = workspace.scope.violations(diff)
         unmanaged = tuple(
             change.path for change in diff if change.kind == "added" and not self._rules.managed(change.path)
@@ -537,11 +506,29 @@ class SnapshotStore:
             )
         if not diff:
             return CandidateResult(None, ())
-        combined = {path: state for path, state in parent.files.items() if path not in visible}
-        combined.update(after)
+
+        combined_files = {path: state for path, state in parent.files.items() if path not in visible}
+        for path, entry in after_entries.items():
+            if path in dirty_bytes:
+                combined_files[path] = FileState(dirty_bytes[path], entry.executable)
+            else:
+                combined_files[path] = visible[path]
+
         if validate is not None:
-            validate(MappingProxyType(combined))
-        return CandidateResult(self.save(build_snapshot(combined, parent=parent)), diff)
+            validate(MappingProxyType(combined_files))
+
+        parent_manifest = self._ensure_cas_for_snapshot(parent)
+        for content in dirty_bytes.values():
+            self.cas.put_bytes(content)
+
+        combined_entries = {path: entry for path, entry in parent_manifest.files.items() if path not in visible}
+        combined_entries.update(after_entries)
+        manifest = build_manifest(combined_entries, parent=parent_manifest, error_cls=SnapshotError)
+        save_manifest(self.directory, manifest, error_cls=SnapshotError)
+        return CandidateResult(
+            Snapshot(manifest.snapshot_id, manifest.parent_id, manifest.root_id, combined_files),
+            diff,
+        )
 
 
 # Deprecated exception import.
