@@ -774,6 +774,24 @@
       "tests": [
         "tests/unit_tests/library/algorithms/skillopt/test_skillopt.py"
       ]
+    },
+    "dgm-recipe-and-experiment": {
+      "sources": [
+        "library/algorithms/dgm/recipe.yaml",
+        "examples/searchqa_harness/variants/liteagent-sampled/liteagent-searchqa-dgm.yaml"
+      ],
+      "tests": [
+        "tests/unit_tests/library/algorithms/dgm/test_dgm.py"
+      ]
+    },
+    "hyperagents-recipe-and-experiment": {
+      "sources": [
+        "library/algorithms/hyperagents/recipe.yaml",
+        "examples/searchqa_harness/variants/liteagent-sampled/liteagent-searchqa-hyperagents.yaml"
+      ],
+      "tests": [
+        "tests/unit_tests/library/algorithms/hyperagents/test_hyperagents.py"
+      ]
     }
   }
 }

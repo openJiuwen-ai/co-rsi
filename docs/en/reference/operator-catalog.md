@@ -11,7 +11,9 @@ Look up the name bound by a recipe under each stage.
 | diagnose | `ahe_debugger` | [AHEDebugger](../../../library/algorithms/ahe/operators/diagnose/ahe_debugger.py) |
 | diagnose | `artifact_agent_diagnoser` | [ArtifactAgentDiagnoser](../../../library/common/operators/diagnose/artifact.py) |
 | diagnose | `artifact_diagnoser` | [ArtifactDiagnoser](../../../library/common/operators/diagnose/artifact.py) |
+| diagnose | `dgm_reflection` | [DGMDiagnose](../../../library/algorithms/dgm/operators/diagnose/dgm_reflection.py) |
 | diagnose | `gepa_reflection` | [GEPAReflectionDiagnoser](../../../library/algorithms/gepa/operators/diagnose/gepa_reflection_diagnoser.py) |
+| diagnose | `hyperagents_meta_reflect` | [HyperAgentsMetaDiagnose](../../../library/algorithms/hyperagents/operators/diagnose/hyperagents_meta_reflect.py) |
 | diagnose | `opro_history` | [OPROHistoryDiagnoser](../../../library/algorithms/opro/operators/diagnose/opro_history_diagnoser.py) |
 | diagnose | `raw_passthrough` | [RawPassthrough](../../../library/common/operators/diagnose/raw_passthrough.py) |
 | diagnose | `structured_rca_diagnoser` | [StructuredRCADiagnoser](../../../library/common/operators/diagnose/structured_rca_diagnoser.py) |
@@ -52,7 +54,9 @@ Look up the name bound by a recipe under each stage.
 | rollout | `gepa_minibatch_sampler` | [GEPAMinibatchSampler](../../../library/algorithms/gepa/operators/rollout/gepa_minibatch_sampler.py) |
 | select | `ace_current_selector` | [ACECurrentSelector](../../../library/algorithms/ace/operators/select/ace_current_selector.py) |
 | select | `ahe_current_selector` | [AHECurrentSelector](../../../library/algorithms/ahe/operators/select/ahe_current_selector.py) |
+| select | `dgm_archive_selector` | [DGMArchiveSelector](../../../library/algorithms/dgm/operators/select/dgm_archive_selector.py) |
 | select | `gepa_pareto_selector` | [GEPAParetoSelector](../../../library/algorithms/gepa/operators/select/gepa_pareto_selector.py) |
 | select | `greedy_best` | [GreedyBest](../../../library/common/operators/select/greedy_best.py) |
+| select | `hyperagents_parent_selector` | [HyperAgentsParentSelector](../../../library/algorithms/hyperagents/operators/select/hyperagents_parent_selector.py) |
 | select | `latest_accepted` | [LatestAccepted](../../../library/common/operators/select/latest_accepted.py) |
 | select | `pareto_selector` | [ParetoSelector](../../../library/common/operators/select/pareto_selector.py) |

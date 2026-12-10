@@ -72,7 +72,7 @@ def condition(config):
     if config["loop"]["max_attempts"] == 0:
         return "基线（未演进）"
     method = (config.get("evolution") or {}).get("strategy")
-    return method.upper() + " 演进" if method in ("gepa", "ace", "opro", "ahe") else "组件演进"
+    return method.upper() + " 演进" if method in ("gepa", "ace", "opro", "ahe", "dgm", "hyperagents") else "组件演进"
 
 
 def benchmark_name(config):
@@ -228,7 +228,7 @@ def overview(
             ]
         promoted = sum(a["status"] == "promoted" for a in attempts)
         method = (config.get("evolution") or {}).get("strategy")
-        if method in ("gepa", "ace", "opro", "ahe"):
+        if method in ("gepa", "ace", "opro", "ahe", "dgm", "hyperagents"):
             legacy = config["evolution"].get("search", {})
             options = config.get("orchestrator", {}).get("config") or legacy
             lines += [

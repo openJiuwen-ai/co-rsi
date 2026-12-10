@@ -84,7 +84,7 @@ def source_root():
 
 
 def source_inputs(root):
-    directories = ("src", "library", "adapters", "config", "examples")
+    directories = ("src", "library", "apps", "adapters", "config", "examples")
     files = (
         "pyproject.toml",
         "uv.lock",

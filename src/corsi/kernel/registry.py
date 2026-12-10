@@ -104,6 +104,30 @@ def builtin_registry() -> OperatorRegistry:
         )
     for stage, name, module, implementation in (
         (
+            "select",
+            "dgm_archive_selector",
+            "library.algorithms.dgm.operators.select.dgm_archive_selector",
+            "DGMArchiveSelector",
+        ),
+        (
+            "diagnose",
+            "dgm_reflection",
+            "library.algorithms.dgm.operators.diagnose.dgm_reflection",
+            "DGMDiagnose",
+        ),
+        (
+            "select",
+            "hyperagents_parent_selector",
+            "library.algorithms.hyperagents.operators.select.hyperagents_parent_selector",
+            "HyperAgentsParentSelector",
+        ),
+        (
+            "diagnose",
+            "hyperagents_meta_reflect",
+            "library.algorithms.hyperagents.operators.diagnose.hyperagents_meta_reflect",
+            "HyperAgentsMetaDiagnose",
+        ),
+        (
             "diagnose",
             "skillopt_reflection",
             "library.algorithms.skillopt.operators.diagnose.skillopt_reflection",

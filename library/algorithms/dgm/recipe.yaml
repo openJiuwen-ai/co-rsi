@@ -1,0 +1,37 @@
+# Merge into a complete Recipe with Scope, Train/Validation and a Worker.
+orchestrator:
+  use: dgm
+  config:
+    max_generation: 10
+    selfimprove_size: 2
+    selfimprove_workers: 2
+    choose_method: score_child_prop
+    update_archive: keep_all
+    eval_noise: 0.1
+    shallow_eval: false
+    small_eval_size: 10
+    medium_eval_size: 50
+    test_more_threshold: 0.4
+    no_full_eval: false
+    full_eval_min_threshold: 0.4
+    enable_meta_entries: true
+    meta_entry_prob: 0.25
+    post_improve_diagnose: false
+    diagnose_max_attempts: 3
+    seed: 42
+    max_evidence_chars: 30000
+    max_val_candidates: 5
+  operators:
+    diagnose:
+      use: dgm_reflection
+    optimize:
+      use: direct_llm_patch
+      config:
+        objective: Improve general task-solving ability using the DGM reflection proposal.
+    filter:
+      use: resource_guard
+      config:
+        required_entries: {}
+loop:
+  max_attempts: 20
+  run_seed: 42

@@ -14,6 +14,8 @@ BUILTINS = {
     "opro": "library.algorithms.opro.orchestrator",
     "rrsi": "library.algorithms.rrsi.orchestrator",
     "skillopt": "library.algorithms.skillopt.orchestrator",
+    "dgm": "library.algorithms.dgm.orchestrator",
+    "hyperagents": "library.algorithms.hyperagents.orchestrator",
 }
 
 

@@ -1,0 +1,38 @@
+# Merge into a complete Recipe with Scope, Train/Validation and a Worker.
+orchestrator:
+  use: hyperagents
+  config:
+    max_generation: 10
+    parent_selection: score_child_prop
+    parent_score_split: val
+    child_penalty_mode: exp_cubic
+    top_k_midpoint: 3
+    sigmoid_scale: 10.0
+    skip_staged_eval: false
+    staged_eval_samples: 10
+    staged_eval_threshold: 0.0
+    staged_eval_strict_gt: true
+    run_baseline: null
+    meta_agent_paths:
+      - prompts/meta_agent.md
+    reset_task_agent: false
+    reset_meta_agent: false
+    diagnose_max_attempts: 3
+    seed: 42
+    max_evidence_chars: 30000
+    max_archive_entries_in_context: 20
+    max_val_candidates: 5
+  operators:
+    diagnose:
+      use: hyperagents_meta_reflect
+    optimize:
+      use: direct_llm_patch
+      config:
+        objective: Apply the HyperAgents metacognitive self-modification plan to improve task solving and (unless disabled) the meta agent strategy.
+    filter:
+      use: resource_guard
+      config:
+        required_entries: {}
+loop:
+  max_attempts: 10
+  run_seed: 42

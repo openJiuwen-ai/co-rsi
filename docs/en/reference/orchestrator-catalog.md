@@ -11,3 +11,5 @@
 - `opro` · [library.algorithms.opro.orchestrator](../../../library/algorithms/opro/orchestrator.py)
 - `rrsi` · [library.algorithms.rrsi.orchestrator](../../../library/algorithms/rrsi/orchestrator.py)
 - `skillopt` · [library.algorithms.skillopt.orchestrator](../../../library/algorithms/skillopt/orchestrator.py)
+- `dgm` · [library.algorithms.dgm.orchestrator](../../../library/algorithms/dgm/orchestrator.py)
+- `hyperagents` · [library.algorithms.hyperagents.orchestrator](../../../library/algorithms/hyperagents/orchestrator.py)

@@ -126,7 +126,7 @@ def compile_policy(
         if policy["strategy"] == "skillopt":
             if not paths:
                 paths = declarations["skill"]
-        elif policy["strategy"] != "ahe":
+        elif policy["strategy"] not in ("ahe", "dgm", "hyperagents"):
             if not isinstance(instruction_file, str) or not instruction_file:
                 raise ValueError("Target must declare an instruction_file")
             validate_relative_path(instruction_file)
@@ -136,11 +136,13 @@ def compile_policy(
                 raise ValueError("Target instruction_file must belong to the prompt component")
             if paths != [instruction_file]:
                 raise ValueError("Instruction methods require only the Target instruction_file editable")
-        if policy["strategy"] == "ahe" and any(not ahe_path_allowed(profile, path) for path in paths):
+        if policy["strategy"] in ("ahe", "dgm", "hyperagents") and any(
+            not ahe_path_allowed(profile, path) for path in paths
+        ):
             raise ValueError("Executable/config resources require trusted_model_gateway")
         readonly = [p for name in policy["readonly_components"] for p in declarations[name]]
         fixed = ["components.yaml"]
-        if backend == "jiuwenswarm-source" and policy["strategy"] == "ahe":
+        if backend == "jiuwenswarm-source" and policy["strategy"] in ("ahe", "dgm", "hyperagents"):
             from corsi.agents.jiuwenswarm.source import (
                 BEHAVIOR_LAYOUT,
                 TREE_LAYOUT,
@@ -190,6 +192,8 @@ def compile_policy(
             },
             "opro": {"diagnose": "opro_history", "optimize": "opro_text"},
             "skillopt": {"diagnose": "skillopt_reflection", "optimize": "skillopt_update"},
+            "dgm": {"diagnose": "dgm_reflection", "optimize": "direct_llm_patch"},
+            "hyperagents": {"diagnose": "hyperagents_meta_reflect", "optimize": "direct_llm_patch"},
         }[method]
         from corsi.agents.registry import harness
         from corsi.kernel.registry import RegistryError, builtin_registry

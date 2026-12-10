@@ -41,8 +41,10 @@ def normalize(config, declarations=None):
         raise ValueError("evolution must be a mapping")
     strategy = config.get("strategy")
     result = fields(config, _defaults(strategy), _REQUIRED)
-    editable, readonly = validate_evolution_resources(result, declarations, allow_subtrees=strategy == "ahe")
-    if strategy != "ahe" or result["edit_budget"] is not None:
+    editable, readonly = validate_evolution_resources(
+        result, declarations, allow_subtrees=strategy in ("ahe", "dgm", "hyperagents")
+    )
+    if strategy not in ("ahe", "dgm", "hyperagents") or result["edit_budget"] is not None:
         integer(result["edit_budget"], "edit_budget", 1)
     integer(result["max_evidence_chars"], "max_evidence_chars", 1)
     text(result["objective"], "objective")
@@ -54,10 +56,10 @@ def normalize(config, declarations=None):
                 raise ValueError("SkillOpt can observe and edit only skill")
             if paths and any(not path.startswith("skills/") for path in paths):
                 raise ValueError("SkillOpt modules must be Skill paths")
-        elif strategy != "ahe":
+        elif strategy not in ("ahe", "dgm", "hyperagents"):
             if editable != ["prompt"] or len(paths) != 1:
                 raise ValueError("Instruction methods require one prompt file")
-        if strategy == "ahe":
+        if strategy in ("ahe", "dgm", "hyperagents"):
             if not paths:
-                raise ValueError("AHE requires explicit editable module files")
+                raise ValueError(f"{strategy.upper()} requires explicit editable module files")
     return result

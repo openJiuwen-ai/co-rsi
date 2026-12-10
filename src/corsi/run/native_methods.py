@@ -10,10 +10,20 @@ NORMAL_ENDINGS = {
     "ace": ("stream_finished",),
     "ahe": ("max_steps", "target_score"),
     "skillopt": ("stream_finished",),
+    "dgm": ("max_generation",),
+    "hyperagents": ("max_generation",),
 }
 
 
-METHOD_FLOWS = {"gepa": "population", "ace": "ace", "ahe": "ahe", "opro": "opro", "skillopt": "skillopt"}
+METHOD_FLOWS = {
+    "gepa": "population",
+    "ace": "ace",
+    "ahe": "ahe",
+    "opro": "opro",
+    "skillopt": "skillopt",
+    "dgm": "dgm",
+    "hyperagents": "hyperagents",
+}
 METHODS = frozenset(METHOD_FLOWS)
 
 
@@ -105,6 +115,10 @@ def configure(config, *, sources=None):
             batches = (counts["train"] + flow_config["batch_size"] - 1) // flow_config["batch_size"]
             steps = flow_config["num_epochs"] * batches
             loop["max_attempts"] = min(steps, flow_config["max_steps"] or steps)
+        elif method == "dgm":
+            loop["max_attempts"] = flow_config["max_generation"] * flow_config["selfimprove_size"]
+        elif method == "hyperagents":
+            loop["max_attempts"] = flow_config["max_generation"]
         else:
             loop["max_attempts"] = flow_config.get("max_steps", template["loop"].get("max_attempts", 1))
     if loop.get("stage_timeout") is None:
@@ -118,6 +132,11 @@ def harness_adaptations(policy, *, instruction_file):
     method = policy["strategy"]
     if method == "skillopt":
         return dict(diagnose=dict(config={}), optimize=dict(config={}))
+    if method in ("dgm", "hyperagents"):
+        return dict(
+            diagnose=dict(config=dict(max_evidence_chars=policy["max_evidence_chars"])),
+            optimize=dict(config=dict(objective=policy["objective"])),
+        )
     if method == "ahe":
         return dict(
             diagnose=dict(config={}),
@@ -200,6 +219,8 @@ def completed(report, config=None, *, recipe=None):
             "ace": "ace",
             "ahe": "ahe",
             "skillopt": "skillopt",
+            "dgm": "dgm",
+            "hyperagents": "hyperagents",
             "batch": "opro",
             "flashrsi_gepa": "gepa",
             "flashrsi_opro": "opro",

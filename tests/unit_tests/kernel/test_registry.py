@@ -32,7 +32,9 @@ def test_builtin_discovery_without_imports(monkeypatch):
             ("diagnose", "artifact_diagnoser"),
             ("diagnose", "artifact_agent_diagnoser"),
             ("diagnose", "artifact_joint_agent_diagnoser"),
+            ("diagnose", "dgm_reflection"),
             ("diagnose", "gepa_reflection"),
+            ("diagnose", "hyperagents_meta_reflect"),
             ("diagnose", "opro_history"),
             ("diagnose", "raw_passthrough"),
             ("diagnose", "skillopt_reflection"),
@@ -78,8 +80,10 @@ def test_builtin_discovery_without_imports(monkeypatch):
             ("select", "agent_tree_selector"),
             ("select", "ahe_current_selector"),
             ("select", "batch_function_selector"),
+            ("select", "dgm_archive_selector"),
             ("select", "gepa_pareto_selector"),
             ("select", "greedy_best"),
+            ("select", "hyperagents_parent_selector"),
             ("select", "latest_accepted"),
             ("select", "pareto_selector"),
         ]
@@ -87,7 +91,7 @@ def test_builtin_discovery_without_imports(monkeypatch):
     assert selected.module == "library.common.operators.select.greedy_best"
     assert selected.implementation == "GreedyBest"
     assert selected in registry.list("select")
-    assert len(registry.list("select")) == 8
+    assert len(registry.list("select")) == 10
     with pytest.raises(FrozenInstanceError):
         selected.name = "changed"
 

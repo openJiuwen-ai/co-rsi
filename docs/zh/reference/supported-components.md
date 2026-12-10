@@ -54,6 +54,8 @@ Benchmark 负责准备任务和评分。选择时确认数据格式、评分协�
 | AHE | 根据失败诊断修改 Harness，并作归因准入 | [AHE](../../../library/algorithms/ahe/recipe.yaml) |
 | OPRO | 利用候选文本及训练成绩历史生成新候选 | [OPRO](../../../library/algorithms/opro/recipe.yaml) |
 | RRSI | 组织候选提议、批评筛选和评分反馈 | [RRSI](../../../library/algorithms/rrsi/recipe.yaml) |
+| DGM | 开放式 Archive 演化、分数×后代数加权采样与分层 Train 评估 | [DGM](../../../library/algorithms/dgm/recipe.yaml) |
+| HyperAgents | 元认知自修改（Task + Meta 共演化）、动态 Top-k 中点父本采样与两级分层 Train 评估 | [HyperAgents](../../../library/algorithms/hyperagents/recipe.yaml) |
 
 | 通用编排 | 用途 |
 | --- | --- |

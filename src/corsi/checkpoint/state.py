@@ -91,6 +91,9 @@ def publish(kernel, method, index, state, snapshots, *, baseline="baseline"):
     required = {baseline}
     if method == "skillopt":
         required.update(ref for ref in (state["validation"], state.get("best_validation")) if ref is not None)
+    if method in ("dgm", "hyperagents"):
+        for node in state["archive"]:
+            required.update(node.get("eval_ids", ()))
     if method == "opro":
         required.update(state["evaluations"])
     if method == "ace":

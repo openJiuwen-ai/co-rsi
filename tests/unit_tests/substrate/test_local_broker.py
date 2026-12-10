@@ -22,6 +22,7 @@ def docker_source(tmp_path):
         "library/__init__.py",
         "adapters/benchmarks/searchqa/assets/source.json",
         "adapters/benchmarks/registry.py",
+        "apps/rsi_lab/__init__.py",
         "pyproject.toml",
         "src/corsi/__init__.py",
         "src/corsi/reports/verify_experiment_pair.py",
