@@ -12,6 +12,14 @@ import tempfile
 from pathlib import Path
 
 
+def is_antigravity(event):
+    return "hookEventName" in event
+
+
+def stop_reply(event, reason):
+    return {"decision": "continue" if is_antigravity(event) else "block", "reason": reason}
+
+
 def python_diagnostic(root, paths):
     files = sorted(p.relative_to(root) for p in paths if p.suffix == ".py" and p.is_file() and not p.is_symlink())
     if not files:
@@ -27,7 +35,10 @@ def python_diagnostic(root, paths):
 
 
 def handle(event):
-    if event.get("stop_hook_active"):
+    if event.get("stop_hook_active") or event.get("continuationActive"):
+        return {}
+    reason = event.get("terminationReason")
+    if reason and reason != "NO_TOOL_CALL":
         return {}
     from check import ROOT, changed
 
@@ -43,7 +54,8 @@ def handle(event):
         )
         if result.returncode:
             messages.append(result.stderr.strip() or result.stdout.strip() or "UT 选例规则校验失败。")
-    messages.extend(document_and_example_diagnostics(event["session_id"], {p for p in paths if p.suffix == ".md"}))
+    session = event.get("conversationId") or event["session_id"]
+    messages.extend(document_and_example_diagnostics(session, {p for p in paths if p.suffix == ".md"}))
     diagnostic = python_diagnostic(ROOT, paths)
     if diagnostic:
         messages.append(diagnostic)
@@ -58,7 +70,7 @@ def handle(event):
     if tests:
         command = shlex.join(["uv", "run", "--all-extras", "pytest", "--", *sorted(tests)])
         messages.append(f"本地验证变更的 ST，并说明运行结果或环境缺口：\n{command}")
-    return {"decision": "block", "reason": "\n".join(messages)} if messages else {}
+    return stop_reply(event, "\n".join(messages)) if messages else {}
 
 
 def document_and_example_diagnostics(session_id, paths):
@@ -108,5 +120,5 @@ if __name__ == "__main__":
     try:
         result = handle(event)
     except Exception as exc:
-        result = {"decision": "block", "reason": f"Stop 检查未完成：{exc}"}
+        result = stop_reply(event, f"Stop 检查未完成：{exc}")
     json.dump(result, sys.stdout, ensure_ascii=False)
