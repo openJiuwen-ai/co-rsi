@@ -1,0 +1,37 @@
+# Merge into a complete Recipe with Scope, Train/Validation and a Worker.
+orchestrator:
+  use: meta_harness
+  config:
+    max_iterations: 10
+    candidates_per_iteration: 2
+    max_workers: 1
+    parent_selection: best_frontier
+    pareto_mode: accuracy_cost
+    proposer_info_mode: full
+    domain_profile: general
+    smoke_eval_size: 0
+    smoke_min_non_empty: 1
+    enable_post_eval_reports: true
+    anti_parameter_tuning: true
+    anti_overfitting: true
+    diagnose_max_attempts: 3
+    seed: 42
+    max_evidence_chars: 30000
+    max_traces_per_candidate: 16
+    max_trace_chars: 4000
+    max_val_candidates: 5
+    val_selection_rule: best_score
+  operators:
+    diagnose:
+      use: meta_harness_diagnose
+    optimize:
+      use: direct_llm_patch
+      config:
+        objective: Improve general task-solving performance using the Meta-Harness experience proposal.
+    filter:
+      use: resource_guard
+      config:
+        required_entries: {}
+loop:
+  max_attempts: 20
+  run_seed: 42

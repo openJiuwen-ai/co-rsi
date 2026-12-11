@@ -748,7 +748,7 @@ def test_lab_catalog_import_and_method_configs_use_user_workspace(lab):
         ),
         *(
             f"examples/searchqa_harness/variants/liteagent-sampled/liteagent-searchqa-{method}.yaml"
-            for method in ("ace", "ahe", "dgm", "gepa", "hyperagents", "opro", "skillopt")
+            for method in ("ace", "ahe", "dgm", "gepa", "hyperagents", "meta-harness", "opro", "skillopt")
         ),
         *(
             f"examples/searchqa_harness/variants/jiuwenswarm-sampled/jiuwenswarm-searchqa-{method}.yaml"

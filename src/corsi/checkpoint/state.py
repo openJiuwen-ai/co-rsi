@@ -94,6 +94,11 @@ def publish(kernel, method, index, state, snapshots, *, baseline="baseline"):
     if method in ("dgm", "hyperagents"):
         for node in state["archive"]:
             required.update(node.get("eval_ids", ()))
+    if method == "meta_harness":
+        for node in state["archive"]:
+            eval_id = node.get("train_eval_id")
+            if eval_id is not None:
+                required.add(eval_id)
     if method == "opro":
         required.update(state["evaluations"])
     if method == "ace":

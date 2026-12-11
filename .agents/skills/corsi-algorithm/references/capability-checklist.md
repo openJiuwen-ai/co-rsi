@@ -22,7 +22,7 @@
 | Operator 短名注册 | `src/corsi/kernel/registry.py` | 在 `builtin_registry()` 登记阶段短名 |
 | Orchestrator 短名注册 | `library/common/orchestrators/__init__.py` | 在 `BUILTINS` 登记编排器短名 |
 | Experiment 方法绑定 | `src/corsi/run/native_methods.py`、`evolution.py`、`evolution_policy.py` | 需要通过高层 `Experiment` 配置的 `method` 字段选择时同步 |
-| 断点分支 / 热更新 / 视图 | `src/corsi/checkpoint/`、`src/corsi/views/evolution_details.py` | 算法含专属持久化状态且需支持 `checkpoint`、`hotfix` 或报告详情展示时适配 |
+| 断点分支 / 热更新 / 视图 | `src/corsi/checkpoint/branch.py`、`src/corsi/checkpoint/state.py`、`src/corsi/views/evolution_details.py` | 算法通过 `commit_round` 持久化含分数/成本的 `archive` 状态时，须同步加入 `branch.py` 的评分依赖方法名单，并在 `state.py` 收集 `archive` 依赖的评测 ID；需报告详情或热更新时同步适配 |
 | 对照实验配方 | `examples/<case>/variants/`（如 `examples/searchqa_harness/variants/liteagent-sampled/`） | 放置与 Baseline / 已有算法同条件的对照 YAML；新增官方示例时须同步更新 `tests/unit_tests/plugins/rsi_lab/test_rsi_lab.py` 的内置示例集合 |
 | 选测规则 | `scripts/ut_selection.json` | 新增动态注册入口或独立测试组时更新，并跑 `--preview` 核对命中 |
 
@@ -48,16 +48,16 @@
 
 ### 第 1 层：离线确定性契约测试（必须先通过）
 
-- [ ] **配置校验**：非法超参、缺失必需字段、不兼容切分在装配期明确报错。
+- [ ] **配置校验**：非法超参、缺失必需字段、不兼容切分在装配期明确报错；实现并发校验时覆盖 `validate_loop(config, loop)` 对 `loop.concurrency`（`max_operator_calls` / `max_active_workers`）配额不足与充足的用例。
 - [ ] **协议还原**：父本选择、采样顺序、反思输入、编辑约束、过滤与准入分支与算法定义一致。
 - [ ] **隔离与权限**：不读取 Test 反馈；越权写路径被 `CandidateWorkspace` / Scope 拦截。
 - [ ] **中断恢复**：轮中/阶段间中断后使用 `--resume` 继续，复用已提交调用与计量，不重复扣费。
-- [ ] **注册、布局与目录回归**：通过 `tests/unit_tests/kernel/test_registry.py`、`tests/unit_tests/library/common/test_operator_layout.py`、`tests/unit_tests/test_managed_documents.py`；新增官方案例 YAML 时同步通过 `tests/unit_tests/plugins/rsi_lab/test_rsi_lab.py`；修改底座文件时同步通过对应底座 UT。
-- [ ] **代码规范与行宽门禁**：所有变更 `.py` 文件通过 `ruff check` 且每行严格 ≤ 120 字符（CodeCheck `G.FMT.02`，长提示词采用括号内相邻字符串拼接折行）。
+- [ ] **注册、布局与目录回归**：正式内置时同步更新预期内置名单并通过 `tests/unit_tests/kernel/test_registry.py`、`tests/unit_tests/library/common/test_operator_layout.py` 与 `tests/unit_tests/test_managed_documents.py`；新增官方案例 YAML 时同步更新并通过 `tests/unit_tests/plugins/rsi_lab/test_rsi_lab.py`；修改底座文件时同步通过对应底座 UT。
+- [ ] **代码静态检查**：所有变更 `.py` 文件通过 `ruff check`。
 
 ### 第 2 层：真实 Benchmark 对照验证
 
 - [ ] **Benchmark 适配**：已确认仓库存在匹配 Benchmark；若缺失，已先按 `corsi-adapter` 完成 Benchmark 接入与验收。
-- [ ] **端到端冒烟**：小规模切分跑通 `prepare` → `run` → `report`，无设施故障，产出完整 `README.md` 与 `changes.md`。
-- [ ] **公平对照**：`Baseline` 与新算法使用相同任务、切分、模型与预算；记录实际消耗（Target 推理与 Worker 开发分别列账）。
-- [ ] **效果与产物核查**：Test 分数提升且 `changes.md` 改动合理；若无提升，已按“协议还原度 → 候选生效核对 → 实验设定与饱和度”完成排查并记录结论。
+- [ ] **前置环境与深度连通性探测**：已只读核对 `.venv`、模型凭据、Docker 镜像与 Broker 私有目录，并在用户授权后通过 `corsi doctor --experiment <yaml> --components --deep --image corsi-corsi:latest --probe-model --model-ref target.adapter.config`。
+- [ ] **小规模端到端冒烟**：小规模切分（如 Train 4 / Val 2 / 1 轮）跑通 `prepare` → `run` → `report`，无设施故障，产出完整 `README.md` 与 `changes.md`。
+- [ ] **公平对照与效果核查**：`Baseline` 与新算法使用相同任务、切分、模型与预算，分别列账 Target 推理与 Worker 开发消耗；Test 分数提升且 `changes.md` 改动合理（若无提升，已按“协议还原度 → 候选生效核对 → 实验设定与饱和度”完成排查并记录结论）。

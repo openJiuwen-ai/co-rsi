@@ -42,7 +42,7 @@ description: 为 CO-RSI 评估并接入新的演进算法（Operator、Orchestra
 
 1. 在 `library/algorithms/<algo>/` 组织 `config.py`、`orchestrator.py`（如需）、`operators/<stage>/<name>.py`（按阶段子目录组织注册算子，不保留顶层 `operators.py`）、`recipe.yaml` 与 `README.md`；可独立复用的通用算子放 `library/common/operators/<stage>/`。
 2. 算子继承 `src/corsi/contracts/interfaces.py` 对应阶段基类，在 `normalize_config` / `prepare` 中完成装配期校验；随机性使用显式 `seed`，所有外部文件、模型与历史访问均通过框架注入能力完成。**移植论文/外部仓库算法时，应尽量保真保留原算法核心提示词与协议细节，不随意压缩改写；凡因框架契约或范围取舍未能对齐的部分，必须如实登记。**
-3. 编排器使用 `runtime` 受管调用与稳定 `key`（按需选用 `call` / `submit_call` / `search`），通过 `record_candidate`、`commit_candidate_decision`、`finish_selected` 等接口提交完整证据链。
+3. 编排器使用 `runtime` 受管调用与稳定 `key`（按需选用 `call` / `submit_call` / `search`），通过 `record_candidate`、`commit_candidate_decision`、`finish_selected` 等接口提交完整证据链。若实现并发校验钩子，签名须为 `validate_loop(config, loop)`，从 `loop["concurrency"]` 字典读取 `max_operator_calls` 与 `max_active_workers` 校验并发配额；对照示例 YAML 开启并发时同步配置匹配的 `loop.concurrency`。
 4. 按交付入口完成注册：
    - **Recipe 交付**：通过 `module` / `name` / `config` 直接装配即可。
    - **仓库正式内置**：按[集成点速查](references/capability-checklist.md#二仓库内置集成点)登记 Operator/Orchestrator 短名、Experiment 方法绑定（如需）及对照配方。
@@ -70,23 +70,26 @@ description: 为 CO-RSI 评估并接入新的演进算法（Operator、Orchestra
 在运行真实模型前，按 [corsi-test](../corsi-test/SKILL.md) 完成离线 UT 与 ST，证明代码忠实于算法协议与框架契约：
 
 - **UT**（`tests/unit_tests/library/algorithms/<algo>/`）：覆盖配置校验、算子输入输出边界、随机种子确定性、异常与越权拒绝。
-- **跨模块契约回归 UT**：正式内置时必跑 `tests/unit_tests/kernel/test_registry.py`、`tests/unit_tests/library/common/test_operator_layout.py`、`tests/unit_tests/test_managed_documents.py`；新增官方案例 YAML（`examples/<case>/variants/`）时同步更新并运行 `tests/unit_tests/plugins/rsi_lab/test_rsi_lab.py -k test_lab_catalog_import_and_method_configs_use_user_workspace`；若同时修改了底座文件（如 `local_broker.py`），必须同步运行对应底座 UT。
+- **跨模块契约回归 UT**：正式内置时须同步更新预期内置名单并运行 `tests/unit_tests/kernel/test_registry.py`、`tests/unit_tests/library/common/test_operator_layout.py`，同时运行 `tests/unit_tests/test_managed_documents.py`；新增官方案例 YAML（`examples/<case>/variants/`）时同步更新并运行 `tests/unit_tests/plugins/rsi_lab/test_rsi_lab.py -k test_lab_catalog_import_and_method_configs_use_user_workspace`；若同时修改了底座文件（如 `local_broker.py`），必须同步运行对应底座 UT。
 - **ST**（`tests/system_tests/library/algorithms/<algo>/`）：用离线替身验证完整演进闭环、准入/淘汰、预算停止、**轮中中断与 `--resume` 恢复及计量复用**。
 - **配置静态契约自检**：对新增的对照实验 YAML 运行 `corsi doctor --experiment <yaml> --components`（不发模型请求），提前排查必填算子参数（如 `direct_llm_patch` 的 `objective`）与组件绑定错误。
 
 ### 5. 第 2 层验证：Benchmark 效果对照
 
-离线验证通过后，按 [corsi-experiment](../corsi-experiment/SKILL.md) 用真实 Benchmark 验证算法效果：
+离线验证通过后，按 [corsi-experiment](../corsi-experiment/SKILL.md) 用真实 Benchmark 依次完成以下 4 项验证：
 
-1. **检查 Benchmark 匹配度**：查阅[正式支持清单](../../../docs/zh/reference/supported-components.md#可用的-benchmark)。
+1. **Benchmark 适配确认**：查阅[正式支持清单](../../../docs/zh/reference/supported-components.md#可用的-benchmark)。
    - 仓库已有匹配 Benchmark → 直接选用。
-   - 仓库无合适 Benchmark → **先暂停进入真跑**，明确列出所需 Benchmark 的任务类型、数据来源/格式、评分协议及环境依赖；**经用户确认后**，由 Agent 按 [corsi-adapter](../corsi-adapter/SKILL.md) 完成 Benchmark 接入与验收，再继续本步。
-2. **前置环境核对、授权并执行受控对照实验**：
+   - 仓库无合适 Benchmark → **先暂停进入真跑**，明确列出所需 Benchmark 的任务类型、数据来源/格式、评分协议及环境依赖；**经用户确认后**，由 Agent 按 [corsi-adapter](../corsi-adapter/SKILL.md) 完成 Benchmark 接入与验收，再继续下一步。
+2. **前置环境核对、授权与深度连通性探测**：
    - 在请求用户授权前，Agent 必须先**只读核对**运行前提是否就绪：项目独立 Python 环境（`.venv`）、模型凭据配置（`.env` / `CORSI_MODEL_ENV_FILE` 及所需环境变量如 `OPENAI_API_KEY`、`OPENAI_BASE_URL`、`MODEL_NAME`、`WORKER_MODEL_NAME`）、Docker（Linux 容器模式，镜像目录磁盘空间充足）与目标镜像、以及本地 Broker 私有目录（Windows 核对 `CORSI_RUNTIME_DIR` 私有 ACL）；有缺失时明确列出并请用户先补齐；
-   - Agent 准备好对照配置（Baseline 与新算法使用**同任务、同切分、同模型、同预算**）、预计调用量/预算估算及执行命令，提交用户确认授权；
-   - 获得授权后，先通过 `corsi doctor --experiment <yaml> --components --deep --image corsi-corsi:latest --probe-model --model-ref target.adapter.config` 一次性验证组件、容器与模型服务连通性，再执行小规模端到端冒烟，核对日志、报告与 `changes.md` 产物，确认无误后启动正式对照实验并回收报告分析结果（若用户偏好自行运行，则交付配置与命令并等待报告路径）。
-3. **结果判定与排查**：
-   - **有提升且产物合理**：确认无数据泄露、无计量异常且 `changes.md` 改动可解释，视为接入成功。
+   - Agent 准备好对照配置（Baseline 与新算法使用**同任务、同切分、同模型、同预算**）、预计调用量/预算估算及执行命令，提交用户确认授权（一次授权默认覆盖连通性探测、小规模冒烟与正式对照；若用户希望分阶段确认，则冒烟完成后先汇报再启动正式对照）；
+   - 获得授权后，先通过 `corsi doctor --experiment <yaml> --components --deep --image corsi-corsi:latest --probe-model --model-ref target.adapter.config` 一次性验证组件、容器与模型服务连通性。
+3. **小规模端到端冒烟与公平对照实验**：
+   - 先执行小规模端到端冒烟（参考规模：Train 4 / Val 2 / 1 轮），核对 `prepare` → `run` → `report` 全链路无设施故障，且日志、结构化报告、`README.md` 与 `changes.md` 产物完整；
+   - 确认冒烟无误后启动正式公平对照实验（Baseline vs 新算法，分别列账记录 Target 推理与 Worker 开发消耗）并回收报告（若用户偏好自行运行，则交付配置与命令并等待报告路径）。
+4. **效果与产物核查**：
+   - **有提升且产物合理**：确认 Test 分数提升、无数据泄露、无计量异常且 `changes.md` 改动可解释，视为接入成功。
    - **无提升或回退**：按以下顺序排查，修正后复测：
      1. 核对协议还原度（提示词模板、反思上下文、编辑步长、准入阈值、历史顺序与去重）；
      2. 核对候选资源是否实际生效于 Target 执行；
@@ -103,7 +106,7 @@ description: 为 CO-RSI 评估并接入新的演进算法（Operator、Orchestra
    - **合理适配说明**：凡在迁移中对原实现做出的**任何合理变化**（包括提示词泛化适配、省略特定数据集变体、修正原仓库已知 Bug、以及评估/选版/存储路径向 CO-RSI 契约的适配），也须在 `README.md` 中显式说明。
 2. 正式内置时同步更新 `docs/zh/reference/`（及对应 `docs/en/reference/`）下的 `supported-components.md`、`operator-catalog.md`、`orchestrator-catalog.md`。
 3. 保留可复现对照配置（如 `examples/searchqa_harness/variants/liteagent-sampled/`），同步更新 `tests/unit_tests/plugins/rsi_lab/test_rsi_lab.py` 中的内置示例集合，并在涉及动态注册或新测试组时更新 `scripts/ut_selection.json`。
-4. 运行 `uv run --no-sync ruff check <变更的.py文件>` 并核对所有变更 `.py` 文件行宽严格 ≤ 120 字符（CodeCheck `G.FMT.02`；长 Prompt 使用括号内字符串拼接折行，不以 `# ruff: noqa: E501` 绕过），同时运行 `uv run --no-sync python scripts/agent_lint/check.py` 与 `uv run --no-sync python scripts/select_ut.py --preview` 核对文档引用与测试选例。
+4. 运行 `uv run --no-sync ruff check <变更的.py文件>`、`uv run --no-sync python scripts/agent_lint/check.py`（Windows 环境需先设置 `PYTHONUTF8=1`）与 `uv run --no-sync python scripts/select_ut.py --preview`，核对静态检查、文档引用与测试选例。
 
 ## 交付清单
 

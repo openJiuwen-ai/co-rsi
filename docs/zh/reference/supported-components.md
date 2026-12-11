@@ -56,6 +56,7 @@ Benchmark 负责准备任务和评分。选择时确认数据格式、评分协�
 | RRSI | 组织候选提议、批评筛选和评分反馈 | [RRSI](../../../library/algorithms/rrsi/recipe.yaml) |
 | DGM | 开放式 Archive 演化、分数×后代数加权采样与分层 Train 评估 | [DGM](../../../library/algorithms/dgm/recipe.yaml) |
 | HyperAgents | 元认知自修改（Task + Meta 共演化）、动态 Top-k 中点父本采样与两级分层 Train 评估 | [HyperAgents](../../../library/algorithms/hyperagents/recipe.yaml) |
+| Meta-Harness | 全历史经验文件系统（源码、分数、执行轨迹）、多候选 Pareto 前沿搜索与可选冒烟预筛 | [Meta-Harness](../../../library/algorithms/meta_harness/recipe.yaml) |
 
 | 通用编排 | 用途 |
 | --- | --- |

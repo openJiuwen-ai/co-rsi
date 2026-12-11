@@ -14,6 +14,7 @@ Look up the name bound by a recipe under each stage.
 | diagnose | `dgm_reflection` | [DGMDiagnose](../../../library/algorithms/dgm/operators/diagnose/dgm_reflection.py) |
 | diagnose | `gepa_reflection` | [GEPAReflectionDiagnoser](../../../library/algorithms/gepa/operators/diagnose/gepa_reflection_diagnoser.py) |
 | diagnose | `hyperagents_meta_reflect` | [HyperAgentsMetaDiagnose](../../../library/algorithms/hyperagents/operators/diagnose/hyperagents_meta_reflect.py) |
+| diagnose | `meta_harness_diagnose` | [MetaHarnessDiagnose](../../../library/algorithms/meta_harness/operators/diagnose/meta_harness_diagnose.py) |
 | diagnose | `opro_history` | [OPROHistoryDiagnoser](../../../library/algorithms/opro/operators/diagnose/opro_history_diagnoser.py) |
 | diagnose | `raw_passthrough` | [RawPassthrough](../../../library/common/operators/diagnose/raw_passthrough.py) |
 | diagnose | `structured_rca_diagnoser` | [StructuredRCADiagnoser](../../../library/common/operators/diagnose/structured_rca_diagnoser.py) |
@@ -45,6 +46,7 @@ Look up the name bound by a recipe under each stage.
 | optimize | `artifact_single_patch` | [ArtifactSinglePatch](../../../library/common/operators/optimize/artifact_single.py) |
 | optimize | `direct_llm_patch` | [DirectLLMPatch](../../../library/common/operators/optimize/direct_llm_patch.py) |
 | optimize | `gepa_instruction` | [GEPAInstructionMutator](../../../library/algorithms/gepa/operators/optimize/gepa_instruction_mutator.py) |
+| optimize | `meta_harness_agentic_proposer` | [MetaHarnessAgenticProposer](../../../library/algorithms/meta_harness/operators/optimize/meta_harness_agentic_proposer.py) |
 | optimize | `opro_text` | [OPROTextOptimizer](../../../library/algorithms/opro/operators/optimize/opro_text.py) |
 | optimize | `rrsi_patch` | [RRSIPatch](../../../library/algorithms/rrsi/operators/optimize/rrsi_patch.py) |
 | optimize | `targeted_component_mutator` | [TargetedComponentMutator](../../../library/common/operators/optimize/targeted_component_mutator.py) |

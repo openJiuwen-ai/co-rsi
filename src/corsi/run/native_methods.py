@@ -12,6 +12,7 @@ NORMAL_ENDINGS = {
     "skillopt": ("stream_finished",),
     "dgm": ("max_generation",),
     "hyperagents": ("max_generation",),
+    "meta_harness": ("max_iterations",),
 }
 
 
@@ -23,6 +24,7 @@ METHOD_FLOWS = {
     "skillopt": "skillopt",
     "dgm": "dgm",
     "hyperagents": "hyperagents",
+    "meta_harness": "meta_harness",
 }
 METHODS = frozenset(METHOD_FLOWS)
 
@@ -119,6 +121,8 @@ def configure(config, *, sources=None):
             loop["max_attempts"] = flow_config["max_generation"] * flow_config["selfimprove_size"]
         elif method == "hyperagents":
             loop["max_attempts"] = flow_config["max_generation"]
+        elif method == "meta_harness":
+            loop["max_attempts"] = flow_config["max_iterations"] * flow_config["candidates_per_iteration"]
         else:
             loop["max_attempts"] = flow_config.get("max_steps", template["loop"].get("max_attempts", 1))
     if loop.get("stage_timeout") is None:
@@ -132,7 +136,7 @@ def harness_adaptations(policy, *, instruction_file):
     method = policy["strategy"]
     if method == "skillopt":
         return dict(diagnose=dict(config={}), optimize=dict(config={}))
-    if method in ("dgm", "hyperagents"):
+    if method in ("dgm", "hyperagents", "meta_harness"):
         return dict(
             diagnose=dict(config=dict(max_evidence_chars=policy["max_evidence_chars"])),
             optimize=dict(config=dict(objective=policy["objective"])),
@@ -221,6 +225,7 @@ def completed(report, config=None, *, recipe=None):
             "skillopt": "skillopt",
             "dgm": "dgm",
             "hyperagents": "hyperagents",
+            "meta_harness": "meta_harness",
             "batch": "opro",
             "flashrsi_gepa": "gepa",
             "flashrsi_opro": "opro",

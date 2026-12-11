@@ -129,6 +129,18 @@ def builtin_registry() -> OperatorRegistry:
         ),
         (
             "diagnose",
+            "meta_harness_diagnose",
+            "library.algorithms.meta_harness.operators.diagnose.meta_harness_diagnose",
+            "MetaHarnessDiagnose",
+        ),
+        (
+            "optimize",
+            "meta_harness_agentic_proposer",
+            "library.algorithms.meta_harness.operators.optimize.meta_harness_agentic_proposer",
+            "MetaHarnessAgenticProposer",
+        ),
+        (
+            "diagnose",
             "skillopt_reflection",
             "library.algorithms.skillopt.operators.diagnose.skillopt_reflection",
             "SkillOptDiagnose",

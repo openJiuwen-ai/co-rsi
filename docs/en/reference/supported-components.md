@@ -56,6 +56,7 @@ Algorithm recipes define strategy combinations, while experiment configurations 
 | RRSI | Coordinate candidate proposal, critic filtering, and scoring feedback | [RRSI](../../../library/algorithms/rrsi/recipe.yaml) |
 | DGM | Open-ended archive evolution, score-and-children-weighted sampling, and staged Train evaluation | [DGM](../../../library/algorithms/dgm/recipe.yaml) |
 | HyperAgents | Metacognitive self-modification (Task + Meta co-evolution), dynamic top-k midpoint parent sampling, and two-stage Train evaluation | [HyperAgents](../../../library/algorithms/hyperagents/recipe.yaml) |
+| Meta-Harness | Full-history experience filesystem (source code, scores, execution traces), multi-candidate Pareto frontier search, and optional smoke screening | [Meta-Harness](../../../library/algorithms/meta_harness/recipe.yaml) |
 
 | Common orchestrator | Purpose |
 | --- | --- |
