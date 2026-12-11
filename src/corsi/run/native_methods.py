@@ -13,6 +13,7 @@ NORMAL_ENDINGS = {
     "dgm": ("max_generation",),
     "hyperagents": ("max_generation",),
     "meta_harness": ("max_iterations",),
+    "hgm": ("hgm_evaluation_budget", "hgm_frontier_exhausted"),
 }
 
 
@@ -226,6 +227,7 @@ def completed(report, config=None, *, recipe=None):
             "dgm": "dgm",
             "hyperagents": "hyperagents",
             "meta_harness": "meta_harness",
+            "hgm": "hgm",
             "batch": "opro",
             "flashrsi_gepa": "gepa",
             "flashrsi_opro": "opro",

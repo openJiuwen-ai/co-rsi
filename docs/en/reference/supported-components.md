@@ -57,6 +57,7 @@ Algorithm recipes define strategy combinations, while experiment configurations 
 | DGM | Open-ended archive evolution, score-and-children-weighted sampling, and staged Train evaluation | [DGM](../../../library/algorithms/dgm/recipe.yaml) |
 | HyperAgents | Metacognitive self-modification (Task + Meta co-evolution), dynamic top-k midpoint parent sampling, and two-stage Train evaluation | [HyperAgents](../../../library/algorithms/hyperagents/recipe.yaml) |
 | Meta-Harness | Full-history experience filesystem (source code, scores, execution traces), multi-candidate Pareto frontier search, and optional smoke screening | [Meta-Harness](../../../library/algorithms/meta_harness/recipe.yaml) |
+| HGM (simplified) | Sample expansion parents using clade evidence and schedule asynchronous single-task binary Train evaluations | [HGM Recipe and limits](../../../library/algorithms/hgm/README.md) |
 
 | Common orchestrator | Purpose |
 | --- | --- |

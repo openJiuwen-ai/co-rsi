@@ -1,0 +1,23 @@
+# Merge into a complete Recipe with a Worker, Scope and binary Train scoring.
+orchestrator:
+  use: hgm
+  config:
+    alpha: 0.6
+    max_task_evals: 40
+    max_pending: 2
+    n_pseudo_descendant_evals: 10000
+    eval_random_level: 1.0
+  operators:
+    diagnose:
+      use: raw_passthrough
+    optimize:
+      use: direct_llm_patch
+      config:
+        objective: Improve general task-solving ability using the parent Train feedback.
+    filter:
+      use: resource_guard
+      config:
+        required_entries: {}
+loop:
+  max_attempts: 10
+  run_seed: 42
