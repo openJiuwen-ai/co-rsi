@@ -9,10 +9,10 @@ import hashlib
 import time
 import uuid
 from contextvars import ContextVar
-from dataclasses import asdict
+from dataclasses import replace
 from pathlib import Path
 
-from corsi.substrate.metering.llm_meter import CallContext, UsageMeter
+from corsi.substrate.metering.llm_meter import CallContext, UsageMeter, serialize_call_context
 from corsi.substrate.storage._archive_storage import durable_publish, encode_json, ensure_directory
 
 external_agent_call = ContextVar("external_agent_call", default=None)
@@ -56,9 +56,32 @@ class BoundExternalAgent:
         self.meter.check_budget()
         call_id = uuid.uuid4().hex
         token = hashlib.sha256(call_id.encode()).hexdigest()
+        candidate_worker = self.configuration.get("candidate_worker")
+        if candidate_worker is not None and kwargs.get("operation") == "edit":
+            from corsi.substrate.storage.snapshot_store import FileRules, SnapshotStore
+
+            store = SnapshotStore(
+                Path(candidate_worker["run_root"]),
+                FileRules(lambda _: True, "candidate-worker"),
+                create=False,
+            )
+            snapshot = store.load(candidate_worker["snapshot_id"])
+            kwargs = dict(kwargs)
+            kwargs.setdefault("worker_snapshot_id", candidate_worker["snapshot_id"])
+            kwargs.setdefault(
+                "worker_source_files",
+                {path: entry.content for path, entry in snapshot.files.items()},
+            )
+            if "entry" in candidate_worker:
+                kwargs.setdefault("worker_entry", candidate_worker["entry"])
+        call_snapshot = kwargs.get("worker_snapshot_id")
+        if call_snapshot is not None and self.context.worker_snapshot_id is None:
+            call_context = replace(self.context, worker_snapshot_id=call_snapshot)
+        else:
+            call_context = self.context
         receipt = dict(
             call_id=call_id,
-            context=asdict(self.context),
+            context=serialize_call_context(call_context),
             metering=self.metering,
             provider=self.configuration["model"]["provider"],
             model=self.configuration["model"]["model_name"],
@@ -86,7 +109,7 @@ class BoundExternalAgent:
                 model = observed_model(requests, model)
             self.meter.record(
                 call_id,
-                self.context,
+                call_context,
                 role_totals(roles) if roles else observation.get("usage"),
                 provider=receipt["provider"],
                 model=model,

@@ -7,7 +7,7 @@
 提供以下两种接入方式（均需非空 `train` / `val` 切分与至少一个可编辑文件，并发运行 `selfimprove_workers > 1` 时需确保 `loop.concurrency` 满足配额）：
 
 1. **单文件实验配置（推荐）**：在实验 YAML 中配置 `orchestrator.use: dgm` 与 `evolution.strategy: dgm`，完整 LiteAgent/SearchQA 示例见 [liteagent-searchqa-dgm.yaml](../../../examples/searchqa_harness/variants/liteagent-sampled/liteagent-searchqa-dgm.yaml)。
-2. **Recipe 组合**：将 [recipe.yaml](recipe.yaml) 合入完整 Recipe，按需覆盖 `orchestrator.config` 与 `orchestrator.operators`（默认绑定 `dgm_reflection` + `direct_llm_patch` + `resource_guard`，其中 `direct_llm_patch` 需提供 `objective`）。
+2. **Recipe 组合**：将 [recipe.yaml](recipe.yaml) 合入完整 Recipe，按需覆盖 `orchestrator.config` 与 `orchestrator.operators`（默认绑定 `dgm_reflection` + `direct_llm_patch` + `resource_guard`，其中 `direct_llm_patch` 需提供 `objective`；如需开启自指 Worker，在 `agent.worker` 中配置 `source: candidate_snapshot` 并绑定 `native_agent`）。
 
 准备好 Python 环境、数据、Docker（构建框架镜像 `corsi-corsi:latest`）与模型环境变量（`OPENAI_API_KEY`、`OPENAI_BASE_URL`、`MODEL_NAME`、`WORKER_MODEL_NAME`，可在项目根目录 `.env` 或环境中配置）后，执行自检并启动运行：
 
@@ -38,19 +38,19 @@ corsi report --output local_runs/searchqa/dgm --format json
 2. **分数 × 后代数加权父本选择**：默认 `choose_method: score_child_prop`，按 \(p_i \propto \frac{1}{1 + e^{-10(\alpha_i - 0.5)}} \cdot \frac{1}{1 + n_i}\) 采样每代 `selfimprove_size` 个父本；另支持 `score_prop`、`best`（按分数降序）、`random` 与消融基线 `no_darwin`。
 3. **保真提示词 + 祖先补丁链诊断**：`prompt_templates.py` 保真移植原版常规失败诊断、`solve_empty_patches`、`solve_stochasticity`、`solve_contextlength` 以及可选改后对比诊断（`post_improve_diagnose`）模板；`dgm_reflection` 将父本当前可见工作区文件与从 `root` 到该父本的祖先统一 diff 一并送入诊断，并严守 Val/Test 反馈隔离。
 4. **同代多分支并发与三级分层评估**：按 `selfimprove_workers` 通过 `runtime.submit_call` / `runtime.submit_evaluation` 与 `wait_any` 并行推进同代分支，按 `small` → `medium` → `full` 分层评估 Train，搜索结束后在完整 Validation 上比较 `root` 与 Train 排名前 `max_val_candidates` 的归档候选并提交正式选版。
+5. **配合底座动态自指 Worker 与单分支容错**：当在 `agent.worker`（或 Recipe 的 `worker.client.config`）配置 `source: candidate_snapshot`（与可选 `worker_entry`）并搭配 `native_agent`（推荐启用 `allow_create_delete: true`）时，内核自动将当前父本快照打包装载为容器化只读 Worker（`/opt/candidate-worker.tar.gz`，与可写 `/workspace` 隔离）并按 `worker_snapshot_id` 独立归因计量；若分支因自身语法或运行错误崩溃，仅将该父本标记 `valid_parent=false` 后跳过，不中断其余分支与后续代数搜索。
 
 ## 与原论文 / 官方仓库未完全对齐项
 
 官方仓库中预跑日志缓存（`initial/`、`initial_polyglot/`）、评测与容器基础设施（`swe_bench/`、`polyglot/`、`utils/docker_utils.py`、`llm*.py`）及初始被演化 Agent 种子（`coding_agent.py`、`tools/`）均由 CO-RSI 底座、Benchmark 适配器与 Target/Harness 承接。
 
-在演进算法核心部分，以下仅保留 3 类豁免项，其余均已严格对齐：
+在演进算法核心部分，以下仅保留 3 类合法豁免项，其余均已严格对齐：
 
 | 未对齐的内容 | 豁免类别与原因 | 如果要对齐需要做的事情 |
 | --- | --- | --- |
-| **1. 真·自指动态 Worker（父本快照自身执行修改）** | **底座能力暂不支持**：CO-RSI 当前底座的 Worker 在轮次级静态绑定，不支持在单次 Optimize 中动态加载历史父本快照源码实例化为 Worker 并独立归因计量；本次先复用现有受管 Worker。 | **底座能力补齐**：先按 `corsi-design` 设计并补齐底座“动态候选 Worker 装载与计量归因”能力（涉及 `src/corsi/orchestration/native_worker.py`、Broker 源码挂载与镜像入口），再在 DGM 中新增自指 Optimize 绑定。 |
-| **2. 私有测试补丁与答案补丁可见性（SWE-bench `test_patch` / `answer_patch`）** | **破坏公平对比与隔离契约**：官方 `diagnose_prompt` 与 `diagnose_improvement_system_message` 拼入了私有 `test_patch` / `answer_patch`，违反 CO-RSI 的 Train/Val/Test 反馈隔离契约，刻意剔除。 | **刻意不对齐（隔离契约）**：保持不注入私有测试/答案补丁；若需更细粒度失败反馈，应通过 Benchmark 的 `TaskScore.public_feedback` 发布合规的公开执行摘要。 |
-| **3. 提示词中的 DGM 硬编码架构摘要与 Polyglot 变体**（`coding_agent_summary`、`*_polyglot`） | **泛化适配 / 独立数据集**：原版 `coding_agent_summary` 写死了 DGM 自身的 `coding_agent.py` / `AgenticSystem.forward()` / `tools/` 结构，不适用于 CO-RSI 下的通用 Target（如 LiteAgent / JiuwenSwarm / Codex）；原版元目标带 `{md_log}` 仅属 Polyglot 变体，当前主线对齐原版 SWE 模式。 | **按需扩展（可选配置 / Benchmark 补齐）**：如需针对特定源码 Target 注入架构说明，可在 `DGMDiagnose` 增加可选 `agent_summary` 配置项；若后续接入 Polyglot Benchmark，再同步开启 Polyglot 提示词变体。 |
-| **4. Polyglot Benchmark** | **独立数据集接入**：官方论文在 SWE-bench 与 Polyglot 上评测；CO-RSI 已内置 `swebench`，但尚未接入 `polyglot`。 | **Benchmark 补齐**：若需复现 Polyglot 实验，按 `corsi-adapter` 接入 `adapters/benchmarks/polyglot/` 并完成离线与真实验收。 |
+| **1. 私有测试补丁与答案补丁可见性（SWE-bench `test_patch` / `answer_patch`）** | **破坏公平对比与隔离契约**：官方 `diagnose_prompt` 与 `diagnose_improvement_system_message` 拼入了私有 `test_patch` / `answer_patch`，违反 CO-RSI 的 Train/Val/Test 反馈隔离契约，刻意剔除。 | **刻意不对齐（隔离契约）**：保持不注入私有测试/答案补丁；若需更细粒度失败反馈，应通过 Benchmark 的 `TaskScore.public_feedback` 发布合规的公开执行摘要。 |
+| **2. 提示词中的 DGM 硬编码架构摘要与 Polyglot 变体**（`coding_agent_summary`、`*_polyglot`） | **泛化适配 / 独立数据集**：原版 `coding_agent_summary` 写死了 DGM 自身的 `coding_agent.py` / `AgenticSystem.forward()` / `tools/` 结构，不适用于 CO-RSI 下的通用 Target（如 LiteAgent / JiuwenSwarm / Codex）；原版元目标带 `{md_log}` 仅属 Polyglot 变体，当前主线对齐原版 SWE 模式。 | **按需扩展（可选配置 / Benchmark 补齐）**：如需针对特定源码 Target 注入架构说明，可在 `DGMDiagnose` 增加可选 `agent_summary` 配置项；若后续接入 Polyglot Benchmark，再同步开启 Polyglot 提示词变体。 |
+| **3. Polyglot Benchmark** | **独立数据集接入**：官方论文在 SWE-bench 与 Polyglot 上评测；CO-RSI 已内置 `swebench`，但尚未接入 `polyglot`。 | **Benchmark 补齐**：若需复现 Polyglot 实验，按 `corsi-adapter` 接入 `adapters/benchmarks/polyglot/` 并完成离线与真实验收。 |
 
 ## 与原实现的其他合理适配说明
 

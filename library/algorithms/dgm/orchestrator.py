@@ -6,11 +6,27 @@ import json
 import random
 from dataclasses import replace
 
+from corsi.adapters.workers.container import CandidateWorkerError
 from corsi.kernel.batching import FAILURES
 from corsi.substrate.evaluation.evaluator import operator_feedback
 from corsi.substrate.metering.llm_meter import BudgetExhausted
 from library.algorithms.dgm.config import normalize_config, prepare, staged_task_subsets, validate_loop
 from library.algorithms.dgm.operators import choose_entry, choose_parents
+
+_BRANCH_FAILURES = FAILURES + (CandidateWorkerError,)
+
+
+def _is_candidate_worker_error(exc):
+    """Return True only when a branch failure originated from CandidateWorkerError."""
+    if isinstance(exc, CandidateWorkerError):
+        return True
+    result = getattr(exc, "result", None)
+    if isinstance(result, dict):
+        if result.get("failure_kind") == "CandidateWorkerError":
+            return True
+        if "CandidateWorkerError" in str(result.get("reason", "")):
+            return True
+    return "CandidateWorkerError" in str(exc)
 
 __all__ = ["Orchestrator", "normalize_config", "prepare", "validate_loop"]
 configurable_operators = ("diagnose", "optimize", "filter")
@@ -141,12 +157,19 @@ def _should_admit(stats, initial_score, method, noise_leeway):
 
 def _run_parallel_jobs(runtime, jobs, max_workers, submitter):
     """Run logical jobs with bounded concurrency using submit_* and wait_any, preserving deterministic output."""
+    results, _ = _run_parallel_jobs_settled(runtime, jobs, max_workers, submitter, settle_failures=False)
+    return results
+
+
+def _run_parallel_jobs_settled(runtime, jobs, max_workers, submitter, *, settle_failures=True):
+    """Run logical jobs concurrently, optionally collecting per-branch business failures."""
     if not jobs:
-        return {}
+        return {}, {}
     limit = max(1, max_workers)
     queue = list(jobs)
     in_flight = {}
     results = {}
+    errors = {}
     while queue or in_flight:
         while queue and len(in_flight) < limit:
             job_id, payload = queue.pop(0)
@@ -158,9 +181,12 @@ def _run_parallel_jobs(runtime, jobs, max_workers, submitter):
         job_id = in_flight.pop(finished)
         outcome = finished.result()
         if outcome.failed:
+            if settle_failures and isinstance(outcome.error, _BRANCH_FAILURES):
+                errors[job_id] = outcome.error
+                continue
             raise outcome.error
         results[job_id] = outcome.value
-    return results
+    return results, errors
 
 
 def _run_eval_jobs(runtime, items, max_workers, *, stage_suffix, task_ids):
@@ -235,7 +261,7 @@ def _run_generation_branches(runtime, config, branches, by_id, subsets, full_thr
         return [outcomes[b["attempt"]] for b in branches if b["attempt"] in outcomes]
 
     # Stage 1: Diagnose (parallel)
-    diagnoses = _run_parallel_jobs(
+    diagnoses, diag_errors = _run_parallel_jobs_settled(
         runtime,
         [(item["attempt"], item) for item in active],
         workers,
@@ -244,12 +270,30 @@ def _run_generation_branches(runtime, config, branches, by_id, subsets, full_thr
             key=f"{attempt}:diagnose",
             stage_input=dict(attempt=attempt, parent=item["parent_id"], ctx=item["ctx"], report=item["parent_report"]),
         ),
+        settle_failures=True,
     )
+    active_after_diag = []
+    for item in active:
+        attempt = item["attempt"]
+        if attempt in diag_errors:
+            parent_id = item["parent_id"]
+            runtime.finish_attempt(
+                attempt,
+                "failed",
+                f"DGM branch diagnose failed: {diag_errors[attempt]}",
+                parent=parent_id,
+            )
+            # Diagnosis operator/infra failures do not invalidate the parent's own code.
+            outcome = dict(admitted=False, candidate_id=None, parent_id=parent_id, parent_agent_success=True)
+            runtime.record(f"dgm:{attempt}:result", outcome)
+            outcomes[attempt] = outcome
+        else:
+            active_after_diag.append(item)
 
     # Stage 2: Optimize (parallel)
-    mutations = _run_parallel_jobs(
+    mutations, opt_errors = _run_parallel_jobs_settled(
         runtime,
-        [(item["attempt"], item) for item in active],
+        [(item["attempt"], item) for item in active_after_diag],
         workers,
         lambda attempt, item: runtime.submit_call(
             runtime.operators.optimize,
@@ -262,13 +306,32 @@ def _run_generation_branches(runtime, config, branches, by_id, subsets, full_thr
                 history=(),
             ),
         ),
+        settle_failures=True,
     )
 
     # Stage 3: Record candidates & Filter (parallel)
     filter_items = []
-    for item in active:
+    for item in active_after_diag:
         attempt = item["attempt"]
         parent_id = item["parent_id"]
+        if attempt in opt_errors:
+            err = opt_errors[attempt]
+            candidate_failed = _is_candidate_worker_error(err)
+            runtime.finish_attempt(
+                attempt,
+                "failed",
+                f"DGM {'self-referential worker' if candidate_failed else 'optimize'} failed: {err}",
+                parent=parent_id,
+            )
+            outcome = dict(
+                admitted=False,
+                candidate_id=None,
+                parent_id=parent_id,
+                parent_agent_success=not candidate_failed,
+            )
+            runtime.record(f"dgm:{attempt}:result", outcome)
+            outcomes[attempt] = outcome
+            continue
         mutation = mutations[attempt]
         candidate = mutation["snapshot_id"]
         if candidate is None:
@@ -582,6 +645,10 @@ class Orchestrator:
                 break
 
             for outcome in outcomes:
+                if not outcome.get("parent_agent_success", True):
+                    parent_node = by_id.get(outcome["parent_id"])
+                    if parent_node is not None:
+                        parent_node["valid_parent"] = False
                 if outcome.get("admitted"):
                     node = outcome["node"]
                     archive.append(node)

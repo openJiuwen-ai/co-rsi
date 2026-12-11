@@ -348,10 +348,28 @@ class Kernel:
     def _stage(self, *args, **kwargs):
         return self.coordinator.run_calls([lambda: self._stage_steps(*args, **kwargs)])[0]
 
-    def operator_steps(self, attempt, stage, args, validate, *, parent=None, call_key=None, role=None, scope_spec=None):
+    def operator_steps(
+        self,
+        attempt,
+        stage,
+        args,
+        validate,
+        *,
+        parent=None,
+        call_key=None,
+        role=None,
+        scope_spec=None,
+    ):
         """Drive one bound operator through the managed stage scheduler."""
         return self._stage_steps(
-            attempt, stage, args, validate, parent=parent, call_key=call_key, role=role, scope_spec=scope_spec
+            attempt,
+            stage,
+            args,
+            validate,
+            parent=parent,
+            call_key=call_key,
+            role=role,
+            scope_spec=scope_spec,
         )
 
     def _stage_steps(
@@ -570,7 +588,13 @@ class Kernel:
                                 probe_service=probe_service,
                                 **({"history_service": history_service} if history_service is not None else {}),
                                 workspace=workspace,
-                                model=self._model_configuration(attempt, stage, parent, execution_id, role=role),
+                                model=self._model_configuration(
+                                    attempt,
+                                    stage,
+                                    parent,
+                                    execution_id,
+                                    role=role,
+                                ),
                                 **({"environment": environment} if environment else {}),
                                 **(
                                     {"trainer": self._trainer_configuration(attempt, stage, parent, execution_id)}
@@ -1771,6 +1795,21 @@ class Kernel:
                 summaries.append(decode(saved["value"]))
         return tuple(summaries)
 
+    def _candidate_worker_config(self, stage, parent, model):
+        if stage != "optimize" or parent is None or not isinstance(model, dict):
+            return None
+        client = model.get("client")
+        client_cfg = client.get("config") if isinstance(client, dict) else None
+        if not isinstance(client_cfg, dict) or client_cfg.get("source") != "candidate_snapshot":
+            return None
+        config = dict(
+            snapshot_id=parent.snapshot_id,
+            run_root=str(self.snapshots.run_root),
+        )
+        if client_cfg.get("worker_entry") is not None:
+            config["entry"] = client_cfg["worker_entry"]
+        return config
+
     def _model_configuration(self, attempt, stage, parent, execution_id, *, role=None):
         role = role or stage
         model = self.round_configuration.worker(role)
@@ -1784,18 +1823,139 @@ class Kernel:
             return None
         self.meter.check_budget()
         budget = dict(self.config["budget"])
-        return dict(
+        context = dict(
+            run_id=self.archive.run_id,
+            purpose="worker_usage",
+            stage=stage,
+            attempt_id=attempt,
+            snapshot_id=parent.snapshot_id if parent is not None else None,
+            scope_id=execution_id,
+        )
+        candidate_worker = self._candidate_worker_config(stage, parent, model)
+        if candidate_worker is not None:
+            context["worker_snapshot_id"] = candidate_worker["snapshot_id"]
+        result = dict(
             model=model,
             meter=budget,
             facts=UsageRecorder(self.archive).facts(),
-            context=dict(
-                run_id=self.archive.run_id,
-                purpose="worker_usage",
-                stage=stage,
-                attempt_id=attempt,
-                snapshot_id=parent.snapshot_id if parent is not None else None,
-                scope_id=execution_id,
-            ),
+            context=context,
+        )
+        if candidate_worker is not None:
+            result["candidate_worker"] = candidate_worker
+        return result
+
+    def run_sandbox_hook(
+        self,
+        key,
+        snapshot_id,
+        entrypoint,
+        payload,
+        *,
+        function_name="run",
+        timeout=10.0,
+        hook_runner=None,
+    ):
+        """Run a pure-function snapshot script inside an isolated sandbox, with journal replay."""
+        if not isinstance(key, str) or not key or key.startswith("runtime:"):
+            raise ValueError("Expected a nonempty logical hook key")
+        if not isinstance(snapshot_id, str) or not snapshot_id.strip():
+            raise ValueError("Expected a valid snapshot_id for sandbox hook")
+        identity = dict(
+            kind="sandbox_hook",
+            snapshot_id=snapshot_id,
+            entrypoint=entrypoint,
+            function_name=function_name,
+            payload=payload,
+        )
+        self.journal.put(f"hook:{key}:identity", identity)
+        saved = self.journal.get(f"hook:{key}:result")
+        if saved is not None:
+            emit("stage_reused", attempt_id=key, stage="sandbox_hook")
+            return saved["value"]
+        snapshot = self.snapshots.load(snapshot_id)
+        files = {path: entry.content for path, entry in snapshot.files.items()}
+        from corsi.substrate.sandbox.sandbox_hook import run_sandbox_hook as _default_hook_runner
+
+        runner = hook_runner or getattr(self, "hook_runner", None) or _default_hook_runner
+        result = runner(
+            files,
+            entrypoint,
+            payload,
+            function_name=function_name,
+            timeout=timeout,
+            run_id=self.archive.run_id,
+            execution_id=f"{self.archive.run_id}:hook:{key}",
+        )
+        stored = self.journal.put(f"hook:{key}:result", dict(value=result))
+        return stored["value"]
+
+    def evaluate_ensemble(
+        self,
+        evaluation_id,
+        aggregator_snapshot_id,
+        member_eval_ids,
+        split,
+        *,
+        attempt=None,
+        task_ids=None,
+        entrypoint="ensemble.py",
+        function_name="ensemble",
+        timeout=10.0,
+        hook_runner=None,
+    ):
+        """Evaluate an evolved ensemble aggregator over archived first-order reports."""
+        if not isinstance(evaluation_id, str) or not evaluation_id.strip():
+            raise ValueError("Expected a nonempty evaluation_id for ensemble evaluation")
+        if not member_eval_ids:
+            raise ValueError("Ensemble evaluation requires at least one member evaluation")
+        recorder = EvaluationRecorder(self.archive)
+        existing = recorder.load(evaluation_id)
+        if existing and existing[-1]["kind"] == "report":
+            report = existing[-1]["report"]
+            archived_members = sorted(m["evaluation_id"] for m in report.get("ensemble_members", ()))
+            snapshot_mismatch = (
+                report["snapshot_id"] != aggregator_snapshot_id
+                or report["split"] != split
+                or report.get("aggregator_snapshot_id") != aggregator_snapshot_id
+            )
+            task_mismatch = (
+                task_ids is not None and set(task_ids) != {t[0] for t in report["conditions"]["tasks"]}
+            )
+            if snapshot_mismatch or archived_members != sorted(member_eval_ids) or task_mismatch:
+                raise ValueError("Ensemble evaluation identity differs from archived report")
+            return report
+        member_reports = []
+        for member_eval_id in member_eval_ids:
+            member_facts = EvaluationRecorder(self.archive).load(member_eval_id)
+            if not member_facts or member_facts[-1]["kind"] != "report":
+                raise ValueError(f"Missing completed member evaluation: {member_eval_id}")
+            member_reports.append(member_facts[-1]["report"])
+        snapshot = self.snapshots.load(aggregator_snapshot_id)
+        aggregator_files = {path: entry.content for path, entry in snapshot.files.items()}
+        from corsi.kernel.evaluation.managed import construct
+        from corsi.substrate.evaluation.ensemble import evaluate_ensemble as _evaluate_ensemble
+
+        benchmark = construct(self.benchmark)
+        prepared = decode(self.benchmark["prepared"])
+        runner = hook_runner or getattr(self, "hook_runner", None)
+        return _evaluate_ensemble(
+            run_id=self.archive.run_id,
+            evaluation_id=evaluation_id,
+            aggregator_snapshot_id=aggregator_snapshot_id,
+            aggregator_files=aggregator_files,
+            member_reports=member_reports,
+            tasks=self.tasks,
+            benchmark=benchmark,
+            prepared=prepared,
+            save=recorder,
+            split=split,
+            attempt_id=attempt,
+            task_ids=task_ids,
+            entrypoint=entrypoint,
+            function_name=function_name,
+            primary_metric=self.config["primary_metric"],
+            timeout=timeout,
+            hook_runner=runner,
         )
 
     def experiences(self):

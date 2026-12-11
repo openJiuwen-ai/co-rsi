@@ -7,8 +7,9 @@ import pytest
 
 from corsi.kernel.assembly import create_run, resume_run
 from corsi.kernel.recipe import normalize_recipe
+from corsi.substrate.metering.llm_meter import UsageRecorder
 from corsi.views.reporting import read_report
-from tests.system_tests.library.algorithms.dgm.components import recipe
+from tests.system_tests.library.algorithms.dgm.components import recipe, self_referential_recipe
 
 pytestmark = pytest.mark.usefixtures("direct_evaluation")
 
@@ -87,3 +88,38 @@ def test_dgm_resume_reuses_completed_generation_and_calls(recipe_config, tmp_pat
 
     # Only gen1 diagnose + gen1 optimize are newly invoked; gen0 calls are never repeated
     assert len(_model_requests(tmp_path)) == 4
+
+
+def test_dgm_self_referential_worker_attribution_and_broken_parent_recovery(recipe_config, tmp_path):
+    config = self_referential_recipe(
+        recipe_config,
+        tmp_path,
+        max_generation=2,
+        choose_method="best",
+    )
+    config["evaluation"]["benchmark"]["name"] = "StagedScoreBenchmark"
+    directory = tmp_path / "run"
+    with create_run(normalize_recipe(config, base_dir=tmp_path), run_dir=directory) as run:
+        result = run.run()
+        gen0 = run._kernel.journal.get("dgm:gen:0:state")
+        gen1 = run._kernel.journal.get("dgm:gen:1:state")
+        root_id = gen0["archive"][0]["snapshot_id"]
+        v1_id = gen0["archive"][1]["snapshot_id"]
+        # Gen 1 selected v1 (0.6 > 0.2), which broke coding_agent.py -> marked invalid and run recovered!
+        v1_in_gen1 = next(node for node in gen1["archive"] if node["snapshot_id"] == v1_id)
+        assert v1_in_gen1["valid_parent"] is False
+        assert result["selected_version"] == v1_id
+
+        facts = UsageRecorder(run._kernel.archive).facts()
+        worker_facts = [
+            f for f in facts if f.get("context", {}).get("worker_snapshot_id") is not None
+        ]
+        assert {f["context"]["worker_snapshot_id"] for f in worker_facts} == {root_id, v1_id}
+
+    calls = [json.loads(line) for line in (tmp_path / "model.jsonl").read_text().splitlines()]
+    edit_calls = [row for row in calls if isinstance(row, dict) and row.get("operation") == "edit"]
+    assert [row["worker_snapshot_id"] for row in edit_calls] == [root_id, v1_id]
+    assert all(row["has_source_files"] and row["worker_entry"] == "coding_agent.py" for row in edit_calls)
+    report = read_report(directory)
+    statuses = [row["terminal"]["event"]["status"] for row in report["attempts"]]
+    assert statuses == ["updated", "failed"]

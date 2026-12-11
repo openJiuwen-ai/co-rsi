@@ -241,6 +241,14 @@ class OrchestrationRuntime:
         )
         if operator.scope_spec is not None:
             identity["scope"] = _identity(operator.scope_spec)
+        if operator.stage == "optimize" and isinstance(call_input, dict):
+            worker = self._kernel.round_configuration.worker(role)
+            client_cfg = (worker.get("client") or {}).get("config") if isinstance(worker, dict) else None
+            if isinstance(client_cfg, dict) and client_cfg.get("source") == "candidate_snapshot":
+                if call_input.get("parent") is not None:
+                    identity["worker_snapshot_id"] = call_input["parent"]
+                if client_cfg.get("worker_entry") is not None:
+                    identity["worker_entry"] = client_cfg["worker_entry"]
         if adapt_inputs is not None:
             if prepared is not None:
                 raise ValueError("Input adapters require managed inputs")
@@ -1188,6 +1196,46 @@ class OrchestrationRuntime:
             _check_search_split(request["split"])
         return self._kernel.evaluate_many(requests, parallelism=parallelism)
 
+    @event_operation
+    def run_sandbox_hook(self, key, snapshot_id, entrypoint, payload, *, function_name="run", timeout=10.0):
+        """Execute a snapshot pure-function hook inside an isolated sandbox."""
+        return self._kernel.run_sandbox_hook(
+            key,
+            snapshot_id,
+            entrypoint,
+            payload,
+            function_name=function_name,
+            timeout=timeout,
+        )
+
+    @event_operation
+    def evaluate_ensemble(
+        self,
+        evaluation_id,
+        aggregator_snapshot_id,
+        member_eval_ids,
+        split,
+        *,
+        attempt=None,
+        task_ids=None,
+        entrypoint="ensemble.py",
+        function_name="ensemble",
+        timeout=10.0,
+    ):
+        """Run second-order multi-snapshot ensemble evaluation on Train or Validation."""
+        _check_search_split(split)
+        return self._kernel.evaluate_ensemble(
+            evaluation_id,
+            aggregator_snapshot_id,
+            member_eval_ids,
+            split,
+            attempt=attempt,
+            task_ids=task_ids,
+            entrypoint=entrypoint,
+            function_name=function_name,
+            timeout=timeout,
+        )
+
     def accepted_versions(self):
         return [ref["snapshot_id"] for ref in self._kernel.archive.accepted_versions()]
 
@@ -1650,6 +1698,48 @@ class ScopedRuntime:
         if key == "baseline" and self._initial_run_root is not None and snapshot_id == self._initial_run_root:
             return key
         return self._qualify_key(key)
+
+    def run_sandbox_hook(self, key, snapshot_id, entrypoint, payload, *, function_name="run", timeout=10.0):
+        return self._base.run_sandbox_hook(
+            self._qualify_key(key),
+            snapshot_id,
+            entrypoint,
+            payload,
+            function_name=function_name,
+            timeout=timeout,
+        )
+
+    def evaluate_ensemble(
+        self,
+        evaluation_id,
+        aggregator_snapshot_id,
+        member_eval_ids,
+        split,
+        *,
+        attempt=None,
+        task_ids=None,
+        entrypoint="ensemble.py",
+        function_name="ensemble",
+        timeout=10.0,
+    ):
+        from corsi.substrate.evaluation.evaluation_records import EvaluationRecorder
+
+        resolved_members = tuple(
+            member_id if EvaluationRecorder(self._kernel.archive).load(member_id) else self._qualify_key(member_id)
+            for member_id in member_eval_ids
+        )
+        qualified_attempt = self._qualify_attempt(attempt) if isinstance(attempt, str) else attempt
+        return self._base.evaluate_ensemble(
+            self._evaluation_key(evaluation_id, aggregator_snapshot_id),
+            aggregator_snapshot_id,
+            resolved_members,
+            split,
+            attempt=qualified_attempt,
+            task_ids=task_ids,
+            entrypoint=entrypoint,
+            function_name=function_name,
+            timeout=timeout,
+        )
 
     def submit_evaluation(self, key, snapshot_id, split, attempt=None, task_ids=None, **options):
         return self._submit_evaluation(key, snapshot_id, split, attempt, task_ids, **options)

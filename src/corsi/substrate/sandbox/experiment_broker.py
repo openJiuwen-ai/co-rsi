@@ -78,6 +78,8 @@ CAPABILITIES = (
     ARTIFACT_LIMIT_CAPABILITY,
     "worker_history_v1",
     "external_tasks_v1",
+    "candidate_worker_v1",
+    "sandbox_hook_v1",
 )
 GATEWAY_BOOTSTRAP = """from importlib.util import find_spec
 from runpy import run_module
@@ -194,8 +196,14 @@ class ExperimentBroker(Broker):
 
             selected = harness(task.get("backend", "liteagent"))
             mounts = []
-            if selected.artifact_mounts:
+            if selected.artifact_mounts and (
+                task.get("source_artifact") is not None or task.get("worker_source_artifact") is None
+            ):
                 mounts.extend(resolve(selected.artifact_mounts)(task.get("source_artifact")))
+            if task.get("worker_source_artifact") is not None:
+                from corsi.adapters.shared.candidate_artifact import candidate_worker_mounts
+
+                mounts.extend(candidate_worker_mounts(task["worker_source_artifact"]))
             workspace, _, legacy = workspace_request(task)
             if workspace is not None:
                 from corsi.substrate.sandbox.git_workspace import workspace_mounts
@@ -252,6 +260,12 @@ class ExperimentBroker(Broker):
 
     def create(self, request):
         validate_request(request)
+        if request.get("sandbox_hook") is True:
+            return dict(
+                super().create(request),
+                corsi_transport=TRANSPORT,
+                corsi_capabilities=self.capabilities(),
+            )
         if request["gateway_ref"] not in self.gateways:
             raise ValueError("Sandbox image or gateway is not allowed")
         gateway = deepcopy(self.gateways[request["gateway_ref"]])
@@ -276,8 +290,12 @@ class ExperimentBroker(Broker):
                 backend == "liteagent" and task.get("worker_operation") is not None
             )
             worker = native_worker or task.get("worker_operation") is not None
-            if worker and selected.worker is None:
+            has_candidate_worker = task.get("worker_source_artifact") is not None
+            if worker and selected.worker is None and not (has_candidate_worker and selected.source_worker_entry):
                 raise ValueError("Unsupported container Worker backend")
+            if has_candidate_worker:
+                if not worker or not (selected.source_worker_entry or selected.container_worker_entry):
+                    raise ValueError("Unsupported candidate source Worker backend")
             if worker:
                 gateway["timeout"] = worker_timeout
             if selected.wire_api == "chat_completions" and selected.uses_max_turns:
@@ -452,7 +470,11 @@ class ExperimentBroker(Broker):
             if "result" not in observation:
                 return observation
             key, record = self._load(run_id, execution_id)
-            if record.get("settlement_complete") or record.get("cleanup_confirmed"):
+            if (
+                record.get("settlement_complete")
+                or record.get("cleanup_confirmed")
+                or "gateway" not in record["resources"]
+            ):
                 return observation
             audit = json.loads(decode_files(record["result"]["audit"])["corsi-gateway-audit.json"])
             if pending(audit):

@@ -149,6 +149,47 @@ def test_failed_rollout_retains_established_attempt_parent(tmp_path):
     assert node["reason"] == terminal["reason"]
 
 
+def test_kernel_evaluate_ensemble_checks_members_and_scoped_runtime_qualifies(tmp_path):
+    from corsi.contracts.models import FileState
+    from corsi.orchestration.runtime import ScopedRuntime
+    from corsi.substrate.storage.snapshot_store import build_snapshot
+
+    kernel, root = make_kernel(tmp_path)
+    scoped = ScopedRuntime(
+        kernel_runtime := OrchestrationRuntime(kernel),
+        stage_id="code",
+        cycle_index=0,
+        phase="harness",
+        base_attempt=0,
+        stage_max_attempts=2,
+    )
+    scoped.start("attempt-0", parent=root.snapshot_id)
+    # Qualify hook keys under stage/cycle prefix.
+    snap = kernel.snapshots.save(
+        build_snapshot(
+            {
+                **root.files,
+                "hook.py": FileState(b"def run(p): return {'ok': p['v']}\n"),
+                "ens.py": FileState(b"def ensemble(p): return p['member_predictions'][0]['output']\n"),
+            },
+            parent=root,
+        )
+    )
+    res = scoped.run_sandbox_hook("sel", snap.snapshot_id, "hook.py", {"v": 7})
+    assert res == {"ok": 7}
+    assert kernel.journal.get("hook:c0:code:sel:result") == {"value": {"ok": 7}}
+
+    # Evaluate two baseline members and run ScopedRuntime.evaluate_ensemble + member mismatch check.
+    r1 = kernel_runtime.evaluate("m1", root.snapshot_id, "val")
+    r2 = kernel_runtime.evaluate("m2", snap.snapshot_id, "val")
+    ens_report = scoped.evaluate_ensemble("ens", snap.snapshot_id, [r1["evaluation_id"]], "val", entrypoint="ens.py")
+    assert ens_report["evaluation_id"] == "c0:code:ens"
+    with pytest.raises(ValueError, match="identity differs"):
+        scoped.evaluate_ensemble(
+            "ens", snap.snapshot_id, [r1["evaluation_id"], r2["evaluation_id"]], "val", entrypoint="ens.py"
+        )
+
+
 class SlotMutator(Operators):
     def optimize(self, candidate, diagnosis, ctx):
         self.record("optimize")

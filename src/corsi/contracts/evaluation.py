@@ -53,6 +53,8 @@ class EvalReport(TypedDict):
     denominator: int
     missing_policy: str
     failure_scored: int
+    aggregator_snapshot_id: NotRequired[str]
+    ensemble_members: NotRequired[list[dict]]
 
 
 def _is_bool(value):
@@ -69,6 +71,19 @@ def validate_report(report: dict) -> None:
         isinstance(report[key], str) and report[key].strip() for key in ("run_id", "evaluation_id", "snapshot_id")
     ):
         raise ValueError("Invalid evaluation identity")
+    if "ensemble_members" in report:
+        members = report["ensemble_members"]
+        if not isinstance(members, list) or not members or any(
+            not isinstance(member, dict)
+            or not all(isinstance(member.get(key), str) and member[key].strip()
+                       for key in ("snapshot_id", "evaluation_id"))
+            for member in members
+        ):
+            raise ValueError("Invalid ensemble members")
+    if "aggregator_snapshot_id" in report:
+        aggregator = report["aggregator_snapshot_id"]
+        if not isinstance(aggregator, str) or not aggregator.strip() or aggregator != report["snapshot_id"]:
+            raise ValueError("Invalid aggregator snapshot identity")
     conditions = report["conditions"]
     tasks = conditions["tasks"]
     invalid_conditions = "Invalid evaluation conditions"

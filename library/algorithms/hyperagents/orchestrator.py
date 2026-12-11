@@ -5,11 +5,15 @@ import difflib
 import random
 from dataclasses import replace
 
+from corsi.adapters.workers.container import CandidateWorkerError
 from corsi.kernel.batching import FAILURES
 from corsi.substrate.evaluation.evaluator import operator_feedback
 from corsi.substrate.metering.llm_meter import BudgetExhausted
+from corsi.substrate.sandbox.sandbox_hook import SandboxHookError
 from library.algorithms.hyperagents.config import normalize_config, prepare, staged_task_subsets
 from library.algorithms.hyperagents.operators import adjusted_score, choose_parent
+
+_AGENT_FAILURES = FAILURES + (CandidateWorkerError,)
 
 __all__ = ["Orchestrator", "normalize_config", "prepare"]
 configurable_operators = ("diagnose", "optimize", "filter")
@@ -139,6 +143,100 @@ def _fixed_meta_files_from_root(runtime, root, meta_paths):
             except UnicodeDecodeError:
                 continue
     return fixed
+
+
+def _select_parent_with_hook(runtime, archive, config, *, gen, selection_method, rng):
+    """Select parent using evolved select_next_parent.py when enabled, falling back safely on errors."""
+    if not config["edit_select_parent"] or config["run_baseline"] == "no_archive":
+        return (
+            choose_parent(
+                archive,
+                method=selection_method,
+                rng=rng,
+                top_k_midpoint=config["top_k_midpoint"],
+                sigmoid_scale=config["sigmoid_scale"],
+                child_penalty_mode=config["child_penalty_mode"],
+                score_split=config["parent_score_split"],
+            ),
+            False,
+            None,
+        )
+    entrypoint = config["select_parent_entrypoint"]
+    eligible = [node for node in archive if node.get("valid_parent", True)]
+    if not eligible:
+        eligible = [archive[0]]
+    eligible_ids = {node["snapshot_id"] for node in eligible}
+    hook_snap = None
+    for node in reversed(eligible):
+        snap_id = node["snapshot_id"]
+        if entrypoint in runtime.view(snap_id).files:
+            hook_snap = snap_id
+            break
+    fallback_reason = "missing_entrypoint"
+    if hook_snap is not None:
+        payload = dict(
+            gen_id=gen + 1,
+            seed=config["seed"] + gen * 997,
+            score_split=config["parent_score_split"],
+            archive=[
+                dict(
+                    snapshot_id=node["snapshot_id"],
+                    parent_id=node["parent_id"],
+                    gen_id=node["gen_id"],
+                    score=adjusted_score(node, score_split=config["parent_score_split"]),
+                    train_score=adjusted_score(node, score_split="train"),
+                    val_score=node.get("val_score"),
+                    children_count=node.get("children_count", 0),
+                    run_full_eval=node.get("run_full_eval", True),
+                )
+                for node in eligible
+            ],
+        )
+        try:
+            picked = runtime.run_sandbox_hook(
+                f"hyperagents:gen:{gen}:select_parent",
+                hook_snap,
+                entrypoint,
+                payload,
+                function_name="select_next_parent",
+                timeout=config["sandbox_hook_timeout"],
+            )
+            parent_id = picked.get("parent_id") if isinstance(picked, dict) else picked
+            if isinstance(parent_id, str) and parent_id in eligible_ids:
+                return parent_id, False, None
+            fallback_reason = "invalid_return"
+        except (SandboxHookError, ValueError, *FAILURES) as exc:
+            fallback_reason = f"{type(exc).__name__}: {exc}"
+    return (
+        choose_parent(
+            archive,
+            method=selection_method,
+            rng=rng,
+            top_k_midpoint=config["top_k_midpoint"],
+            sigmoid_scale=config["sigmoid_scale"],
+            child_penalty_mode=config["child_penalty_mode"],
+            score_split=config["parent_score_split"],
+        ),
+        True,
+        fallback_reason,
+    )
+
+
+def _ensemble_member_eval_ids(archive, *, split, max_members, score_split):
+    """Collect archived evaluation IDs of top eligible first-order members for ensemble aggregation."""
+    candidates = [
+        node
+        for node in archive
+        if node.get("valid_parent", True) and not node.get("is_ensemble", False)
+    ]
+    ranked = sorted(
+        candidates,
+        key=lambda item: float(adjusted_score(item, score_split=score_split) or 0.0),
+        reverse=True,
+    )[:max_members]
+    if split == "val":
+        return [node["val_eval_id"] for node in ranked if node.get("val_eval_id")]
+    return [node["primary_eval_id"] for node in ranked if node.get("primary_eval_id")]
 
 
 def _select_best_on_val(runtime, root, archive, max_val_candidates):
@@ -284,23 +382,23 @@ class Orchestrator:
             plan = runtime.load_record(plan_key)
             if plan is None:
                 rng = random.Random(config["seed"] + gen * 997)
-                parent_id = choose_parent(
+                parent_id, selection_fallback, selection_fallback_reason = _select_parent_with_hook(
+                    runtime,
                     archive,
-                    method=selection_method,
+                    config,
+                    gen=gen,
+                    selection_method=selection_method,
                     rng=rng,
-                    top_k_midpoint=config["top_k_midpoint"],
-                    sigmoid_scale=config["sigmoid_scale"],
-                    child_penalty_mode=config["child_penalty_mode"],
-                    score_split=config["parent_score_split"],
                 )
-                plan = runtime.record(
-                    plan_key,
-                    dict(
-                        attempt=f"attempt-{gen}",
-                        parent_id=parent_id,
-                        iterations_left=max(0, config["max_generation"] - (gen + 1)),
-                    ),
+                plan_data = dict(
+                    attempt=f"attempt-{gen}",
+                    parent_id=parent_id,
+                    iterations_left=max(0, config["max_generation"] - (gen + 1)),
+                    selection_fallback=selection_fallback,
                 )
+                if selection_fallback_reason is not None:
+                    plan_data["selection_fallback_reason"] = selection_fallback_reason
+                plan = runtime.record(plan_key, plan_data)
 
             attempt = plan["attempt"]
             parent_id = plan["parent_id"]
@@ -348,21 +446,22 @@ class Orchestrator:
                             report=parent_report,
                         ),
                     )
+                    opt_input = dict(
+                        attempt=attempt,
+                        parent=parent_id,
+                        ctx=context,
+                        diagnosis=diagnosis,
+                        history=(),
+                    )
                     mutation = runtime.call(
                         runtime.operators.optimize,
                         key=f"{attempt}:optimize",
-                        stage_input=dict(
-                            attempt=attempt,
-                            parent=parent_id,
-                            ctx=context,
-                            diagnosis=diagnosis,
-                            history=(),
-                        ),
+                        stage_input=opt_input,
                     )
                 except BudgetExhausted as exc:
                     reason = str(exc)
                     break
-                except FAILURES:
+                except _AGENT_FAILURES:
                     # Mirror generate_loop.py: mark parent invalid when meta agent fails
                     runtime.finish_attempt(
                         attempt,
@@ -436,76 +535,196 @@ class Orchestrator:
                             )
                             runtime.record(f"hyperagents:{attempt}:result", outcome)
                         else:
-                            # Two-stage Train evaluation: staged -> full (mirrors generate_loop.py)
-                            try:
-                                staged_report = runtime.evaluate(
-                                    f"{attempt}:train:staged",
+                            opt_mode = config["optimize_option"]
+                            has_ensemble = config["ensemble_entrypoint"] in runtime.view(candidate).files
+                            train_members = (
+                                _ensemble_member_eval_ids(
+                                    archive,
+                                    split="train",
+                                    max_members=config["ensemble_max_members"],
+                                    score_split="train",
+                                )
+                                if opt_mode in ("ensemble", "both") and has_ensemble
+                                else []
+                            )
+                            use_pure_ensemble = opt_mode == "ensemble" and len(train_members) >= 2
+
+                            reports = []
+                            stats = None
+                            run_full = False
+                            val_score = None
+                            val_eval_id = None
+                            is_ensemble = False
+
+                            if use_pure_ensemble:
+                                ens_train = runtime.evaluate_ensemble(
+                                    f"{attempt}:train:ensemble",
                                     candidate,
+                                    train_members,
                                     "train",
                                     attempt=attempt,
                                     task_ids=staged_tasks,
+                                    entrypoint=config["ensemble_entrypoint"],
+                                    timeout=config["sandbox_hook_timeout"],
                                 )
-                            except BudgetExhausted as exc:
-                                reason = str(exc)
-                                break
-                            if not staged_report["complete"]:
-                                runtime.finish_attempt(
-                                    attempt,
-                                    "rejected_gate",
-                                    "HyperAgents candidate failed staged Train evaluation",
-                                    parent=parent_id,
-                                    candidate=candidate,
-                                    evaluation_refs=runtime.evaluation_refs([staged_report]),
-                                )
-                                outcome = dict(
-                                    admitted=False,
-                                    candidate_id=candidate,
-                                    parent_id=parent_id,
-                                    parent_agent_success=True,
-                                )
-                                runtime.record(f"hyperagents:{attempt}:result", outcome)
+                                if not ens_train["complete"]:
+                                    runtime.finish_attempt(
+                                        attempt,
+                                        "rejected_gate",
+                                        "HyperAgents candidate failed ensemble Train evaluation",
+                                        parent=parent_id,
+                                        candidate=candidate,
+                                        evaluation_refs=runtime.evaluation_refs([ens_train]),
+                                    )
+                                    outcome = dict(
+                                        admitted=False,
+                                        candidate_id=candidate,
+                                        parent_id=parent_id,
+                                        parent_agent_success=True,
+                                    )
+                                    runtime.record(f"hyperagents:{attempt}:result", outcome)
+                                else:
+                                    reports = [ens_train]
+                                    stats = _extract_train_stats(runtime, reports)
+                                    run_full = not full_extra
+                                    is_ensemble = True
+                                    if config["parent_score_split"] == "val":
+                                        val_members = _ensemble_member_eval_ids(
+                                            archive,
+                                            split="val",
+                                            max_members=config["ensemble_max_members"],
+                                            score_split="val",
+                                        )
+                                        if len(val_members) >= 2:
+                                            ens_val = runtime.evaluate_ensemble(
+                                                f"{attempt}:val:ensemble",
+                                                candidate,
+                                                val_members,
+                                                "val",
+                                                attempt=attempt,
+                                                entrypoint=config["ensemble_entrypoint"],
+                                                timeout=config["sandbox_hook_timeout"],
+                                            )
+                                            if ens_val["complete"]:
+                                                val_score = _primary_score(runtime, ens_val)
+                                                val_eval_id = ens_val["evaluation_id"]
                             else:
-                                reports = [staged_report]
-                                stats = _extract_train_stats(runtime, reports)
-                                run_full = not full_extra
-                                if full_extra and _should_run_full_eval(
-                                    stats["score"],
-                                    config["staged_eval_threshold"],
-                                    config["staged_eval_strict_gt"],
-                                ):
-                                    try:
-                                        full_report = runtime.evaluate(
-                                            f"{attempt}:train:full",
+                                # Two-stage Train evaluation: staged -> full (mirrors generate_loop.py)
+                                try:
+                                    staged_report = runtime.evaluate(
+                                        f"{attempt}:train:staged",
+                                        candidate,
+                                        "train",
+                                        attempt=attempt,
+                                        task_ids=staged_tasks,
+                                    )
+                                except BudgetExhausted as exc:
+                                    reason = str(exc)
+                                    break
+                                if not staged_report["complete"]:
+                                    runtime.finish_attempt(
+                                        attempt,
+                                        "rejected_gate",
+                                        "HyperAgents candidate failed staged Train evaluation",
+                                        parent=parent_id,
+                                        candidate=candidate,
+                                        evaluation_refs=runtime.evaluation_refs([staged_report]),
+                                    )
+                                    outcome = dict(
+                                        admitted=False,
+                                        candidate_id=candidate,
+                                        parent_id=parent_id,
+                                        parent_agent_success=True,
+                                    )
+                                    runtime.record(f"hyperagents:{attempt}:result", outcome)
+                                else:
+                                    reports = [staged_report]
+                                    stats = _extract_train_stats(runtime, reports)
+                                    run_full = not full_extra
+                                    if full_extra and _should_run_full_eval(
+                                        stats["score"],
+                                        config["staged_eval_threshold"],
+                                        config["staged_eval_strict_gt"],
+                                    ):
+                                        try:
+                                            full_report = runtime.evaluate(
+                                                f"{attempt}:train:full",
+                                                candidate,
+                                                "train",
+                                                attempt=attempt,
+                                                task_ids=full_extra,
+                                            )
+                                        except BudgetExhausted as exc:
+                                            reason = str(exc)
+                                            break
+                                        if full_report["complete"]:
+                                            reports.append(full_report)
+                                            stats = _extract_train_stats(runtime, reports)
+                                            run_full = True
+
+                                    if config["parent_score_split"] == "val":
+                                        try:
+                                            val_report = runtime.evaluate(
+                                                f"{attempt}:val",
+                                                candidate,
+                                                "val",
+                                                attempt=attempt,
+                                            )
+                                        except BudgetExhausted as exc:
+                                            reason = str(exc)
+                                            break
+                                        if val_report["complete"]:
+                                            val_score = _primary_score(runtime, val_report)
+                                            val_eval_id = val_report["evaluation_id"]
+
+                                    if opt_mode == "both" and len(train_members) >= 2:
+                                        ens_train = runtime.evaluate_ensemble(
+                                            f"{attempt}:train:ensemble",
                                             candidate,
+                                            train_members,
                                             "train",
                                             attempt=attempt,
-                                            task_ids=full_extra,
+                                            task_ids=staged_tasks,
+                                            entrypoint=config["ensemble_entrypoint"],
+                                            timeout=config["sandbox_hook_timeout"],
                                         )
-                                    except BudgetExhausted as exc:
-                                        reason = str(exc)
-                                        break
-                                    if full_report["complete"]:
-                                        reports.append(full_report)
-                                        stats = _extract_train_stats(runtime, reports)
-                                        run_full = True
+                                        if ens_train["complete"]:
+                                            ens_stats = _extract_train_stats(runtime, [ens_train])
+                                            if _is_better(ens_stats["score"], stats["score"], stats["direction"]):
+                                                reports = [ens_train]
+                                                stats = ens_stats
+                                                run_full = not full_extra
+                                                is_ensemble = True
+                                            if config["parent_score_split"] == "val":
+                                                val_members = _ensemble_member_eval_ids(
+                                                    archive,
+                                                    split="val",
+                                                    max_members=config["ensemble_max_members"],
+                                                    score_split="val",
+                                                )
+                                                if len(val_members) >= 2:
+                                                    ens_val = runtime.evaluate_ensemble(
+                                                        f"{attempt}:val:ensemble",
+                                                        candidate,
+                                                        val_members,
+                                                        "val",
+                                                        attempt=attempt,
+                                                        entrypoint=config["ensemble_entrypoint"],
+                                                        timeout=config["sandbox_hook_timeout"],
+                                                    )
+                                                    if ens_val["complete"]:
+                                                        ens_val_score = _primary_score(runtime, ens_val)
+                                                        direction = ens_val["conditions"]["metrics"][
+                                                            runtime.config["primary_metric"]
+                                                        ]["direction"]
+                                                        if val_score is None or _is_better(
+                                                            ens_val_score, val_score, direction
+                                                        ):
+                                                            val_score = ens_val_score
+                                                            val_eval_id = ens_val["evaluation_id"]
+                                                            is_ensemble = True
 
-                                val_score = None
-                                val_eval_id = None
-                                if config["parent_score_split"] == "val":
-                                    try:
-                                        val_report = runtime.evaluate(
-                                            f"{attempt}:val",
-                                            candidate,
-                                            "val",
-                                            attempt=attempt,
-                                        )
-                                    except BudgetExhausted as exc:
-                                        reason = str(exc)
-                                        break
-                                    if val_report["complete"]:
-                                        val_score = _primary_score(runtime, val_report)
-                                        val_eval_id = val_report["evaluation_id"]
-
+                            if stats is not None:
                                 runtime.retain_update(
                                     attempt,
                                     parent_id,
@@ -532,6 +751,7 @@ class Orchestrator:
                                     run_full_eval=run_full,
                                     staged_eval_frac=1.0 if run_full else staged_frac,
                                     valid_parent=True,
+                                    is_ensemble=is_ensemble,
                                     primary_eval_id=reports[0]["evaluation_id"],
                                     eval_ids=eval_ids,
                                 )

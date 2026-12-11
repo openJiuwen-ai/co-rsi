@@ -25,6 +25,7 @@ class CallContext:
     snapshot_id: str | None = None
     task_id: str | None = None
     scope_id: str | None = None
+    worker_snapshot_id: str | None = None
 
     def __post_init__(self):
         if not self.run_id or self.purpose not in (
@@ -35,6 +36,14 @@ class CallContext:
             "training_compute",
         ):
             raise ValueError("Invalid usage context")
+
+
+def serialize_call_context(context: CallContext) -> dict:
+    """Serialize CallContext while omitting worker_snapshot_id when unset."""
+    data = asdict(context)
+    if data.get("worker_snapshot_id") is None:
+        data.pop("worker_snapshot_id", None)
+    return data
 
 
 class BudgetExhausted(RuntimeError):
@@ -222,7 +231,7 @@ class UsageMeter:
         fact = dict(
             call_id=call_id,
             metering="external",
-            context=asdict(context),
+            context=serialize_call_context(context),
             usage=dict(
                 input_tokens=0,
                 output_tokens=0,
@@ -306,7 +315,7 @@ class UsageMeter:
         fact = dict(
             call_id=call_id,
             metering=metering,
-            context=asdict(context),
+            context=serialize_call_context(context),
             usage=usage,
             provider=provider,
             model=model,

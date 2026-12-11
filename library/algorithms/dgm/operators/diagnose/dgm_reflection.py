@@ -161,7 +161,12 @@ class DGMDiagnose(DiagnoseOperator):
         else:
             plan_text = proposal or json.dumps(parsed, ensure_ascii=False)
         summary = f"{proposal}\n\n{plan_text}".strip() if proposal else plan_text
-        task_ids = (entry,) if isinstance(entry, str) and entry and entry not in META_PROMPTS else ()
+        available_tasks = {item.get("task_id") for item in rollout.get("items", ()) if isinstance(item, dict)}
+        task_ids = (
+            (entry,)
+            if isinstance(entry, str) and entry and entry not in META_PROMPTS and entry in available_tasks
+            else ()
+        )
         findings = ()
         if log_summary or proposal:
             findings = (

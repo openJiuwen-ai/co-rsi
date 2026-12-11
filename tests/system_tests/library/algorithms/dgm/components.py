@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 import yaml
 
+from corsi.substrate.configuration import fields
 from corsi.substrate.storage.snapshot_store import FileRules, SnapshotStore
 from tests.support.paths import PROJECT
 from tests.support.recipe_components import Benchmark as BaseBenchmark
@@ -116,3 +117,96 @@ class StagedScoreBenchmark(FourTrainBenchmark):
         payload = output["payload"]
         score = float(payload["score"]) if isinstance(payload, dict) else float(payload)
         return dict(scores={"score": score}, artifacts=[])
+
+
+class SelfRefWorkerClient(OfflineModel):
+    """Offline external-agent worker verifying dynamic worker_snapshot_id and failure handling."""
+
+    usage_protocol = "corsi.external-agent.v1"
+    worker_operations = ("ask", "edit")
+
+    @classmethod
+    def normalize_config(cls, config, *, base_dir):
+        result = fields(config, {"log": "model.jsonl", "source": "static", "worker_entry": None})
+        result["log"] = str((base_dir / result["log"]).resolve())
+        return result
+
+    def __init__(self, log, source="static", worker_entry=None):
+        super().__init__(log)
+        self.source = source
+        self.worker_entry = worker_entry
+
+    async def invoke(
+        self,
+        *,
+        messages=None,
+        operation="ask",
+        instruction=None,
+        files=None,
+        editable=None,
+        scope=None,
+        worker_snapshot_id=None,
+        worker_source_files=None,
+        worker_entry=None,
+        **extra,
+    ):
+        if messages is not None:
+            return await Model(self.log).invoke(messages=messages)
+        with self.log.open("a", encoding="utf-8") as stream:
+            stream.write(
+                json.dumps(
+                    dict(
+                        operation=operation,
+                        worker_snapshot_id=worker_snapshot_id,
+                        worker_entry=worker_entry,
+                        has_source_files=isinstance(worker_source_files, dict),
+                        source_keys=sorted(worker_source_files or {}),
+                    )
+                )
+                + "\n"
+            )
+        agent_src = (worker_source_files or {}).get("coding_agent.py", b"")
+        if b"BROKEN_WORKER" in agent_src:
+            from corsi.adapters.workers.container import CandidateWorkerError
+
+            raise CandidateWorkerError("SyntaxError in candidate coding_agent.py")
+        updated = dict(files or {})
+        prior = updated.get(PROMPT, b"").decode("utf-8")
+        if "IMPROVED_V1" in prior:
+            updated[PROMPT] = b"Improved prompt IMPROVED_V2\n"
+            updated["coding_agent.py"] = b"AGENT_V2\n"
+        else:
+            updated[PROMPT] = b"Improved prompt IMPROVED_V1\n"
+            updated["coding_agent.py"] = b"BROKEN_WORKER\n"
+        return dict(
+            output="self-referential edit applied",
+            files=updated,
+            records=[dict(execution_completed=True, committed=True)],
+            agent_usage=dict(
+                usage=dict(input_tokens=15, output_tokens=7),
+                call_count=1,
+                complete=True,
+                model="offline",
+            ),
+        )
+
+
+def self_referential_recipe(config, tmp_path, **options):
+    cfg = recipe(config, tmp_path, **options)
+    cfg["orchestrator"]["operators"]["optimize"] = dict(
+        use="native_agent",
+        config=dict(
+            allow_create_delete=True,
+            objective="Self-referentially improve prompt and coding agent.",
+        ),
+    )
+    agent_seed = tmp_path / "seed" / "coding_agent.py"
+    agent_seed.write_text("AGENT_ROOT\n", encoding="utf-8")
+    cfg["target"]["include"] = [PROMPT, "coding_agent.py"]
+    cfg["worker"]["client"] = dict(
+        module=__name__,
+        name="SelfRefWorkerClient",
+        config=dict(source="candidate_snapshot", worker_entry="coding_agent.py"),
+    )
+    cfg["scope"] = dict(editable=[PROMPT, "coding_agent.py"], readonly=[], no_access=[])
+    return cfg

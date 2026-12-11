@@ -7,6 +7,7 @@ PARENT_SELECTION_METHODS = ("random", "latest", "best", "score_prop", "score_chi
 PARENT_SCORE_SPLITS = ("val", "train")
 CHILD_PENALTY_MODES = ("exp_cubic", "inverse")
 BASELINE_MODES = (None, "no_selfimprove", "no_archive")
+OPTIMIZE_OPTIONS = ("only_agent", "ensemble", "both")
 
 
 def _normalize_meta_paths(value):
@@ -51,6 +52,12 @@ def normalize_config(config):
             max_evidence_chars=30000,
             max_archive_entries_in_context=20,
             max_val_candidates=5,
+            edit_select_parent=False,
+            select_parent_entrypoint="select_next_parent.py",
+            sandbox_hook_timeout=10.0,
+            optimize_option="only_agent",
+            ensemble_entrypoint="ensemble.py",
+            ensemble_max_members=5,
         ),
     )
     for key in (
@@ -61,6 +68,7 @@ def normalize_config(config):
         "max_evidence_chars",
         "max_archive_entries_in_context",
         "max_val_candidates",
+        "ensemble_max_members",
     ):
         integer(result[key], key, 1)
     integer(result["seed"], "seed")
@@ -79,9 +87,22 @@ def normalize_config(config):
     if result["run_baseline"] not in BASELINE_MODES:
         allowed = ", ".join(str(mode) for mode in BASELINE_MODES)
         raise ConfigurationError("run_baseline", f"Expected one of {allowed}")
+    if result["optimize_option"] not in OPTIMIZE_OPTIONS:
+        raise ConfigurationError("optimize_option", f"Expected one of {', '.join(OPTIMIZE_OPTIONS)}")
+    for key in ("select_parent_entrypoint", "ensemble_entrypoint"):
+        if not isinstance(result[key], str) or not result[key].strip():
+            raise ConfigurationError(key, "Expected a nonempty relative path")
+        result[key] = result[key].strip().lstrip("./")
     number(result["sigmoid_scale"], "sigmoid_scale", 0.0, inclusive=False)
     number(result["staged_eval_threshold"], "staged_eval_threshold", 0.0, inclusive=True)
-    for key in ("skip_staged_eval", "staged_eval_strict_gt", "reset_task_agent", "reset_meta_agent"):
+    number(result["sandbox_hook_timeout"], "sandbox_hook_timeout", 0.0, inclusive=False)
+    for key in (
+        "skip_staged_eval",
+        "staged_eval_strict_gt",
+        "reset_task_agent",
+        "reset_meta_agent",
+        "edit_select_parent",
+    ):
         if not isinstance(result[key], bool):
             raise ConfigurationError(key, "Expected a boolean")
     result["meta_agent_paths"] = list(_normalize_meta_paths(result["meta_agent_paths"]))

@@ -47,6 +47,7 @@ Look up the name bound by a recipe under each stage.
 | optimize | `direct_llm_patch` | [DirectLLMPatch](../../../library/common/operators/optimize/direct_llm_patch.py) |
 | optimize | `gepa_instruction` | [GEPAInstructionMutator](../../../library/algorithms/gepa/operators/optimize/gepa_instruction_mutator.py) |
 | optimize | `meta_harness_agentic_proposer` | [MetaHarnessAgenticProposer](../../../library/algorithms/meta_harness/operators/optimize/meta_harness_agentic_proposer.py) |
+| optimize | `native_agent` | [NativeOptimize](../../../library/common/operators/optimize/native_agent.py) |
 | optimize | `opro_text` | [OPROTextOptimizer](../../../library/algorithms/opro/operators/optimize/opro_text.py) |
 | optimize | `rrsi_patch` | [RRSIPatch](../../../library/algorithms/rrsi/operators/optimize/rrsi_patch.py) |
 | optimize | `targeted_component_mutator` | [TargetedComponentMutator](../../../library/common/operators/optimize/targeted_component_mutator.py) |

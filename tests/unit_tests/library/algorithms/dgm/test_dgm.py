@@ -274,3 +274,28 @@ def test_dgm_diagnose_retries_on_non_json_reply():
     report = diagnoser.diagnose(parent, {"items": []}, ctx)
     assert len(calls) == 2
     assert "Retry worked" in report.summary
+
+
+def test_dgm_valid_parent_filtering():
+    archive = [
+        dict(snapshot_id="root", score=0.2, children_count=0, valid_parent=True),
+        dict(snapshot_id="broken", score=0.95, children_count=0, valid_parent=False),
+    ]
+    assert choose_parents(archive, 1, method="best", rng=random.Random(1)) == ["root"]
+    all_invalid = [dict(node, valid_parent=False) for node in archive]
+    assert choose_parents(all_invalid, 1, method="best", rng=random.Random(1)) == ["broken"]
+
+
+def test_dgm_candidate_worker_error_classification():
+    from corsi.adapters.workers.container import CandidateWorkerError
+    from corsi.kernel.execution.supervisor import ExecutionFailed
+    from library.algorithms.dgm.orchestrator import _is_candidate_worker_error
+
+    assert _is_candidate_worker_error(CandidateWorkerError("syntax")) is True
+    assert _is_candidate_worker_error(
+        ExecutionFailed({"status": "failed", "failure_kind": "CandidateWorkerError", "reason": "boom"})
+    ) is True
+    assert _is_candidate_worker_error(
+        ExecutionFailed({"status": "failed", "failure_kind": "ValueError", "reason": "infra fail"})
+    ) is False
+    assert _is_candidate_worker_error(ValueError("bad format")) is False

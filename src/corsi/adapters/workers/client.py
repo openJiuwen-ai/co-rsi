@@ -2,16 +2,23 @@
 """Dispatch Agent Worker calls and return checked workspace and usage records."""
 
 import asyncio
-from dataclasses import asdict
+import inspect
+import os
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from corsi.adapters.shared.backends import create_worker
+from corsi.adapters.shared.candidate_artifact import pack_candidate_files
 from corsi.adapters.shared.harness_options import native_llm, native_options, normalize_native
 from corsi.adapters.shared.worker_options import (
     normalize_worker,
     operation_config,
 )
+from corsi.adapters.workers.container import (
+    CandidateWorkerError as CandidateWorkerError,
+)
+from corsi.adapters.workers.container import ContainerWorker
 from corsi.adapters.workers.workspace.staging import ScopeSpec, scope_guard, tree
 from corsi.agents.registry import harness
 from corsi.compatibility import renamed_keywords
@@ -19,6 +26,18 @@ from corsi.contracts.models import validate_relative_path
 from corsi.substrate.configuration import text
 from corsi.substrate.metering.external_usage import usage_is_complete
 from corsi.substrate.telemetry.log_redaction import redact
+
+
+@dataclass(frozen=True)
+class CandidateWorkerSpec:
+    snapshot_id: str | None = None
+    source_artifact: dict | None = None
+    source_files: dict[str, bytes] | None = None
+    entry: str | None = None
+
+    @property
+    def has_source(self) -> bool:
+        return self.source_artifact is not None or self.source_files is not None
 
 
 class AgentClient:
@@ -63,6 +82,8 @@ class AgentClient:
         if any(key in config for key in selected.task_options):
             raise ValueError("Task-only options are not Worker options")
         result = normalize_worker(config, lambda options: normalize_native(options, base_dir))
+        if result.get("source") == "candidate_snapshot" and not result.get("container_image"):
+            raise ValueError("Candidate snapshot Worker requires a container_image")
         if backend == "codex" and result["allow_web_search"]:
             raise ValueError("Codex Worker requires disabled web search")
         return result
@@ -81,6 +102,10 @@ class AgentClient:
         editable=None,
         scope=None,
         history_query=None,
+        worker_snapshot_id=None,
+        worker_source_artifact=None,
+        worker_source_files=None,
+        worker_entry=None,
     ):
         if instruction is None:
             if not isinstance(messages, list):
@@ -91,6 +116,11 @@ class AgentClient:
         if history_query is not None:
             if operation != "edit" or config["backend"] != "liteagent" or not config.get("container_image"):
                 raise ValueError("Worker history queries require a Broker LiteAgent edit")
+        if worker_source_artifact is not None or worker_source_files is not None:
+            if operation != "edit":
+                raise ValueError("Candidate worker source requires operation='edit'")
+            if not config.get("container_image"):
+                raise ValueError("Candidate worker source requires container_image")
         # Managed preflight runs supervised subprocesses through a synchronous
         # CLI API. Keep it outside this Worker's active asyncio event loop.
         llm = await asyncio.to_thread(native_llm, config)
@@ -102,6 +132,16 @@ class AgentClient:
             return redact(result, [llm.get("api_key"), llm.get("base_url")])
         if history_query is not None:
             scope_options["history_query"] = history_query
+        if any(
+            value is not None
+            for value in (worker_snapshot_id, worker_source_artifact, worker_source_files, worker_entry)
+        ):
+            scope_options["candidate_worker"] = CandidateWorkerSpec(
+                snapshot_id=worker_snapshot_id,
+                source_artifact=worker_source_artifact,
+                source_files=worker_source_files,
+                entry=worker_entry,
+            )
         if config.get("upstream_stream") and not config.get("container_image") and config["backend"] != "liteagent":
             from corsi.adapters.workers.streaming import worker_gateway
 
@@ -166,12 +206,11 @@ class AgentClient:
         editable,
         scope=None,
         history_query=None,
+        candidate_worker=None,
     ):
         config = operation_config(self.config, operation)
         backend = config["backend"]
         if backend == "liteagent" and config.get("container_image"):
-            from corsi.adapters.workers.container import ContainerWorker
-
             worker = ContainerWorker.liteagent(dict(llm, model_api=config["model_api"]), config)
         else:
             options = native_options(config)
@@ -183,6 +222,21 @@ class AgentClient:
         from corsi.substrate.sandbox.options import broker_options
 
         worker.broker_options = broker_options(config)
+        edit_params = inspect.signature(worker.aedit).parameters if operation == "edit" else {}
+        accepts_extra = isinstance(worker, ContainerWorker) or any(
+            param.kind == inspect.Parameter.VAR_KEYWORD for param in edit_params.values()
+        )
+        if operation == "edit" and candidate_worker is not None and candidate_worker.has_source:
+            if not accepts_extra:
+                supports_artifact = candidate_worker.source_artifact is None or "worker_source_artifact" in edit_params
+                supports_files = (
+                    candidate_worker.source_files is None
+                    or "worker_source_files" in edit_params
+                    or "worker_source_artifact" in edit_params
+                )
+                if not (supports_artifact and supports_files):
+                    raise ValueError("Selected Worker backend does not support candidate snapshot source execution")
+        dispatched_candidate_worker = False
         output, changed, error, cancelled = "", {}, None, None
         try:
             if operation == "ask":
@@ -215,12 +269,30 @@ class AgentClient:
                         permissions.readonly_globs = sorted(p for p in files if guard.resolve(p) != "editable")
                     elif any(guard.resolve(p) not in ("editable", "readonly") for p in files):
                         raise ValueError("Worker received an invisible resource")
-                    await worker.aedit(
-                        root,
-                        instruction,
-                        permissions,
-                        **({"history_query": history_query} if history_query is not None else {}),
+                    artifact_dir = os.environ.get("CORSI_CANDIDATE_WORKER_ARTIFACTS")
+                    worker_source_artifact = candidate_worker.source_artifact if candidate_worker else None
+                    worker_source_files = candidate_worker.source_files if candidate_worker else None
+                    worker_snapshot_id = candidate_worker.snapshot_id if candidate_worker else None
+                    worker_entry = candidate_worker.entry if candidate_worker else None
+                    if worker_source_artifact is None and worker_source_files is not None and artifact_dir:
+                        worker_source_artifact = pack_candidate_files(worker_source_files, artifact_dir)
+                    edit_kwargs = {"history_query": history_query} if history_query is not None else {}
+                    for key, value in (
+                        ("worker_snapshot_id", worker_snapshot_id),
+                        ("worker_source_artifact", worker_source_artifact),
+                        ("worker_entry", worker_entry),
+                    ):
+                        if value is not None and (accepts_extra or key in edit_params):
+                            edit_kwargs[key] = value
+                    if worker_source_files is not None and worker_source_artifact is None:
+                        if accepts_extra or "worker_source_files" in edit_params:
+                            edit_kwargs["worker_source_files"] = worker_source_files
+                    dispatched_candidate_worker = bool(
+                        candidate_worker is not None
+                        and candidate_worker.has_source
+                        and ("worker_source_artifact" in edit_kwargs or "worker_source_files" in edit_kwargs)
                     )
+                    await worker.aedit(root, instruction, permissions, **edit_kwargs)
                     output = worker.records[-1]["output"] if worker.records else ""
                     changed = tree(root)
             else:
@@ -238,6 +310,11 @@ class AgentClient:
             and (operation != "edit" or record.get("committed"))
             for record in records
         )
+        emit_worker_snapshot = (
+            dispatched_candidate_worker
+            and candidate_worker is not None
+            and candidate_worker.snapshot_id is not None
+        )
         result = dict(
             output=output,
             files=changed if error is None else {},
@@ -252,6 +329,7 @@ class AgentClient:
                 call_count=sum(u.llm_calls for u in usages),
                 model=llm["model_name"],
             ),
+            **({"worker_snapshot_id": candidate_worker.snapshot_id} if emit_worker_snapshot else {}),
         )
         for record in records:
             for step in record.get("trace_events", []):

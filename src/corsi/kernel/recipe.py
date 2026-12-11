@@ -308,8 +308,13 @@ class ComponentCheck:
                     if not isinstance(required, str) or not required.strip():
                         raise ConfigurationError("", "Invalid required_plan_format declaration")
                     info["required_plan_format"] = required
+                info["uses_worker_edit"] = bool(
+                    "worker_edit" in info["required_capabilities"] or getattr(cls, "supports_worker_edit", False)
+                )
             operations = getattr(cls, "worker_operations", ())
             operation_resolver = getattr(cls, "configured_operations", None)
+            if kind == "client" and isinstance(config, dict) and config.get("source") == "candidate_snapshot":
+                info["worker_source"] = "candidate_snapshot"
             if kind == "client" and operation_resolver is not None:
                 operations = operation_resolver(config)
                 info["worker_backend"] = config["backend"]
@@ -708,6 +713,20 @@ def _normalize_components(
                 dict(
                     path="operators.optimize",
                     reason=(f"The selected Diagnose operator must provide plan format {required!r} for Optimize"),
+                )
+            )
+        if (
+            "operators.optimize" in implementations
+            and implementations.get("worker.client", {}).get("worker_source") == "candidate_snapshot"
+            and not implementations["operators.optimize"].get("uses_worker_edit", False)
+        ):
+            errors.append(
+                dict(
+                    path="operators.optimize",
+                    reason=(
+                        "Candidate snapshot Worker requires an Optimize operator that uses native Worker edit "
+                        "(for example native_agent)"
+                    ),
                 )
             )
     if errors:

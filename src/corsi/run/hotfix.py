@@ -155,6 +155,12 @@ def _validate(config, workers, patch, directory, overrides=()):
         needs_edit = "worker_edit" in operator_info.get("required_capabilities", ())
         if needs_edit and "edit" not in worker_info.get("worker_operations", ()):
             raise ValueError(f"{role} requires a Worker with edit capability")
+        if (
+            role == "optimize"
+            and worker_info.get("worker_source") == "candidate_snapshot"
+            and not operator_info.get("uses_worker_edit", False)
+        ):
+            raise ValueError("optimize candidate_snapshot Worker requires a native edit Optimize operator")
         if worker != old:
             worker_changes[role] = worker
     if worker_changes:

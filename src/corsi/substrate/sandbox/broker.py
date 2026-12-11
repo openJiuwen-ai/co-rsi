@@ -74,9 +74,12 @@ def validate_request(request):
         "worker_history",
         "max_artifact_bytes",
         "max_calls",
+        "sandbox_hook",
     }
     if not isinstance(request, dict) or not required <= request.keys() <= required | optional:
         raise ValueError("Invalid sandbox request fields")
+    if "sandbox_hook" in request and not isinstance(request["sandbox_hook"], bool):
+        raise ValueError("Invalid sandbox_hook flag")
     for key in ("run_id", "execution_id", "task_id", "image", "gateway_ref"):
         if not isinstance(request[key], str) or not request[key] or len(request[key]) > 512:
             raise ValueError("Invalid sandbox identity")
@@ -171,15 +174,15 @@ class Broker:
     def _bind_run_policy(self, request, image_id):
         key = "runs/" + hashlib.sha256(request["run_id"].encode()).hexdigest()
         path = self.directory / (key + ".json")
-        gateway = self.gateways[request["gateway_ref"]]
-        public_gateway = dict(gateway, llm={k: v for k, v in gateway["llm"].items() if k != "api_key"})
-        fingerprint = hashlib.sha256(json.dumps(public_gateway, sort_keys=True).encode()).hexdigest()
+        checks = [("images", request["image"], image_id)]
+        if request.get("sandbox_hook") is not True:
+            gateway = self.gateways[request["gateway_ref"]]
+            public_gateway = dict(gateway, llm={k: v for k, v in gateway["llm"].items() if k != "api_key"})
+            fingerprint = hashlib.sha256(json.dumps(public_gateway, sort_keys=True).encode()).hexdigest()
+            checks.append(("gateways", request["gateway_ref"], fingerprint))
         with self.lock:
             policy = json.loads(path.read_text()) if path.exists() else dict(images={}, gateways={})
-            for section, identity, value in (
-                ("images", request["image"], image_id),
-                ("gateways", request["gateway_ref"], fingerprint),
-            ):
+            for section, identity, value in checks:
                 previous = policy[section].get(identity)
                 if previous is not None and previous != value:
                     raise ValueError("Sandbox run policy changed; start a new run")
@@ -194,6 +197,10 @@ class Broker:
         return key, json.loads(path.read_text())
 
     def _owned(self, record, role, *, absent=False):
+        if role not in record["resources"]:
+            if absent:
+                return None
+            raise BrokerUncertain("Managed Docker resource is not recorded")
         name = record["resources"][role]
         kind = "networks" if role == "network" else "containers"
         suffix = "" if role == "network" else "/json"
@@ -247,12 +254,16 @@ class Broker:
                 return self._view(previous)
             if "execution_artifacts" in request:
                 artifact_limit = effective_artifact_limit(request, self.max_artifact_bytes)
-            if request["image"] not in self.images or request["gateway_ref"] not in self.gateways:
+            sandbox_hook = request.get("sandbox_hook") is True
+            allowed_gateway = sandbox_hook or request["gateway_ref"] in self.gateways
+            if request["image"] not in self.images or not allowed_gateway:
                 raise ValueError("Sandbox image or gateway is not allowed")
-            gateway = dict(self.gateways[request["gateway_ref"]], warn_unknown_usage=True)
-            if "max_calls" in request:
-                validate_call_budget(None, request["max_calls"], gateway["max_calls"])
-                gateway["max_calls"] = request["max_calls"]
+            gateway = None
+            if not sandbox_hook:
+                gateway = dict(self.gateways[request["gateway_ref"]], warn_unknown_usage=True)
+                if "max_calls" in request:
+                    validate_call_budget(None, request["max_calls"], gateway["max_calls"])
+                    gateway["max_calls"] = request["max_calls"]
             if time.time() >= request["deadline"]:
                 raise TimeoutError("Sandbox deadline reached before creation")
             image_ref = self.images[request["image"]] or request["image"]
@@ -273,13 +284,20 @@ class Broker:
                 record["max_artifact_bytes"] = artifact_limit
             if request.get("worker_history"):
                 record["worker_history"] = True
+            if sandbox_hook:
+                record["sandbox_hook"] = True
+            resources_map = (
+                dict(task=name)
+                if sandbox_hook
+                else dict(task=name, gateway=name + "-gateway", network=name + "-network")
+            )
             record.update(
                 digest=digest,
                 image_id=image,
                 status="creating",
                 labels=labels,
                 created_at=time.time(),
-                resources=dict(task=name, gateway=name + "-gateway", network=name + "-network"),
+                resources=resources_map,
                 cleanup_confirmed=False,
                 container_resources=resources_config,
             )
@@ -292,78 +310,92 @@ class Broker:
                 self._save(key, record)
 
             try:
-                created(
-                    "network",
-                    "/networks/create",
-                    dict(
-                        Name=resources["network"],
-                        Internal=True,
-                        Driver="bridge",
-                        Labels=dict(labels, **{"corsi.role": "network"}),
-                    ),
-                )
-                from .gateways import chat
-
-                code = Path(chat.__file__).read_text()
-                base = dict(
-                    Image=image,
-                    Cmd=[],
-                    HostConfig=dict(
-                        CapDrop=["ALL"],
-                        SecurityOpt=["no-new-privileges"],
-                        Memory=128 * 1024**2,
-                        PidsLimit=128,
-                        LogConfig={
-                            "Type": "json-file",
-                            "Config": {"max-size": "16m", "max-file": "1"},
-                        },
-                        ReadonlyRootfs=True,
-                        Tmpfs={"/tmp": "rw,noexec,nosuid,nodev,size=16m"},
-                        NetworkMode="bridge",
-                        Sysctls={"net.ipv4.ip_forward": "0", "net.ipv6.conf.all.forwarding": "0"},
-                    ),
-                )
-                gateway_query = urlencode({"name": resources["gateway"]})
-                created(
-                    "gateway",
-                    f"/containers/create?{gateway_query}",
-                    dict(
-                        base,
-                        Entrypoint=["/opt/corsi-env/bin/python", "-B", "-u", "-c", code],
-                        Env=[
-                            "PYTHONDONTWRITEBYTECODE=1",
-                            "CORSI_GATEWAY_AUDIT_STDOUT=1",
-                            "CORSI_GATEWAY_CONFIG=" + json.dumps(gateway),
-                        ],
-                        Labels=dict(labels, **{"corsi.role": "gateway"}),
-                        Healthcheck=dict(
-                            Test=[
-                                "CMD",
-                                "/opt/corsi-env/bin/python",
-                                "-c",
-                                "import socket; socket.create_connection(('model-egress',8080),1).close()",
-                            ],
-                            Interval=200000000,
-                            Timeout=1000000000,
-                            Retries=10,
+                if not sandbox_hook:
+                    created(
+                        "network",
+                        "/networks/create",
+                        dict(
+                            Name=resources["network"],
+                            Internal=True,
+                            Driver="bridge",
+                            Labels=dict(labels, **{"corsi.role": "network"}),
                         ),
-                    ),
-                )
-                self.engine.json(
-                    "POST",
-                    f"/networks/{resources['network']}/connect",
-                    dict(Container=resources["gateway"], EndpointConfig={"Aliases": ["model-egress"]}),
-                )
-                self.engine.json("POST", f"/containers/{resources['gateway']}/start")
-                until = min(request["deadline"], time.time() + 10)
-                while time.time() < until:
-                    state = self._owned(record, "gateway")["State"]
-                    if state.get("Health", {}).get("Status") == "healthy":
-                        break
-                    time.sleep(0.1)
-                else:
-                    raise TimeoutError("Sandbox gateway did not become ready")
+                    )
+                    from .gateways import chat
+
+                    code = Path(chat.__file__).read_text()
+                    base = dict(
+                        Image=image,
+                        Cmd=[],
+                        HostConfig=dict(
+                            CapDrop=["ALL"],
+                            SecurityOpt=["no-new-privileges"],
+                            Memory=128 * 1024**2,
+                            PidsLimit=128,
+                            LogConfig={
+                                "Type": "json-file",
+                                "Config": {"max-size": "16m", "max-file": "1"},
+                            },
+                            ReadonlyRootfs=True,
+                            Tmpfs={"/tmp": "rw,noexec,nosuid,nodev,size=16m"},
+                            NetworkMode="bridge",
+                            Sysctls={"net.ipv4.ip_forward": "0", "net.ipv6.conf.all.forwarding": "0"},
+                        ),
+                    )
+                    gateway_query = urlencode({"name": resources["gateway"]})
+                    created(
+                        "gateway",
+                        f"/containers/create?{gateway_query}",
+                        dict(
+                            base,
+                            Entrypoint=["/opt/corsi-env/bin/python", "-B", "-u", "-c", code],
+                            Env=[
+                                "PYTHONDONTWRITEBYTECODE=1",
+                                "CORSI_GATEWAY_AUDIT_STDOUT=1",
+                                "CORSI_GATEWAY_CONFIG=" + json.dumps(gateway),
+                            ],
+                            Labels=dict(labels, **{"corsi.role": "gateway"}),
+                            Healthcheck=dict(
+                                Test=[
+                                    "CMD",
+                                    "/opt/corsi-env/bin/python",
+                                    "-c",
+                                    "import socket; socket.create_connection(('model-egress',8080),1).close()",
+                                ],
+                                Interval=200000000,
+                                Timeout=1000000000,
+                                Retries=10,
+                            ),
+                        ),
+                    )
+                    self.engine.json(
+                        "POST",
+                        f"/networks/{resources['network']}/connect",
+                        dict(Container=resources["gateway"], EndpointConfig={"Aliases": ["model-egress"]}),
+                    )
+                    self.engine.json("POST", f"/containers/{resources['gateway']}/start")
+                    until = min(request["deadline"], time.time() + 10)
+                    while time.time() < until:
+                        state = self._owned(record, "gateway")["State"]
+                        if state.get("Health", {}).get("Status") == "healthy":
+                            break
+                        time.sleep(0.1)
+                    else:
+                        raise TimeoutError("Sandbox gateway did not become ready")
                 task_query = urlencode({"name": resources["task"]})
+                task_env = [
+                    "HOME=/tmp/home",
+                    "PYTHONDONTWRITEBYTECODE=1",
+                    *(
+                        []
+                        if sandbox_hook
+                        else [
+                            "OPENAI_API_KEY=task-local-placeholder",
+                            "OPENAI_BASE_URL=http://model-egress:8080/v1",
+                        ]
+                    ),
+                    "CORSI_TASK_REQUEST=/tmp/task/corsi-task-request.json",
+                ]
                 created(
                     "task",
                     f"/containers/create?{task_query}",
@@ -372,17 +404,16 @@ class Broker:
                         Entrypoint=request["argv"],
                         Cmd=[],
                         WorkingDir="/tmp/task",
-                        Env=[
-                            "HOME=/tmp/home",
-                            "PYTHONDONTWRITEBYTECODE=1",
-                            "OPENAI_API_KEY=task-local-placeholder",
-                            "OPENAI_BASE_URL=http://model-egress:8080/v1",
-                            "CORSI_TASK_REQUEST=/tmp/task/corsi-task-request.json",
-                        ],
+                        Env=task_env,
                         HostConfig=dict(
-                            NetworkMode=resources["network"],
+                            NetworkMode="none" if sandbox_hook else resources["network"],
                             CapDrop=["ALL"],
                             SecurityOpt=["no-new-privileges"],
+                            **(
+                                {"ReadonlyRootfs": True, "Tmpfs": {"/tmp": "rw,noexec,nosuid,nodev,size=16m"}}
+                                if sandbox_hook
+                                else {}
+                            ),
                             **docker_resources(resources_config),
                             Init=True,
                             **({"Mounts": mounts} if mounts else {}),
@@ -418,8 +449,9 @@ class Broker:
             if time.time() >= record["deadline"]:
                 raise TimeoutError("Sandbox deadline reached before start")
             self._owned(record, "task")
-            if self._owned(record, "gateway")["State"].get("Health", {}).get("Status") != "healthy":
-                raise BrokerUncertain("Sandbox gateway is not healthy")
+            if "gateway" in record["resources"]:
+                if self._owned(record, "gateway")["State"].get("Health", {}).get("Status") != "healthy":
+                    raise BrokerUncertain("Sandbox gateway is not healthy")
             record["status"] = "starting"
             self._save(key, record)
             if "execution_artifacts" in record:
@@ -450,11 +482,12 @@ class Broker:
                 self.engine.json("POST", f"/containers/{record['resources']['task']}/kill")
                 return dict(self._view(record), timed_out=True)
             if state.get("Running"):
-                gateway_state = self._owned(record, "gateway")["State"]
-                if not gateway_state.get("Running") or gateway_state.get("Health", {}).get("Status") != "healthy":
-                    record["gateway_failed"] = True
-                    self._save(key, record)
-                    self.engine.json("POST", f"/containers/{record['resources']['task']}/kill")
+                if "gateway" in record["resources"]:
+                    gateway_state = self._owned(record, "gateway")["State"]
+                    if not gateway_state.get("Running") or gateway_state.get("Health", {}).get("Status") != "healthy":
+                        record["gateway_failed"] = True
+                        self._save(key, record)
+                        self.engine.json("POST", f"/containers/{record['resources']['task']}/kill")
                 return self._view(record)
             if record["status"] == "starting" and state.get("Status") == "created":
                 raise BrokerUncertain("Task start was not confirmed")
@@ -503,7 +536,14 @@ class Broker:
                     if sum(len(v) for v in files.values()) > MAX_BYTES * 2:
                         raise ValueError("Combined sandbox result payload exceeds limit")
             decode_files(files)
-            audit = self._gateway_audit(record)
+            if "gateway" in record["resources"]:
+                audit = self._gateway_audit(record)
+            else:
+                audit = {
+                    "corsi-gateway-audit.json": base64.b64encode(
+                        b'{"records":[],"violations":[],"stopped":false}'
+                    ).decode()
+                }
             if record.get("gateway_failed"):
                 raise BrokerUncertain("Model gateway failed during execution")
             record.update(
@@ -693,6 +733,9 @@ class Broker:
     def _capture_interrupted_gateway_audit(self, record):
         if "result" in record or "interrupted_audit" in record:
             return False
+        if "gateway" not in record["resources"]:
+            record["audit_missing"] = True
+            return True
         try:
             record["interrupted_audit"] = self._interrupted_gateway_audit(record)
         except (DockerError, BrokerUncertain, ValueError):

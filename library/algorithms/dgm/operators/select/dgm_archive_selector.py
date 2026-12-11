@@ -33,16 +33,19 @@ def choose_parents(archive_entries, count, *, method, rng):
     """Select parent snapshot IDs from the DGM archive."""
     if not archive_entries:
         raise ValueError("DGM selection requires a nonempty archive")
+    eligible = [entry for entry in archive_entries if entry.get("valid_parent", True)]
+    if not eligible:
+        eligible = list(archive_entries)
     if method == "no_darwin":
-        return [archive_entries[-1]["snapshot_id"]]
+        return [eligible[-1]["snapshot_id"]]
     if method == "best":
-        ranked = sorted(archive_entries, key=lambda item: item["score"], reverse=True)
+        ranked = sorted(eligible, key=lambda item: item["score"], reverse=True)
         picked = [item["snapshot_id"] for item in ranked[: min(count, len(ranked))]]
         if len(picked) < count:
             picked.extend(rng.choices(picked, k=count - len(picked)))
         return picked
-    weights = parent_weights(archive_entries, method)
-    ids = [entry["snapshot_id"] for entry in archive_entries]
+    weights = parent_weights(eligible, method)
+    ids = [entry["snapshot_id"] for entry in eligible]
     return rng.choices(ids, weights=weights, k=count)
 
 

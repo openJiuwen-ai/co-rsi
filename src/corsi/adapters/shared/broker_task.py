@@ -46,7 +46,17 @@ os.environ['CORSI_TASK_REQUEST'] = str(destination)
 
 
 class ExperimentClient(BrokerClient):
-    def execute(self, request, *, cancelled=lambda: False, artifact_archive=None, history_query=None):
+    def execute(
+        self,
+        request,
+        *,
+        cancelled=lambda: False,
+        artifact_archive=None,
+        history_query=None,
+        worker_source_artifact=None,
+        worker_snapshot_id=None,
+        worker_entry=None,
+    ):
         if request.get("worker_history") is not (True if history_query is not None else None):
             raise ValueError("Worker history requires a bound query port")
         if history_query is not None and "worker_history_v1" not in self.health().get("capabilities", ()):
@@ -57,6 +67,15 @@ class ExperimentClient(BrokerClient):
         task = json.loads(task) if task is not None else {}
         self.required_capabilities = set()
         self.history_query, self.history_sequence = history_query, 1
+        if request.get("sandbox_hook") is True:
+            self.required_capabilities.add("sandbox_hook_v1")
+        effective_worker_artifact = (
+            worker_source_artifact if worker_source_artifact is not None else task.get("worker_source_artifact")
+        )
+        if effective_worker_artifact is not None:
+            if task.get("worker_operation") != "edit":
+                raise ValueError("Candidate worker artifact requires worker_operation='edit'")
+            self.required_capabilities.add("candidate_worker_v1")
         if history_query is not None:
             self.required_capabilities.add("worker_history_v1")
         liteagent_worker = task.get("worker_operation") and task.get("backend") == "liteagent"
@@ -163,6 +182,9 @@ async def run_task(
     remaining_timeout=None,
     worker_scope=None,
     history_query=None,
+    worker_source_artifact=None,
+    worker_snapshot_id=None,
+    worker_entry=None,
 ):
     from corsi.substrate.sandbox.workspace_paths import checked_directory
 
@@ -194,12 +216,17 @@ async def run_task(
     validation_options = {}
     if backend in {"jiuwenswarm", "jiuwenswarm-source"}:
         validation_options["prompt_profile"] = getattr(adapter, "prompt_profile", None)
+    if worker_source_artifact is not None and worker_operation != "edit":
+        raise ValueError("Candidate worker artifact requires worker_operation='edit'")
+    worker_supported = selected.broker_worker or (
+        worker_source_artifact is not None and bool(selected.source_worker_entry)
+    )
     if worker_operation is None:
         validator = selected.container_validate
         if workspace_task is not None and selected.workspace_validate:
             validator = selected.workspace_validate
         resolve(validator)(root, **validation_options)
-    elif not selected.broker_worker or worker_operation not in ("ask", "edit"):
+    elif not worker_supported or worker_operation not in ("ask", "edit"):
         raise ValueError("Invalid Broker Worker operation")
     if not isinstance(question, str) or not question.strip():
         raise ValueError("Task prompt must be non-empty")
@@ -279,6 +306,12 @@ async def run_task(
         payload["worker_operation"] = worker_operation
         if backend == "liteagent":
             payload["worker_scope"] = worker_scope
+    if worker_source_artifact is not None:
+        payload["worker_source_artifact"] = worker_source_artifact
+    if worker_snapshot_id is not None:
+        payload["worker_snapshot_id"] = worker_snapshot_id
+    if worker_entry is not None:
+        payload["worker_entry"] = worker_entry
     if history_query is not None:
         payload["worker_history"] = True
     max_calls = getattr(adapter, "max_calls", None)
@@ -299,7 +332,16 @@ async def run_task(
             profile_identity if profile_identity is not None else prompt_profile_identity(adapter.prompt_profile)
         )
     entry = selected.container_entry
-    if worker_operation and selected.container_worker_entry:
+    if worker_source_artifact is not None:
+        container_worker_entry = (
+            worker_entry
+            if isinstance(worker_entry, str) and ":" in worker_entry and ".py:" not in worker_entry
+            else None
+        )
+        entry = container_worker_entry or selected.source_worker_entry or selected.container_worker_entry
+        if not entry:
+            raise ValueError("Harness has no registered source Worker entry")
+    elif worker_operation and selected.container_worker_entry:
         entry = selected.container_worker_entry
     archived_entries = selected.archived_container_entries if entry == selected.container_entry else ()
     if entry.startswith(("adapters.targets.", "adapters.workers.")):
@@ -383,6 +425,9 @@ async def run_task(
             cancelled=stopping.is_set,
             **({"artifact_archive": artifact_archive} if artifact_archive is not None else {}),
             **({"history_query": history_query} if history_query is not None else {}),
+            **({"worker_source_artifact": worker_source_artifact} if worker_source_artifact is not None else {}),
+            **({"worker_snapshot_id": worker_snapshot_id} if worker_snapshot_id is not None else {}),
+            **({"worker_entry": worker_entry} if worker_entry is not None else {}),
         )
     )
     try:
@@ -455,7 +500,11 @@ async def run_task(
             image_id=observed["image_id"],
             exit_code=result["exit_code"],
             timed_out=result["timed_out"],
-            mounts=int(source_artifact is not None) + int(workspace_task is not None),
+            mounts=(
+                int(source_artifact is not None)
+                + int(workspace_task is not None)
+                + int(worker_source_artifact is not None)
+            ),
             model_only_network=True,
             resources=observed["resources"],
             **({"container_resources": observed["container_resources"]} if "container_resources" in observed else {}),

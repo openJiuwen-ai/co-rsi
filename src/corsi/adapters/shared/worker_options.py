@@ -5,6 +5,7 @@ from corsi.agents.registry import harness
 from corsi.substrate.configuration import integer, number
 
 OPERATIONS = ("ask", "edit")
+WORKER_SOURCES = ("static", "candidate_snapshot")
 
 
 def ahe_edit_budgets(options):
@@ -18,6 +19,17 @@ def ahe_edit_budgets(options):
 
 def normalize_worker(config, normalize):
     options = dict(config)
+    source = options.pop("source", "static")
+    if source not in WORKER_SOURCES:
+        raise ValueError("Worker source must be 'static' or 'candidate_snapshot'")
+    worker_entry = options.pop("worker_entry", None)
+    stripped_entry = None
+    if worker_entry is not None:
+        if not isinstance(worker_entry, str) or not worker_entry.strip():
+            raise ValueError("worker_entry must be a nonempty entry path")
+        if source != "candidate_snapshot":
+            raise ValueError("worker_entry requires source='candidate_snapshot'")
+        stripped_entry = worker_entry.strip()
     supported = OPERATIONS if harness(options.get("backend", "liteagent")).worker else ()
     operations = options.pop("operations", list(supported))
     invalid = "Worker operations must be unique operations supported by its Harness"
@@ -26,6 +38,8 @@ def normalize_worker(config, normalize):
     unsupported = any(operation not in supported for operation in operations)
     if unsupported or len(set(operations)) != len(operations):
         raise ValueError(invalid)
+    if source == "candidate_snapshot" and "edit" not in operations:
+        raise ValueError("Candidate snapshot Worker requires the edit operation")
     edit_budget_fields = ("edit_max_turns", "edit_timeout")
     overrides = {key: options.pop(key) for key in edit_budget_fields if key in options}
     if overrides and "edit" not in operations:
@@ -37,7 +51,12 @@ def normalize_worker(config, normalize):
     normalized = normalize(options)
     if "edit_max_turns" in overrides and "max_turns" not in normalized:
         raise ValueError("Selected Worker uses its native loop without a turn budget")
-    return dict(normalized, operations=operations, **overrides)
+    result = dict(normalized, operations=operations, **overrides)
+    if source == "candidate_snapshot":
+        result["source"] = source
+        if stripped_entry is not None:
+            result["worker_entry"] = stripped_entry
+    return result
 
 
 def operation_config(config, operation):
