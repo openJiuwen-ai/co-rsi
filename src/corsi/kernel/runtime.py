@@ -137,7 +137,7 @@ class Kernel:
         ace=None,
         ahe=None,
         max_retries=2,
-        concurrency=None,
+        scheduling=None,
         events=None,
         stage_timeout=60,
         stage_overrides=None,
@@ -299,23 +299,38 @@ class Kernel:
                 evaluator=implementation(copy.deepcopy(pairwise), "compare"),
                 gate_method="decide_paired" if callable(getattr(gate_cls, "decide_paired", None)) else "decide",
             )
-        concurrency = {} if concurrency is None else concurrency
-        from corsi.substrate.configuration import concurrency_options
+        from corsi.substrate.configuration import scheduling_options
 
-        concurrency = concurrency_options(concurrency)
-        if concurrency != dict(max_operator_calls=1, max_active_workers=1):
-            self.config["concurrency"] = concurrency
-        from .scheduling import Coordinator
+        scheduling_cfg = scheduling_options({} if scheduling is None else scheduling)
+        if scheduling_cfg:
+            self.config["scheduling"] = scheduling_cfg
+        from corsi.substrate.leasing import SqliteLedger
+
+        from .scheduling import (
+            Coordinator,
+            RetryPolicy,
+            build_run_quota_scope,
+            resolve_scheduling_config,
+        )
 
         saved_run = self.journal.get("run")
         self.runtime_schema_version = 1 if saved_run is None else saved_run["config"].get("runtime_schema_version", 0)
         if self.runtime_schema_version:
             self.config["runtime_schema_version"] = self.runtime_schema_version
-        if saved_run is not None and "concurrency" in saved_run["config"]:
-            previous = saved_run["config"]["concurrency"]
-            if concurrency_options(previous) == concurrency:
-                self.config["concurrency"] = previous
-        self.coordinator = Coordinator(self, **concurrency)
+        if saved_run is not None and "scheduling" in saved_run["config"]:
+            previous = saved_run["config"]["scheduling"]
+            if scheduling_options(previous) == scheduling_cfg:
+                self.config["scheduling"] = previous
+        self.scheduling_ledger = SqliteLedger(archive.directory / "scheduling.sqlite3")
+        resolved_scheduling = resolve_scheduling_config(scheduling_cfg)
+        self.quota_scope = build_run_quota_scope(archive.run_id, resolved_scheduling)
+        self.coordinator = Coordinator(
+            self,
+            scheduling=scheduling_cfg,
+            quota_scope=self.quota_scope,
+            ledger=self.scheduling_ledger,
+            retry_policy=RetryPolicy(max_retries=max_retries),
+        )
         self.executor.coordinator = self.coordinator
         if self.runtime_schema_version:
             self.executor.run_id = archive.run_id
@@ -327,6 +342,9 @@ class Kernel:
 
     def close(self):
         self.events.close()
+        ledger = getattr(self, "scheduling_ledger", None)
+        if ledger is not None:
+            ledger.close()
 
     def stop_reason(self):
         """Return the current cancellation or budget stop reason."""
@@ -638,7 +656,13 @@ class Kernel:
                     raise RuntimeError(result["reason"])
                 if result.get("cancelled") or self.coordinator.cancellation_requested() or self._stop():
                     raise BudgetExhausted(self._stop() or "cancelled")
-                can_retry = result.get("retryable") and self._can_retry_stage(role)
+                decision = self.coordinator.retry_policy.classify_result(result, attempt=ordinal)
+                excluded = decision.reason.startswith("excluded:") or decision.reason == "working_limit"
+                can_retry = (
+                    not excluded
+                    and (bool(result.get("retryable")) or decision.retryable)
+                    and self._can_retry_stage(role)
+                )
                 if can_retry and "timeout" not in (result.get("status"), result.get("reason")):
                     can_retry = time.time() < stage_deadline and ordinal < self.config["max_retries"]
                 else:
@@ -668,6 +692,21 @@ class Kernel:
                         reason=result.get("reason"),
                     )
                     continue
+                if getattr(self, "scheduling_ledger", None) is not None:
+                    self.scheduling_ledger.record_dead_letter(
+                        execution_id,
+                        self.archive.run_id,
+                        failure_kind=str(result.get("failure_kind") or result.get("status") or "ExecutionFailed"),
+                        reason=str(result.get("reason") or decision.reason or "execution failed"),
+                        retryable=bool(result.get("retryable", False)) and not excluded,
+                        attempts=ordinal + 1,
+                        payload={
+                            "stage": stage,
+                            "attempt_id": attempt,
+                            "call_key": key,
+                            "decision_reason": decision.reason,
+                        },
+                    )
                 raise ExecutionFailed(result)
             try:
                 value = decode(result["value"])
@@ -935,7 +974,7 @@ class Kernel:
         if (
             type(parallelism) is not int
             or parallelism < 1
-            or parallelism > min(self.coordinator.call_limit, self.coordinator.execution_limit)
+            or parallelism > min(self.coordinator.search_limit, self.coordinator.compute_limit)
         ):
             raise ValueError("Shared rollout parallelism exceeds managed capacity")
         with contextlib.ExitStack() as stack:
@@ -1051,6 +1090,7 @@ class Kernel:
             context = dict(event_context.get())
             return self.coordinator.run_calls(factories, limit=limit, contexts=[context for _ in factories])
 
+        coordinator = getattr(self, "coordinator", None)
         return Evaluator(
             self.tasks if tasks_override is None else tasks_override,
             calls.target,
@@ -1061,6 +1101,8 @@ class Kernel:
             usage_meter=self.meter,
             call_runner=calls,
             parallel_runner=parallel_items,
+            retry_policy=getattr(coordinator, "retry_policy", None),
+            cancel_token=getattr(coordinator, "cancel_token", None),
         )
 
     def formal_evaluation_conditions(self, split, *, task_ids=None, tasks_override=None):
@@ -1151,7 +1193,7 @@ class Kernel:
             if (
                 type(parallelism) is not int
                 or parallelism < 1
-                or parallelism > min(self.coordinator.call_limit, self.coordinator.execution_limit)
+                or parallelism > min(self.coordinator.search_limit, self.coordinator.compute_limit)
             ):
                 raise ValueError("Rollout parallelism exceeds the managed call/worker capacity")
             options = dict(options, parallelism=parallelism)
@@ -1251,6 +1293,7 @@ class Kernel:
             emit("run_result_reused")
             return final
         self.executor.reconcile()
+        self._reconcile_scheduling_ledger()
         collect_usage(self.executor, self.archive, self.meter)
         if recovery is not None:
             stop = self._stop()
@@ -1268,6 +1311,45 @@ class Kernel:
             return result
         finally:
             self.coordinator.close()
+
+    def _reconcile_scheduling_ledger(self) -> None:
+        ledger = getattr(self, "scheduling_ledger", None)
+        if ledger is None:
+            return
+        ledger.expire_stale_executions()
+        for row in ledger.list_unfinished_executions(self.archive.run_id):
+            exec_id = str(row["execution_id"])
+            state = str(row["state"])
+            recovered = self.executor.recover(exec_id)
+            if recovered is not None:
+                if recovered.get("cancelled"):
+                    terminal = "Cancelled"
+                elif recovered.get("status") == "completed":
+                    terminal = "Completed"
+                elif recovered.get("status") == "timeout":
+                    terminal = "TimedOut"
+                else:
+                    terminal = "Failed"
+                reason = recovered.get("reason")
+            else:
+                terminal = "Cancelled"
+                reason = "reconciled_unlaunched_on_startup"
+            if state in ("Queued", "LeaseExpired"):
+                ledger.commit_unclaimed_terminal(
+                    exec_id,
+                    terminal_state=terminal,
+                    wait_reason=row.get("wait_reason") if isinstance(row.get("wait_reason"), str) else None,
+                    error_reason=str(reason) if reason is not None else None,
+                )
+            elif row.get("owner_id") and row.get("lease_generation"):
+                ledger.commit_execution(
+                    exec_id,
+                    str(row["owner_id"]),
+                    int(row["lease_generation"]),
+                    terminal_state=terminal,
+                    working_elapsed_sec=float(row.get("working_elapsed_sec") or 0.0),
+                    error_reason=str(reason) if reason is not None else None,
+                )
 
     def _prepare_train_recovery(self, request):
         from library.common.orchestrators.default import DefaultOrchestrator
@@ -1416,6 +1498,8 @@ class Kernel:
             prepared=self.benchmark["prepared"],
             primary_metric=self.config["primary_metric"],
             call_runner=calls,
+            retry_policy=self.coordinator.retry_policy,
+            cancel_token=self.coordinator.cancel_token,
         )
         if not report_conditions(evaluator, report, decode(self.config["evaluation_options"])):
             raise ValueError(f"{label} recovery conditions differ from the current evaluation")
@@ -1460,6 +1544,7 @@ class Kernel:
         if self.meter is not None:
             self.meter.restore(UsageRecorder(self.archive).facts())
         self.executor.reconcile()
+        self._reconcile_scheduling_ledger()
         collect_usage(self.executor, self.archive, self.meter)
         report = self._evaluate("frozen-test", root.snapshot_id, "test", invocation="manual")
         final = dict(
@@ -1537,6 +1622,7 @@ class Kernel:
         if self.meter is not None:
             self.meter.restore(UsageRecorder(self.archive).facts())
         self.executor.reconcile()
+        self._reconcile_scheduling_ledger()
         collect_usage(self.executor, self.archive, self.meter)
         stop = self._stop()
         if stop and not facts:

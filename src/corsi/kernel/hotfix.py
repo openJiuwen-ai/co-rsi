@@ -160,12 +160,14 @@ class RoundConfiguration:
                 if callable(getattr(operator_class(kernel.operators["gate"]), "decide_paired", None))
                 else "decide"
             )
-        from corsi.substrate.configuration import concurrency_options
+        from corsi.kernel.scheduling import resolve_scheduling_config
+        from corsi.substrate.configuration import scheduling_options
 
-        concurrency = concurrency_options(kernel.config.get("concurrency", {}))
+        scheduling = scheduling_options(kernel.config.get("scheduling", {}))
+        resolved = resolve_scheduling_config(scheduling)
         coordinator = kernel.coordinator
-        coordinator.call_limit = concurrency.get("max_operator_calls", 1)
-        coordinator.execution_limit = concurrency.get("max_active_workers", 1)
+        coordinator.apply_resolved_config(resolved)
+        kernel.quota_scope = coordinator.quota_scope
         self._meter()
         initialized = kernel.journal.get("run")
         if initialized is not None:

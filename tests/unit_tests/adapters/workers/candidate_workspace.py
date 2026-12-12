@@ -64,7 +64,7 @@ def context(scope, records):
 
 
 def alive(pid):
-    from corsi.kernel.execution.process_scope import ProcessProbe
+    from corsi.substrate.process.process_scope import ProcessProbe
 
     identity = ProcessProbe().identity(pid)
     return identity is not None and not identity["zombie"]

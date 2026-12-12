@@ -58,9 +58,12 @@ orchestrator:
     # rollout、diagnose、optimize、filter、gate 绑定任务所需的通用算子。
 loop:
   max_attempts: 2  # 并行模式表示轮数，每轮默认四条探索分支。
-  concurrency:
-    max_operator_calls: 4
-    max_active_workers: 4
+  scheduling:
+    quotas:
+      search:
+        frontier: 4
+      compute:
+        slots: 4
 ```
 
 树由 `CandidateTree` 从归档重建，没有第二份可修改的树数据库。`PreparedRun.evolution_tree()`、`OrchestrationRuntime.evolution_tree()`、历史查询 `{"kind":"tree"}` 和 `read_report(...)["evolution_tree"]` 返回同一投影。包含父子关系、深度、访问/子分支数、失败子分支数、正式分数、相对父本的分数差、公开诊断方向和选择理由。原有单线归档无需迁移。Test、私有评分项和原始日志不进入树摘要。

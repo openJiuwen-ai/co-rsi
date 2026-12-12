@@ -234,7 +234,7 @@ def host_checks():
         )
     else:
         try:
-            from corsi.kernel.execution.process_scope import ProcessProbe
+            from corsi.substrate.process.process_scope import ProcessProbe
 
             backend = ProcessProbe().backend
             results.append(

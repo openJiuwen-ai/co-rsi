@@ -1130,8 +1130,10 @@ function applyBaseDefaults(item) {
   $("maxAttempts").value = frozen ? 0 : configured ? item.max_attempts ?? defaultAttempts() : defaultAttempts();
   $("tokenLimit").value = configured ? item.token_limit ?? "" : "";
   $("tokenLimit").disabled = item.runner === "cannbench-product";
-  $("maxOperatorCalls").value = item.concurrency?.max_operator_calls || "";
-  $("maxActiveWorkers").value = item.concurrency?.max_active_workers || "";
+  const sched = item.scheduling || {};
+  const quotas = sched.quotas || {};
+  $("maxOperatorCalls").value = quotas.search?.frontier ?? sched.parallelism ?? item.concurrency?.max_operator_calls ?? "";
+  $("maxActiveWorkers").value = quotas.compute?.slots ?? sched.parallelism ?? item.concurrency?.max_active_workers ?? "";
   const counts = item.counts || {};
   const complete = supportsFullPool(item);
   const useTemplateSample = configured || !complete || item.path.endsWith("-pilot.yaml");

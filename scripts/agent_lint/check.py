@@ -1,6 +1,7 @@
 """Check local Markdown section references in developer instructions."""
 
 import argparse
+import ast
 import hashlib
 import json
 import logging
@@ -267,6 +268,67 @@ def instruction_diagnostics(root):
     return issues
 
 
+LAYER_FORBIDDEN = {
+    "contracts": ("corsi.substrate", "corsi.kernel", "corsi.orchestration", "corsi.run", "corsi.views"),
+    "substrate": ("corsi.kernel", "corsi.orchestration", "corsi.run", "corsi.views"),
+    "kernel": ("corsi.run", "corsi.views"),
+}
+LAYER_ALLOWLIST = {
+    ("src/corsi/substrate/sandbox/process.py", "corsi.kernel.execution.supervisor"),
+    ("src/corsi/substrate/reporting.py", "corsi.views"),
+    ("src/corsi/kernel/assembly.py", "corsi.run.run_format"),
+    ("src/corsi/kernel/assembly.py", "corsi.run.broker_environment"),
+}
+
+
+def _imported_targets(tree):
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                yield node.lineno, alias.name
+        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+            yield node.lineno, node.module
+            for alias in node.names:
+                if alias.name != "*":
+                    yield node.lineno, f"{node.module}.{alias.name}"
+
+
+def _is_allowlisted(rel, target):
+    for allowed_rel, prefix in LAYER_ALLOWLIST:
+        if rel == allowed_rel and (target == prefix or target.startswith(prefix + ".")):
+            return True
+    return False
+
+
+def layer_diagnostics(root):
+    corsi_root = root / "src" / "corsi"
+    if not corsi_root.is_dir():
+        return []
+    issues = []
+    for layer, forbidden in LAYER_FORBIDDEN.items():
+        layer_dir = corsi_root / layer
+        if not layer_dir.is_dir():
+            continue
+        for path in sorted(layer_dir.rglob("*.py")):
+            if "__pycache__" in path.parts or not path.is_file():
+                continue
+            rel = path.relative_to(root).as_posix()
+            try:
+                tree = ast.parse(path.read_text(encoding="utf-8"), filename=rel)
+            except SyntaxError:
+                continue
+            reported = set()
+            for lineno, target in _imported_targets(tree):
+                if any(target == p or target.startswith(p + ".") for p in forbidden) and not _is_allowlisted(
+                    rel, target
+                ):
+                    key = (lineno, target)
+                    if key not in reported:
+                        reported.add(key)
+                        issues.append(f"{rel}:{lineno} LAYER_BOUNDARY {layer} 层禁止反向引用 {target}")
+    return issues
+
+
 def unique_keys(pairs):
     result = {}
     for key, value in pairs:
@@ -353,6 +415,7 @@ if __name__ == "__main__":
     issues.extend(reference_diagnostics(ROOT, target_paths))
     issues.extend(instruction_diagnostics(ROOT))
     issues.extend(example_diagnostics(ROOT))
+    issues.extend(layer_diagnostics(ROOT))
     logging.basicConfig(stream=sys.stdout, format="%(message)s")
     for issue in issues:
         logging.error("%s", issue)

@@ -138,7 +138,7 @@ def _runtime_patch(patch, *, benchmark=False):
     if "loop" in patch:
         _keys(
             patch["loop"],
-            ("stage_timeout", "total_timeout", "budget", "max_retries", "concurrency"),
+            ("stage_timeout", "total_timeout", "budget", "max_retries", "scheduling"),
             "runtime loop patch",
         )
     if "orchestrator" in patch:
@@ -166,7 +166,7 @@ def _overrides(value):
     if "loop" in value:
         _keys(
             value["loop"],
-            ("budget", "concurrency", "stage_timeout", "total_timeout", "max_attempts"),
+            ("budget", "scheduling", "stage_timeout", "total_timeout", "max_attempts"),
             "overridden loop",
         )
     if "evaluation" in value:

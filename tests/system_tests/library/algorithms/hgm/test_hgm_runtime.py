@@ -39,7 +39,9 @@ def run_hgm(tmp_path, capsys):
                 module="tests.system_tests.library.algorithms.hgm.test_hgm_runtime", name=target
             )
         if concurrent:
-            config["loop"].update(max_attempts=2, concurrency=dict(max_operator_calls=2, max_active_workers=2))
+            config["loop"].update(
+                max_attempts=2, scheduling=dict(quotas=dict(search=dict(frontier=2), compute=dict(slots=2)))
+            )
             config["orchestrator"]["config"]["max_task_evals"] = 6
         recipe.write_text(yaml.safe_dump(config), encoding="utf-8")
         code = main(

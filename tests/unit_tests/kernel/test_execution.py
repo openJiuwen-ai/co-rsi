@@ -141,7 +141,7 @@ def test_confirm_empty_handles_signal_exit_race_and_live_denial(monkeypatch):
     import time
     from types import SimpleNamespace
 
-    import corsi.kernel.execution.process_scope as scope
+    import corsi.substrate.process.process_scope as scope
 
     observations = []
 

@@ -161,7 +161,7 @@ class ProcessRun:
                 *command,
             ]
             root = env.get("CORSI_EXECUTION_SCOPES")
-            from corsi.kernel.execution.process_scope import (
+            from corsi.substrate.process.process_scope import (
                 ProcessProbe,
                 async_admission,
                 register,
@@ -174,7 +174,7 @@ class ProcessRun:
                 if root:
                     import uuid
 
-                    from corsi.kernel.execution.process_scope import write_record
+                    from corsi.substrate.process.process_scope import write_record
 
                     pending = Path(root) / ("pending-" + uuid.uuid4().hex)
                     write_record(pending, dict(source="native-agent", owner=os.getpid()))
@@ -234,7 +234,7 @@ class ProcessRun:
             if self.process is not None and env.get("CORSI_EXECUTION_SCOPES"):
                 import json
 
-                from corsi.kernel.execution.process_scope import write_record
+                from corsi.substrate.process.process_scope import write_record
 
                 record = Path(env["CORSI_EXECUTION_SCOPES"]) / str(self.process.pid)
                 if record.exists():
@@ -314,7 +314,7 @@ class ProcessRun:
                 asyncio.shield(self.communication), max(0.001, deadline - time.monotonic())
             )
             await asyncio.wait_for(self.process.wait(), max(0.001, deadline - time.monotonic()))
-            from corsi.kernel.execution.process_scope import confirm_empty
+            from corsi.substrate.process.process_scope import confirm_empty
 
             await asyncio.to_thread(
                 confirm_empty,

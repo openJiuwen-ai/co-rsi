@@ -61,7 +61,7 @@ workers:
 
 轮内中断后，从原目录恢复；该轮仍使用原组件组合，已提交调用继续复用，下一轮才应用等待中的修订。算子模块应保持可加载；替换实现使用新的模块/类，不直接覆盖旧模块源码。本能力不负责 Python 源码在线热加载。
 
-允许修改的 `loop` 字段：`max_attempts`、`stage_timeout`、`stage_overrides`、`max_retries`、`total_timeout`、`concurrency`、`budget.token_limit` 和 `budget.cost_limit`。预算为累计总上限；总时间以原运行开始时间计算。增加轮次时，EpochBatchSampler 按原 seed 和批次继续后续 epoch，不重置采样器；修改采样器本身后则从该组件新采样计划起点开始，历史采样结果仍保留。算法自己的评分调用预算或目标分数仍可提前停止运行。
+允许修改的 `loop` 字段：`max_attempts`、`stage_timeout`、`stage_overrides`、`max_retries`、`total_timeout`、`scheduling`、`budget.token_limit` 和 `budget.cost_limit`。预算为累计总上限；总时间以原运行开始时间计算。增加轮次时，EpochBatchSampler 按原 seed 和批次继续后续 epoch，不重置采样器；修改采样器本身后则从该组件新采样计划起点开始，历史采样结果仍保留。算法自己的评分调用预算或目标分数仍可提前停止运行。
 
 Worker 容器连接修订使用独立的本地 Broker 策略，需具备现有本地 Docker/Broker 运行条件；Target 继续使用原连接。独立部署的外部 Broker 不会被补丁重新配置。
 

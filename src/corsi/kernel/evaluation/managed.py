@@ -3,6 +3,7 @@
 
 import contextlib
 import importlib
+import os
 
 from corsi.adapters.benchmarks.binding import create_instance
 from corsi.contracts.benchmark import AdapterError
@@ -104,6 +105,35 @@ def recipe_bindings(config, prepared, directory, run_id, root_id):
     )
 
 
+def _extract_target_model_endpoint(target, spec):
+    cfg = spec.get("config") or {}
+    if not isinstance(cfg, dict):
+        cfg = {}
+    target_cfg = getattr(target, "config", None)
+    merged = dict(cfg, **target_cfg) if isinstance(target_cfg, dict) and target_cfg else cfg
+    nested_model = merged.get("model")
+    if isinstance(nested_model, dict):
+        client = nested_model.get("client")
+        client_cfg = (client.get("config") if isinstance(client, dict) else None) or {}
+        provider = nested_model.get("provider") or client_cfg.get("provider") or client_cfg.get("client_provider")
+        api_base = client_cfg.get("api_base") or client_cfg.get("base_url")
+    else:
+        provider = getattr(target, "usage_provider", None) or merged.get("provider") or merged.get("client_provider")
+        api_base = (
+            getattr(target, "api_base", None)
+            or getattr(target, "base_url", None)
+            or merged.get("api_base")
+            or merged.get("base_url")
+        )
+        if not api_base and merged.get("base_url_env"):
+            api_base = os.environ.get(merged["base_url_env"]) or merged["base_url_env"]
+        if not api_base and merged.get("container_image"):
+            api_base = "http://model-egress:8080/v1"
+    if not provider and not api_base:
+        return None
+    return (str(provider or "default"), str(api_base or "default"), "target")
+
+
 class ManagedEvaluation:
     # ProcessExecutor enforces the persisted execution deadline and confirms exit.
     enforces_timeout = True
@@ -169,6 +199,9 @@ class ManagedEvaluation:
                     and facts["token_usage"]["complete"]
                     and all(not (scope.get("audit") or {}).get("violations") for scope in audits)
                 )
+            for key in ("http_status", "rate_limited", "failure_kind"):
+                if key in result and key not in facts:
+                    facts[key] = result[key]
             raise AdapterError(
                 result.get("reason", "execution failed"),
                 retryable=result.get("retryable", False) or bounded_timeout or broker_interrupted,
@@ -234,6 +267,19 @@ class ManagedEvaluation:
         args = [snapshot_id, task] if stage == "execute" else [task, output]
         active_target_spec = self._bound_session_spec or self.target_spec
         spec = active_target_spec if stage == "execute" else self.benchmark_spec
+        req_kwargs = dict(
+            timeout=timeout,
+            deadline=deadline,
+            kwargs=dict(
+                timeout=timeout,
+                **({"previous_failures": previous_failures} if previous_failures is not None else {}),
+            ),
+            cancelled=lambda: self.cancelled() or cancelled(),
+        )
+        if stage == "execute":
+            model_endpoint = _extract_target_model_endpoint(self.target, spec)
+            if model_endpoint is not None:
+                req_kwargs["model_endpoint"] = model_endpoint
         result = yield ExecutionRequest(
             (
                 execution_id,
@@ -243,14 +289,6 @@ class ManagedEvaluation:
                 else "grade",
                 args,
             ),
-            dict(
-                timeout=timeout,
-                deadline=deadline,
-                kwargs=dict(
-                    timeout=timeout,
-                    **({"previous_failures": previous_failures} if previous_failures is not None else {}),
-                ),
-                cancelled=lambda: self.cancelled() or cancelled(),
-            ),
+            req_kwargs,
         )
         return self._value(result)

@@ -60,12 +60,15 @@ def normalize_config(config):
 
 
 def validate_loop(config, loop):
-    concurrency = loop.get("concurrency", {})
+    from corsi.kernel.scheduling import resolve_scheduling_config
+
     needed = min(config["selfimprove_size"], config["selfimprove_workers"])
-    if needed > 1 and concurrency:
-        available = min(concurrency.get("max_operator_calls", needed), concurrency.get("max_active_workers", needed))
+    scheduling = loop.get("scheduling")
+    if needed > 1 and scheduling:
+        resolved = resolve_scheduling_config(scheduling)
+        available = min(resolved.search_frontier, resolved.compute_slots)
         if available < needed:
-            raise ValueError("DGM parallel branches require loop.concurrency capacity >= min(size, workers)")
+            raise ValueError("DGM parallel branches require loop.scheduling capacity >= min(size, workers)")
 
 
 def staged_task_subsets(task_ids, config):

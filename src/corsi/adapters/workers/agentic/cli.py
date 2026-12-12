@@ -229,7 +229,7 @@ class AgentCommand:
     def run(request):
         outer_scopes = request.get("outer_scopes")
         if outer_scopes:
-            from corsi.kernel.execution.process_scope import admission, register
+            from corsi.substrate.process.process_scope import admission, register
 
             directory = Path(outer_scopes)
             with admission(directory):

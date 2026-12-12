@@ -82,7 +82,9 @@ def device_capabilities(config, device, timeout):
     )
     script = "python3 -c " + shlex.quote(code)
     result = (
-        _ssh(config, script, timeout=timeout) if config["kind"] == "ssh" else run(bash_command(script), timeout=timeout)
+        _ssh(config, script, timeout=timeout)
+        if config["kind"] in ("ssh", "detached_ssh")
+        else run(bash_command(script), timeout=timeout)
     )
     if result["timed_out"] or result["code"] != 0:
         raise RuntimeError("NPU device capability discovery failed")
@@ -146,10 +148,14 @@ def public_result(value, manifest):
 def measure_experiment(benchmark, bundle, manifest, *, timeout):
     manifest = validate_manifest(manifest)
     started = time.monotonic()
-    from adapters.benchmarks.cannbench.device_selection import selected_config
+    from adapters.benchmarks.cannbench.device_selection import leased_device_config
 
-    config, assignment = selected_config(benchmark, timeout=timeout)
     workspace = benchmark.directory / "experiment-workspaces" / uuid.uuid4().hex
+    with leased_device_config(benchmark, workspace.name, timeout=timeout) as (config, assignment):
+        return _run_measure_experiment(benchmark, bundle, manifest, config, assignment, workspace, started, timeout)
+
+
+def _run_measure_experiment(benchmark, bundle, manifest, config, assignment, workspace, started, timeout):
     tools, output = workspace / "tools", workspace / "reports"
     tools.mkdir(parents=True)
     output.mkdir()
@@ -178,8 +184,9 @@ def measure_experiment(benchmark, bundle, manifest, *, timeout):
         task_dir="",
         operator="",
     )
+    is_ssh = config["kind"] in ("ssh", "detached_ssh")
     tool_path = str(tools)
-    if config["kind"] == "ssh":
+    if is_ssh:
         benchmark.upload_grading_workspace(config, workspace, values, remaining())
         tool_path = posixpath.join(posixpath.dirname(values["remote_project"]), "probe-tools")
         staged = _ssh_binary(
@@ -229,7 +236,7 @@ def measure_experiment(benchmark, bundle, manifest, *, timeout):
     script = "timeout --kill-after=5s " + str(max(1, int(remaining()))) + "s bash -lc " + shlex.quote(script)
     result = (
         dispatch_remote(benchmark, workspace, config, values, script, timeout=remaining())
-        if config["kind"] == "ssh"
+        if is_ssh
         else run(bash_command(script), timeout=remaining())
     )
     (workspace / "execution.json").write_text(json.dumps(result))
@@ -241,7 +248,7 @@ def measure_experiment(benchmark, bundle, manifest, *, timeout):
             diagnostic_only=True,
             source_sha256=source_id,
         )
-    if config["kind"] == "ssh":
+    if is_ssh:
         target = shlex.quote(posixpath.join(values["reports"], "result.json"))
         fetched = _ssh_binary(
             config, "test ! -L " + target + " && test -f " + target + " && head -c 16385 " + target, timeout=remaining()

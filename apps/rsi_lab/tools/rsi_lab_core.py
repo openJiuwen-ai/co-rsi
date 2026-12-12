@@ -735,6 +735,7 @@ def list_experiments(root: Path) -> list[dict[str, Any]]:
                         "name": config["name"],
                         "optimization_objects": ["artifact"],
                         "max_attempts": loop["max_attempts"],
+                        "scheduling": loop.get("scheduling", {}),
                         "editable_scope": [{"path": path, "component": "paper"} for path in scope["editable"]],
                         "operators": {
                             stage: _describe_operator(binding) for stage, binding in _operator_bindings(config).items()
@@ -768,6 +769,7 @@ def list_experiments(root: Path) -> list[dict[str, Any]]:
                 if isinstance((benchmark.get("config") or {}).get("counts"), dict)
                 else {},
                 "max_attempts": _int_or_none(loop.get("max_attempts")),
+                "scheduling": loop.get("scheduling", {}),
                 "token_limit": _int_or_none(budget.get("token_limit")),
                 "total_timeout": _int_or_none(loop.get("total_timeout")),
                 "backend": agent.get("backend"),
@@ -1162,11 +1164,22 @@ def _apply_artifact_overrides(
         raise LabError("ARTIFACT_CONFIG", "编排参数须为 JSON 对象")
     if config:
         merge(recipe.setdefault("orchestrator", {}).setdefault("config", {}), config)
+    scheduling = overrides.get("scheduling")
+    if scheduling is not None:
+        validated_sched = _validate_scheduling(scheduling)
+        if validated_sched:
+            recipe.setdefault("loop", {}).update({"scheduling": validated_sched})
     concurrency = overrides.get("concurrency", {})
     if concurrency:
         if any(type(value) is not int or value < 1 for value in concurrency.values()):
             raise LabError("ARTIFACT_CONFIG", "并发数须为正整数")
-        recipe.setdefault("loop", {}).setdefault("concurrency", {}).update(concurrency)
+        target_sched = recipe.setdefault("loop", {}).setdefault("scheduling", {})
+        quotas = target_sched.setdefault("quotas", {})
+        if "max_operator_calls" in concurrency:
+            quotas.setdefault("search", {})["frontier"] = concurrency["max_operator_calls"]
+        if "max_active_workers" in concurrency:
+            quotas.setdefault("compute", {})["slots"] = concurrency["max_active_workers"]
+        _validate_scheduling(target_sched)
     _reject_yaml_credentials(recipe)
 
     picked = overrides.get("editable_paths")
@@ -1259,8 +1272,8 @@ def _artifact_recipe(
         flow["operators"].update(deepcopy(manifest.get("method_operators", {}).get(overrides["method"], {})))
         recipe["orchestrator"] = flow
         recipe.pop("operators", None)
-        if method.get("loop", {}).get("concurrency"):
-            recipe.setdefault("loop", {}).setdefault("concurrency", deepcopy(method["loop"]["concurrency"]))
+        if method.get("loop", {}).get("scheduling"):
+            recipe.setdefault("loop", {}).setdefault("scheduling", deepcopy(method["loop"]["scheduling"]))
         manifest = _artifact_method_manifest(owning_root, manifest, overrides["method"], recipe)
     roots = ("target.source", "target.context") if "context" in target else ("target.source",)
     for field in dict.fromkeys((*roots, *manifest.get("relative_paths", []))):
@@ -1369,7 +1382,7 @@ def list_artifact_templates(root: Path) -> tuple[list[dict[str, Any]], list[str]
                         if isinstance(binding, dict)
                     },
                     "orchestrator_config": recipe.get("orchestrator", {}).get("config", {}),
-                    "concurrency": loop.get("concurrency", {}),
+                    "scheduling": loop.get("scheduling", {}),
                     "runtime_image": manifest.get("runtime_image"),
                     "task_agents": agents,
                     "method_operators": {
@@ -1441,6 +1454,8 @@ def create_artifact_experiment(root: Path, payload: dict[str, Any]) -> dict[str,
     for key in ("operators", "editable_paths", "operator_configs", "orchestrator_config", "method"):
         if payload.get(key) is not None:
             overrides[key] = payload[key]
+    if "scheduling" in payload and payload["scheduling"] is not None:
+        overrides["scheduling"] = _validate_scheduling(payload["scheduling"])
     overrides["concurrency"] = {
         key: payload[key] for key in ("max_operator_calls", "max_active_workers") if key in payload
     }
@@ -4854,8 +4869,14 @@ def _paper_config(root, destination, name, settings):
             raise LabError("PAPER_LIMIT", f"{key} 超出允许范围")
         if key == "max_attempts":
             loop[key] = value
+        elif key == "token_limit":
+            loop.setdefault("budget", {})[key] = value
         else:
-            loop.setdefault("budget" if key == "token_limit" else "concurrency", {})[key] = value
+            quotas = loop.setdefault("scheduling", {}).setdefault("quotas", {})
+            if key == "max_operator_calls":
+                quotas.setdefault("search", {})["frontier"] = value
+            else:
+                quotas.setdefault("compute", {})["slots"] = value
     return recipe
 
 
@@ -4869,11 +4890,15 @@ def _paper_config_path(root, identifier):
         loop = recipe["loop"]
         settings = {
             **loop.get("budget", {}),
-            **loop.get("concurrency", {}),
             "max_attempts": loop["max_attempts"],
             "paper_model": worker["model"],
             "paper_endpoint": worker["api_base"],
         }
+        quotas = (loop.get("scheduling") or {}).get("quotas") or {}
+        if "frontier" in (quotas.get("search") or {}):
+            settings["max_operator_calls"] = quotas["search"]["frontier"]
+        if "slots" in (quotas.get("compute") or {}):
+            settings["max_active_workers"] = quotas["compute"]["slots"]
     except (KeyError, TypeError) as exc:
         raise LabError("PAPER_RECIPE", "论文配置缺少模板字段") from exc
     if recipe != _paper_config(root, path.parent, path.stem, settings):
@@ -4971,9 +4996,21 @@ def create_experiment(root: Path, payload: dict[str, Any]) -> dict[str, Any]:
         if type(raw) is not int or raw < 1:
             raise LabError("CONCURRENCY_INVALID", f"{key} 必须是正整数")
         concurrency[key] = raw
-    if concurrency:
-        loop_lines.append("  concurrency:")
-        loop_lines.extend(f"    {key}: {value}" for key, value in concurrency.items())
+    if "scheduling" in payload and payload["scheduling"] is not None:
+        validated_sched = _validate_scheduling(payload["scheduling"])
+        if validated_sched:
+            import yaml as _yaml_mod
+
+            sched_text = _yaml_mod.safe_dump({"scheduling": validated_sched}, sort_keys=False).strip()
+            for sline in sched_text.splitlines():
+                loop_lines.append(f"  {sline}")
+    elif concurrency:
+        loop_lines.append("  scheduling:")
+        loop_lines.append("    quotas:")
+        if "max_operator_calls" in concurrency:
+            loop_lines.append(f"      search: {{frontier: {concurrency['max_operator_calls']}}}")
+        if "max_active_workers" in concurrency:
+            loop_lines.append(f"      compute: {{slots: {concurrency['max_active_workers']}}}")
     method = str(payload.get("method") or "").strip()
     max_attempts = _int_or_none(payload.get("max_attempts"))
     if max_attempts is not None:
@@ -6236,9 +6273,29 @@ def _extract_result(log_path: Path, target: Path) -> None:
         return
 
 
+def _validate_scheduling(value: Any) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        raise LabError("SCHEDULING_INVALID", "scheduling 必须是 JSON 对象")
+    from corsi.substrate.configuration import ConfigurationError, scheduling_options
+
+    try:
+        return scheduling_options(value)
+    except (ConfigurationError, ValueError, TypeError) as exc:
+        raise LabError("SCHEDULING_INVALID", f"无效的 scheduling 配置：{exc}") from exc
+
+
 def _effective_concurrency(archive):
     if not archive.get("config_recorded"):
         return None
+    sched = archive.get("scheduling")
+    if isinstance(sched, dict) and (sched or not archive.get("concurrency")):
+        from corsi.kernel.scheduling import resolve_scheduling_config
+
+        resolved = resolve_scheduling_config(sched)
+        return dict(
+            max_operator_calls=resolved.search_frontier,
+            max_active_workers=resolved.compute_slots,
+        )
     raw = archive.get("concurrency") or {}
     return dict(
         max_operator_calls=raw.get("max_operator_calls", raw.get("calls", 1)),

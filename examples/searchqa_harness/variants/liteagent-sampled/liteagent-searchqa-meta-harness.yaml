@@ -98,9 +98,12 @@ loop:
   stage_timeout: 7200
   max_retries: 0
   total_timeout: 21600
-  concurrency:
-    max_operator_calls: 2
-    max_active_workers: 2
+  scheduling:
+    quotas:
+      search:
+        frontier: 2
+      compute:
+        slots: 2
   budget:
     token_limit: null
     cost_limit: null

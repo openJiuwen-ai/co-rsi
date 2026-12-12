@@ -81,7 +81,7 @@ def test_concurrent_interrupt_resume_and_cold_gateway_view(tmp_path, monkeypatch
         max_retries=1,
         stage_timeout=240,
         total_timeout=600,
-        concurrency=dict(max_operator_calls=2, max_active_workers=2),
+        scheduling=dict(quotas=dict(search=dict(frontier=2), compute=dict(slots=2))),
     )
     (inputs / "recipe.yaml").write_text(yaml.safe_dump(config, sort_keys=False))
 

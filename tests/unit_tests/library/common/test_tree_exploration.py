@@ -260,12 +260,18 @@ def test_joint_round_recovery_keeps_original_selection_scores(monkeypatch):
     Orchestrator().round(runtime, 0, [], normalize_config({}))
 
 
-def test_concurrency_validation():
+def test_scheduling_validation():
     with pytest.raises(ValueError):
-        validate_loop(normalize_config({}), {})
-    validate_loop(normalize_config({}), {"concurrency": {"max_operator_calls": 4, "max_active_workers": 4}})
+        validate_loop(
+            normalize_config({}),
+            {"scheduling": {"quotas": {"search": {"frontier": 2}, "compute": {"slots": 2}}}},
+        )
+    validate_loop(
+        normalize_config({}),
+        {"scheduling": {"quotas": {"search": {"frontier": 4}, "compute": {"slots": 4}}}},
+    )
     with pytest.raises(ValueError):
         validate_loop(
             normalize_config({"evaluation_workers": 5}),
-            {"concurrency": {"max_operator_calls": 4, "max_active_workers": 4}},
+            {"scheduling": {"quotas": {"search": {"frontier": 4}, "compute": {"slots": 4}}}},
         )

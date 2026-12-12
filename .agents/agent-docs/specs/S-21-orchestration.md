@@ -23,7 +23,7 @@ files:
 - library/algorithms/ahe/operators/optimize/ahe_liteagent_mutator.py
 - library/common/orchestrators/artifact_group.py
 - tests/system_tests/library/common/orchestrators/test_artifact_group.py
-- src/corsi/kernel/scheduling.py
+- src/corsi/kernel/scheduling/coordinator.py
 - src/corsi/orchestration/recipe.py
 - src/corsi/run/native_methods.py
 - src/corsi/run/hotfix.py
@@ -157,7 +157,7 @@ Filter 通过后才安排正式 Gate，快筛本身不准入或晋升。结束�
 
 ## 12 冻结批次与完整调用终态
 
-map(operator, *, inputs, keys, batch_key=None, max_concurrency=None) 在执行前冻结有序调用 key、业务输入身份、阶段/角色、实现身份、有效调用并发及 input_order 汇总方式。显式 batch_key 在运行内标识同一计划；省略时根据有序 keys 生成兼容标识。重复提交同一计划允许复用；同一批次标识下改变输入、顺序、实现或有效并发时报身份冲突。批次覆盖为正整数，只降低 run 级 max_operator_calls 上限。调用与执行额度配置归 S-07，执行额度口径归 S-10。
+map(operator, *, inputs, keys, batch_key=None, max_concurrency=None) 在执行前冻结有序调用 key、业务输入身份、阶段/角色、实现身份、有效调用并发及 input_order 汇总方式。显式 batch_key 在运行内标识同一计划；省略时根据有序 keys 生成兼容标识。重复提交同一计划允许复用；同一批次标识下改变输入、顺序、实现或有效并发时报身份冲突。批次覆盖为正整数，只降低 run 级 `SearchFrontierQuota`（`loop.scheduling.quotas.search.frontier`）上限。调用与执行额度配置归 S-07，执行额度口径归 S-10。
 
 ### 12.1 调用终态与后处理
 
@@ -167,7 +167,7 @@ BoundOperator.complete 是逻辑调用的一部分。算子阶段结果已经保
 
 ### 12.2 调度与兼容
 
-map 在完成时立即保存单项结果，其他项继续推进，返回顺序始终与冻结计划一致。新格式 call 和 map 共用 Coordinator 路径；旧运行按保存的格式版本保持串行兼容，不接受新批次参数升级旧计划。真实验收入口为 tests/unit_tests/kernel/test_durable_concurrency.py 与 tests/unit_tests/kernel/test_durable_concurrency_recovery.py，覆盖错序完成、两层额度、批次中断、Rollout 后处理、预算、取消、固定 deadline 与结束未知。
+map 在完成时立即保存单项结果，其他项继续推进，返回顺序始终与冻结计划一致。新格式保留 L0 串行兼容路径（`call` 与同步 `map` 共用 Coordinator 路径），并在此之上按需开启 L1-L3 协作流水线与异步搜索能力（如 `MultiCandidateOrchestrator` 的 `pipeline: true` 配合 `submit_call` / `submit_evaluation` / `wait_any`，以及 `runtime.search` / `Search` 配合 `SqliteLedger` 决策流与 `SqliteResourceLeaseManager`）；旧运行按保存的格式版本保持串行兼容，不接受新批次参数升级旧计划。真实验收入口为 tests/unit_tests/kernel/test_durable_concurrency.py 与 tests/unit_tests/kernel/test_durable_concurrency_recovery.py，覆盖错序完成、两层额度、批次中断、Rollout 后处理、预算、取消、固定 deadline 与结束未知。
 
 批次完成后，batch:<batch_key>:result 只保存有序调用 key 与状态，不复制每项业务结果，也不计算或保存批次耗时投影。已有批次结果中的历史时间字段保持原样读取，恢复仅核对 key 与状态。正式调用和执行事实保留原时间；统计口径与展示留待后续设计。
 
@@ -244,7 +244,7 @@ default、multi_candidate 和 population 保存有序候选池及尝试历史。
 
 变化角色获得新的 component_revision、component_state_dir 和修订内 component_step；未修改角色延续状态，回滚也创建新状态目录。初始执行提供 revision=0 的目录，但不将这些新增字段加入旧调用的公开身份；已开始调用继续用已保存参数。内置连续会话随修订隔离，自定义状态需使用受管目录。共享 Worker 调整只影响共享消费者，显式按角色绑定保持不变；独立本地 Broker 环境只传给对应子进程，不修改 Target 连接。
 
-loop 开放 max_attempts、stage_timeout、stage_overrides、max_retries、total_timeout、concurrency、budget.token_limit 和 budget.cost_limit。累计用量不清零，总时间以原 started_at 计算，已派发调用截止时间不改。显式扩展轮次时 EpochBatchSampler 延续原随机序列；修改采样器时重启局部计划。算法自身停止条件继续生效。终态运行拒绝修订，审计和手工评估只恢复已生效配置；报告增加 hotfix_rounds/hotfix_revisions。
+loop 开放 max_attempts、stage_timeout、stage_overrides、max_retries、total_timeout、scheduling、budget.token_limit 和 budget.cost_limit。累计用量不清零，总时间以原 started_at 计算，已派发调用截止时间不改。显式扩展轮次时 EpochBatchSampler 延续原随机序列；修改采样器时重启局部计划。算法自身停止条件继续生效。终态运行拒绝修订，审计和手工评估只恢复已生效配置；报告增加 hotfix_rounds/hotfix_revisions。
 
 旧配置无需新增字段；旧实现须保持可加载，不支持同名源码在线覆盖。RSI Lab 尚无热修复编辑界面。详见[使用指南](../../../docs/zh/how-to/hotfix-run.md)。
 

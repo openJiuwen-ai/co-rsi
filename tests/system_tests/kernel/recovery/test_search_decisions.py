@@ -92,7 +92,7 @@ def make_search_kernel(directory, fault):
         model=model,
         stage_timeout=35,
         checkpoint=checkpoint,
-        concurrency=dict(max_operator_calls=3, max_active_workers=3),
+        scheduling=dict(quotas=dict(search=dict(frontier=3), compute=dict(slots=3))),
     )
     specs = dict(
         select=dict(module=MODULE, name="SearchSelect", retry_safe=True),
@@ -212,8 +212,9 @@ def test_search_restarts_at_the_committed_decision_boundary(tmp_path, fault):
 
     kernel, _ = make_search_kernel(tmp_path, "resume")
     assert kernel.journal.get(f"{PREFIX}:delivery:0") == {"completed": ["A"]}
-    first = kernel.journal.get(f"{PREFIX}:decision:0")
-    assert (first is not None) == (fault != "calculating")
+    decisions = kernel.scheduling_ledger.load_decisions(PREFIX)
+    assert (len(decisions) == 1) == (fault != "calculating")
+    assert kernel.journal.get(f"{PREFIX}:decision:0") is None
     assert kernel.journal.get(f"call:{PREFIX}:work:1:C:terminal") is None
     assert (tmp_path / "C-started").exists() == (fault == "started")
 
@@ -222,12 +223,15 @@ def test_search_restarts_at_the_committed_decision_boundary(tmp_path, fault):
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout)["reason"] == "search_done"
     recovered, _ = make_search_kernel(tmp_path, "resume")
-    decision = recovered.journal.get(f"{PREFIX}:decision:0")
-    assert decision["consumed"] == ["A"] and decision["cancel"] == ["B"]
+    decisions = recovered.scheduling_ledger.load_decisions(PREFIX)
+    assert len(decisions) == 2
+    decision, final = decisions
+    assert decision["consumed"] == ["A"] and decision["cancelled"] == ["B"]
     assert [request["key"] for request in decode(decision["successors"])] == ["C"]
-    final = recovered.journal.get(f"{PREFIX}:decision:1")
     assert final["consumed"] == ["C"]
     assert decode(final["state"]) == dict(tree=["A", "C"], rng=(3, 8))
+    assert recovered.journal.get(f"{PREFIX}:decision:0") is None
+    assert recovered.archive.get(f"search_decision:{PREFIX}:0") is not None
     calls = (tmp_path / "selections").read_text().splitlines()
     assert calls == ["A", "C"] + (["C"] if fault == "started" else [])
     assert len((tmp_path / "model").read_text().splitlines()) == 1
@@ -271,9 +275,11 @@ def test_cancelled_execution_settles_published_usage_without_expanding(tmp_path)
         row for row in UsageRecorder(kernel.archive).facts() if row["context"].get("evaluation_id") == evaluation_id
     ]
     assert usage["usage"]["known_tokens"] == 5
-    assert kernel.journal.get(f"{PREFIX}:decision:0")["cancel"] == ["B"]
+    decisions = kernel.scheduling_ledger.load_decisions(PREFIX)
+    assert len(decisions) == 2
+    assert decisions[0]["cancelled"] == ["B"]
     assert kernel.journal.get(f"{PREFIX}:delivery:1") == {"completed": ["C"]}
-    assert kernel.journal.get(f"{PREFIX}:decision:2") is None
+    assert kernel.journal.get(f"{PREFIX}:decision:0") is None
 
 
 def test_delivers_multiple_completed_keys_in_observed_order_and_replays(tmp_path):

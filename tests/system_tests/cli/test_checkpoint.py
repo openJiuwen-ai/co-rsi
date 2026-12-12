@@ -193,7 +193,10 @@ def test_tree_checkpoint_preserves_frontier_lineage_and_next_round(recipe_config
 
     components = __name__
     recipe_config["target"]["adapter"] = dict(module=components, name="TreeScoreTarget")
-    recipe_config["loop"].update(max_attempts=2, concurrency=dict(max_operator_calls=2, max_active_workers=2))
+    recipe_config["loop"].update(
+        max_attempts=2,
+        scheduling=dict(quotas=dict(search=dict(frontier=2), compute=dict(slots=2))),
+    )
     flow = recipe_config["orchestrator"]
     flow.update(use="tree_exploration", config=dict(parents_per_round=2, optimization_workers=2))
     flow["operators"].update(

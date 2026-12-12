@@ -67,7 +67,7 @@ diagnosis:
 
 `metric` 可用普通名（例如 `score`）或角色限定名（例如 `collector.score`）。普通名只在能唯一确定角色时解析；多个角色共享该指标时必须指定角色。正式基线或曲线已经存在后，无法解析的名称会记录为 `evidence_unavailable`，不会静默等待一个无法完成的观察窗口。
 
-每个字段须明确授权、组别和绝对上下限。只支持 loop.stage_timeout、loop.max_retries、loop.concurrency.max_active_workers / max_operator_calls、orchestrator.operators.rollout.config.batch_size / num_samples（需原实现确实支持）。禁止修改算法、源码、目标、Benchmark、评分与 Gate、Scope、总预算和凭据。每次最多两个有效叶子字段，必须同组，默认幅度至多 20%；整数须显式声明 step，允许一个离散步长（如重试 0→1）。
+每个字段须明确授权、组别和绝对上下限。只支持 `loop.stage_timeout`、`loop.stage_overrides.<stage>.timeout`、`loop.max_retries`、`loop.scheduling.parallelism`、`loop.scheduling.quotas.search.frontier`、`loop.scheduling.quotas.compute.slots`、`loop.scheduling.quotas.model.worker_limit`、`loop.scheduling.quotas.model.target_limit`、`loop.scheduling.clock_budget.working_timeout_sec`、`loop.scheduling.clock_budget.wall_timeout_sec`、`orchestrator.operators.rollout.config.batch_size` / `num_samples`（需原实现确实支持）。禁止修改算法、源码、目标、Benchmark、评分与 Gate、Scope、总预算和凭据。每次最多两个有效叶子字段，必须同组，默认幅度至多 20%；整数须显式声明 step，允许一个离散步长（如重试 0→1）。
 
 模型提案的 patch 可写为 `{"loop":{"max_retries":1}}`，也可写为 `{"loop.max_retries":1}`；扁平写法仅允许已授权的完整参数名，不能与嵌套写法混用。
 

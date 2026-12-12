@@ -118,17 +118,23 @@ def measure(benchmark, data, request, *, timeout):
     started = time.monotonic()
     from adapters.benchmarks.cannbench.device_selection import (
         isolated_command,
-        selected_config,
+        leased_device_config,
     )
 
-    config, assignment = selected_config(benchmark, timeout=timeout)
+    workspace = benchmark.directory / "probe-workspaces" / uuid.uuid4().hex
+    with leased_device_config(benchmark, workspace.name, timeout=timeout) as (config, assignment):
+        return _run_measure_probe(
+            benchmark, data, request, config, assignment, workspace, started, timeout, isolated_command
+        )
+
+
+def _run_measure_probe(benchmark, data, request, config, assignment, workspace, started, timeout, isolated_command):
     if "scripts/run_evaluation.sh" not in config["command"]:
         raise ValueError("Quick probes require the CANNBench run_evaluation.sh scoring entry")
     operator = benchmark.config["operators"][0]
     from adapters.benchmarks.cannbench.benchmark import _selected
 
     record = _selected(benchmark.config)[0]
-    workspace = benchmark.directory / "probe-workspaces" / uuid.uuid4().hex
     reports, tools = workspace / "reports", workspace / "tools"
     tools.mkdir(parents=True)
     reports.mkdir()
@@ -160,7 +166,8 @@ def measure(benchmark, data, request, *, timeout):
             raise TimeoutError("Probe time budget exhausted")
         return budget
 
-    if config["kind"] == "ssh":
+    is_ssh = config["kind"] in ("ssh", "detached_ssh")
+    if is_ssh:
         benchmark.upload_grading_workspace(config, workspace, values, remaining())
         remote_tools = str(PurePosixPath(values["remote_project"]).parent / "probe-tools")
         uploaded = _ssh_binary(
@@ -195,7 +202,7 @@ def measure(benchmark, data, request, *, timeout):
     script = "timeout --kill-after=5s " + str(max(1, int(remaining()))) + "s bash -lc " + shlex.quote(script)
     result = (
         dispatch_remote(benchmark, workspace, config, values, script, timeout=remaining())
-        if config["kind"] == "ssh"
+        if is_ssh
         else run(bash_command(script), timeout=remaining())
     )
     # Store private receipts only; never return arbitrary stdout/stderr to Agents.
@@ -247,14 +254,14 @@ def measure(benchmark, data, request, *, timeout):
     try:
         parsed = (
             _ssh(config, summary_command, timeout=remaining())
-            if config["kind"] == "ssh"
+            if is_ssh
             else run(bash_command(summary_command), timeout=remaining())
         )
     except (AdapterError, TimeoutError):
         return unavailable("probe_summary_unavailable")
     if parsed["timed_out"] or parsed["code"] != 0:
         return unavailable("probe_summary_unavailable")
-    if config["kind"] == "ssh":
+    if is_ssh:
         try:
             fetched = _ssh_binary(config, "cat " + shlex.quote(summary_path), timeout=remaining())
         except (AdapterError, TimeoutError):

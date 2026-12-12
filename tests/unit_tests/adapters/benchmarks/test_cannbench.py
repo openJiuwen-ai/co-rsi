@@ -460,22 +460,35 @@ def test_ssh_transfer_preserves_binary_project_and_reports(dataset, tmp_path, mo
         )
     )
 
+    def _logs_tar(text: bytes) -> bytes:
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w:gz") as tf:
+            info = tarfile.TarInfo("stdout.log")
+            info.size = len(text)
+            tf.addfile(info, io.BytesIO(text))
+        return buf.getvalue()
+
     def transfer(config, script, *, timeout, data=None):
         if data is not None:
             assert (unpack(data, tmp_path / "uploaded") / "main.cpp").read_bytes() == (
                 run_dir / "candidate/main.cpp"
             ).read_bytes()
             body = b""
+        elif "tar --exclude=prof_data" in script:
+            body = pack(remote)
+        elif "runner.py" in script:
+            body = json.dumps({"pgid": 4242, "runner_pid": 4242}).encode("utf-8")
+        elif "status.json" in script:
+            body = json.dumps({"alive": False, "status": "completed", "returncode": 0}).encode("utf-8")
+        elif "'clean'" in script:
+            body = json.dumps({"clean": True}).encode("utf-8")
+        elif "stdout.log" in script:
+            body = _logs_tar(b"measured")
         else:
             body = pack(remote)
         return dict(code=0, stdout=body, stderr=b"", timed_out=False)
 
     monkeypatch.setattr(cannbench.client, "_ssh_binary", transfer)
-    monkeypatch.setattr(
-        cannbench.client,
-        "_ssh",
-        lambda *a, **kw: dict(code=0, stdout="measured", stderr="", timed_out=False),
-    )
     output = execution_result(task, reference)
     if variant != "valid":
         message, fatal = {
@@ -504,20 +517,12 @@ def test_remote_dispatch_with_unknown_completion_is_not_retryable(dataset, tmp_p
     reference = build_candidate(run_dir)
 
     def stage(config, script, *, timeout, data=None):
-        assert data is not None, "Do not download reports as though the dispatch completed"
-        return dict(code=0, stdout=b"", stderr=b"", timed_out=False)
+        if data is not None:
+            return dict(code=0, stdout=b"", stderr=b"", timed_out=False)
+        assert "tar --exclude=prof_data" not in script, "Do not download reports as though the dispatch completed"
+        return dict(code=code, stdout=b"", stderr=b"", timed_out=timed_out)
 
     monkeypatch.setattr(cannbench.client, "_ssh_binary", stage)
-    monkeypatch.setattr(
-        cannbench.client,
-        "_ssh",
-        lambda *a, **kw: dict(
-            code=code,
-            stdout="",
-            stderr="",
-            timed_out=timed_out,
-        ),
-    )
     with pytest.raises(AdapterError, match="completion is unconfirmed") as info:
         benchmark.grade(task, execution_result(task, reference), timeout=60)
     assert info.value.fatal and not info.value.retryable

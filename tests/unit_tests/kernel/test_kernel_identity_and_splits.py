@@ -80,21 +80,22 @@ def test_journal_reuses_pre_move_epoch_identity(tmp_path, key):
         restored.put(key, identity(dict(current, name="OtherSampler")))
 
 
-def test_saved_historical_concurrency_identity_resumes_with_new_names(tmp_path):
+def test_saved_scheduling_identity_resumes_and_rejects_changes(tmp_path):
     import copy
 
-    old, root = make_kernel(tmp_path, max_attempts=0, concurrency=dict(max_operator_calls=2, max_active_workers=2))
-    old.config["concurrency"] = dict(calls=2, executions=2)
+    sched_a = dict(quotas=dict(search=dict(frontier=2), compute=dict(slots=2)))
+    sched_b = dict(quotas=dict(search=dict(frontier=3), compute=dict(slots=2)))
+    old, root = make_kernel(tmp_path, max_attempts=0, scheduling=sched_a)
     old.run(root)
     before = copy.deepcopy(old.journal.get("run"))
-    resumed, root = make_kernel(tmp_path, max_attempts=0, concurrency=dict(max_operator_calls=2, max_active_workers=2))
+    resumed, root = make_kernel(tmp_path, max_attempts=0, scheduling=sched_a)
     resumed.run(root)
     assert resumed.journal.get("run") == before
-    for max_attempts, max_operator_calls in ((0, 3), (1, 2)):
+    for max_attempts, sched in ((0, sched_b), (1, sched_a)):
         changed, root = make_kernel(
             tmp_path,
             max_attempts=max_attempts,
-            concurrency=dict(max_operator_calls=max_operator_calls, max_active_workers=2),
+            scheduling=sched,
         )
         with pytest.raises(ValueError, match="identity changed"):
             changed.run(root)

@@ -33,7 +33,10 @@ def setup(tmp_path, tasks):
     trace = str(tmp_path / "trace.jsonl")
     executor = ProcessExecutor(tmp_path / "executions")
     kernel = SimpleNamespace(executor=executor, stop_reason=lambda: None)
-    coordinator = Coordinator(kernel, max_operator_calls=8, max_active_workers=4)
+    coordinator = Coordinator(
+        kernel,
+        scheduling={"quotas": {"search": {"frontier": 8}, "compute": {"slots": 4}}},
+    )
     executor.coordinator = coordinator
     target = dict(module=__name__, name="Target", config=dict(trace_path=trace))
     prepared = evaluation_prepared(Benchmark, tasks)

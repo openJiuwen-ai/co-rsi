@@ -5,8 +5,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from corsi.kernel.execution import process_scope
 from corsi.kernel.execution import supervisor as execution
+from corsi.substrate.process import process_scope
 
 
 @pytest.mark.parametrize("slow_phase", ["admission", "registrations"])

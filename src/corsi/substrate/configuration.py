@@ -89,19 +89,38 @@ def active_reference(config, path):
     )
 
 
-def concurrency_options(value):
-    """Canonical names; accept historical aliases without changing their meaning."""
+def _check_str_keys(node):
+    if isinstance(node, dict):
+        if any(not isinstance(k, str) for k in node):
+            raise ConfigurationError("scheduling", "Expected a string-keyed mapping")
+        for item in node.values():
+            _check_str_keys(item)
+
+
+def scheduling_options(value):
+    """Validate and resolve 3-tier progressive scheduling configuration."""
+    if value is None:
+        return {}
     if not isinstance(value, dict):
-        raise ConfigurationError("concurrency", "Expected a mapping")
-    value = dict(value)
-    for old, new in (("calls", "max_operator_calls"), ("executions", "max_active_workers")):
-        if old in value:
-            old_value = value.pop(old)
-            integer(old_value, "concurrency." + old, 1)
-            if new in value and value[new] != old_value:
-                raise ConfigurationError("concurrency." + new, "Conflicting historical alias")
-            value[new] = old_value
-    result = fields(value, dict(max_operator_calls=1, max_active_workers=1))
-    for name, item in result.items():
-        integer(item, "concurrency." + name, 1)
-    return result
+        raise ConfigurationError("scheduling", "Expected a string-keyed mapping")
+    _check_str_keys(value)
+    from corsi.substrate.scheduling.config_mapping import PROFILES, resolve_scheduling_config
+
+    allowed = {
+        "parallelism",
+        "profile",
+        "devices",
+        "quotas",
+        "max_staleness",
+        "clock_budget",
+    }
+    unknown = set(value) - allowed
+    if unknown:
+        raise ConfigurationError("scheduling." + sorted(unknown)[0], "Unknown field")
+    if "profile" in value and value["profile"] not in PROFILES:
+        raise ConfigurationError("scheduling.profile", f"Expected one of {sorted(PROFILES)}")
+    try:
+        resolve_scheduling_config(value)
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise ConfigurationError("scheduling", str(exc)) from exc
+    return copy.deepcopy(value)

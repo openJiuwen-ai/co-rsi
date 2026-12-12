@@ -10,7 +10,10 @@ files:
 - examples/cannbench/src/optimize_operator.py
 - examples/cannbench/config/operators.yaml
 - adapters/benchmarks/cannbench/benchmark.py
+- adapters/benchmarks/cannbench/device_selection.py
 - adapters/benchmarks/cannbench/tools.py
+- adapters/targets/cannbench/client.py
+- adapters/targets/cannbench/execution.py
 - examples/cannbench/src/gate.py
 sources:
 - id: S_17_cannbench-product-tuning
@@ -113,11 +116,9 @@ Filter --> 官方性能评测
 | `F_20261110_1500_cannbench-950dt-knowledge` | guoyork | yongkang_guo@pku.edu.cn |
 
 
-## 执行同步评分与接纳
+## 执行同步评分、资源租约与远端脱离派发
 
-CANN 执行主体迁入 `adapters/targets/cannbench/execution.py`，本地/SSH 传输迁入同目录
-`client.py`。Target 的单次执行保存源码包、原始报告和日志，并返回绑定执行与条件身份的
-`score_receipt`。Benchmark 的正式 `grade()` 有回执时核对工件摘要、算子及分数，投影公开
+CANN 执行主体迁入 `adapters/targets/cannbench/execution.py`，本地/远端传输迁入同目录 `client.py`。`device_selection.py` 保留 CANN 领域配置校验与隔离命令构造，动态选卡通过 `leased_device_config` 委托底座 `SqliteResourceLeaseManager`（默认使用宿主机共享 SQLite 账本 `~/.cache/corsi/leases/resource-leases-<host>.sqlite3` 或 `CORSI_LEASE_DB_PATH`）与共享探针 `AscendNpuProbe`（SSH 模式通过远端 `ps` 查询 `uid_lookup`，不探测本地 `/proc`）持有排他 SQLite 租约（绑定 `affinity_group` 同卡亲和并在结束时执行 `VerifyingRelease` 清场核验，`ProbeError` 标 `retryable=False`，释放异常/隔离通过 `runtime_logging.emit` 记录）。`paired_comparison.py` 使用 `leased_device_config(..., affinity_group=...)` 保障配对臂同卡租约绑定；远端脱离执行在 `adapters/targets/cannbench/client.py` 的 `dispatch_detached` 中自包含实现（仅支持 `local`/`ssh`/`detached_ssh`，移除 `remote_daemon`，独立 `runner` 目录、远端 `/bin/bash`、`pgid` 终止与 Fail-Closed 空观测核验、仅拉取 `stdout.log`/`stderr.log`、有限次 SSH 轮询重试、`verify_clean == False` 或 `returncode is None` 报 `_remote_uncertain`），编译失败与确定性超时标为 `retryable=False`。Target 的单次执行保存源码包、原始报告和日志，并返回绑定执行与条件身份的 `score_receipt`。Benchmark 的正式 `grade()` 有回执时核对工件摘要、算子及分数，投影公开
 反馈，不重复测量；无回执时直接调用同一执行器一次，再校验结果。历史 Benchmark 探针接口和 client 导入委托到同一执行实现。
 
 原有 profiling 和动态设备派发跟随执行侧。评估器仍单独提交

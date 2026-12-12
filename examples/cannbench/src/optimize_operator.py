@@ -299,9 +299,9 @@ def build_recipe(
         experience=dict(operator=dict(use="facts_only")) if experience is None else experience,
     )
     if parallel:
-        config["loop"]["concurrency"] = dict(
-            max_operator_calls=max(exploration_workers, evaluation_workers),
-            max_active_workers=max(exploration_workers, evaluation_workers),
+        workers = max(exploration_workers, evaluation_workers)
+        config["loop"]["scheduling"] = dict(
+            quotas=dict(search=dict(frontier=workers), compute=dict(slots=workers))
         )
     return normalize_recipe(config, base_dir=Path(seed_dir))
 

@@ -23,13 +23,68 @@ def flatten(value, prefix="", *, strict=False):
     return result
 
 
+STAGE_OVERRIDE_ROLES = frozenset({"select", "rollout", "diagnose", "optimize", "filter", "gate"})
+SCHEDULING_LEAF_PATHS = frozenset(
+    {
+        "loop.scheduling.parallelism",
+        "loop.scheduling.quotas.search.frontier",
+        "loop.scheduling.quotas.compute.slots",
+        "loop.scheduling.quotas.model.worker_limit",
+        "loop.scheduling.quotas.model.target_limit",
+        "loop.scheduling.clock_budget.working_timeout_sec",
+        "loop.scheduling.clock_budget.wall_timeout_sec",
+    }
+)
+
+
+def _prune_empty_placeholders(source: dict, peer: dict) -> dict:
+    """Drop empty-dict placeholders in source that expand into nested leaves in peer."""
+    result = {}
+    for key, val in source.items():
+        prefix = key + "."
+        if val == {} and any(other.startswith(prefix) for other in peer):
+            continue
+        result[key] = val
+    return result
+
+
+def effective_baseline(before: dict, path: str):
+    """Resolve current effective numeric baseline, deriving implicit Tier-1/2 scheduling defaults."""
+    flat = flatten(before)
+    if path in flat and type(flat[path]) in (int, float):
+        return flat[path]
+    parts = path.split(".")
+    if len(parts) == 4 and parts[:2] == ["loop", "stage_overrides"] and parts[3] == "timeout":
+        return before.get("loop", {}).get("stage_timeout")
+    if path in SCHEDULING_LEAF_PATHS:
+        from corsi.kernel.scheduling import resolve_scheduling_config
+
+        resolved = resolve_scheduling_config(before.get("loop", {}).get("scheduling") or {})
+        mapping = {
+            "loop.scheduling.parallelism": resolved.search_frontier,
+            "loop.scheduling.quotas.search.frontier": resolved.search_frontier,
+            "loop.scheduling.quotas.compute.slots": resolved.compute_slots,
+            "loop.scheduling.quotas.model.worker_limit": resolved.model_worker_limit,
+            "loop.scheduling.quotas.model.target_limit": resolved.model_target_limit,
+            "loop.scheduling.clock_budget.working_timeout_sec": resolved.clock_budget.working_timeout_sec,
+            "loop.scheduling.clock_budget.wall_timeout_sec": resolved.clock_budget.wall_timeout_sec,
+        }
+        return mapping.get(path)
+    return flat.get(path)
+
+
 def allowed_path(path):
     if path == PROMPT_PARAMETER:
         return True
     parts = path.split(".")
     if parts[:1] == ["loop"]:
-        return path in {"loop.stage_timeout", "loop.max_retries"} or (
-            len(parts) == 3 and parts[1] == "concurrency" and parts[2] in {"max_active_workers", "max_operator_calls"}
+        if path in {"loop.stage_timeout", "loop.max_retries"} or path in SCHEDULING_LEAF_PATHS:
+            return True
+        return (
+            len(parts) == 4
+            and parts[1] == "stage_overrides"
+            and parts[2] in STAGE_OVERRIDE_ROLES
+            and parts[3] == "timeout"
         )
     return (
         len(parts) == 5
@@ -119,21 +174,38 @@ def check_patch(before, after, patch, policy):
         if patch != {"orchestrator": {"operators": {"optimize": {"config": {"repair": repair}}}}}:
             raise ValueError("Prompt repair must be the only modified parameter")
         return {PROMPT_PARAMETER: dict(before=at(before, PROMPT_PARAMETER), after=repair)}
-    old, new, proposed = flatten(before), flatten(after), flatten(patch, strict=True)
+    raw_old, raw_new = flatten(before), flatten(after)
+    old = _prune_empty_placeholders(raw_old, raw_new)
+    new = _prune_empty_placeholders(raw_new, raw_old)
+    proposed = flatten(patch, strict=True)
     changed = {key for key in old.keys() | new.keys() if old.get(key) != new.get(key)}
     if not changed or len(changed) > 2 or changed != set(proposed):
         raise ValueError("Patch must change one or two effective leaf fields without implicit changes")
     groups = set()
+    baseline_values = {}
     for key in changed:
-        if key not in policy or key not in old or key not in new:
+        if key not in policy or key not in new:
             raise ValueError(f"Parameter is not authorized: {key}")
-        a, b, rule = old[key], new[key], policy[key]
-        if not number(a) or not number(b) or type(a) is not type(b):
+        a = effective_baseline(before, key)
+        if a is None:
+            raise ValueError(f"Parameter is not authorized: {key}")
+        b, rule = new[key], policy[key]
+        if not number(a) or not number(b):
+            raise ValueError("Parameter type must remain numeric and unchanged")
+        allow_int_for_float = (
+            key.startswith("loop.scheduling.clock_budget.")
+            and key.endswith("_timeout_sec")
+            and isinstance(a, float)
+            and isinstance(b, int)
+            and not isinstance(b, bool)
+        )
+        same_numeric_kind = isinstance(a, int) == isinstance(b, int)
+        if not same_numeric_kind and not allow_int_for_float:
             raise ValueError("Parameter type must remain numeric and unchanged")
         if not rule["min"] <= b <= rule["max"]:
             raise ValueError("Parameter exceeds absolute bounds")
         delta = abs(b - a)
-        if type(a) is int:
+        if isinstance(a, int):
             step = rule.get("step")
             if step is None or delta % step:
                 raise ValueError("Integer changes require an explicit discrete step")
@@ -143,7 +215,8 @@ def check_patch(before, after, patch, policy):
             limit = abs(a) * rule.get("max_relative", 0.2)
         if delta > limit + 1e-12:
             raise ValueError("Parameter change is too large")
+        baseline_values[key] = a
         groups.add(rule["group"])
     if len(groups) != 1:
         raise ValueError("One patch must serve one parameter group")
-    return {key: {"before": old[key], "after": new[key]} for key in sorted(changed)}
+    return {key: {"before": baseline_values[key], "after": new[key]} for key in sorted(changed)}

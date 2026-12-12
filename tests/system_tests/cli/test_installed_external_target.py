@@ -12,6 +12,7 @@ import pytest
 import yaml
 
 from corsi.kernel.execution.supervisor import decode
+from corsi.substrate.leasing import SqliteLedger
 from corsi.substrate.sandbox.docker_api import DockerAPI
 from corsi.substrate.sandbox.experiment_broker import ExperimentBroker
 from corsi.substrate.sandbox.local_broker import LABEL
@@ -81,7 +82,7 @@ def installed(tmp_path):
                 name="BranchOptimize",
             )
             config["evaluation"]["repetitions"] = 1
-            config["loop"]["concurrency"] = dict(max_operator_calls=2, max_active_workers=3)
+            config["loop"]["scheduling"] = dict(quotas=dict(search=dict(frontier=2), compute=dict(slots=3)))
         else:
             config["orchestrator"] = dict(use="evaluation", config={}, operators={})
             config["loop"]["max_attempts"] = 0
@@ -246,17 +247,17 @@ def test_external_target_search_resumes_committed_successor(installed, tmp_path)
             interrupted = run(*args, "interrupt")
             assert interrupted.returncode == 82, interrupted.stderr
             assert len(calls) == 2 and b_started.is_set()
-            prefix = "search:run:17:broker-acceptance:decision:"
+            prefix = "search:run:17:broker-acceptance"
 
             def decisions():
-                return [
-                    json.loads((output / row["artifacts"][0]["path"]).read_text())
-                    for row in archived_events(output)
-                    if row.get("metadata", {}).get("key", "").startswith(prefix)
-                ]
+                ledger = SqliteLedger(output / "scheduling.sqlite3")
+                try:
+                    return ledger.load_decisions(prefix)
+                finally:
+                    ledger.close()
 
             (decision,) = decisions()
-            assert decision["consumed"] == ["A"] and decision["cancel"] == ["B"]
+            assert decision["consumed"] == ["A"] and decision["cancelled"] == ["B"]
             assert [row["key"] for row in decode(decision["successors"])] == ["C"]
             committed = parsed(run(*args, "resume"))
             assert committed["reason"] == "search_done"

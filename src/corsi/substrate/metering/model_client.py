@@ -1,7 +1,32 @@
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Importable agent-core client configuration; secrets are resolved only in workers."""
 
+import math
 import os
+
+
+def _extract_retry_after(cause):
+    raw = getattr(cause, "retry_after", None)
+    if raw is None:
+        headers = getattr(cause, "headers", None)
+        if headers is None:
+            response = getattr(cause, "response", None)
+            headers = getattr(response, "headers", None) if response is not None else None
+        if hasattr(headers, "items"):
+            for key, value in headers.items():
+                if str(key).lower() == "retry-after":
+                    raw = value
+                    break
+    if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+        val = float(raw)
+        return val if val > 0 and math.isfinite(val) else None
+    if isinstance(raw, str):
+        try:
+            val = float(raw.strip())
+        except ValueError:
+            return None
+        return val if val > 0 and math.isfinite(val) else None
+    return None
 
 
 class AgentCoreClient:
@@ -87,7 +112,21 @@ class AgentCoreClient:
                     type(status) is int and (status in (408, 429) or 500 <= status < 600)
                 )
                 if transient:
-                    failure = AdapterError(f"Transient model failure: {type(cause).__name__}", retryable=True)
+                    facts = {}
+                    if type(status) is int:
+                        facts["http_status"] = status
+                        facts["rate_limited"] = status == 429
+                    wait = _extract_retry_after(cause)
+                    failure = AdapterError(
+                        f"Transient model failure: {type(cause).__name__}",
+                        retryable=True,
+                        wait=wait if wait is not None else 0,
+                        facts=facts,
+                    )
+                    if type(status) is int:
+                        failure.status_code = status
+                        failure.http_status = status
+                        failure.rate_limited = status == 429
                     failure.usage_metadata = getattr(exc, "usage_metadata", None)
                     failure.response_model = getattr(exc, "response_model", None)
                     raise failure from exc

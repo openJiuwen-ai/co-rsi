@@ -52,4 +52,4 @@ loop:
   stage_overrides:
     optimize: {timeout: 1960}
   total_timeout: 57600
-  concurrency: {max_operator_calls: 1, max_active_workers: 2}
+  scheduling: {quotas: {search: {frontier: 1}, compute: {slots: 2}}}

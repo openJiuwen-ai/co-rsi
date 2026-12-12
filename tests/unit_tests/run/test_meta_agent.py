@@ -323,3 +323,77 @@ def test_hotfix_preview_is_read_only_and_checks_revision(setup):
     assert hotfix.configuration(monitor.run)["loop"]["stage_timeout"] == 66
     with pytest.raises(ValueError, match="revision changed"):
         hotfix.preview(monitor.run, {"loop": {"stage_timeout": 67}}, expected_revision=0)
+
+
+def test_policy_supports_tier1_scheduling_stage_overrides_and_clock_budget():
+    from corsi.run.meta_agent.policy import effective_baseline
+
+    before = dict(loop=dict(stage_timeout=60, max_retries=0, scheduling={}))
+    base_slots = effective_baseline(before, "loop.scheduling.quotas.compute.slots")
+    assert type(base_slots) is int and base_slots >= 1
+    diff_slots = check_patch(
+        before,
+        hotfix.merge(before, {"loop": {"scheduling": {"quotas": {"compute": {"slots": base_slots + 1}}}}}),
+        {"loop": {"scheduling": {"quotas": {"compute": {"slots": base_slots + 1}}}}},
+        {
+            "loop.scheduling.quotas.compute.slots": dict(
+                group="concurrency", min=1, max=base_slots + 4, max_relative=0.2, step=1
+            )
+        },
+    )
+    assert diff_slots["loop.scheduling.quotas.compute.slots"] == {"before": base_slots, "after": base_slots + 1}
+
+    diff_override = check_patch(
+        before,
+        hotfix.merge(before, {"loop": {"stage_overrides": {"optimize": {"timeout": 72}}}}),
+        {"loop": {"stage_overrides": {"optimize": {"timeout": 72}}}},
+        {"loop.stage_overrides.optimize.timeout": dict(group="time", min=10, max=180, max_relative=0.2, step=1)},
+    )
+    assert diff_override["loop.stage_overrides.optimize.timeout"] == {"before": 60, "after": 72}
+
+    diff_budget = check_patch(
+        before,
+        hotfix.merge(before, {"loop": {"scheduling": {"clock_budget": {"working_timeout_sec": 660.0}}}}),
+        {"loop": {"scheduling": {"clock_budget": {"working_timeout_sec": 660.0}}}},
+        {
+            "loop.scheduling.clock_budget.working_timeout_sec": dict(
+                group="time", min=60.0, max=1800.0, max_relative=0.2
+            )
+        },
+    )
+    assert diff_budget["loop.scheduling.clock_budget.working_timeout_sec"] == {"before": 600.0, "after": 660.0}
+
+    # Allow int patch values for float clock_budget.*_timeout_sec baselines.
+    diff_budget_int = check_patch(
+        before,
+        hotfix.merge(before, {"loop": {"scheduling": {"clock_budget": {"working_timeout_sec": 660}}}}),
+        {"loop": {"scheduling": {"clock_budget": {"working_timeout_sec": 660}}}},
+        {
+            "loop.scheduling.clock_budget.working_timeout_sec": dict(
+                group="time", min=60.0, max=1800.0, max_relative=0.2
+            )
+        },
+    )
+    assert diff_budget_int["loop.scheduling.clock_budget.working_timeout_sec"] == {"before": 600.0, "after": 660}
+
+
+def test_policy_tier2_plus_quotas_patch_preserves_tier2_frontier():
+    from corsi.kernel.scheduling import resolve_scheduling_config
+    from corsi.run.meta_agent.policy import effective_baseline
+
+    before = dict(loop=dict(stage_timeout=60, max_retries=0, scheduling={"parallelism": 2}))
+    patch = {"loop": {"scheduling": {"quotas": {"compute": {"slots": 3}}}}}
+    after = hotfix.merge(before, patch)
+    diff = check_patch(
+        before,
+        after,
+        patch,
+        {"loop.scheduling.quotas.compute.slots": dict(group="concurrency", min=1, max=8, max_relative=0.2, step=1)},
+    )
+    assert diff["loop.scheduling.quotas.compute.slots"] == {"before": 2, "after": 3}
+
+    resolved = resolve_scheduling_config(after["loop"]["scheduling"], cgroup_cpus=8, cgroup_memory_mb=16384)
+    assert resolved.compute_slots == 3
+    assert resolved.search_frontier == 2
+    assert resolved.model_worker_limit == 2
+    assert effective_baseline(after, "loop.scheduling.quotas.search.frontier") == 2

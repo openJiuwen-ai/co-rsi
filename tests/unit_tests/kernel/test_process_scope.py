@@ -9,7 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from corsi.kernel.execution.process_scope import (
+from corsi.substrate.evaluation.evaluator import ExecutionUncertain
+from corsi.substrate.process.process_scope import (
     ProcessProbe,
     admission,
     close_admission,
@@ -17,7 +18,6 @@ from corsi.kernel.execution.process_scope import (
     register,
     write_record,
 )
-from corsi.substrate.evaluation.evaluator import ExecutionUncertain
 
 
 class SequenceProbe:

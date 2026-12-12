@@ -105,7 +105,7 @@ def _validate(config, workers, patch, directory, overrides=()):
             "max_retries",
             "total_timeout",
             "budget",
-            "concurrency",
+            "scheduling",
         }
         if not isinstance(loop, dict) or set(loop) - allowed:
             raise ValueError("Hotfix loop accepts resource limits only")
@@ -175,8 +175,8 @@ def _validate(config, workers, patch, directory, overrides=()):
         changes["loop"].pop("budget", None)
         if "stage_overrides" in sections["loop"]:
             changes["loop"]["stage_overrides"] = loop.get("stage_overrides", {})
-        if "concurrency" in sections["loop"]:
-            changes["loop"]["concurrency"] = loop.get("concurrency", {})
+        if "scheduling" in sections["loop"]:
+            changes["loop"]["scheduling"] = loop.get("scheduling", {})
         if "budget" in sections["loop"]:
             changes["budget"] = {key: loop["budget"][key] for key in ("token_limit", "cost_limit")}
     if not changes["operators"]:

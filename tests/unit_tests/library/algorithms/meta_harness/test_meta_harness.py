@@ -41,11 +41,11 @@ def test_config_validation_and_prepare():
     with pytest.raises(ValueError, match="max_workers"):
         validate_loop(
             normalize_config({"max_workers": 2}),
-            {"concurrency": {"max_operator_calls": 1, "max_active_workers": 1}},
+            {"scheduling": {"quotas": {"search": {"frontier": 1}, "compute": {"slots": 1}}}},
         )
     validate_loop(
         normalize_config({"max_workers": 2}),
-        {"concurrency": {"max_operator_calls": 2, "max_active_workers": 2}},
+        {"scheduling": {"quotas": {"search": {"frontier": 2}, "compute": {"slots": 2}}}},
     )
 
     with pytest.raises(ValueError, match="train"):

@@ -91,6 +91,9 @@ loop:
     optimize:
       timeout: 1960
   total_timeout: 10800
-  concurrency:
-    max_operator_calls: 4
-    max_active_workers: 8
+  scheduling:
+    quotas:
+      search:
+        frontier: 4
+      compute:
+        slots: 8

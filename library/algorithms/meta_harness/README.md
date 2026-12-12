@@ -4,7 +4,7 @@
 
 ## 使用
 
-提供以下两种接入方式（均需非空 `train` / `val` 切分与至少一个可编辑文件，并发运行 `max_workers > 1` 时需确保 `loop.concurrency` 满足配额）：
+提供以下两种接入方式（均需非空 `train` / `val` 切分与至少一个可编辑文件，并发运行 `max_workers > 1` 时需确保 `loop.scheduling` 满足配额）：
 
 1. **单文件实验配置（推荐）**：在实验 YAML 中配置 `orchestrator.use: meta_harness` 与 `evolution.strategy: meta_harness`，完整 LiteAgent/SearchQA 对照示例见 [liteagent-searchqa-meta-harness.yaml](../../../examples/searchqa_harness/variants/liteagent-sampled/liteagent-searchqa-meta-harness.yaml)。
 2. **Recipe 组合**：将 [recipe.yaml](recipe.yaml) 合入完整 Recipe，按需覆盖 `orchestrator.config` 与 `orchestrator.operators`：
@@ -66,7 +66,7 @@ corsi report --output local_runs/searchqa/meta_harness --format json
 | --- | --- | --- |
 | `max_iterations` | `10` | 最大演进迭代轮数 |
 | `candidates_per_iteration` | `2` | 每轮提议的候选数量 \(k\) |
-| `max_workers` | `1` | 同轮多候选并发度（需 `loop.concurrency` 满足配额） |
+| `max_workers` | `1` | 同轮多候选并发度（需 `loop.scheduling` 满足配额） |
 | `parent_selection` | `best_frontier` | 工作区起点选择：`best_frontier` / `pareto_sample` / `latest` / `root`（全部历史均在经验文件系统中可见） |
 | `pareto_mode` | `accuracy_cost` | Pareto 前沿模式：`accuracy_cost`（分数 × 成本双目标）或 `single`（单目标最高分） |
 | `proposer_info_mode` | `full` | 论文 Table 3 消融开关：`full`（源码+分数+完整轨迹）/ `scores_plus_summary` / `scores_only` |

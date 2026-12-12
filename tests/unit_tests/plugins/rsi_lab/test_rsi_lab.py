@@ -436,3 +436,46 @@ def test_detail_without_retention_does_not_filter_by_tree_root(lab):
     state = core.records.overview(run.directory)
     assert state["selected_version"] is None
     assert state["retained_evaluations"][-1]["metrics"] == dict(score=42)
+
+
+def test_views_project_loop_scheduling_and_effective_concurrency_reflects_limits(lab):
+    _, core, root = lab
+    run = RecordBuilder(root / "local_runs/sched-run/run")
+    run.runtime(
+        "recipe:identity",
+        dict(
+            config=dict(
+                loop=dict(
+                    max_attempts=4,
+                    scheduling=dict(
+                        quotas=dict(
+                            search=dict(frontier=6),
+                            compute=dict(slots=3),
+                        )
+                    ),
+                )
+            )
+        ),
+    )
+    summary = core.records.summary(run.directory, lightweight=True)
+    assert summary["scheduling"] == {"quotas": {"search": {"frontier": 6}, "compute": {"slots": 3}}}
+    effective = core._effective_concurrency(summary)
+    assert effective == {"max_operator_calls": 6, "max_active_workers": 3}
+
+    # Zero-config scheduling ({}) also resolves to actual limits rather than 1/1 when cgroup allows.
+    zero_run = RecordBuilder(root / "local_runs/zero-sched-run/run")
+    zero_run.runtime("recipe:identity", dict(config=dict(loop=dict(max_attempts=2, scheduling={}))))
+    zero_summary = core.records.summary(zero_run.directory, lightweight=True)
+    assert zero_summary["scheduling"] == {}
+    from corsi.kernel.scheduling import resolve_scheduling_config
+
+    expected_zero = resolve_scheduling_config({})
+    assert core._effective_concurrency(zero_summary) == {
+        "max_operator_calls": expected_zero.search_frontier,
+        "max_active_workers": expected_zero.compute_slots,
+    }
+
+    # Invalid scheduling payloads are rejected via scheduling_options before writing YAML.
+    with pytest.raises(core.LabError) as exc_info:
+        core._validate_scheduling({"unknown_field": 1})
+    assert exc_info.value.code == "SCHEDULING_INVALID"

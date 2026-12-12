@@ -71,18 +71,17 @@ def normalize_config(config):
 
 
 def validate_loop(config, loop):
-    """Ensure loop concurrency accommodates configured Meta-Harness parallelism."""
+    """Ensure loop scheduling accommodates configured Meta-Harness parallelism."""
     needed = config["max_workers"]
     if needed > 1:
-        concurrency = loop.get("concurrency") or {}
-        capacity = min(
-            concurrency.get("max_operator_calls", 1),
-            concurrency.get("max_active_workers", 1),
-        )
+        from corsi.kernel.scheduling import resolve_scheduling_config
+
+        resolved = resolve_scheduling_config(loop.get("scheduling"))
+        capacity = min(resolved.search_frontier, resolved.compute_slots)
         if capacity < needed:
             raise ValueError(
-                "Meta-Harness max_workers exceeds loop.concurrency capacity "
-                "(max_operator_calls / max_active_workers)"
+                "Meta-Harness max_workers exceeds loop.scheduling capacity "
+                "(search.frontier / compute.slots)"
             )
 
 

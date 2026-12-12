@@ -19,7 +19,7 @@ from tests.unit_tests.kernel.runtime_scenarios import Target, make_kernel
 
 
 def test_reverse_completion_replays_batch_in_plan_order_without_projection(tmp_path, monkeypatch):
-    kernel, root = make_kernel(tmp_path, concurrency=dict(max_operator_calls=3, max_active_workers=2))
+    kernel, root = make_kernel(tmp_path, scheduling=dict(quotas=dict(search=dict(frontier=3), compute=dict(slots=2))))
     kernel.operators["select"] = dict(module=__name__, name="BarrierSelect")
     runtime = OrchestrationRuntime(kernel)
     inputs = items(runtime, root, tmp_path)
@@ -50,7 +50,7 @@ def test_reverse_completion_replays_batch_in_plan_order_without_projection(tmp_p
     assert kernel.journal.get("batch:round:result") == batch
     before = kernel.archive.query(kind="call_result")
     assert len(before) == len(keys)
-    reopened, _ = make_kernel(tmp_path, concurrency=dict(max_operator_calls=3, max_active_workers=2))
+    reopened, _ = make_kernel(tmp_path, scheduling=dict(quotas=dict(search=dict(frontier=3), compute=dict(slots=2))))
     reopened.operators["select"] = kernel.operators["select"]
 
     def unexpected_dispatch(*args, **kwargs):
@@ -73,7 +73,7 @@ def test_waiting_filter_lends_one_execution_slot_to_probe(tmp_path):
     from corsi.contracts.models import DiagnosisReport
     from corsi.substrate.telemetry.runtime_logging import run_log_scope
 
-    kernel, root = make_kernel(tmp_path, concurrency=dict(max_operator_calls=1, max_active_workers=1))
+    kernel, root = make_kernel(tmp_path, scheduling=dict(quotas=dict(search=dict(frontier=1), compute=dict(slots=1))))
     kernel.operators["filter"] = dict(module=__name__, name="ProbeFilter")
     runtime = OrchestrationRuntime(kernel)
     runtime.start("attempt-0")
@@ -138,7 +138,9 @@ def test_inflight_usage_start_is_not_settled_as_unknown(tmp_path):
 def test_settled_budget_stops_next_dispatch_and_drains_admitted_calls(tmp_path):
     from corsi.substrate.metering.llm_meter import BudgetExhausted, CallContext
 
-    kernel, root = make_kernel(tmp_path, concurrency=dict(max_operator_calls=3, max_active_workers=2), token_limit=1)
+    kernel, root = make_kernel(
+        tmp_path, scheduling=dict(quotas=dict(search=dict(frontier=3), compute=dict(slots=2))), token_limit=1
+    )
     runtime = OrchestrationRuntime(kernel)
     inputs = items(runtime, root, tmp_path)
 
@@ -172,7 +174,7 @@ def test_cancel_stops_queued_work_and_confirms_inflight_cleanup(tmp_path):
 
     kernel, root = make_kernel(
         tmp_path,
-        concurrency=dict(max_operator_calls=3, max_active_workers=2),
+        scheduling=dict(quotas=dict(search=dict(frontier=3), compute=dict(slots=2))),
         cancelled=lambda: (tmp_path / "started-0").exists(),
     )
     kernel.operators["select"] = dict(module=__name__, name="BarrierSelect")
@@ -254,7 +256,7 @@ class ProbeFilter:
 
 
 def test_wait_any_starts_successor_before_blocked_sibling_finishes(tmp_path):
-    kernel, root = make_kernel(tmp_path, concurrency=dict(max_operator_calls=2, max_active_workers=2))
+    kernel, root = make_kernel(tmp_path, scheduling=dict(quotas=dict(search=dict(frontier=2), compute=dict(slots=2))))
     kernel.operators["select"] = dict(module=__name__, name="BarrierSelect")
     runtime = OrchestrationRuntime(kernel)
     inputs = items(runtime, root, tmp_path, count=4)
@@ -284,7 +286,7 @@ def test_wait_any_starts_successor_before_blocked_sibling_finishes(tmp_path):
 
 
 def test_cancel_running_handle_waits_for_supervisor_terminal(tmp_path):
-    kernel, root = make_kernel(tmp_path, concurrency=dict(max_operator_calls=2, max_active_workers=2))
+    kernel, root = make_kernel(tmp_path, scheduling=dict(quotas=dict(search=dict(frontier=2), compute=dict(slots=2))))
     kernel.operators["select"] = dict(module=__name__, name="BarrierSelect")
     runtime = OrchestrationRuntime(kernel)
     first, other = items(runtime, root, tmp_path, count=2)
@@ -306,7 +308,7 @@ def test_cancel_running_handle_waits_for_supervisor_terminal(tmp_path):
 
 
 def test_cancel_admitted_call_before_worker_dispatch(tmp_path):
-    kernel, root = make_kernel(tmp_path, concurrency=dict(max_operator_calls=2, max_active_workers=1))
+    kernel, root = make_kernel(tmp_path, scheduling=dict(quotas=dict(search=dict(frontier=2), compute=dict(slots=1))))
     runtime = OrchestrationRuntime(kernel)
     operator = select_operator()
     first, second = items(runtime, root, tmp_path, count=2)
@@ -328,7 +330,7 @@ def test_two_submitted_evaluations_finish_multiple_episodes_at_capacity_one(tmp_
     from tests.unit_tests.kernel.concurrency_controls import rollout_kernel
 
     kernel, root = rollout_kernel(tmp_path)
-    kernel.coordinator.call_limit = kernel.coordinator.execution_limit = 1
+    kernel.coordinator.search_limit = kernel.coordinator.compute_limit = 1
     runtime = OrchestrationRuntime(kernel)
     pending = [runtime.submit_evaluation(key, root.snapshot_id, "train", parallelism=1) for key in ("first", "second")]
     reports = {}
@@ -434,7 +436,7 @@ def test_close_failure_does_not_skip_another_execution():
         yield ExecutionRequest((key,), {})
 
     kernel = SimpleNamespace(stop_reason=lambda: None, executor=SimpleNamespace(iterate=iterate))
-    coordinator = Coordinator(kernel, max_operator_calls=2, max_active_workers=2)
+    coordinator = Coordinator(kernel, scheduling={"quotas": {"search": {"frontier": 2}, "compute": {"slots": 2}}})
     first = coordinator.submit("first", lambda: steps("first"))
     second = coordinator.submit("second", lambda: steps("second"))
     coordinator.tick()
@@ -454,7 +456,7 @@ def test_submitted_rollout_finishes_nested_episodes_at_capacity_one(tmp_path):
     from tests.unit_tests.kernel.concurrency_controls import rollout_kernel
 
     kernel, root = rollout_kernel(tmp_path)
-    kernel.coordinator.call_limit = kernel.coordinator.execution_limit = 1
+    kernel.coordinator.search_limit = kernel.coordinator.compute_limit = 1
     runtime = OrchestrationRuntime(kernel)
     runtime.start("attempt-0")
     handle = runtime.submit_call(

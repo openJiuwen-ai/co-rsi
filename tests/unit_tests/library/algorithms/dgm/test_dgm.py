@@ -41,9 +41,9 @@ def test_normalize_config_defaults_and_validation():
         normalize_config({"post_improve_diagnose": 1})
 
     cfg = normalize_config({"selfimprove_size": 3, "selfimprove_workers": 2})
-    validate_loop(cfg, {"concurrency": {"max_operator_calls": 2, "max_active_workers": 2}})
-    with pytest.raises(ValueError, match="concurrency"):
-        validate_loop(cfg, {"concurrency": {"max_operator_calls": 1, "max_active_workers": 2}})
+    validate_loop(cfg, {"scheduling": {"quotas": {"search": {"frontier": 2}, "compute": {"slots": 2}}}})
+    with pytest.raises(ValueError, match="scheduling"):
+        validate_loop(cfg, {"scheduling": {"quotas": {"search": {"frontier": 1}, "compute": {"slots": 2}}}})
 
 
 def test_prepare_requires_train_and_val_splits():

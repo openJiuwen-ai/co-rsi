@@ -55,13 +55,15 @@ def prepare(config, *, operators, **requirements):
 
 
 def validate_loop(config, loop):
-    limit = loop.get("concurrency", {})
+    from corsi.kernel.scheduling import resolve_scheduling_config
+
+    resolved = resolve_scheduling_config(loop.get("scheduling"))
     required = max(
         config.get("rollout_workers", 1),
         min(config["optimization_workers"], config["num_agents"] or config["optimization_workers"]),
     )
-    if min(limit.get("max_operator_calls", 1), limit.get("max_active_workers", 1)) < required:
-        raise ValueError("Group worker/call capacity must cover rollout_workers and optimization_workers")
+    if min(resolved.search_frontier, resolved.compute_slots) < required:
+        raise ValueError("Group scheduling capacity must cover rollout_workers and optimization_workers")
 
 
 def _tasks(runtime, plan):

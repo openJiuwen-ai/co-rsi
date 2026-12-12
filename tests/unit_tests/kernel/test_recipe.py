@@ -59,19 +59,24 @@ def test_recipe_yaml_uses_its_encoding_under_a_non_utf8_locale(recipe_config, tm
     assert result.returncode == 0, result.stderr.decode("utf-8", errors="replace")
 
 
-def test_invalid_yaml_without_side_effects(tmp_path):
+@pytest.mark.parametrize("content", ["a: 1\na: 2", "true: x", "[]", "a: !!python/object:abc {}", "a: &x [*x]"])
+def test_invalid_yaml_without_side_effects(tmp_path, content):
     path = tmp_path / "recipe.yaml"
-    for content in ("a: 1\na: 2", "true: x", "[]", "a: !!python/object:abc {}", "a: &x [*x]"):
-        path.write_text(content)
-        with pytest.raises(RecipeError):
-            load_recipe(path)
-        assert list(tmp_path.iterdir()) == [path]
+    path.write_text(content)
+    with pytest.raises(RecipeError):
+        load_recipe(path)
+    assert list(tmp_path.iterdir()) == [path]
 
 
 @pytest.mark.parametrize(
     "path,value",
     [
         (("loop", "max_attempts"), True),
+        (("schema_version",), 2),
+        (("loop", "total_timeout"), float("inf")),
+        (("loop", "stage_timeout"), 0),
+        (("loop", "typo"), 1),
+        (("evaluation", "repetitions"), False),
         (("scope", "editable"), ["../escape"]),
         (("worker", "api_key"), "sensitive-value"),
     ],
@@ -194,7 +199,8 @@ def test_runtime_preflight_failure_stops_before_component_checks(recipe_config, 
 
 @pytest.mark.unit
 @pytest.mark.usefixtures("configuration_checks")
-@pytest.mark.parametrize("guardrail,components", [("resource_guard", False), ("gepa_minibatch_guard", True)])
+@pytest.mark.parametrize("components", [False, True])
+@pytest.mark.parametrize("guardrail", ["resource_guard", "gepa_minibatch_guard"])
 def test_removed_probe_gate_role_is_rejected_before_preparation(recipe_config, tmp_path, guardrail, components):
     operators = recipe_config["orchestrator"]["operators"]
     operators["filter"] = dict(use=guardrail)
@@ -208,27 +214,28 @@ def test_removed_probe_gate_role_is_rejected_before_preparation(recipe_config, t
 
 @pytest.mark.unit
 @pytest.mark.usefixtures("configuration_checks")
-def test_concurrency_canonical_names_and_historical_aliases(recipe_config, tmp_path):
-    for value in (dict(max_operator_calls=2, max_active_workers=3), dict(calls=2, executions=3)):
-        cfg = copy.deepcopy(recipe_config)
-        cfg["loop"]["concurrency"] = value
-        result = resolve(cfg, tmp_path)
-        assert result.config["loop"]["concurrency"] == dict(max_operator_calls=2, max_active_workers=3)
+def test_scheduling_canonical_quotas_resolve(recipe_config, tmp_path):
+    recipe_config["loop"]["scheduling"] = dict(quotas=dict(search=dict(frontier=2), compute=dict(slots=3)))
+    result = resolve(recipe_config, tmp_path)
+    assert result.config["loop"]["scheduling"]["quotas"]["search"]["frontier"] == 2
+    assert result.config["loop"]["scheduling"]["quotas"]["compute"]["slots"] == 3
 
 
 @pytest.mark.unit
 @pytest.mark.usefixtures("configuration_checks")
-def test_concurrency_rejects_invalid_limits_or_conflicting_aliases(recipe_config, tmp_path):
-    for value in (
-        dict(max_operator_calls=True),
-        dict(max_active_workers=0),
-        dict(calls=2, max_operator_calls=3),
-        dict(executions=1, max_active_workers=2),
-    ):
-        cfg = copy.deepcopy(recipe_config)
-        cfg["loop"]["concurrency"] = value
-        with pytest.raises(RecipeError):
-            resolve(cfg, tmp_path)
+@pytest.mark.parametrize(
+    "value",
+    [
+        dict(max_operator_calls=2, max_active_workers=3),
+        dict(calls=2, executions=3),
+        dict(quotas=dict(search=dict(frontier=True))),
+        dict(quotas=dict(compute=dict(slots=0))),
+    ],
+)
+def test_scheduling_rejects_invalid_limits_or_legacy_keys(recipe_config, tmp_path, value):
+    recipe_config["loop"]["scheduling"] = value
+    with pytest.raises(RecipeError):
+        resolve(recipe_config, tmp_path)
 
 
 class SlowTarget(Target):
@@ -245,23 +252,26 @@ def test_retired_batch_recipe_is_rejected(recipe_config, tmp_path):
         normalize_recipe(recipe_config, base_dir=tmp_path, frozen=True)
 
 
-def test_retired_grader_is_rejected_when_wrapped(tmp_path):
-    from corsi.kernel.recipe import ComponentCheck
-
-    for module, error in (
+@pytest.mark.parametrize(
+    "module, error",
+    (
         ("corsi.adapters.benchmarks.context_qa.nq", "ModuleNotFoundError"),
         ("adapters.benchmarks.nq", "ValueError"),
-    ):
-        binding = dict(
-            module="library.algorithms.ace.reflection_grading",
-            name="ACEReflectionBenchmark",
-            config=dict(
-                benchmark=dict(
-                    module=module,
-                    name="NaturalQuestions",
-                    config={"manifest": "dataset/manifest.json"},
-                )
-            ),
-        )
-        result = ComponentCheck().check(binding, "benchmark", tmp_path)
-        assert result["error"]["reason"] == f"Component check failed ({error})"
+    ),
+)
+def test_retired_grader_is_rejected_when_wrapped(tmp_path, module, error):
+    from corsi.kernel.recipe import ComponentCheck
+
+    binding = dict(
+        module="library.algorithms.ace.reflection_grading",
+        name="ACEReflectionBenchmark",
+        config=dict(
+            benchmark=dict(
+                module=module,
+                name="NaturalQuestions",
+                config={"manifest": "dataset/manifest.json"},
+            )
+        ),
+    )
+    result = ComponentCheck().check(binding, "benchmark", tmp_path)
+    assert result["error"]["reason"] == f"Component check failed ({error})"

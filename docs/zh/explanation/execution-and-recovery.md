@@ -29,7 +29,7 @@ Worker 打印“编辑完成”表示观察到了进度。保存的执行结果�
 
 ## 超时、取消与外部副作用
 
-**执行停了吗？** 取消或超时按已固定的期限和清理流程处理。POSIX 监督关闭派发入口，回收直接子进程，并核对受管进程组已经停止。清理证据不完整时保留现场，并报告执行状态不确定。 [进程组监督](../../../src/corsi/kernel/execution/process_scope.py)
+**执行停了吗？** 取消或超时按已固定的期限和清理流程处理。POSIX 监督关闭派发入口，回收直接子进程，并核对受管进程组已经停止。清理证据不完整时保留现场，并报告执行状态不确定。 [进程组监督](../../../src/corsi/substrate/process/process_scope.py)
 
 **结果保存了吗？** 清理完成后仍要检查是否有已校验和持久化的结果。已保存的 Target 输出只需补判分，已提交的评测项与最终报告可直接复用。评测或计量写入失败时，`retry_pending()` 只重试持久化。模型包装器的 `ModelResultPersistenceError` 携带原结果或异常。远端用量缺少已留存证据时保持未知。 [评测记录](../../../src/corsi/substrate/evaluation/evaluation_records.py) · [计量写入](../../../src/corsi/substrate/metering/llm_meter.py)
 

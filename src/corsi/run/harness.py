@@ -16,6 +16,8 @@ from corsi.adapters.benchmarks.binding import (
 from corsi.adapters.shared.worker_options import ahe_edit_budgets
 from corsi.agents.components import backend_rules
 from corsi.agents.registry import component, harness, load_managed_environment, resolve
+from corsi.kernel.recipe import bind_scoped_filter as bind_scoped_filter
+from corsi.kernel.recipe import bind_target_scoped_filter as bind_target_scoped_filter
 
 ACE_REFLECTION_GRADER = ("library.algorithms.ace.reflection_grading", "ACEReflectionBenchmark")
 
@@ -244,36 +246,6 @@ def validate_evolution_profile(agent, policy, *, operators=None):
     if agent["backend"] == "jiuwenswarm" and strategy == "ahe" and operators is not None:
         if not effective_worker(agent["backend"], worker, operators=operators)["builtin_editor"]:
             raise ValueError("JiuwenSwarm AHE requires the built-in LiteAgent editor")
-
-
-def bind_scoped_filter(operators, backend):
-    """Freeze the selected Harness into built-in resource Filter options."""
-    from corsi.compatibility import operator_module
-
-    filter_binding = operators.get("filter", {})
-    module = operator_module(filter_binding.get("module"), filter_binding.get("name"))
-    resource_bindings = {
-        ("library.common.operators.filter.resource_guard", "ResourceGuard"),
-        ("library.algorithms.ahe.operators.filter.ahe_manifest_filter", "AHEManifestFilter"),
-    }
-    if (module, filter_binding.get("name")) in resource_bindings or filter_binding.get("use") in (
-        "resource_guard",
-        "ahe_manifest_filter",
-    ):
-        options = filter_binding.get("config", {})
-        filter_binding["config"] = dict(options, backend=backend)
-
-
-def bind_target_scoped_filter(target, operators):
-    """Derive the resource Filter backend from an AgentTarget binding."""
-    from corsi.compatibility import reference
-
-    adapter = reference(target["adapter"])
-    if (adapter["module"], adapter["name"]) in {
-        ("corsi.adapters.targets.harness.agent", "AgentTarget"),
-        ("corsi.adapters.targets.local", "LocalTarget"),
-    }:
-        bind_scoped_filter(operators, adapter["config"].get("backend", "liteagent"))
 
 
 def _recipe(backend, selected, native, profile, grading, *, cancelled=None):

@@ -7,9 +7,9 @@ import tempfile
 import time
 from pathlib import Path
 
-from corsi.kernel.execution.process_scope import ProcessProbe
 from corsi.kernel.execution.supervisor import ProcessExecutor, read
 from corsi.substrate.evaluation.evaluator import ExecutionUncertain
+from corsi.substrate.process.process_scope import ProcessProbe
 
 SCOPE_TIMEOUT = 5
 CLEANUP_TIMEOUT = 5

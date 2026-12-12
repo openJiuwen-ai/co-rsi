@@ -307,6 +307,15 @@ class LocalTarget(Target):
             ) from cancelled
         if error or missing_required_usage:
             # Target completeness is independent of the metering source.
+            last_model_call = requests[-1] if requests else {}
+            last_status = last_model_call.get("status_code")
+            last_error_type = last_model_call.get("error_type")
+            is_rate_limit = last_status == 429 or last_error_type == "RateLimitError"
+            if is_rate_limit:
+                facts["http_status"] = 429
+                facts["rate_limited"] = True
+            elif isinstance(last_status, int) and last_status in (408, 425, 500, 502, 503, 504):
+                facts["http_status"] = last_status
             ordinary = self.allow_failure_scores and kind not in ("configuration", "evidence_incomplete")
             settled_transport = (
                 workspace is not None
@@ -332,13 +341,21 @@ class LocalTarget(Target):
                     (failure.get("output") or {}).get("failure_kind") == "transient" for failure in previous_failures
                 )
                 wait = (15, 45, 120)[min(transient_failures, 2)]
-            raise AdapterError(
+            err = AdapterError(
                 error or "Agent external usage incomplete",
                 fatal=not (ordinary or settled_transport),
                 retryable=retryable,
                 wait=wait,
                 facts=facts,
             )
+            if is_rate_limit:
+                err.status_code = 429
+                err.http_status = 429
+                err.rate_limited = True
+            elif isinstance(last_status, int) and last_status in (408, 425, 500, 502, 503, 504):
+                err.status_code = last_status
+                err.http_status = last_status
+            raise err
         invalid_answer = "Agent answer or token counters are invalid"
         if not isinstance(answer, str):
             raise AdapterError(invalid_answer, fatal=True, facts=facts)

@@ -4,7 +4,7 @@
 
 ## 使用
 
-提供以下两种接入方式（均需非空 `train` / `val` 切分与至少一个可编辑文件，并发运行 `selfimprove_workers > 1` 时需确保 `loop.concurrency` 满足配额）：
+提供以下两种接入方式（均需非空 `train` / `val` 切分与至少一个可编辑文件，并发运行 `selfimprove_workers > 1` 时需确保 `loop.scheduling` 满足配额）：
 
 1. **单文件实验配置（推荐）**：在实验 YAML 中配置 `orchestrator.use: dgm` 与 `evolution.strategy: dgm`，完整 LiteAgent/SearchQA 示例见 [liteagent-searchqa-dgm.yaml](../../../examples/searchqa_harness/variants/liteagent-sampled/liteagent-searchqa-dgm.yaml)。
 2. **Recipe 组合**：将 [recipe.yaml](recipe.yaml) 合入完整 Recipe，按需覆盖 `orchestrator.config` 与 `orchestrator.operators`（默认绑定 `dgm_reflection` + `direct_llm_patch` + `resource_guard`，其中 `direct_llm_patch` 需提供 `objective`；如需开启自指 Worker，在 `agent.worker` 中配置 `source: candidate_snapshot` 并绑定 `native_agent`）。
@@ -67,7 +67,7 @@ corsi report --output local_runs/searchqa/dgm --format json
 | --- | --- | --- |
 | `max_generation` | `10` | 最大演化代数 |
 | `selfimprove_size` | `2` | 每代采样的父本/分支数 |
-| `selfimprove_workers` | `2` | 同代多分支并发 Worker 数（需 `loop.concurrency` 满足配额） |
+| `selfimprove_workers` | `2` | 同代多分支并发 Worker 数（需 `loop.scheduling` 满足配额） |
 | `choose_method` | `score_child_prop` | 父本采样方式：`score_child_prop` / `score_prop` / `best` / `random` / `no_darwin` |
 | `update_archive` | `keep_all` | 归档准入：`keep_all` / `keep_better` |
 | `eval_noise` | `0.1` | `keep_better` 容忍噪声幅度 |

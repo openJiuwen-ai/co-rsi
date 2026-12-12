@@ -13,7 +13,10 @@ from tests.unit_tests.kernel.runtime_scenarios import Operators, make_kernel
 def test_mutation_batch_isolates_workspaces_and_reuses_partial_results(tmp_path):
     from tests.unit_tests.kernel.runtime_scenarios import spec
 
-    kernel, root = make_kernel(tmp_path)
+    kernel, root = make_kernel(
+        tmp_path,
+        scheduling={"quotas": {"search": {"frontier": 1}, "compute": {"slots": 1}}},
+    )
     kernel.operators["optimize"] = dict(spec("SlotMutator", tmp_path / "ops.log"), module=__name__)
     runtime = OrchestrationRuntime(kernel)
     attempt = "attempt-0"
@@ -56,7 +59,10 @@ def test_mutation_batch_isolates_workspaces_and_reuses_partial_results(tmp_path)
         results[index].value["snapshot_id"] for index in (0, 2, 3)
     ]
 
-    reopened, _ = make_kernel(tmp_path)
+    reopened, _ = make_kernel(
+        tmp_path,
+        scheduling={"quotas": {"search": {"frontier": 1}, "compute": {"slots": 1}}},
+    )
     reopened.operators["optimize"] = kernel.operators["optimize"]
     runtime = OrchestrationRuntime(reopened)
     reused = runtime.map(runtime.operators.optimize, inputs=inputs, keys=keys)
@@ -69,7 +75,10 @@ def test_mutation_batch_isolates_workspaces_and_reuses_partial_results(tmp_path)
 
 
 def test_repeated_rollout_calls_have_independent_evaluation_identity(tmp_path):
-    kernel, root = make_kernel(tmp_path)
+    kernel, root = make_kernel(
+        tmp_path,
+        scheduling={"quotas": {"search": {"frontier": 1}, "compute": {"slots": 1}}},
+    )
     runtime = OrchestrationRuntime(kernel)
     runtime.start("attempt-0")
     item = dict(
@@ -199,3 +208,26 @@ class SlotMutator(Operators):
             "main.py",
             candidate.read_bytes("main.py") + f"# proposal {ctx.config['slot']}\n".encode(),
         )
+
+
+def test_submit_evaluation_returns_call_result_on_business_failure_and_forwards_search_l2(tmp_path):
+    from corsi.contracts.validation import InvalidEvaluationResult
+
+    kernel, root = make_kernel(tmp_path)
+    runtime = OrchestrationRuntime(kernel)
+
+    def failing_steps(*_args, **_kwargs):
+        raise InvalidEvaluationResult("broken eval")
+        yield  # pragma: no cover
+
+    kernel.submitted_evaluation_steps = failing_steps
+    handle = runtime.submit_evaluation("eval-fail", root.snapshot_id, "val")
+    finished = runtime.wait_any((handle,))
+    outcome = finished.result()
+    assert outcome.failed
+    assert isinstance(outcome.error, InvalidEvaluationResult)
+
+    stream = runtime.search("l2-opts", [], window_size=3, max_staleness=1)
+    assert stream.window_size == 3
+    assert stream.max_staleness == 1
+    kernel.close()

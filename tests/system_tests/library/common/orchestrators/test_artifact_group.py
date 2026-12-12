@@ -76,7 +76,7 @@ def test_group_uses_frozen_opponents_and_resumes_native_roles(tmp_path):
             max_attempts=2,
             stage_timeout=90,
             max_retries=0,
-            concurrency=dict(max_operator_calls=3, max_active_workers=6),
+            scheduling=dict(quotas=dict(search=dict(frontier=3), compute=dict(slots=6))),
         ),
         evaluation=dict(
             benchmark=ref("Benchmark"),

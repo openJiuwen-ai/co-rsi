@@ -176,9 +176,11 @@ def recipe(
             max_attempts=rounds,
             stage_timeout=optimize_seconds + 180,
             max_retries=0,
-            concurrency=dict(
-                max_operator_calls=max(optimizer_workers, rollout_workers),
-                max_active_workers=max(optimizer_workers * 2, rollout_workers, 4),
+            scheduling=dict(
+                quotas=dict(
+                    search=dict(frontier=max(optimizer_workers, rollout_workers)),
+                    compute=dict(slots=max(optimizer_workers * 2, rollout_workers, 4)),
+                ),
             ),
         ),
         evaluation=dict(

@@ -13,22 +13,22 @@ from corsi.substrate.telemetry.log_redaction import redact_text, secrets_from
 
 
 def measure_pair(benchmark, sources, expected_cases, *, timeout):
+    from adapters.benchmarks.cannbench.device_selection import leased_device_config
+
     deadline = time.monotonic() + timeout
     evaluation = dict(benchmark.config["eval"])
     grading = copy.copy(benchmark)
     grading.config = dict(benchmark.config)
     grading.config["profiling"] = dict(benchmark.config["profiling"], automatic=False)
-    if evaluation.get("device_selection"):
-        from adapters.benchmarks.cannbench.device_selection import selected_config
-
-        _, assignment = selected_config(benchmark, timeout=timeout)
-        grading.evaluation_dispatch = assignment
     job = uuid.uuid4().hex
+    affinity_group = f"pair-{job}"
     workdir = evaluation["remote_workdir"] or "/tmp/corsi-grading/{run_id}/{nonce}"
     # A and B share the same job root, with independent project and report directories.
     workdir = workdir.replace("{nonce}", job)
     task = Task(**next(item for item in grading.prepare(grading.config, None)["tasks"] if item["split"] == "val"))
     arms = {}
+    measurement_device = evaluation["device"]
+    base_dispatch = getattr(benchmark, "evaluation_dispatch", None)
     for label, files in sources.items():
         path = grading.directory / "ablation-inputs" / job / label
         for name, data in files.items():
@@ -39,16 +39,32 @@ def measure_pair(benchmark, sources, expected_cases, *, timeout):
         artifact = path / "project.tar.gz"
         artifact.write_bytes(bundle)
         ref = dict(path=artifact.relative_to(grading.directory).as_posix(), sha256=digest(bundle))
-        grading.config["eval"] = dict(evaluation, remote_workdir=f"{workdir}/{label}/{{nonce}}")
         left = deadline - time.monotonic()
         value = dict(build_status="unknown", correctness_status="unknown", score=None, project_sha256=ref["sha256"])
         arms[label] = value
         if left <= 0:
             value["reason"] = "probe_timeout"
             continue
+        arm_budget = left / (2 if label == "A" else 1)
+        arm_deadline = time.monotonic() + arm_budget
         scores = {}
         try:
-            graded = grading.grade_official_project(task, bundle, ref, timeout=left / (2 if label == "A" else 1))
+            arm_grading = copy.copy(grading)
+            arm_grading.config = dict(grading.config)
+            arm_grading.config["eval"] = dict(evaluation, remote_workdir=f"{workdir}/{label}/{{nonce}}")
+            arm_grading.evaluation_dispatch = base_dispatch
+            with leased_device_config(
+                arm_grading,
+                f"pair-{job}-{label}",
+                timeout=arm_budget,
+                affinity_group=affinity_group,
+            ) as (leased_eval, assignment):
+                arm_grading.evaluation_dispatch = assignment
+                arm_grading.config["eval"] = dict(leased_eval, remote_workdir=f"{workdir}/{label}/{{nonce}}")
+                measurement_device = leased_eval["device"]
+                graded = arm_grading.grade_official_project(
+                    task, bundle, ref, timeout=max(0.01, arm_deadline - time.monotonic())
+                )
             feedback = graded.get("public_feedback", {})
             scores = graded.get("scores", {})
         except AdapterError as exc:
@@ -112,7 +128,7 @@ def measure_pair(benchmark, sources, expected_cases, *, timeout):
         verdict="PASS" if passed else "NO_VERDICT",
         build_status="passed" if passed else "unknown",
         arms=arms,
-        measurement_device=evaluation["device"],
+        measurement_device=measurement_device,
     )
     if passed:
         result["score_delta"] = score_b - score_a

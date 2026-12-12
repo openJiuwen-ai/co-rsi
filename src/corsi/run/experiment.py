@@ -304,12 +304,12 @@ def load_experiment(path, *, content=None):
 
 
 def _normalize_run_options(value):
-    """Validate timing, recovery, concurrency and budget for the loaded Experiment."""
+    """Validate timing, recovery, scheduling and budget for the loaded Experiment."""
     loop, evaluation = value["loop"], value["evaluation"]
-    if "concurrency" in loop:
-        from corsi.substrate.configuration import concurrency_options
+    if "scheduling" in loop:
+        from corsi.substrate.configuration import scheduling_options
 
-        loop["concurrency"] = concurrency_options(loop["concurrency"])
+        loop["scheduling"] = scheduling_options(loop["scheduling"])
     from corsi.run.experiment_composition import _limits
 
     _limits(value)
@@ -736,7 +736,7 @@ def _validate_config(value, path, sources):
             "max_retries",
             "total_timeout",
             "budget",
-            "concurrency",
+            "scheduling",
             "candidate_train",
             "stage_overrides",
         ),

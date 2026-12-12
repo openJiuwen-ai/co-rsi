@@ -102,7 +102,7 @@ def test_actual_component_memory_continues_unless_that_component_changes(recipe_
                             "max_attempts": 3,
                             "stage_timeout": 90,
                             "total_timeout": 1800,
-                            "concurrency": {"max_operator_calls": 2, "max_active_workers": 2},
+                            "scheduling": {"quotas": {"search": {"frontier": 2}, "compute": {"slots": 2}}},
                             "budget": {"token_limit": 1000},
                         },
                     },
@@ -114,8 +114,8 @@ def test_actual_component_memory_continues_unless_that_component_changes(recipe_
         assert run._kernel.deadline == run._kernel.journal.get("run")["started_at"] + 1800
         assert run._kernel.meter.token_limit == 1000
         assert run._kernel.config["stage_timeout"] == 90
-        assert run._kernel.coordinator.call_limit == 2
-        assert run._kernel.coordinator.execution_limit == 2
+        assert run._kernel.coordinator.search_limit == 2
+        assert run._kernel.coordinator.compute_limit == 2
         from corsi.views.reporting import read_report
 
         report = read_report(directory)

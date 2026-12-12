@@ -300,3 +300,15 @@ def test_fragmentless_link_doc_ref_claude_import_and_skill_meta(project):
         "SKILL_META",
     ):
         assert expected in reason
+
+
+def test_layer_diagnostics_blocks_upward_imports(project):
+    bad = project / "src/corsi/substrate/bad_upward.py"
+    bad.parent.mkdir(parents=True, exist_ok=True)
+    bad.write_text("from corsi.kernel import runtime\n", encoding="utf-8")
+    result = subprocess.run([sys.executable, project / "scripts/agent_lint/check.py"], capture_output=True, text=True)
+    assert result.returncode == 1
+    assert "LAYER_BOUNDARY substrate 层禁止反向引用 corsi.kernel" in result.stdout
+    bad.write_text("from corsi.contracts import models\n", encoding="utf-8")
+    clean = subprocess.run([sys.executable, project / "scripts/agent_lint/check.py"], capture_output=True, text=True)
+    assert clean.returncode == 0

@@ -8,7 +8,7 @@ modules:
 - managed-execution
 files:
 - src/corsi/kernel/execution/supervisor.py
-- src/corsi/kernel/execution/process_scope.py
+- src/corsi/substrate/process/process_scope.py
 - tests/unit_tests/kernel/test_cleanup_windows.py
 sources:
 - id: B_20261118_1646_execution-cleanup-windows

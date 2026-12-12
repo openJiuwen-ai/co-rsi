@@ -33,7 +33,7 @@ class CoordinatedTarget(Target):
 def test_shared_evaluation_failure_stops_and_reaps_inflight_sibling(recipe_config, tmp_path):
     recipe_config["target"]["adapter"] = dict(module=__name__, name="CoordinatedTarget")
     recipe_config["evaluation"]["execution_timeout"] = 20
-    recipe_config["loop"]["concurrency"] = {"max_operator_calls": 2, "max_active_workers": 2}
+    recipe_config["loop"]["scheduling"] = {"quotas": {"search": {"frontier": 2}, "compute": {"slots": 2}}}
     directory = tmp_path / "run"
     with create_run(normalize_recipe(recipe_config, base_dir=tmp_path), run_dir=directory) as run:
         kernel = run._kernel

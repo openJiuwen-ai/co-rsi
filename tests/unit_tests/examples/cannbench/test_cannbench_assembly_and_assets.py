@@ -54,7 +54,8 @@ def test_cann_profile_assembly_and_legacy_compatibility(tmp_path, monkeypatch, f
         ]
         assert stages["filter"]["config"]["parameters"] == {"validation": "public"}
         assert stages["gate"]["config"]["function"]["name"] == "admit_exploration"
-        assert config["loop"]["concurrency"]["max_active_workers"] == 4
+        assert config["loop"]["scheduling"]["quotas"]["compute"]["slots"] == 4
+        assert config["loop"]["scheduling"]["quotas"]["search"]["frontier"] == 4
         assert config["evaluation"]["benchmark"]["config"]["eval"]["device_selection"]["policy"] == "least_busy"
         assert "ALL public cases" in (seed / "context/IMPLEMENT.md").read_text()
     else:

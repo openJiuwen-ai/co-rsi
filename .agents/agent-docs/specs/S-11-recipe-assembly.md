@@ -101,7 +101,7 @@ Recipe 与 Experiment 共用阶段声明。准备阶段保存生效绑定与默�
 - `loop.stage_timeout` 默认 `60`，为有限正数，用于非评估阶段及 Benchmark 准备调用；阶段固定时限语义见 S-07。
 - `loop.stage_overrides` 为可选映射，缺省或 `{}` 表示全部继承全局 stage_timeout。键允许 `select`、`rollout`、`diagnose`、`optimize`、`filter`、`gate`，推荐为 diagnose/optimize/filter 配置。每个值必须为只含 `timeout` 的映射；timeout 为有限正数，排除 bool。拒绝未知阶段、未知字段、空覆盖项、null、0、负数及非有限值，并定位完整字段路径。未覆盖阶段继承全局。不接受阶段 max_retries/retry/budget，不新增 preparation 配置；准备仍共用全局 stage_timeout/max_retries。此字段通过 Recipe 归一化后传入 Kernel；等于全局默认值的显式覆盖规范为继承，以保持行为身份一致。
 - `loop.max_retries` 默认 `2`，为非负整数，表示首次执行之外的恢复次数；准备调用同样只对明确可安全重复的故障使用此额度。
-- `loop.concurrency`：逻辑调用与执行额度的校验、默认值和运行身份规则见 [S-07](S-07-kernel-runtime.md)，等待子调用的计数见 [S-10](S-10-managed-execution.md)。
+- `loop.scheduling`：三层渐进式调度配置（零配置 `{}`、意图层 `parallelism` / `profile` / `devices`、专家层 `quotas` / `clock_budget` / `max_staleness`）的校验、默认值、四维配额解析与运行身份规则见 [S-07](S-07-kernel-runtime.md)，等待子调用的额度让出见 [S-10](S-10-managed-execution.md)。
 - `loop.total_timeout` 默认 `null`，设置时为有限正数。新运行保存初始身份时固定截止时间，覆盖后续准备与演进；恢复不重新计时。
 - `loop.budget` 默认空映射，补齐 `token_limit: null`、`cost_limit: null`、`currency: USD`、`cost_basis: estimate`、`price_file: null`。Token 上限为非负整数；费用上限接受非负有限十进制数或数字字符串，生效值保存为十进制字符串；币种为三个大写字母，费用口径为 `estimate` 或 `provider`。`price_file` 是可选外部资源路径，缺省使用框架内置价格快照；配置入口不读取环境变量替换这一选择。预算只作用于 run，Token 为主、费用可选，settled 可见用量语义沿用 S-06；阶段只提供结算检查点，不拥有阶段预算。零上限表示已达到限额，不表示关闭。
 
@@ -294,7 +294,7 @@ AIME、SearchQA 及四种官方上下文 QA 的 Experiment 中，三个 `benchma
 
 新配方提供固定阶段时，在准备阶段按 `orchestrator.operators.<阶段>` 报错，例如 `orchestrator.operators.gate`。配置未调用的阶段或漏填可配置阶段也按该字段报错。阶段时限可配置到固定实现所在阶段，未调用的阶段时限按 `loop.stage_overrides.<阶段>` 报错。冻结 Recipe 记录展开后的实现。恢复先核对冻结的固定绑定与当前声明。身份不一致时在调度前拒绝。
 
-群体使用 `orchestrator.use: artifact_group`。当前装配仍要求六个阶段绑定。Select、Rollout、Diagnose 为装配占位，群体编排直接读取任务与父阵容并构造诊断，不派发这三个算子调用。群体 Optimize 可绑定 `artifact_single_agent` 或 `artifact_single_patch`。`artifact_single_agent` 通过绑定的 `config.session.enabled` 开启按角色续接。装配时并发上限须容纳声明的候选并发，已声明人数时按 `min(num_agents, optimization_workers)` 校验两项额度，省略人数时按 `optimization_workers` 校验。Tetris 的轮数与时限见 [案例 Recipe](../../../examples/tetris_group/recipe.yaml)，轮内行为见 [S-21 群体产物编排](S-21-orchestration.md#14-群体产物编排)。
+群体使用 `orchestrator.use: artifact_group`。当前装配仍要求六个阶段绑定。Select、Rollout、Diagnose 为装配占位，群体编排直接读取任务与父阵容并构造诊断，不派发这三个算子调用。群体 Optimize 可绑定 `artifact_single_agent` 或 `artifact_single_patch`。`artifact_single_agent` 通过绑定的 `config.session.enabled` 开启按角色续接。装配时 `loop.scheduling` 解析出的调度上限（`search.frontier` 与 `compute.slots`）须容纳声明的候选并发，已声明人数时按 `min(num_agents, optimization_workers)` 校验两项额度，省略人数时按 `optimization_workers` 校验。Tetris 的轮数与时限见 [案例 Recipe](../../../examples/tetris_group/recipe.yaml)，轮内行为见 [S-21 群体产物编排](S-21-orchestration.md#14-群体产物编排)。
 
 GEPA 与 ACE 的绑定声明 Target 指令路径。OPRO Recipe 只在 Scope 声明可编辑文本，算法从初始快照解析并冻结完整集合。Harness Experiment 把 Target 登记的指令文件编译到 Scope。本地 QA OPRO 可只提供 Train 和 Test，并用同一配置通过 `evaluate` 运行 Test 基线。AHE 直接绑定 AHEDebugger 和选定的 AHEAgenticMutator 或 AHELiteAgentMutator，Worker 按实际编辑器能力装配。Optimize 绑定可带 `workspace` 文件操作上限和注册资源校验器。绑定的实现、配置、计量声明及工作区政策进入冻结身份。
 
@@ -372,11 +372,11 @@ stage_overrides、组件引用 metering 及费用降级已进入装配。费用�
 - **RC-04** 缺价格的 cost_limit 经 doctor/启动预检为 warn，分别覆盖有/无 token_limit；报告有效限额和降级原因，不承诺费用控制。
 - **RC-05** metering 声明透传并参与身份；未声明及 requires_usage 的处理遵循 S-06，不从缺 usage 推断或自动改变 Target 契约。
 
-### 7.1 并发名称与运行事件生命周期
+### 7.1 调度配置与运行事件生命周期
 
-loop.concurrency.max_operator_calls 限制算子调用，max_active_workers 限制正在工作的 Worker，默认均为 1。等待子评测的外层 Worker 会让出工作名额，恢复工作前重新取得。历史 calls/executions 可等价读取，归一化输出使用新名称；同时提供不同值时拒绝。保存的 Recipe 与运行身份保持原字节和原字段，通过语义对照允许等价新名称恢复，修改上限仍拒绝。
+`loop.scheduling` 采用三层渐进式调度配置（零配置 `{}`、意图层 `parallelism` / `profile` / `devices`、专家层 `quotas` / `clock_budget` / `max_staleness`），内部解析为 `Search` / `Model` / `Compute` / `Exclusive` 四维正交配额。等待子评测的外层 Worker 会让出计算槽位（并暂停 `working_limit`），恢复工作前重新取得。保存的 Recipe 与运行身份保持原字节和原字段，改变有效调度配置时拒绝恢复。
 
-Experiment YAML 同样接受 `loop.concurrency`，通过同一 concurrency_options 校验并传入编译后的 Recipe，不在 Lab 的启动入口丢弃该配置。未配置时保持既有串行默认。Lab 的两个可选输入只覆盖填写的字段，其他字段继承模板；运行详情以正式保存的 Recipe 身份显示实际值，身份建立前不虚构默认值。上限只限制已有并发算法，不把串行算法自动改为并行。
+Experiment YAML 同样接受 `loop.scheduling`，通过同一 `scheduling_options` 校验并传入编译后的 Recipe，不在 Lab 的启动入口丢弃该配置。未配置时保持零配置推导默认。Lab 的选项输入只覆盖填写的字段，其他字段继承模板；运行详情以正式保存的 Recipe 身份显示实际值，身份建立前不虚构默认值。上限只限制已有并发算法，不把串行算法自动改为并行。
 
 装配入口在 run 身份和 Archive 确定后创建事件服务，准备执行和 Kernel 共用该服务，退出运行上下文后统一刷新关闭。日志作用域不创建事件服务；只读报告不打开可写运行入口。
 
@@ -392,7 +392,7 @@ Experiment YAML 同样接受 `loop.concurrency`，通过同一 concurrency_optio
 
 ## 可选 tree_exploration 配方
 
-orchestrator.use=tree_exploration；配置 parents_per_round=4、optimization_workers=4、evaluation_workers=1，均为正整数。Select 必须声明 multiple_parents 并与父本数量一致，loop.concurrency 两项容量至少覆盖实际并行分支与 evaluation_workers。max_attempts 在此模式表示轮数。旧 default 及已冻结配方不改写。CANN 的 prepare_seed/build_recipe 与 CLI 显式选择同名模式，前端模板暂不切换。并行任务文件随已有 task 目录进入 wheel，开发指南作为 wheel 资源声明。
+orchestrator.use=tree_exploration；配置 parents_per_round=4、optimization_workers=4、evaluation_workers=1，均为正整数。Select 必须声明 multiple_parents 并与父本数量一致，`loop.scheduling` 解析后的 Search/Compute 容量至少覆盖实际并行分支与 evaluation_workers。max_attempts 在此模式表示轮数。旧 default 及已冻结配方不改写。CANN 的 prepare_seed/build_recipe 与 CLI 显式选择同名模式，前端模板暂不切换。并行任务文件随已有 task 目录进入 wheel，开发指南作为 wheel 资源声明。
 
 ## 模型 Trainer 装配
 

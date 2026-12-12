@@ -34,6 +34,7 @@ from corsi.substrate.metering.llm_meter import BudgetExhausted, CallContext
 from corsi.substrate.preparation import execution_artifact_references
 from corsi.substrate.process.supervision import ExecutionUncertain as ExecutionUncertain
 from corsi.substrate.sandbox.audit import valid_role_usage
+from corsi.substrate.scheduling.retry_policy import CancelToken, RetryPolicy
 from corsi.substrate.storage._archive_storage import artifact_digest
 from corsi.substrate.telemetry.runtime_logging import emit
 
@@ -325,6 +326,8 @@ class Evaluator:
         clock=time.monotonic,
         sleep=time.sleep,
         jitter=random.uniform,
+        retry_policy: RetryPolicy | None = None,
+        cancel_token: CancelToken | None = None,
     ):
         ids = [task.task_id for task in tasks]
         if len(ids) != len(set(ids)) or any(
@@ -356,6 +359,8 @@ class Evaluator:
 
         self.save = save_fact
         self.clock, self.sleep, self.jitter = clock, sleep, jitter
+        self.retry_policy = retry_policy
+        self.cancel_token = cancel_token
         self._val_conditions = {}
 
     def evaluate(self, **options) -> EvalReport:
@@ -770,7 +775,8 @@ class Evaluator:
             replay = previous_calls.get(ordinal)
             pending = previous_starts.get(ordinal)
             fresh_call = replay is None and pending is None
-            if fresh_call and (cancelled() or self.clock() >= deadline):
+            is_cancelled = cancelled() or (self.cancel_token is not None and self.cancel_token.is_cancelled)
+            if fresh_call and (is_cancelled or self.clock() >= deadline):
                 item.update(status="cancelled", reason="cancelled or deadline", retries=retries)
                 return True
             conditions = plan["conditions"]
@@ -1023,7 +1029,11 @@ class Evaluator:
                 if isinstance(result.get("public_feedback"), dict):
                     item["public_feedback"] = copy.deepcopy(result["public_feedback"])
                 return False
-            terminal_failure = failure.cancelled or failure.fatal
+            retry_excluded = self.retry_policy is not None and self.retry_policy.is_excluded_kind(
+                failure.facts.get("failure_kind") if isinstance(failure.facts, dict) else None,
+                str(failure),
+            )
+            terminal_failure = failure.cancelled or failure.fatal or retry_excluded
             if terminal_failure or not failure.retryable or retries >= recovery.max_retries:
                 manifest = failure.facts.get("execution_artifacts")
                 if stage == "execute" and _incomplete_execution_manifest(manifest):
@@ -1038,7 +1048,9 @@ class Evaluator:
                     failure_kind="facility"
                     if failure.fatal
                     else (
-                        "cancelled" if failure.cancelled else ("retry_exhausted" if failure.retryable else "permanent")
+                        "cancelled"
+                        if failure.cancelled
+                        else ("permanent" if (retry_excluded or not failure.retryable) else "retry_exhausted")
                     ),
                     failed_stage=stage,
                     retries=retries,
@@ -1048,12 +1060,32 @@ class Evaluator:
             if restored_recovery is not None:
                 retries = restored_recovery["retry"]
                 if ordinal + 1 not in previous_starts:
-                    self.sleep(
-                        min(
-                            max(0, restored_recovery["wake_at"] - self.wall_clock()),
-                            max(0, deadline - self.clock()),
-                        )
+                    sleep_sec = min(
+                        max(0, restored_recovery["wake_at"] - self.wall_clock()),
+                        max(0, deadline - self.clock()),
                     )
+                    if self.cancel_token is not None and self.sleep is time.sleep:
+                        slept = self.cancel_token.sleep(sleep_sec)
+                        if not slept or self.cancel_token.is_cancelled:
+                            item.update(
+                                status="cancelled",
+                                reason=self.cancel_token.reason or "cancelled",
+                                failure_kind="cancelled",
+                                failed_stage=stage,
+                                retries=retries,
+                            )
+                            return True
+                    else:
+                        self.sleep(sleep_sec)
+                        if self.cancel_token is not None and self.cancel_token.is_cancelled:
+                            item.update(
+                                status="cancelled",
+                                reason=self.cancel_token.reason or "cancelled",
+                                failure_kind="cancelled",
+                                failed_stage=stage,
+                                retries=retries,
+                            )
+                            return True
                 continue
             wait = max(
                 failure.wait,
@@ -1083,7 +1115,29 @@ class Evaluator:
                 next_ordinal=ordinal + 1,
                 reason=str(failure),
             )
-            self.sleep(min(wait, max(0, deadline - self.clock())))
+            sleep_sec = min(wait, max(0, deadline - self.clock()))
+            if self.cancel_token is not None and self.sleep is time.sleep:
+                slept = self.cancel_token.sleep(sleep_sec)
+                if not slept or self.cancel_token.is_cancelled:
+                    item.update(
+                        status="cancelled",
+                        reason=self.cancel_token.reason or "cancelled",
+                        failure_kind="cancelled",
+                        failed_stage=stage,
+                        retries=retries,
+                    )
+                    return True
+            else:
+                self.sleep(sleep_sec)
+                if self.cancel_token is not None and self.cancel_token.is_cancelled:
+                    item.update(
+                        status="cancelled",
+                        reason=self.cancel_token.reason or "cancelled",
+                        failure_kind="cancelled",
+                        failed_stage=stage,
+                        retries=retries,
+                    )
+                    return True
 
 
 # Deprecated projection import.

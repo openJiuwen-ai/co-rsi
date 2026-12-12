@@ -494,8 +494,8 @@ def _eval_config(value):
             timeout=1800,
         ),
     )
-    if result["kind"] not in ("local", "ssh"):
-        raise ConfigurationError("eval.kind", "Expected one of: local, ssh")
+    if result["kind"] not in ("local", "ssh", "detached_ssh"):
+        raise ConfigurationError("eval.kind", "Expected one of: local, ssh, detached_ssh")
     for key in (
         "command",
         "cwd",
@@ -510,7 +510,7 @@ def _eval_config(value):
             raise ConfigurationError(f"eval.{key}", "Expected text")
     if not result["command"].strip():
         raise ConfigurationError("eval.command", "Expected a nonempty command template")
-    if result["kind"] == "ssh":
+    if result["kind"] in ("ssh", "detached_ssh"):
         if not result["ssh_host"].strip():
             raise ConfigurationError("eval.ssh_host", "SSH evaluation requires a host")
         if not result["remote_workdir"].strip():

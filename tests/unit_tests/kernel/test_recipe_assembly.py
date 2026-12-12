@@ -156,10 +156,10 @@ def test_resume_may_change_observation_options_but_keeps_execution_identity(reci
         assert run._kernel.observation_options["batch_size"] == 8
         assert run._kernel.observation_options["log_level"] == "ERROR"
         assert journal(directory, run.run_id).get("recipe:identity") == identity
-    changed["loop"]["concurrency"] = dict(max_operator_calls=2, max_active_workers=2)
+    changed["loop"]["scheduling"] = dict(quotas=dict(search=dict(frontier=2), compute=dict(slots=2)))
     with pytest.raises(RunConflict, match="identity changed"):
         with resume_run(directory, recipe=resolve(changed, tmp_path)):
-            pytest.fail("Execution concurrency changed on resume")
+            pytest.fail("Execution scheduling changed on resume")
 
 
 @pytest.mark.usefixtures("local_component_checks")
@@ -167,21 +167,19 @@ def test_historical_recipe_concurrency_alias_and_owned_event_lifetime(recipe_con
     from corsi.kernel.recipe import ResolvedRecipe
 
     recipe_config["loop"]["max_attempts"] = 0
-    recipe_config["loop"]["concurrency"] = dict(max_operator_calls=2, max_active_workers=2)
+    recipe_config["loop"]["scheduling"] = dict(quotas=dict(search=dict(frontier=2), compute=dict(slots=2)))
     canonical = resolve(recipe_config, tmp_path)
-    legacy = canonical.config
-    legacy["loop"]["concurrency"] = dict(calls=2, executions=2)
-    historical = ResolvedRecipe(legacy, canonical.implementations)
+    historical = ResolvedRecipe(canonical.config, canonical.implementations)
     directory = tmp_path / "old-concurrency"
     with create_run(historical, run_dir=directory) as run:
         owned = run._kernel.events
         assert run._kernel.executor.events is owned
         assert run._kernel.journal.events is owned
-        assert run._kernel.config["concurrency"] == canonical.config["loop"]["concurrency"]
+        assert run._kernel.config["scheduling"] == canonical.config["loop"]["scheduling"]
         identity = journal(directory, run.run_id).get("recipe:identity")
     assert owned.closed
     with resume_run(directory, recipe=canonical) as run:
         assert journal(directory, run.run_id).get("recipe:identity") == identity
-        assert run._kernel.config["concurrency"] == canonical.config["loop"]["concurrency"]
+        assert run._kernel.config["scheduling"] == canonical.config["loop"]["scheduling"]
         assert run._kernel.events is not owned
     assert run._kernel.events.closed

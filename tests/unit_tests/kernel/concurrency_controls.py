@@ -30,7 +30,9 @@ def crash_driver(directory):
     from tests.unit_tests.kernel.runtime_scenarios import make_kernel
 
     directory = Path(directory)
-    kernel, root = make_kernel(directory, concurrency=dict(max_operator_calls=3, max_active_workers=3))
+    kernel, root = make_kernel(
+        directory, scheduling=dict(quotas=dict(search=dict(frontier=3), compute=dict(slots=3)))
+    )
     kernel.operators["select"] = dict(
         module="tests.unit_tests.kernel.concurrency_controls",
         name="CrashSelect",
@@ -74,7 +76,7 @@ def rollout_kernel(directory, crash=False):
     kernel, root = make_kernel(
         directory,
         eval_crash="item" if crash else None,
-        concurrency=dict(max_operator_calls=2, max_active_workers=2),
+        scheduling=dict(quotas=dict(search=dict(frontier=2), compute=dict(slots=2))),
     )
     kernel.tasks = tuple(Task(s, s, "train", {"input": s}) for s in ("train", "train-2"))
     kernel.config["tasks"] = encode(kernel.tasks)

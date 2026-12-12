@@ -15,8 +15,8 @@ files:
 - src/corsi/kernel/evaluation/managed.py
 - src/corsi/substrate/process/supervision.py
 - src/corsi/substrate/process/_parent_guard.py
-- src/corsi/kernel/scheduling.py
-- src/corsi/kernel/execution/process_scope.py
+- src/corsi/kernel/scheduling/coordinator.py
+- src/corsi/substrate/process/process_scope.py
 - src/corsi/kernel/execution/worker_events.py
 - tests/unit_tests/kernel/test_worker_events.py
 - src/corsi/adapters/workers/agentic/cli.py
@@ -163,11 +163,11 @@ Broker 重试与清理/审计交接见[沙箱 S-31](S-31-broker-lifecycle.md)。
 
 ## 8. 并发执行额度与关联上下文
 
-执行额度限制同时工作的受管执行单元，不等同于全部存活的 OS 进程数。监督进程和等待框架子调用的外层 Worker 不重复计入正在工作的执行额度；等待者仍属于原逻辑调用，数量受 max_operator_calls 限制。进程/容器的所有权、终止确认和清理职责保持第 4 节不变。
+执行额度限制同时工作的受管执行单元，不等同于全部存活的 OS 进程数。监督进程和等待框架子调用的外层 Worker 不重复计入正在工作的执行额度；等待者仍属于原逻辑调用，数量受 `SearchFrontierQuota`（`loop.scheduling.quotas.search.frontier`）限制。进程/容器的所有权、终止确认和清理职责保持第 4 节不变。独占硬件/节点资源通过 `SqliteResourceLeaseManager` 与 Fail-Closed `ResourceProbe` SPI 实施 WAL 账本租约、`VerifyingRelease` 物理清场核验及 `Quarantined` 隔离；CANNBench 的 `detached_ssh` 脱离会话执行在适配器 `adapters/targets/cannbench/client.py` 内自包含实现（独立 `runner` 目录、远端 `/bin/bash`、`pgid` 进程组终止与 Fail-Closed 空组验证，不设框架级远端守护进程驱动）。
 
 ### 8.1 等待子调用时的额度
 
-Filter 发出同步 TrainProbe 请求后，外层 Worker 等待框架返回结果。协调者在服务该请求期间让出外层执行额度，子评估取得同一个 max_active_workers 额度；子调用结束后，外层先重新取得额度，再继续执行。资源上限为 1 时仍能完成合法嵌套 Probe。让出额度不会释放原进程所有权或把等待者误标为已结束；取消、超时和父协调者退出仍清理所有受管范围。
+Filter 发出同步 TrainProbe 请求后，外层 Worker 等待框架返回结果。协调者在服务该请求期间让出外层执行额度，子评估取得同一个 `ComputeSandboxPool`（`loop.scheduling.quotas.compute.slots`）额度；子调用结束后，外层先重新取得额度，再继续执行。资源上限为 1 时仍能完成合法嵌套 Probe。让出额度不会释放原进程所有权或把等待者误标为已结束；取消、超时和父协调者退出仍清理所有受管范围。
 
 
 Rollout 算子实际退出并取得结束证明后释放其执行额度。尚在进行的后处理可以继续持有逻辑调用，Target 与 grade 各自获得实际执行额度；它们的退出确认分别处理。中断时释放或重新取得执行额度以运行监督证据为准，逻辑完成与恢复由 [S-07](S-07-kernel-runtime.md#72-停止与恢复) 决定。

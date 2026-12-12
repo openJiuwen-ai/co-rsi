@@ -28,6 +28,37 @@ from corsi.substrate.yaml_config import load_configuration
 
 from .registry import OperatorRegistry, RegistryError, builtin_registry
 
+
+def bind_scoped_filter(operators, backend):
+    """Freeze the selected Harness into built-in resource Filter options."""
+    from corsi.compatibility import operator_module
+
+    filter_binding = operators.get("filter", {})
+    module = operator_module(filter_binding.get("module"), filter_binding.get("name"))
+    resource_bindings = {
+        ("library.common.operators.filter.resource_guard", "ResourceGuard"),
+        ("library.algorithms.ahe.operators.filter.ahe_manifest_filter", "AHEManifestFilter"),
+    }
+    if (module, filter_binding.get("name")) in resource_bindings or filter_binding.get("use") in (
+        "resource_guard",
+        "ahe_manifest_filter",
+    ):
+        options = filter_binding.get("config", {})
+        filter_binding["config"] = dict(options, backend=backend)
+
+
+def bind_target_scoped_filter(target, operators):
+    """Derive the resource Filter backend from an AgentTarget binding."""
+    from corsi.compatibility import reference
+
+    adapter = reference(target["adapter"])
+    if (adapter["module"], adapter["name"]) in {
+        ("corsi.adapters.targets.harness.agent", "AgentTarget"),
+        ("corsi.adapters.targets.local", "LocalTarget"),
+    }:
+        bind_scoped_filter(operators, adapter["config"].get("backend", "liteagent"))
+
+
 METHODS = dict(
     select="select",
     rollout="plan_rollout",
@@ -447,7 +478,7 @@ def _normalize_components(
                 stage_timeout=60,
                 stage_overrides={},
                 max_retries=2,
-                concurrency={},
+                scheduling={},
                 total_timeout=None,
                 budget={},
             ),
@@ -458,11 +489,11 @@ def _normalize_components(
             loop.pop("candidate_train")
         for k in ("max_attempts", "max_retries"):
             integer(loop[k], k, 0)
-        from corsi.substrate.configuration import concurrency_options
+        from corsi.substrate.configuration import scheduling_options
 
-        concurrency = concurrency_options(loop.pop("concurrency"))
-        if concurrency != dict(max_operator_calls=1, max_active_workers=1):
-            loop["concurrency"] = concurrency
+        scheduling = scheduling_options(loop.pop("scheduling"))
+        if scheduling:
+            loop["scheduling"] = scheduling
         integer(loop["run_seed"], "run_seed")
         number(loop["stage_timeout"], "stage_timeout")
         overrides = stage_overrides(loop.pop("stage_overrides"), loop["stage_timeout"])
@@ -620,8 +651,6 @@ def _normalize_components(
             parent[key] = checked(path, lambda p=parent, k=key: _reference(p[k]))
     if errors:
         raise RecipeError(errors)
-    from corsi.run.harness import bind_target_scoped_filter
-
     bind_target_scoped_filter(target, operators)
     if not components:
         config.update(

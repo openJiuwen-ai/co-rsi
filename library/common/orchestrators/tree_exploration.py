@@ -23,13 +23,15 @@ def normalize_config(config):
 
 
 def validate_loop(config, loop):
-    concurrency = loop.get("concurrency", {})
+    from corsi.kernel.scheduling import resolve_scheduling_config
+
+    resolved = resolve_scheduling_config(loop.get("scheduling"))
     needed = max(
         min(config["parents_per_round"], config["optimization_workers"]),
         config["evaluation_workers"],
     )
-    if min(concurrency.get("max_operator_calls", 1), concurrency.get("max_active_workers", 1)) < needed:
-        raise ValueError("Tree exploration requires worker/call capacity for its parallel branches")
+    if min(resolved.search_frontier, resolved.compute_slots) < needed:
+        raise ValueError("Tree exploration requires scheduling capacity for its parallel branches")
 
 
 def prepare(config, *, operators, **requirements):

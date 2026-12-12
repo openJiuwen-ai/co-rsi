@@ -26,14 +26,14 @@ from filelock import lock_descriptor
 from corsi.contracts import interfaces, model_rsi, models
 from corsi.contracts.benchmark import Task
 from corsi.kernel.execution.output_capture import OutputCapture
-from corsi.kernel.execution.process_scope import (
+from corsi.substrate.evaluation.evaluator import ExecutionUncertain as ExecutionUncertain
+from corsi.substrate.process.process_scope import (
     ProcessProbe,
     close_admission,
     confirm_empty,
     records,
     register,
 )
-from corsi.substrate.evaluation.evaluator import ExecutionUncertain as ExecutionUncertain
 from corsi.substrate.storage._archive_storage import durable_publish, encode_json
 from corsi.substrate.telemetry.log_redaction import secrets_from
 from corsi.substrate.telemetry.runtime_logging import (
@@ -381,6 +381,7 @@ def _work(directory):
         )
         from corsi.substrate.metering.llm_meter import BudgetExhausted, MeterPersistenceError
 
+        facts = getattr(exc, "facts", {})
         result.update(
             status="failed",
             reason=f"{type(exc).__name__}: {exc}",
@@ -390,10 +391,24 @@ def _work(directory):
             budget_exhausted=isinstance(exc, BudgetExhausted),
             failure_kind=type(exc).__name__,
             cancelled=getattr(exc, "cancelled", False),
-            facts=getattr(exc, "facts", {}),
+            facts=facts,
         )
         if isinstance(exc, AdapterError):
             result["wait"] = exc.wait
+        http_status = getattr(exc, "status_code", None)
+        if http_status is None:
+            http_status = getattr(exc, "http_status", None)
+        if http_status is None and isinstance(facts, dict):
+            http_status = facts.get("http_status")
+        if http_status is not None:
+            result["http_status"] = http_status
+        rate_limited = (
+            bool(getattr(exc, "rate_limited", False))
+            or (isinstance(facts, dict) and bool(facts.get("rate_limited")))
+            or http_status == 429
+        )
+        if rate_limited:
+            result["rate_limited"] = True
     result["ended_at"] = time.time()
     publish(directory / "result.json", result)
 

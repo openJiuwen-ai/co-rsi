@@ -263,9 +263,12 @@ loop:
   max_attempts: 10
   stage_timeout: 1980
   max_retries: 0
-  concurrency:
-    max_operator_calls: 6
-    max_active_workers: 12
+  scheduling:
+    quotas:
+      search:
+        frontier: 6
+      compute:
+        slots: 12
 evaluation:
   benchmark:
     use: werewolf

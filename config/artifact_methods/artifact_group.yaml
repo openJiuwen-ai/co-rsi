@@ -51,9 +51,12 @@ orchestrator:
         - metric: '{agent}.score'
           direction: maximize
 loop:
-  concurrency:
-    max_operator_calls: 6
-    max_active_workers: 12
+  scheduling:
+    quotas:
+      search:
+        frontier: 6
+      compute:
+        slots: 12
 runtime:
   run_paths:
     orchestrator.operators.optimize.config.session.directory: group-sessions

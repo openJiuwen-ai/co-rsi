@@ -1,5 +1,5 @@
 ---
-title: 持久化执行与中断恢复方案
+title: 任务调度、持久化执行与中断恢复方案
 author: zhangzhongteng
 author_email: zhangzhongteng1@huawei.com
 type: D
@@ -8,6 +8,16 @@ modules:
 - kernel-runtime
 files:
 - src/corsi/kernel/runtime.py
+- src/corsi/kernel/scheduling/__init__.py
+- src/corsi/kernel/scheduling/coordinator.py
+- src/corsi/kernel/scheduling/lifecycle.py
+- src/corsi/kernel/scheduling/quotas.py
+- src/corsi/kernel/scheduling/retry_policy.py
+- src/corsi/kernel/scheduling/config_mapping.py
+- src/corsi/substrate/scheduling/config_mapping.py
+- src/corsi/substrate/scheduling/lifecycle.py
+- src/corsi/substrate/scheduling/retry_policy.py
+- src/corsi/substrate/leasing/sqlite_ledger.py
 - src/corsi/kernel/state/journal.py
 - src/corsi/kernel/execution/supervisor.py
 - src/corsi/kernel/evaluation/managed.py
@@ -33,82 +43,62 @@ sources:
 ---
 
 
-# 持久化执行与中断恢复方案
+# 任务调度、持久化执行与中断恢复方案
 
-内核为每个逻辑调用保存输入、实际执行和提交结果，使编排在中断后能够继续同一次尝试。底座管理资源、隔离、计量与证据。
+内核保留单进程协作调度与 `_lend_slots` 让槽防死锁骨架，在保持 L0 串行兼容路径的同时落地**四阶段生命周期、双时钟预算、四维正交配额（三层极简 `loop.scheduling` 配置）、单文件 SQLite WAL 统一账本与 Fencing Token、以及按需启用的 L1-L3 协作流水线与异步 `Search` 能力**。所有历史 `loop.concurrency` 双整数黑盒已统一收敛到 `loop.scheduling`（旧归档仅保留只读兼容）。
 
-[快照提交](../../specs/S-02-snapshot-management.md) · [已提交事实](../../specs/S-04-version-records.md#73-完整调用终态) · [并发后处理与恢复](../../specs/S-07-kernel-runtime.md#72-停止与恢复)
+[快照提交](../../specs/S-02-snapshot-management.md) · [已提交事实](../../specs/S-04-version-records.md#73-完整调用终态) · [演进运行与恢复规约](../../specs/S-07-kernel-runtime.md)
 
 ## 代码入口
 
-以下从仓库根目录定位本模块的主要实现：
-
 ```text
-.
-├── src/corsi/kernel/runtime.py
-├── src/corsi/kernel/state/journal.py
-├── src/corsi/kernel/execution/supervisor.py
-├── src/corsi/kernel/evaluation/managed.py
-├── src/corsi/substrate/storage/archive.py
-└── src/corsi/substrate/storage/_archive_storage.py
+src/corsi/substrate/scheduling/
+├── config_mapping.py                       # 零配置 / parallelism+profile / 专家 quotas 三层映射与 cgroup 推导
+├── lifecycle.py                            # Queued/Acquiring/Running(Active/Suspended)/Teardown 与 DualClock
+└── retry_policy.py                         # retry_exclude_exceptions 黑名单、CancelToken 与 bounded_drain
+
+src/corsi/kernel/
+├── runtime.py                              # Kernel 装配：持有 SqliteLedger、RunQuotaScope 与 Coordinator
+├── scheduling/
+│   ├── coordinator.py                      # 单进程协作内核（四阶段+双时钟、四维准入、submit_call/wait_any/cancel）
+│   ├── lifecycle.py                        # 内核侧生命周期类型导出
+│   ├── quotas.py                           # RunQuotaScope（Search / Model AIMD / Compute cgroup / Exclusive）
+│   ├── retry_policy.py                     # 内核侧重试排除与取消令牌导出
+│   └── config_mapping.py                   # build_run_quota_scope（将 ResolvedSchedulingConfig 装配为 RunQuotaScope）
+├── state/journal.py                        # 阶段结果与版本谱系事实（配合 archive.jsonl）
+├── execution/supervisor.py                 # ProcessExecutor 与工作区/模型桥接
+└── evaluation/managed.py                   # Target/Benchmark 受管评测桥接
 ```
 
-## 受管调用与候选提交
+## 四阶段生命周期、双时钟与异常治理
 
-以默认演进的 Optimize 为例。编排以尝试、阶段和阶段内位置建立稳定调用 key，受管运行时绑定输入并登记执行。调度器管理并发槽，正式执行受截止时间和预算限制。逻辑调用可对应多次物理执行，每次执行各有身份和结束证据。并发组按原输入位置消费结果，完成顺序可以不同。max_operator_calls 限制逻辑调用，max_active_workers 限制实际执行。Rollout 的算子执行结束后，框架评估可以独立获得实际执行额度，逻辑调用继续保留，直到后处理和提交都结束。 [内核](../../../../src/corsi/kernel/runtime.py) · [调度器](../../../../src/corsi/kernel/scheduling.py) · [编排运行时](../../../../src/corsi/orchestration/runtime.py)
+1. **四阶段与等待归因**：单次执行经过 `Queued -> Acquiring -> Running(Active | Suspended) -> Teardown(Draining -> VerifyingRelease)` 到达终态（`Completed`/`Failed`/`TimedOut`/`Cancelled`/`Quarantined`）。所有非 `Active` 等待必须标明 `WaitReason`（`frontier_full` / `wave_dependency` / `compute_quota` / `model_rate_limit` / `resource_lease_busy` / `infeasible`），其中 `infeasible` 立即失败不入队。
+2. **双时钟与阶段超时**：`wall_deadline` 全程走表兜底总延迟；`working_limit` **仅在 `Running(Active)` 走表**，在 `Queued`、`Acquiring`、`Teardown` 及 `Running(Suspended)`（429 退避、`_lend_slots` 等待子调用）期间暂停；`Acquiring` 与 `Teardown` 另设 `acquire_timeout` 与 `teardown_timeout`。`Coordinator.tick()` 主动检查超时并经 `drain -> verify_clean` 收尾，清场未确认时标记 `Quarantined`。
+3. **异常排除与有界取消**：`RetryPolicy` 将编译失败、Scope 越界、`working_limit` 超时、非法输出、`ProbeError`、`InfeasibleRequestError` 列入 `retry_exclude_exceptions`（即使上游标记 `retryable=True` 也禁止重试），仅对 408/425/429/5xx 与网络闪断退避重试。`CancelToken` 支持父子级联唤醒与 `bounded_drain` 有界排空。
 
-底座从父快照构造可见视图，为编辑器提供临时工作区。Scope 统一解释可见、可写和排除路径。执行结束后重算实际 Diff，验证增删改，再将合法改动和父本隐藏文件组合成完整候选。快照保存、阶段提交和晋升是独立边界。用实际 Diff 作提交依据可约束通过不同工具产生的写入。 [快照](../../specs/S-02-snapshot-management.md) · [Scope](../../specs/S-03-surface-permissions.md)
+## 四维正交配额与三层 `scheduling` 配置
 
-### 异步调度
+配置面彻底废除旧 `loop.concurrency` 双整数，统一采用 `loop.scheduling` 三层渐进式配置，并按单次 `run_id` 隔离创建 `RunQuotaScope`（无全局共享信号量）：
 
-`Coordinator` 统一调度同步批次和异步句柄。同步批次按输入顺序收集结果，异步等待按调度器确认的完成顺序选取句柄。两种入口共用执行前的停止检查和监督器。
-
-候选评测将 episode 批次交给调度器。父评测等待子批次时让出调用槽位，episode 逐项经过容量和执行约束。受管回调同步等待子调用时也会让出所占的槽位，子调用结束后重新取得容量。编排器取得已完成的句柄后决定是否提交后继步骤。监督器先观察到取消时，仍在结束证明和原执行身份核对通过后读取 Worker 已写入的回执，沿原记录结算用量。调度器将已请求取消的句柄收为取消终态。
-
-### Optimize 历史反馈
-
-Optimize 复用 HistoryService，通过受管 Python 进程的查询桥接访问已提交的候选摘要和公开 Train 反馈。调用开始时以逻辑调用 key 保存归档序号。每次查询都先核对证据用途，再投影允许的字段。候选的编辑基线和搜索状态不影响既有 Train 反馈的查询权限。
-
-`NativeOptimize` 将同一查询端口交给受管 AgentClient。LiteAgent 容器 Worker 在编辑时使用平台工具按需查询。Broker 通过本次编辑执行的请求和响应文件转递消息，原受管算子进程继续调用 HistoryService。算子查询和 Worker 查询消耗同一预算。
-
-## 隔离、资源与计量
-
-Scope 贯穿视图和提交。进程档使用受管进程和限定载荷，容器档由可信 Broker 管理容器、网络与模型网关。隔离条件不足时按配置报错。执行器先确认实际执行结束，调用方保存应留的产物，再回收临时工作区。 [沙箱](../D-20261114-sandbox/design.md) · [受管执行](../../specs/S-10-managed-execution.md)
-
-请求上限控制单次模型调用，运行硬预算控制后续派发，方法可以另有评测次数阈值。已放行的请求仍须收尾，保存已知用量、部分响应和失败证据；缺计量时保留未知标记。取消、预算耗尽和截止时间保留各自的终止原因。 [计量](../../specs/S-06-call-metering.md)
-
-## 执行事实、事件与运行日志
-
-| 记录 | 来源与消费者 |
-| --- | --- |
-| 输入身份、执行开始和结束、产物引用、阶段和尝试终态 | 内核与正式归档保存，恢复和候选谱系从这里重建。 |
-| 调度、子进程、容器与模型事件 | 底座校验来源并关联调用及执行身份，进度可以解释等待、运行和收尾。 |
-| 诊断日志、stdout、stderr 与 SDK 轨迹 | 日志层按调用范围归集与脱敏，供诊断和展示。 |
-
-主进程把正式事实写入 archive.jsonl，Journal 保存冻结输入、状态和待核对产物。Worker 上报的过程事件携带 run、call 与 execution 身份，执行器按授权核对，并在结束时尝试收集剩余事件。观测流可分段保存，日志发布失败时恢复仍依据正式执行和提交记录。 [归档](../../../../src/corsi/substrate/storage/archive.py) · [版本记录](../../specs/S-04-version-records.md) · [日志](../../specs/S-14-runtime-logging.md)
-
-## 中断恢复与记录迁移
-
-一道题的 execute 已提交、grade 尚未完成时，评估器读取已保存输出并继续判分。若进程随后中断，恢复先取得运行所有权、核对冻结配置与旧执行结束证据，再检查阶段结果。已提交且身份匹配的调用复用；产物存在、提交缺失时按受管协议核验；旧执行未结束或状态不确定时阻止重复派发。可重复的请求仍可能物理重试，例如远端已处理但回执丢失。下游 Gate 从原报告继续，只有正式接受事件才使候选进入可选集合。 [恢复](../../specs/S-07-kernel-runtime.md) · [评估](../D-20261105-evaluation/design.md)
-
-跨阶段证据从成功提交的生产调用读取。恢复先按照原调用键解析具名产物并核对摘要，再交给消费者。这样一次 ACE 反思已提交而 tally 尚未开始时，可以从原反思继续。方法规定谁需要证据，底座保存可核对的生产身份和内容。 [受管产物与可见性](../../specs/S-10-managed-execution.md) · [方法证据交接](../D-20261116-orchestration/design.md)
-
-旧运行继续受原实现身份和已提交事实约束。当前打开入口核对格式标记及 Recipe 身份；不支持的结构直接拒绝，不在恢复时自动迁移旧记录。配置别名由装配解释，已冻结运行的兼容由迁移与恢复协议决定。 [记录迁移](../../specs/S-22-run-record-migration.md) · [装配](../D-20261105-recipe-assembly/design.md)
-
-验收应核对评分失败后 Target 的实际执行次数、终态提交前后的调用身份，以及越权 Diff 和旧执行未确认结束时框架如何保护状态。
-
-
-## 行为契约与经验
-
-- [演进运行与恢复规约](../../specs/S-07-kernel-runtime.md)
-
-## 来源与署名
-
-以下为迁移前的文档标识与原署名。源文件正文可在 Git 基线 `4eff5b388bec85faad22ac7a0c592ba98893db25` 追溯；也可用 `git show <sources.git_blob>` 读取对应原文；本页描述当前机制，历史验收不作为本次验证结果。
-
-| 来源 | 原作者 | 原邮箱 |
+| 维度 | 职责与隔离 | 调优层级（外部输入） |
 | --- | --- | --- |
-| `D-20261105-1420-kernel-runtime` | zhangzhongteng | zhangzhongteng1@huawei.com |
-| `D-20261117-1138-durable-concurrency-events` | zhangzhongteng | zhangzhongteng1@huawei.com |
-| `F_20261117_1149_durable-concurrency-events` | zhangzhongteng | zhangzhongteng1@huawei.com |
-| `B_20261123_1733_coding-standards-runtime-semantics` | zhangzhongteng | zhangzhongteng1@huawei.com |
+| `SearchFrontierQuota` | 限制活跃搜索分支与前沿窗口 | **第 1 层零配置**：空 `{}` 自动由 cgroup/宿主机 CPU 与内存安全推导 |
+| `ModelEndpointPool` | 按 `(provider, endpoint, role)` 分池 + AIMD（429 减半、成功线性探测），**彻底隔离 Worker 与 Target** | **第 2 层单旋钮**：`parallelism: N`、`profile: conservative \| balanced \| aggressive`、`devices: [...]` |
+| `ComputeSandboxPool` | 对齐 cgroup CPU/内存与沙箱槽位；`_lend_slots()` 等待子调用时临时让出计算槽并暂停 `working_limit` | **第 3 层专家覆写**：`quotas: {search, model, compute, exclusive}`、`clock_budget`、`max_staleness` |
+| `ExclusiveResourceQuota` | 可选挂载硬件/节点租约池，物理不足秒级 `infeasible` 失败；纯 API/CPU 任务完全绕过 | 诊断接口 `Coordinator.bottleneck_summary()` 直接输出人话瓶颈归因 |
+
+## 单文件 SQLite WAL 账本与 `archive.jsonl` 分工
+
+- **`scheduling.sqlite3`（调度与租约唯一真值）**：使用 `PRAGMA journal_mode=WAL`、`busy_timeout=5000` 与 `BEGIN IMMEDIATE` 消除多进程 `SQLITE_BUSY`。包含 6 张表：`execution_ledger`（执行生命周期与单调 `lease_generation` Fencing Token，迟到写回 `rowcount==0` 立即抛 `StaleFenceError`）、`resource_leases`、`affinity_bindings`、`dead_letters`（DLQ）、`decision_records`（单调 `seq` 决策流）与 `execution_events`（支持 `SqliteLedger.why(execution_id)` 全链路诊断）。
+- **`archive.jsonl` / `Journal`（版本与评测正式档案）**：继续负责不可变快照谱系、计量账单、评测报告和 `run-views` 投影；`Search.commit` 与流水线决策同步写入 `decision_records`，保障崩溃重启先清场未终态执行再按 `seq` 100% 确定性重放。
+
+## 协作式 L0–L3 调度与编排能力
+
+L0 串行兼容路径（`call` 与同步 `map`）与按需启用的 L1–L3 流式重叠、连续前沿及推测剪枝能力**全部运行在单线程协作 `Coordinator` 之上**，共享同一套四维配额、双时钟、`_lend_slots` 与 `CancelToken`，不再另起独立线程池或额外流水线包装层。`MultiCandidateOrchestrator` 在 `pipeline: true` 时通过 `submit_call` / `submit_evaluation` / `wait_any` 让先完成改写的候选立即流入 `Filter -> Evaluate -> Gate`，同时其他候选并行推进 `Optimize`；`OrchestrationRuntime.search`（`Search`）配合 `max_staleness` 与 `SqliteLedger.decision_records` 支持可恢复异步前沿探索。
+
+## 行为契约与验证
+
+- [演进运行与恢复规约](../../specs/S-07-kernel-runtime.md) · [编排接口规约](../../specs/S-21-orchestration.md)
+- 验证入口：[生命周期与重试](../../../../tests/unit_tests/kernel/scheduling/test_lifecycle_and_retry.py) · [配额与配置映射](../../../../tests/unit_tests/kernel/scheduling/test_quotas_and_config.py) · [流水线原语](../../../../tests/unit_tests/kernel/scheduling/test_pipeline_primitives.py) · [受管并发](../../../../tests/unit_tests/kernel/test_durable_concurrency.py)
+
+本设计主来源作者为 zhangzhongteng（zhangzhongteng1@huawei.com），历史 git blob 见 frontmatter `sources`。

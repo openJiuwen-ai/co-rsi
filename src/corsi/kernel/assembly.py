@@ -364,13 +364,13 @@ def _behavior(config):
     result = copy.deepcopy(config)
     result.pop("name", None)
     result.pop("observability", None)
-    if result.get("loop", {}).get("concurrency") is not None:
-        from corsi.substrate.configuration import concurrency_options
+    if result.get("loop", {}).get("scheduling") is not None:
+        from corsi.substrate.configuration import scheduling_options
 
-        result["loop"]["concurrency"] = concurrency_options(result["loop"]["concurrency"])
-        if result["loop"]["concurrency"] == dict(max_operator_calls=1, max_active_workers=1):
-            result["loop"].pop("concurrency")
-    from corsi.run.harness import bind_target_scoped_filter
+        result["loop"]["scheduling"] = scheduling_options(result["loop"]["scheduling"])
+        if not result["loop"]["scheduling"]:
+            result["loop"].pop("scheduling")
+    from corsi.kernel.recipe import bind_target_scoped_filter
 
     bind_target_scoped_filter(result["target"], result["orchestrator"]["operators"])
     return result
@@ -396,8 +396,9 @@ class PreparedRun:
         self._active = True
 
     def close(self):
-        """Invalidate this handle when its run context exits."""
+        """Invalidate this handle and release kernel resources when its run context exits."""
         self._active = False
+        self._kernel.close()
 
     @property
     def run_id(self):
@@ -765,7 +766,7 @@ def _assemble(
         validate_candidate=getattr(target_instance, "validate_candidate", None),
         **loop,
     )
-    from corsi.run.harness import bind_target_scoped_filter
+    from corsi.kernel.recipe import bind_target_scoped_filter
 
     # Kernel has already captured the archived bindings for identity checks.
     # Supply the selected backend only to Filter dispatch on older runs.

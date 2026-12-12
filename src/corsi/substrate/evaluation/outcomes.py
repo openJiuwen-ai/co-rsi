@@ -28,6 +28,7 @@ class NoVerdictCategory(StrEnum):
     EGRESS_VAULT_FAULT = "EGRESS_VAULT_FAULT"
     VERIFIER_OUTPUT_INVALID = "VERIFIER_OUTPUT_INVALID"
     ARTIFACT_COLLECTION_FAILED = "ARTIFACT_COLLECTION_FAILED"
+    CANCELLED = "CANCELLED"
 
 
 def _is_finite_number(value: object) -> bool:
@@ -263,7 +264,15 @@ def parse_verifier_reward(
     )
 
 
-_TIMEOUT_MARKERS: tuple[str, ...] = ("timeout", "timed out", "time limit", "deadline")
+_TIMEOUT_MARKERS: tuple[str, ...] = ("timeout", "timed out", "time limit", "deadline", "working_limit")
+_GUARDRAIL_MARKERS: tuple[str, ...] = (
+    "scopeviolation",
+    "surfaceviolation",
+    "securityprobeerror",
+    "scope violation",
+    "surface violation",
+    "security probe",
+)
 
 
 def _has_timeout_evidence(item: Mapping[str, Any]) -> bool:
@@ -285,6 +294,29 @@ def _has_timeout_evidence(item: Mapping[str, Any]) -> bool:
     return False
 
 
+def _is_guardrail_violation(item: Mapping[str, Any]) -> bool:
+    if item.get("failure_kind") == "guardrail":
+        return True
+    reason = str(item.get("reason") or "").lower()
+    if any(marker in reason for marker in _GUARDRAIL_MARKERS):
+        return True
+    calls = item.get("calls")
+    if not isinstance(calls, Sequence) or isinstance(calls, (str, bytes)):
+        return False
+    for call in calls:
+        if not isinstance(call, Mapping):
+            continue
+        error = str(call.get("error") or "").lower()
+        if any(marker in error for marker in _GUARDRAIL_MARKERS):
+            return True
+        facts = call.get("failure_facts")
+        if isinstance(facts, Mapping):
+            kind = str(facts.get("failure_kind") or "").lower()
+            if any(marker in kind for marker in _GUARDRAIL_MARKERS):
+                return True
+    return False
+
+
 def _infer_no_verdict_category(item: Mapping[str, Any]) -> NoVerdictCategory:
     if _has_timeout_evidence(item):
         return NoVerdictCategory.EXEC_TIMEOUT_124
@@ -292,7 +324,9 @@ def _infer_no_verdict_category(item: Mapping[str, Any]) -> NoVerdictCategory:
     failed_stage = item.get("failed_stage")
     if status == "graded" or failed_stage == "grade":
         return NoVerdictCategory.VERIFIER_OUTPUT_INVALID
-    if status in ("not_started", "cancelled") or failed_stage == "execute" or item.get("failure_kind") == "facility":
+    if status == "cancelled":
+        return NoVerdictCategory.CANCELLED
+    if status == "not_started" or failed_stage == "execute" or item.get("failure_kind") == "facility":
         return NoVerdictCategory.PREFLIGHT_UNAVAILABLE
     return NoVerdictCategory.VERIFIER_OUTPUT_INVALID
 
@@ -322,6 +356,17 @@ def outcome_from_task_eval_result(
             )
 
     agent_execution = "not_executed" if status == "not_started" else "executed"
+    if _is_guardrail_violation(item):
+        return EvaluationOutcome(
+            task_id=task_id,
+            execution_id=resolved_exec_id,
+            verdict_state=VerdictState.GUARDRAIL_REJECTED,
+            has_verdict=False,
+            score=None,
+            failure_category=None,
+            agent_execution=agent_execution,
+            detail=str(item.get("reason") or ""),
+        )
     return EvaluationOutcome(
         task_id=task_id,
         execution_id=resolved_exec_id,

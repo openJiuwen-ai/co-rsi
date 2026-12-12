@@ -64,10 +64,13 @@ def diagnose(directory, config, observation, trigger):
         direction=config["direction"],
         recent_experience=observation.get("recent_experience", []),
     )
-    from .policy import flatten
+    from .policy import effective_baseline, flatten
 
     effective = flatten(observation["effective"])
-    evidence["current_parameters"] = {key: effective.get(key) for key in config["allow"]}
+    evidence["current_parameters"] = {
+        key: effective[key] if key in effective else effective_baseline(observation["effective"], key)
+        for key in config["allow"]
+    }
     if observation.get("prompt"):
         evidence["prompt"] = observation["prompt"]
         evidence["train_feedback"] = observation.get("train_feedback", [])

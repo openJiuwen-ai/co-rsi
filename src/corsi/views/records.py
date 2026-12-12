@@ -860,6 +860,7 @@ def summary(run_dir: Path, *, lightweight=False):
         line_count=0,
         error=None,
         result=None,
+        scheduling=None,
         concurrency=None,
         config_recorded=False,
     )
@@ -916,12 +917,14 @@ def summary(run_dir: Path, *, lightweight=False):
             elif key == "recipe:identity":
                 result["config_recorded"] = True
                 config = value.get("config") or {}
+                result["scheduling"] = (config.get("loop") or {}).get("scheduling")
                 result["concurrency"] = (config.get("loop") or {}).get("concurrency")
                 result["max_attempts"] = (config.get("loop") or {}).get("max_attempts")
             elif key == "run" and not result["config_recorded"]:
                 config = value.get("config") or {}
                 result.update(
                     config_recorded=True,
+                    scheduling=config.get("scheduling"),
                     concurrency=config.get("concurrency"),
                     max_attempts=config.get("max_attempts"),
                 )

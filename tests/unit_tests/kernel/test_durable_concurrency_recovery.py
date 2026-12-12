@@ -71,7 +71,9 @@ def test_process_crash_recovers_partial_batch_without_reexecuting_saved_calls(tm
         timeout=15,
     )
     assert process.returncode == 79, process.stderr
-    kernel, root = make_kernel(tmp_path, concurrency=dict(max_operator_calls=3, max_active_workers=3))
+    kernel, root = make_kernel(
+        tmp_path, scheduling=dict(quotas=dict(search=dict(frontier=3), compute=dict(slots=3)))
+    )
     kernel.operators["select"] = dict(
         module="tests.unit_tests.kernel.concurrency_controls", name="CrashSelect", retry_safe=True
     )

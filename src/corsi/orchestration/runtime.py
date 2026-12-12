@@ -125,7 +125,10 @@ def _submit_evaluation(
     _check_submission_key(kernel, key)
 
     def steps():
-        report = yield from kernel.submitted_evaluation_steps(key, snapshot_id, split, attempt, task_ids, **options)
+        try:
+            report = yield from kernel.submitted_evaluation_steps(key, snapshot_id, split, attempt, task_ids, **options)
+        except _BUSINESS_FAILURES as exc:
+            return CallResult(key, error=exc)
         return CallResult(key, value=report)
 
     return kernel.coordinator.submit(key, steps, context=_call_context(kernel, key), settle_cancelled=settle_cancelled)
@@ -182,7 +185,7 @@ class OrchestrationRuntime:
         return _submit_evaluation(self._kernel, key, snapshot_id, split, attempt, task_ids, **options)
 
     @event_operation
-    def search(self, name, initial):
+    def search(self, name, initial, *, window_size=None, max_staleness=None):
         """Open or recover a durable managed search stream."""
         from .search import Search
 
@@ -194,6 +197,8 @@ class OrchestrationRuntime:
             open_streams=self._searches,
             submit_call=self._submit_call,
             submit_evaluation=partial(_submit_evaluation, self._kernel),
+            window_size=window_size,
+            max_staleness=max_staleness,
         )
 
     @event_operation
@@ -422,8 +427,8 @@ class OrchestrationRuntime:
                     implementation=self._kernel.config["operators"][role],
                     aggregation="input_order",
                     concurrency=min(
-                        self._kernel.coordinator.call_limit,
-                        max_concurrency or self._kernel.coordinator.call_limit,
+                        self._kernel.coordinator.search_limit,
+                        max_concurrency or self._kernel.coordinator.search_limit,
                     ),
                 ),
             )
@@ -1769,7 +1774,7 @@ class ScopedRuntime:
         )
 
     @event_operation
-    def search(self, name, initial):
+    def search(self, name, initial, *, window_size=None, max_staleness=None):
         from .search import Search
 
         return Search(
@@ -1781,6 +1786,8 @@ class ScopedRuntime:
             submit_call=self._submit_call,
             submit_evaluation=self._submit_evaluation,
             qualify_key=self._qualify_key,
+            window_size=window_size,
+            max_staleness=max_staleness,
         )
 
     def wait_any(self, handles):

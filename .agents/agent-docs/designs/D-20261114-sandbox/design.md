@@ -80,7 +80,7 @@ src/corsi/substrate/sandbox/
 | 组成部分 | 负责的行为 | 交接对象与内容 | 代码入口 |
 | --- | --- | --- | --- |
 | 执行入口分派 | 校验基础请求并按 `profile` 显式路由，禁止隐式降级 | 交给 `process.py`、`resolve_backend("os_light")` 或 `BrokerClient` | [__init__.py](../../../../src/corsi/substrate/sandbox/__init__.py) |
-| 隔离后端与协议 | `SandboxBackend` 异步接口、`ExecutionRecord` 状态机与 `copy_out` 清洗 | 向评估/执行层返回 `ExecResult`、纯净 tar 与 `cleanup_confirmed` | [protocol.py](../../../../src/corsi/substrate/sandbox/backends/protocol.py) |
+| 隔离后端与协议 | `SandboxBackend` 异步接口、`ExecutionRecord` 状态机与 `copy_out` 清洗 | 向评估/执行层返回 `ExecResult`、纯净 tar 与 `cleanup_confirmed`；实例态嵌套于域 A `ExecutionDriver` / `scheduling.sqlite3` 之下，不维护第二套调度账本 | [protocol.py](../../../../src/corsi/substrate/sandbox/backends/protocol.py) |
 | 容器 Broker | 绑定 `(run_id, execution_id)` 与镜像/网关指纹、创建私有网络/网关/Task、分块产物与 `runtime="runsc"` 核验 | 向客户端返回资源视图、日志审计与产物分块；读取容器内网关 stdout 审计 | [broker.py](../../../../src/corsi/substrate/sandbox/broker.py) |
 | 实验策略 Broker | 组装 Harness `task_mounts`、流结算网关与角色上游策略 | 承接 Harness 受信回调并向任务网络提供受信模型代理 | [experiment_broker.py](../../../../src/corsi/substrate/sandbox/experiment_broker.py) |
 | 客户端与对账 | `create` 前写 `sandbox-scopes` 回执、有限重发幂等操作及 Worker 退出后对账 | 向执行监督与计量交回结果、`cleanup_confirmed` 与 `audit_saved` | [client.py](../../../../src/corsi/substrate/sandbox/client.py) |
