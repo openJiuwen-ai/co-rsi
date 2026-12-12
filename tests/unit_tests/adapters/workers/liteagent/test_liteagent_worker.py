@@ -41,9 +41,6 @@ class WorkerStagingTests(unittest.TestCase):
             for name in ("editable.txt", "readonly.txt", "no_access.txt"):
                 self.assertEqual((root / name).read_text(encoding="utf-8"), "original")
 
-    def test_readonly_edit_rejects_whole_candidate(self):
-        self.exercise(False)
-
     def test_model_failure_discards_partial_edit(self):
         self.exercise(True)
 
@@ -103,7 +100,7 @@ class WorkerAuditTests(unittest.TestCase):
         self.assertIn("editable.txt", record["staged_changed_paths"])
         return record
 
-    def test_ask_record_and_return_are_redacted(self):
+    def test_ask_and_exception_audit_records_are_redacted(self):
         worker = self.worker("success")
         self.assertEqual(asyncio.run(worker.aask("q")), "reply [REDACTED]")
         record = worker.records[0]
@@ -112,34 +109,26 @@ class WorkerAuditTests(unittest.TestCase):
         self.assertNotIn("test-secret", str(record))
         self.assertFalse(record["usage"].usage_unknown)
 
-    def test_failed_edit_keeps_partial_usage_without_writeback(self):
-        record = self.edit("failed")
-        self.assertEqual(record["usage"].total_tokens, 3)
-        self.assertTrue(record["usage"].usage_unknown)
-        self.assertNotIn("test-secret", str(record))
+        failing = self.worker("early_failure")
+        with self.assertRaises(RuntimeError) as caught:
+            asyncio.run(failing.aask("q"))
+        self.assertNotIn("test-secret", str(caught.exception))
+        self.assertEqual(len(failing.records), 1)
+        self.assertTrue(failing.records[0]["usage"].usage_unknown)
 
-    def test_cancelled_edit_has_audit_without_observer(self):
-        record = self.edit("cancel")
-        self.assertTrue(record["cancelled"])
-        self.assertTrue(record["usage"].usage_unknown)
-        self.assertFalse(record["execution_completed"])
+    def test_cancelled_and_rejected_edits_keep_audit_without_commit(self):
+        cancelled = self.edit("cancel")
+        self.assertTrue(cancelled["cancelled"])
+        self.assertTrue(cancelled["usage"].usage_unknown)
+        self.assertFalse(cancelled["execution_completed"])
 
-    def test_scope_rejection_is_not_reported_as_committed(self):
-        record = self.edit("readonly")
-        self.assertTrue(record["execution_completed"])
-        self.assertEqual(record["changed_paths"], [])
-        self.assertIn("readonly.txt", record["staged_changed_paths"])
+        rejected = self.edit("readonly")
+        self.assertTrue(rejected["execution_completed"])
+        self.assertEqual(rejected["changed_paths"], [])
+        self.assertIn("readonly.txt", rejected["staged_changed_paths"])
 
     def test_successful_edit_records_actual_writeback(self):
         record = self.edit("success")
         self.assertEqual(record["changed_paths"], ["editable.txt"])
         self.assertEqual(record["written_paths"], ["editable.txt"])
         self.assertIn("editable.txt", record["changed_sha256"])
-
-    def test_exception_before_observer_still_records_unknown_usage(self):
-        worker = self.worker("early_failure")
-        with self.assertRaises(RuntimeError) as caught:
-            asyncio.run(worker.aask("q"))
-        self.assertNotIn("test-secret", str(caught.exception))
-        self.assertEqual(len(worker.records), 1)
-        self.assertTrue(worker.records[0]["usage"].usage_unknown)

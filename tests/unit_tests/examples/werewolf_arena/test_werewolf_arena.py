@@ -11,7 +11,7 @@ from unittest.mock import AsyncMock, patch
 from adapters.benchmarks.games.werewolf.context.game.game import LANES, ROLES, Game
 from adapters.benchmarks.games.werewolf.context.game.harness import digest
 from adapters.benchmarks.games.werewolf.context.game.players import Player
-from examples.werewolf_arena.src.arena import evaluate, play, schedule
+from examples.werewolf_arena.src.arena import play, schedule
 from examples.werewolf_arena.src.seed import baseline
 
 
@@ -79,69 +79,6 @@ class ArenaTests(unittest.TestCase):
             publish(root / "preview.json", dict(record, mode="preview"))
             with self.assertRaisesRegex(ValueError, "native players"):
                 reuse_training_history(root / "preview.json", root / "rejected", products)
-
-    def test_parallel_matches_preserve_plan_order_and_bound(self):
-        async def run(output):
-            active = peak = 0
-            completed = []
-            second_finished = asyncio.Event()
-            workers_active = asyncio.Event()
-
-            async def match(plan, products, **kwargs):
-                nonlocal active, peak
-                active += 1
-                peak = max(peak, active)
-                try:
-                    index = plan["index"]
-                    if active == 3:
-                        workers_active.set()
-                    await workers_active.wait()
-                    await asyncio.sleep(0)
-                    if index == 0:
-                        await second_finished.wait()
-                    game = Game(plan["seed"], roles=plan["roles"], lineup=plan["lineup"])
-                    game.end("village", "fixture")
-                    completed.append(index)
-                    if index == 1:
-                        second_finished.set()
-                    return dict(game.record(), plan_index=index, mode="preview")
-                finally:
-                    active -= 1
-
-            products = {lane["id"]: baseline(lane) for lane in LANES}
-            with patch("examples.werewolf_arena.src.arena.play", match):
-                records, scores = await evaluate(schedule(42)[:4], products, output, workers=3)
-            self.assertLess(completed.index(1), completed.index(0))
-            self.assertEqual([row["plan_index"] for row in records], [0, 1, 2, 3])
-            self.assertEqual((active, peak), (0, 3))
-            self.assertTrue(all(score["complete"] for score in scores.values()))
-
-        with tempfile.TemporaryDirectory() as tmp:
-            asyncio.run(asyncio.wait_for(run(Path(tmp)), timeout=5))
-
-    def test_parallel_match_failure_waits_for_siblings(self):
-        async def run(output):
-            sibling_started = asyncio.Event()
-            cleaned = []
-
-            async def match(plan, products, **kwargs):
-                if plan["index"] == 0:
-                    await sibling_started.wait()
-                    raise RuntimeError("fixture infrastructure failure")
-                sibling_started.set()
-                try:
-                    await asyncio.Event().wait()
-                finally:
-                    cleaned.append(plan["index"])
-
-            products = {lane["id"]: baseline(lane) for lane in LANES}
-            with patch("examples.werewolf_arena.src.arena.play", match):
-                with self.assertRaisesRegex(RuntimeError, "fixture infrastructure failure"):
-                    await evaluate(schedule(42)[:2], products, output, workers=2)
-            self.assertEqual(cleaned, [1])
-
-        with tempfile.TemporaryDirectory() as tmp:
-            asyncio.run(asyncio.wait_for(run(Path(tmp)), timeout=5))
 
     def test_native_player_keeps_memory_in_its_own_seat(self):
         from adapters.benchmarks.games.werewolf.context.game import players

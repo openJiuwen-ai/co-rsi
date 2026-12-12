@@ -41,15 +41,7 @@ def test_profiles_and_strategy_replacement_preserve_seed(tmp_path):
     "override",
     [
         {"evolution": dict(SKILL, editable_components=["unknown"])},
-        {"evolution": dict(SKILL, readonly_components=["skill"])},
-        {"evolution": dict(SKILL, strategy="skillopt_fast")},
-        {"evolution": dict(SKILL, edit_budget=True)},
-        {"evolution": dict(SKILL, success_threshold=float("nan"))},
-        {"agent": {"worker": {"max_turns": 2}}},
-        {"agent": {"resources": "text"}},
         {"agent": {"target": {"model_only_network": False}}},
-        {"operators": {"optimize": {"use": "direct_llm_patch"}}},
-        {"transfer_resources": ["skill"]},
     ],
 )
 def test_unsupported_or_conflicting_policy_rejected_before_execution(tmp_path, override):

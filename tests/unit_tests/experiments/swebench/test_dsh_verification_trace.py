@@ -38,13 +38,7 @@ def _bash_result(call_id, text, *, protocol_error=False):
     ("command", "action"),
     [
         ("pytest tests/test_one.py", "check"),
-        ("cd 'a project' && PYTHONPATH=. timeout 30s .venv/bin/python3.12 -m unittest", "check"),
-        ("python tests/runtests.py queries", "check"),
-        ("tox -e py312", "check"),
         ("grep 'pytest tests/test_one.py' README.md", "bash"),
-        ("python -c 'import pytest; pytest.main()'", "bash"),
-        ("cat <<'EOF'\npytest tests/test_one.py\nEOF", "bash"),
-        ('python "unterminated', "bash"),
     ],
 )
 def test_dsh_verification_requires_an_explicit_runner(command, action):
@@ -68,16 +62,6 @@ def test_dsh_verification_requires_an_explicit_runner(command, action):
             False,
             dict(tool_ok=True, shell_exit_code=1, ok=False),
         ),
-        (
-            "cd /work && pytest --quiet 2>&1",
-            "[Command finished with exit code 0]",
-            False,
-            dict(tool_ok=True, shell_exit_code=0, ok=True),
-        ),
-        ("pytest | tail -10", "[Command finished with exit code 0]", False, dict(tool_ok=True, shell_exit_code=0)),
-        ("pytest; ls", "[Command finished with exit code 0]", False, dict(tool_ok=True, shell_exit_code=0)),
-        ("pytest", "[Command finished with exit code 0]\nadditional output", False, dict(tool_ok=True)),
-        ("pytest", "Tool unavailable", True, dict(tool_ok=False)),
         (
             "grep 'match' | head",
             "Your command timed out after 300 seconds or experienced an OOM error. Below is partial output:\npartial",

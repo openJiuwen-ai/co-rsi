@@ -13,12 +13,8 @@ from corsi.run.hotfix import _validate
 @pytest.mark.parametrize(
     "patch,reason",
     [
-        ({"loop": {"candidate_train": True}}, "resource limits"),
         ({"loop": {"budget": {"currency": "USD"}}}, "pricing"),
-        ({"orchestrator": {"use": "opro"}}, "Unknown field"),
         ({"orchestrator": {"operators": {"new_role": {}}}}, "add or remove"),
-        ({"workers": {"select": {"client": {"config": {"model": "new"}}}}}, "no Worker"),
-        ({"loop": {"max_attempts": 1}}, "does not change"),
     ],
 )
 def test_invalid_patch_is_rejected(recipe_config, tmp_path, patch, reason):

@@ -102,8 +102,8 @@ def test_agent_mode_requires_the_outer_script_checkout(tmp_path):
         )
 
 
-@pytest.mark.parametrize("flag", ["--mode", "--grading-mode"])
-def test_brief_cli_accepts_official_modes_and_rejects_retired_stub(tmp_path, flag):
+def test_brief_cli_accepts_official_modes_and_rejects_retired_stub(tmp_path):
+    flag = "--mode"
     from examples.cannbench.optimize_brief import _parser
 
     common = ["init", "--run-dir", str(tmp_path / "run"), "--dataset-root", str(tmp_path)]

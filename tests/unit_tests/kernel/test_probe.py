@@ -52,15 +52,14 @@ def send(directory, name, request):
     return path.with_name(f"{name}.response.json")
 
 
-@pytest.mark.parametrize(
-    "snapshot,tasks",
-    [("foreign", ["t0"]), ("parent", ["secret"]), ("parent", []), ("parent", ["t0", "t0"])],
-)
-def test_probe_rejects_ungranted_scope_without_evaluation(tmp_path, snapshot, tasks):
+def test_probe_rejects_ungranted_scope_without_evaluation(tmp_path):
     kernel = Kernel()
-    response = send(tmp_path, "one", dict(snapshot_id=snapshot, task_ids=tasks))
-    ProbeService(kernel, "attempt", "parent", "child", time.time() + 10)(tmp_path)
-    assert read(response)["status"] == "failed"
+    for idx, (snapshot, tasks) in enumerate(
+        (("foreign", ["t0"]), ("parent", ["secret"]), ("parent", []), ("parent", ["t0", "t0"]))
+    ):
+        response = send(tmp_path, f"req-{idx}", dict(snapshot_id=snapshot, task_ids=tasks))
+        ProbeService(kernel, "attempt", "parent", "child", time.time() + 10)(tmp_path)
+        assert read(response)["status"] == "failed"
     assert not kernel.calls
 
 
@@ -83,15 +82,17 @@ def test_completed_probe_reuses_durable_result_after_response_loss(tmp_path):
     assert len(kernel.calls) == 1
 
 
-@pytest.mark.parametrize("stop", ["budget_exhausted", "cancelled", "deadline"])
-def test_probe_stop_is_not_a_fake_low_score(tmp_path, stop):
-    kernel = Kernel()
-    kernel.stop = stop
-    response = send(tmp_path, "one", dict(snapshot_id="parent", task_ids=["t0"]))
-    with pytest.raises(BudgetExhausted, match=stop):
-        ProbeService(kernel, "attempt", "parent", "child", time.time() + 10)(tmp_path)
-    assert not response.exists()
-    assert not kernel.calls
+def test_probe_stop_is_not_a_fake_low_score(tmp_path):
+    for stop in ("budget_exhausted", "cancelled", "deadline"):
+        work = tmp_path / stop
+        work.mkdir()
+        kernel = Kernel()
+        kernel.stop = stop
+        response = send(work, "one", dict(snapshot_id="parent", task_ids=["t0"]))
+        with pytest.raises(BudgetExhausted, match=stop):
+            ProbeService(kernel, "attempt", "parent", "child", time.time() + 10)(work)
+        assert not response.exists()
+        assert not kernel.calls
 
 
 def test_expired_stage_does_not_start_evaluation(tmp_path):

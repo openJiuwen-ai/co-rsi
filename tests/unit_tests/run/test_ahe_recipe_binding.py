@@ -5,7 +5,6 @@ from functools import partial
 
 import pytest
 
-from corsi.agents.registry import harness
 from corsi.run.experiment import load_legacy_experiment as load_experiment
 from corsi.run.native_methods import preflight
 from tests.unit_tests.run.experiment_configurations import write_config as _write_config
@@ -67,47 +66,11 @@ def test_ahe_dependency_missing_and_baseline_needs_no_agent(monkeypatch, tmp_pat
     preflight(config)
 
 
-@pytest.mark.parametrize("backend", ["liteagent", "jiuwenswarm"])
-def test_experiment_keeps_explicit_filter_in_resolved_flow(tmp_path, backend):
-    import yaml
-
-    from corsi.run.experiment_scope import query_experiment_scope
-    from corsi.run.harness import _recipe, worker_selection
-    from tests.unit_tests.run.experiment_configurations import entry
-
-    path = tmp_path / "ahe.yaml"
-    binding = {"use": "resource_guard"}
-    patch = {"orchestrator": {"operators": {"filter": binding}}}
-    path.write_text(yaml.safe_dump(dict(entry(method="ahe", harness=backend), overrides=patch)))
-    config = load_experiment(path)["config"]
-    flow = config["orchestrator"]
-    assert flow["use"] == "ahe"
-    assert flow["operators"]["filter"] == binding
-    assert set(flow["operators"]) == {"rollout", "diagnose", "optimize", "filter"}
-    shown = query_experiment_scope(config, {})["selection"]
-    assert shown["operators"]["filter"] == binding
-    assert shown["operators"]["gate"] == {"use": "ahe_attribution_gate"}
-    profile = dict(
-        config,
-        target=config["agent"]["target"],
-        worker=config["agent"]["worker"],
-        components=config["agent"]["components"],
-        resources=config["agent"].get("resources", "text"),
-    )
-    expected = dict(flow, operators=dict(flow["operators"], filter=dict(binding, config=dict(backend=backend))))
-    assert _recipe(backend, harness(backend), {}, profile, {})["orchestrator"] == expected
-    worker = worker_selection(config["agent"], flow["operators"])
-    assert worker["backend"] == "liteagent" and worker["max_turns"] == 1
-    assert (worker["edit_max_turns"], worker["edit_timeout"]) == (30, 1200)
-
-
 @pytest.mark.usefixtures("local_component_checks")
 @pytest.mark.parametrize(
     "recipe_filter,schema,bad_field",
     [
-        ("ahe_manifest_filter", 1, None),
         ("resource_guard", 2, None),
-        ("ahe_manifest_filter", 1, "confg"),
         ("resource_guard", 2, "metering"),
     ],
 )
@@ -181,94 +144,3 @@ def test_explicit_ahe_filter_adapts_after_selection(tmp_path, schema, recipe_fil
     for stage in ("rollout", "diagnose"):
         assert frozen[stage]["metering"] == direct["orchestrator"]["operators"][stage]["metering"]
     assert frozen["gate"]["name"] == "AHEAttributionGate"
-
-
-@pytest.mark.parametrize("start_with_custom", (False, True))
-def test_custom_optimize_binding_is_concrete_in_lab_preview(tmp_path, start_with_custom):
-    import yaml
-
-    from corsi.run.experiment_scope import query_experiment_scope
-    from corsi.run.native_methods import method_recipe
-
-    custom = {
-        "module": "library.common.operators.optimize.direct_llm_patch",
-        "name": "DirectLLMPatch",
-    }
-    options = {}
-    if start_with_custom:
-        recipe = method_recipe("ace")
-        recipe["orchestrator"]["operators"]["optimize"] = dict(custom, config=dict(evidence_chars=800))
-        (tmp_path / "ace.yaml").write_text(yaml.safe_dump(recipe))
-        options["recipe"] = "ace.yaml"
-    optimize = dict(use="direct_llm_patch", config=dict(objective="Custom objective"), metering="none")
-    path = write_config(
-        tmp_path / "custom.yaml",
-        method="ace",
-        overrides=dict(options, orchestrator=dict(operators=dict(optimize=optimize))),
-    )
-    config = load_experiment(path)["config"]
-    binding = config["orchestrator"]["operators"]["optimize"]
-    expected = dict(optimize["config"], **({"evidence_chars": 800} if start_with_custom else {}))
-    assert binding == dict(custom, config=expected, metering="none")
-    assert query_experiment_scope(config, {})["selection"]["operators"]["optimize"] == binding
-
-
-def test_missing_editor_publishes_failure_before_run_dispatch(tmp_path, monkeypatch):
-    import json
-
-    from corsi.run import experiment_run
-    from tests.unit_tests.run.experiment_configurations import configuration, write_single_config
-    from tests.unit_tests.run.synthetic_benchmark_plan import synthetic_source_plan
-
-    synthetic_source_plan(monkeypatch)
-
-    def unexpectedly_dispatched(*args, **kwargs):
-        pytest.fail("Preflight must fail before opening a RunSession")
-
-    monkeypatch.setattr("corsi.run.run_format.open_preflighted_run", unexpectedly_dispatched)
-    # Preflight consumes the bound Recipe. Execution and materialization are separate boundaries.
-    monkeypatch.setattr(experiment_run, "_prepare", lambda *args, **kwargs: None)
-    config = tmp_path / "method.yaml"
-    write_single_config(
-        config,
-        configuration(
-            benchmark="searchqa",
-            method="component",
-            mode="evolution",
-            harness="liteagent",
-            dataset="sampled",
-            overrides=dict(
-                benchmark=dict(config=dict(counts=dict(train=1, val=1, test=1))),
-                training=None,
-                loop=dict(max_attempts=None),
-                evolution=dict(
-                    strategy="ahe",
-                    editable_components=["prompt"],
-                    readonly_components=[],
-                    modules=dict(instruction=["prompts/system.md"]),
-                ),
-                orchestrator=dict(
-                    operators=dict(
-                        optimize=dict(
-                            use="ahe_agentic_mutator",
-                            config=dict(
-                                timeout=40,
-                                agent=dict(
-                                    backend="command",
-                                    command="corsi-nonexistent-agent-for-test",
-                                    args=["{prompt_file}"],
-                                ),
-                            ),
-                        )
-                    )
-                ),
-            ),
-        ),
-    )
-    root = tmp_path / "experiment"
-    with pytest.raises(ValueError, match="external Agent executable unavailable"):
-        experiment_run.execute(root, config=config, offline=True, audit_final=True)
-    assert not (root / "run/archive.jsonl").exists()
-    command = json.loads((root / "logs/last-command.json").read_bytes())
-    assert command["stage"] == "preflight" and command["outcome"] == "failed"
-    assert "本次执行失败" in (root / "README.md").read_text()

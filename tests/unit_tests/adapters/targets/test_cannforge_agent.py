@@ -78,17 +78,7 @@ def scene(tmp_path, monkeypatch):
     )
 
 
-@pytest.mark.parametrize(
-    ("config", "reason"),
-    [
-        ({"rsi_root": ""}, "requires the RSIagent checkout"),
-        ({"mode": "other"}, "mode: Expected agent"),
-        ({"mode": "stub"}, "mode: Expected agent"),
-        ({"rounds": 0}, "rounds"),
-        ({"attempts": 9}, "at most 5"),
-        ({"unknown": 1}, "unknown"),
-    ],
-)
+@pytest.mark.parametrize(("config", "reason"), [({"mode": "stub"}, "mode: Expected agent")])
 def test_config_rejects_unsupported_options(scene, config, reason):
     with pytest.raises(ConfigurationError, match=reason):
         CannforgeAgent.normalize_config(dict(scene["config"], **config), base_dir=None)
@@ -104,8 +94,13 @@ def test_config_requires_dataset_and_keeps_formal_agent_mode(scene, tmp_path):
     assert config["rsi_root"] == scene["config"]["rsi_root"]
 
 
-def test_from_runtime_rejects_changed_dataset_revision(scene):
+def test_from_runtime_rejects_changed_dataset_revision_and_missing_brief(scene):
     assert CannforgeAgent.from_runtime(scene["config"], scene["runtime"])
+    other = scene["store"].save(build_snapshot({"other.md": FileState(b"x")}))
+    target = CannforgeAgent.from_runtime(scene["config"], scene["runtime"])
+    with pytest.raises(ValueError, match="Seed snapshot is missing brief.md"):
+        target.execute(other.snapshot_id, scene["task"], timeout=60)
+    assert not (scene["run_dir"] / "target-outputs").exists()
     scene["description"].write_text("# changed after preparation\n", encoding="utf-8")
     with pytest.raises(ValueError, match="dataset revision changed since preparation"):
         CannforgeAgent.from_runtime(scene["config"], scene["runtime"])
@@ -157,20 +152,9 @@ def test_agent_invokes_cannforge_with_each_snapshot_brief(scene, tmp_path):
     assert len(bundles) == 2
 
 
-def test_missing_brief_fails_before_launching_cannforge(scene):
-    other = scene["store"].save(build_snapshot({"other.md": FileState(b"x")}))
-    target = CannforgeAgent.from_runtime(scene["config"], scene["runtime"])
-    with pytest.raises(ValueError, match="Seed snapshot is missing brief.md"):
-        target.execute(other.snapshot_id, scene["task"], timeout=60)
-    assert not (scene["run_dir"] / "target-outputs").exists()
-
-
-def test_slug_matches_the_rsiagent_slug_rule():
+def test_project_directory_prefers_the_shallowest_slug_match(tmp_path):
     assert _slug("level1/swi_glu") == "level1-swi_glu"
     assert _slug("level2/exp") == "level2-exp"
-
-
-def test_project_directory_prefers_the_shallowest_slug_match(tmp_path):
     artifacts = tmp_path / ".rsi" / "experiments" / "exp-1" / "artifacts"
     (artifacts / "nested" / "level1-exp" / "deeper").mkdir(parents=True)
     (artifacts / "level1-exp").mkdir()

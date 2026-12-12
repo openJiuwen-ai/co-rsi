@@ -102,17 +102,9 @@ class WorkerStagingTests(unittest.TestCase):
             self.assertEqual((root / "readonly.txt").read_text(), "original")
             self.assertEqual((root / "no_access.txt").read_text(), "original")
 
-    def test_failed_backend_discards_partial_edit(self):
+    def test_failed_and_creation_edits_discard_changes(self):
         self.exercise("failure")
-
-    def test_readonly_edit_discards_all_changes(self):
-        self.exercise("readonly")
-
-    def test_creation_is_rejected(self):
         self.exercise("create")
-
-    def test_only_editable_diff_is_written_back(self):
-        self.exercise("success")
 
 
 class WorkerAuditTests(unittest.TestCase):
@@ -187,28 +179,26 @@ class WorkerAuditTests(unittest.TestCase):
                 self.assertEqual((root / "a.txt").read_text(), "original")
             return record
 
-    def test_rejected_edit_records_error_and_staging(self):
-        record = self.exercise_edit("readonly")
-        self.assertTrue(record["execution_completed"])
-        self.assertIsNotNone(record["error"])
-        self.assertIn("readonly.txt", record["staged_changed_paths"])
-        self.assertEqual(record["written_paths"], [])
+    def test_rejected_and_partial_edits_keep_audit_without_commit(self):
+        rejected = self.exercise_edit("readonly")
+        self.assertTrue(rejected["execution_completed"])
+        self.assertIsNotNone(rejected["error"])
+        self.assertIn("readonly.txt", rejected["staged_changed_paths"])
+        self.assertEqual(rejected["written_paths"], [])
 
-    def test_partial_writeback_is_reported_without_claiming_commit(self):
-        record = self.exercise_edit("io_failure")
-        self.assertTrue(record["partial_writeback"])
-        self.assertEqual(record["written_paths"], ["a.txt"])
-        self.assertEqual(record["changed_paths"], [])
-        self.assertNotIn("test-secret", record["error"])
+        partial = self.exercise_edit("io_failure")
+        self.assertTrue(partial["partial_writeback"])
+        self.assertEqual(partial["written_paths"], ["a.txt"])
+        self.assertEqual(partial["changed_paths"], [])
+        self.assertNotIn("test-secret", partial["error"])
 
-    def test_cancel_keeps_staged_diff_and_single_audit(self):
-        record = self.exercise_edit("cancel")
-        self.assertTrue(record["cancelled"])
-        self.assertTrue(record["usage"].usage_unknown)
-        self.assertEqual(record["staged_changed_paths"], ["a.txt", "b.txt"])
+    def test_cancel_and_success_audit_records(self):
+        cancelled = self.exercise_edit("cancel")
+        self.assertTrue(cancelled["cancelled"])
+        self.assertTrue(cancelled["usage"].usage_unknown)
+        self.assertEqual(cancelled["staged_changed_paths"], ["a.txt", "b.txt"])
 
-    def test_success_records_written_paths_and_completion(self):
-        record = self.exercise_edit("success")
-        self.assertTrue(record["execution_completed"])
-        self.assertIsNone(record["error"])
-        self.assertEqual(record["changed_paths"], record["written_paths"])
+        succeeded = self.exercise_edit("success")
+        self.assertTrue(succeeded["execution_completed"])
+        self.assertIsNone(succeeded["error"])
+        self.assertEqual(succeeded["changed_paths"], succeeded["written_paths"])

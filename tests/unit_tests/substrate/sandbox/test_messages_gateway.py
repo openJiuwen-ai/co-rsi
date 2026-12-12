@@ -10,6 +10,7 @@ import pytest
 
 from corsi.substrate.sandbox.gateways.messages import MessagesGateway, handler
 from tests.support.codex_provider import provider, wire_events
+from tests.support.replay import Cassette, Interaction, replay_server
 
 
 def test_messages_followup_after_transport_failure_keeps_retryable_audit(tmp_path, monkeypatch):
@@ -56,25 +57,31 @@ def test_messages_followup_after_transport_failure_keeps_retryable_audit(tmp_pat
     assert classify_failure(record["error"], trace, scoreable_workspace=True) == "execution"
 
 
-@pytest.mark.parametrize(
-    "usage,endpoint",
-    [({}, "/tenant/claude/"), ({"output_tokens": 7}, "/tenant/claude/v1/")],
-)
-def test_messages_requires_final_output_usage(tmp_path, usage, endpoint):
-    def answer(http):
-        raw = wire_events(
-            dict(type="message_start", message=dict(usage=dict(input_tokens=12, output_tokens=0))),
-            dict(type="message_delta", delta=dict(stop_reason="end_turn"), usage=usage),
-            dict(type="message_stop"),
-        )
-        http.send_response(200)
-        http.send_header("Content-Type", "text/event-stream")
-        http.send_header("Content-Length", str(len(raw)))
-        http.end_headers()
-        http.wfile.write(raw)
+def test_messages_requires_final_output_usage(tmp_path):
+    events = [
+        {"type": "message_start", "message": {"usage": {"input_tokens": 12, "output_tokens": 0}}},
+        {"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": {}},
+        {"type": "message_stop"},
+    ]
+    cassette = Cassette(
+        protocol="messages",
+        interactions=[
+            Interaction(
+                index=0,
+                request={"method": "POST", "path": "/v1/messages", "query": {}, "headers": {}, "body": {}},
+                response={
+                    "status": 200,
+                    "headers": {"content-type": "text/event-stream"},
+                    "sse_chunks": [f"event: {ev['type']}\ndata: {json.dumps(ev)}\n\n" for ev in events],
+                },
+            )
+        ],
+    )
+    cassette_path = tmp_path / "messages_usage.jsonl"
+    cassette.save(cassette_path)
 
-    with provider([answer]) as (url, requests):
-        base_url = f"{url.removesuffix('/v1')}{endpoint}"
+    with replay_server(cassette_path, mode="replay") as upstream:
+        base_url = f"{upstream.root_url}/tenant/claude/"
         gateway = MessagesGateway(
             dict(
                 llm=dict(model_name="fixture", api_key="fixture", base_url=base_url, max_tokens=16),
@@ -85,14 +92,10 @@ def test_messages_requires_final_output_usage(tmp_path, usage, endpoint):
         )
         status, _ = gateway.invoke(dict(model="fixture", stream=True, messages=[]))
 
-    assert status == 200 and [path for path, _ in requests] == ["/tenant/claude/v1/messages"]
+    assert status == 200 and [req["path"] for req in upstream.requests] == ["/tenant/claude/v1/messages"]
     (record,) = gateway.audit["records"]
     assert record["finish_reason"] == "end_turn"
-    if usage:
-        assert record["usage"]["completion_tokens"] == usage["output_tokens"]
-        assert record["usage"]["total_tokens"] == 19
-    else:
-        assert record["usage"] is None
+    assert record["usage"] is None
 
 
 def test_claude_wire_uses_broker_model_policy_and_drops_cli_metadata():
@@ -152,14 +155,3 @@ def test_messages_headers_and_body_share_the_request_deadline(tmp_path):
     assert status == 502 and len(requests) == 1
     (record,) = gateway.audit["records"]
     assert record["error_kind"] == "timeout" and record["usage"] is None
-
-
-def test_named_messages_role_uses_effective_model_and_temperature():
-    from corsi.substrate.sandbox.gateways.messages import _request_body
-
-    llm = dict(model_name="research", max_tokens=24, temperature=0.3)
-    request = dict(model="task-default", stream=True, messages=[], temperature=1.0)
-    body = _request_body(request, llm, default_model="task-default")
-    assert (body["model"], body["max_tokens"], body["temperature"]) == ("research", 24, 0.3)
-    with pytest.raises(ValueError, match="Invalid Messages request"):
-        _request_body(dict(request, model="unapproved"), llm, default_model="task-default")

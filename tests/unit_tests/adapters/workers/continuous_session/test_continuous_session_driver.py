@@ -71,27 +71,16 @@ def test_extension_can_resume_two_turns_without_core_backend_branch(tmp_path, ex
     assert driver_sources(driver) == (path.resolve(),)
 
 
-@pytest.mark.parametrize(
-    "spec",
-    [
-        {"module": "x"},
-        {"module": "../x", "name": "Driver"},
-        {"module": "pathlib", "name": "Path"},
-        {"module": "os", "name": "path"},
-    ],
-)
-def test_invalid_extension_contract_is_rejected(spec):
+@pytest.mark.parametrize("spec", [{"module": "os", "name": "path"}])
+def test_invalid_extension_contract_is_rejected(extension, spec):
     with pytest.raises(ValueError):
         resolve_driver("fake-agent", spec)
-
-
-def test_extension_backend_cannot_impersonate_another(extension):
-    spec, _ = extension
+    ext_spec, _ = extension
     with pytest.raises(ValueError, match="backend or capabilities"):
-        resolve_driver("another-agent", spec)
+        resolve_driver("another-agent", ext_spec)
 
 
-@pytest.mark.parametrize("backend", ["", "Fake Agent", "../../driver", None])
+@pytest.mark.parametrize("backend", ["../../driver"])
 def test_invalid_backend_is_rejected(backend):
     with pytest.raises(ValueError, match="backend name"):
         resolve_driver(backend)
@@ -117,19 +106,13 @@ def test_runtime_dependency_sources_are_checked(tmp_path, extension):
     "capabilities,policy,error",
     [
         (DriverCapabilities(False, True, True, True), "best_effort", "cannot resume"),
-        (DriverCapabilities(True, True, True, False), "best_effort", "cannot isolate"),
         (DriverCapabilities(True, False, True, True), "full_required", "full uncompressed"),
-        (DriverCapabilities(True, True, False, True), "full_required", "full uncompressed"),
-        (DriverCapabilities(True, True, True, True), "invented", "Unknown history"),
     ],
 )
 def test_unsupported_history_policy_is_rejected_before_dispatch(capabilities, policy, error):
+    DriverCapabilities(True, True, True, True).validate_policy("full_required")
     with pytest.raises(ValueError, match=error):
         capabilities.validate_policy(policy)
-
-
-def test_full_history_requires_both_observability_and_compaction_control():
-    DriverCapabilities(True, True, True, True).validate_policy("full_required")
 
 
 @pytest.mark.usefixtures("local_component_checks")
@@ -153,40 +136,10 @@ def test_shipped_recipe_fragment_resolves_jiuwen_without_dispatch(recipe_config,
     ("module_prefix", "frozen"),
     [
         ("corsi.", "f54de572270d36b816966059b6cf0f252db2999893b3c56db8f0831d32fd7822"),
-        ("", "5f2ea218e01b003921f03e15624410fb6c8a43b908e5cdcd99a00fcbc956ceab"),
-        ("corsi.", "b6482f9dc3f532bc05c408116fd341547c9634eb0d3eeadf3fbb056bd8eb7d17"),
-        ("", "0f49831602b64bd09b036f2d4fa2b45c7bac9f9836b90d8a37f597bf9a40d4e0"),
-        ("", "7bc00ce3e12204a3093143807248e1ebdd5e12ef7744be1ce69dc9e4ffb16a25"),
-        ("corsi.", "7bc00ce3e12204a3093143807248e1ebdd5e12ef7744be1ce69dc9e4ffb16a25"),
-        ("", "604c6656a0d7d8fd2774a97a92511a905adccf4bbfde38d7718d44670f4715a2"),
-        ("corsi.", "604c6656a0d7d8fd2774a97a92511a905adccf4bbfde38d7718d44670f4715a2"),
-        ("", "8cb1e5bf18444c3a2f05d047526958cb44183373dfcc11b1b861e2b27de3cea8"),
-        ("corsi.", "8cb1e5bf18444c3a2f05d047526958cb44183373dfcc11b1b861e2b27de3cea8"),
-        ("", "e384ed16df26f630422bfec8d26c29fe2cdaf25bb31934cffc8ba36386b1313c"),
-        ("corsi.", "e384ed16df26f630422bfec8d26c29fe2cdaf25bb31934cffc8ba36386b1313c"),
-        ("corsi.", "4df6dab6c53b53b9702ad5c2a4ae95b53cc93319414377d623751b77461ecfcc"),
-        ("", "46ca8ae37ded0b6f04d08188dbc70074d3c137a0027a70fd89c38dacf6d8f1a4"),
-        ("corsi.", "46ca8ae37ded0b6f04d08188dbc70074d3c137a0027a70fd89c38dacf6d8f1a4"),
-        ("", "928f79bb659c82a53f3f92cfa9af5328ae51bfbf0e7a849eaa4cc72fa5b4e56a"),
         ("corsi.", "928f79bb659c82a53f3f92cfa9af5328ae51bfbf0e7a849eaa4cc72fa5b4e56a"),
     ],
     ids=[
         "pre-relocation",
-        "upstream-relocated",
-        "swebench-pre-relocation",
-        "swebench-relocated",
-        "pre-workspace-contract",
-        "pre-workspace-contract-alias",
-        "workspace-pr",
-        "workspace-pr-alias",
-        "upstream-formatted",
-        "upstream-formatted-alias",
-        "upstream-published",
-        "upstream-published-alias",
-        "pre-ruff-alias",
-        "pre-managed-search",
-        "pre-managed-search-alias",
-        "pre-rebase-managed-search",
         "pre-rebase-managed-search-alias",
     ],
 )

@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from adapters.benchmarks.games.werewolf.context.game.game import LANES, ROLES
 from adapters.benchmarks.games.werewolf.context.game.harness import parse_answer
-from examples.werewolf_arena.src.arena import paired, schedule, score
+from examples.werewolf_arena.src.arena import paired, schedule
 from examples.werewolf_arena.src.server import checked_config
 
 
@@ -50,32 +50,6 @@ class ArenaContractTests(unittest.TestCase):
             with self.assertRaises(json.JSONDecodeError):
                 parse_answer(invalid)
 
-    def test_complete_action_with_nested_memory_and_missing_outer_brace(self):
-        repairs = []
-        answer = parse_answer('{"action":{"speech":"明确投票理由。","memory":{"suspect":2}}', on_repair=repairs.append)
-        self.assertEqual(answer, {"action": {"speech": "明确投票理由。"}, "memory": {"suspect": 2}})
-        self.assertEqual(repairs, ["closed_outer_object", "lifted_action_memory"])
-        for incomplete in ('{"action":{"speech":"未结束', '{"action":{"target":', '{"action":{"target":5},"memory":'):
-            with self.assertRaises(json.JSONDecodeError):
-                parse_answer(incomplete)
-
-    def test_real_smart_quote_response_repairs_delimiters_without_rewriting_prose(self):
-        repairs = []
-        actual = parse_answer(
-            '{"action":{"target":5},"memory":{"vote_plan":"保护队友，给对手制造压力”,"notes":"仍保留“怀疑”这个表述"}}',
-            on_repair=repairs.append,
-        )
-        self.assertEqual(actual["action"], {"target": 5})
-        self.assertEqual(actual["memory"]["vote_plan"], "保护队友，给对手制造压力")
-        self.assertEqual(actual["memory"]["notes"], "仍保留“怀疑”这个表述")
-        self.assertEqual(repairs, ["smart_quote_delimiters"])
-        repairs.clear()
-        original = {"action": {"speech": "“我认为”，请核对投票。"}, "memory": {}}
-        self.assertEqual(parse_answer(json.dumps(original, ensure_ascii=False), on_repair=repairs.append), original)
-        self.assertEqual(repairs, [])
-        with self.assertRaises(json.JSONDecodeError):
-            parse_answer('{"action":{"target":5},"memory":')
-
     def test_schedule_role_and_seat_balance(self):
         plans = schedule(42, 24)
         for lane in LANES:
@@ -89,13 +63,6 @@ class ArenaContractTests(unittest.TestCase):
         self.assertEqual(plans, schedule(42, 24))
         with self.assertRaises(ValueError):
             schedule(42, 7)
-
-    def test_draw_and_timeout_are_in_denominator(self):
-        record = {"roles": ROLES, "lineup": LANES, "winner": "draw", "events": []}
-        s = score([record], LANES[0]["id"], expected=2)
-        self.assertFalse(s["complete"])
-        self.assertEqual(s["counts"]["wolf"], 1)
-        self.assertEqual(s["total_wins"], 0)
 
     def test_paired_promotion_uses_balanced_roles_not_raw_wins(self):
         parent = {

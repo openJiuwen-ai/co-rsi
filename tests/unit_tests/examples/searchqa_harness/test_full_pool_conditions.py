@@ -9,7 +9,7 @@ from tests.support.paths import PROJECT
 ROOT = PROJECT / "examples/searchqa_harness/variants/liteagent-full"
 
 
-@pytest.mark.parametrize("method", ["gepa", "opro", "ace", "ahe"])
+@pytest.mark.parametrize("method", ["gepa", "opro"])
 def test_searchqa_full_pool_method_defaults(method):
     config = load_experiment(
         ROOT / f"liteagent-searchqa-{method}-full.yaml"

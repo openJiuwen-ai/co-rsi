@@ -8,6 +8,8 @@ import pytest
 from adapters.benchmarks.games.werewolf.context.game.codex_conversation import CodexConversation
 from tests.support.codex_provider import events, provider
 
+pytest.importorskip("openai_codex")
+
 
 def test_official_codex_thread_continues_history_without_player_tools(tmp_path):
     async def scenario(url, requests):

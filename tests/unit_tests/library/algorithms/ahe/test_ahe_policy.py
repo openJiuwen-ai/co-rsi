@@ -11,15 +11,8 @@ from library.algorithms.ahe import orchestrator
 pytestmark = pytest.mark.unit
 
 
-@pytest.mark.parametrize(
-    "baseline,stop,reason,steps",
-    [
-        (1, None, "target_score", 0),
-        (0, "budget_exhausted", "budget_exhausted", 0),
-        (0, None, "max_steps", 2),
-    ],
-)
-def test_ahe_stops_and_returns_last_retained(monkeypatch, baseline, stop, reason, steps):
+def test_ahe_stops_and_returns_last_retained(monkeypatch):
+    baseline, stop, reason, steps = 0, None, "max_steps", 2
     rt = Mock(
         spec=[
             "evaluate",
@@ -75,8 +68,13 @@ def test_ahe_incomplete_baseline_never_runs_step(monkeypatch):
     rt.promote.assert_not_called()
 
 
-@pytest.mark.parametrize("direction,initial,updated", [("maximize", 0, 1), ("minimize", 1, 0)])
-@pytest.mark.parametrize("threshold_case", ["baseline_equal", "candidate_equal", "unmet"])
+@pytest.mark.parametrize(
+    "direction,initial,updated,threshold_case",
+    [
+        ("maximize", 0, 1, "baseline_equal"),
+        ("minimize", 1, 0, "unmet"),
+    ],
+)
 def test_primary_direction_threshold_uses_committed_score(monkeypatch, direction, initial, updated, threshold_case):
     runtime = Mock()
     runtime.config = {"primary_metric": "score"}
@@ -113,8 +111,8 @@ def test_primary_direction_threshold_uses_committed_score(monkeypatch, direction
     runtime.finish_selected.assert_called_once_with(reason, [selected], selected)
 
 
-@pytest.mark.parametrize("middle_val,selected", [(0.8, "middle"), (0.5, "root")])
-def test_ahe_validation_selection_can_choose_middle_or_initial(monkeypatch, middle_val, selected):
+def test_ahe_validation_selection_can_choose_middle_or_initial(monkeypatch):
+    middle_val, selected = 0.8, "middle"
     rt = Mock()
     rt.config = {"primary_metric": "score"}
     rt.import_round.return_value = (0, None)
@@ -158,3 +156,68 @@ def test_ahe_validation_selection_can_choose_middle_or_initial(monkeypatch, midd
     assert orchestrator._select_on_validation(rt, ["root", "middle", "last"], "score") == selected
     rt.load_record.assert_called_with(key)
     rt.evaluate.assert_not_called()
+
+
+def test_ahe_timeout_skips_mutation_and_preserves_parent():
+    from corsi.kernel.execution.supervisor import ExecutionFailed
+
+    timeout = ExecutionFailed(
+        dict(
+            status="failed",
+            failure_kind="SandboxError",
+            reason="SandboxError: Sandbox execution deadline reached",
+        )
+    )
+    report = dict(
+        evaluation_id="baseline",
+        complete=True,
+        metrics=dict(correct=0.5),
+        conditions=dict(tasks=[], metrics=dict(correct=dict(direction="maximize"))),
+    )
+    diagnosis = object()
+    runtime = SimpleNamespace(
+        config=dict(primary_metric="correct", run_seed=42),
+        run_id="test",
+        tasks=[],
+        load_record=lambda _: None,
+        start=Mock(),
+        fail=Mock(),
+        record=Mock(),
+        evaluate=Mock(return_value=report),
+        import_round=Mock(return_value=(0, None)),
+        rounds=lambda method, start, *, limit: iter(range(start, limit)),
+        commit_round=Mock(),
+        stop_reason=Mock(return_value=None),
+        version_state=Mock(return_value=dict(current_version="root")),
+        promote=Mock(),
+        finish_selected=Mock(),
+        operators=SimpleNamespace(rollout="rollout", diagnose="diagnose", optimize="optimize"),
+    )
+
+    def call(operator, **kwargs):
+        if operator == "rollout":
+            return report
+        if operator == "diagnose":
+            return diagnosis
+        if operator == "optimize":
+            assert kwargs["stage_input"]["diagnosis"] is diagnosis
+            raise timeout
+        raise AssertionError(f"Unexpected operator: {operator}")
+
+    runtime.call = Mock(side_effect=call)
+    orchestrator.AHEOrchestrator().run(
+        SimpleNamespace(runtime=runtime, root="root", config=dict(max_steps=1, target_score=1))
+    )
+    assert [call.args[0] for call in runtime.call.call_args_list] == ["rollout", "diagnose", "optimize"]
+    runtime.fail.assert_called_once_with("attempt-0", str(timeout))
+    saved = runtime.record.call_args.args[1]
+    assert (saved["current_version"], saved["evaluation_id"], saved["previous"]) == ("root", "baseline", None)
+    runtime.finish_selected.assert_called_once_with("max_steps", ["root"], "root")
+    cleanup = ExecutionFailed(
+        dict(
+            status="failed",
+            failure_kind="SandboxError",
+            reason="SandboxError: Sandbox cleanup is not confirmed",
+        )
+    )
+    assert not cleanup.timed_out

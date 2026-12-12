@@ -8,6 +8,8 @@ from corsi.kernel.recipe import normalize_recipe
 from library.algorithms.ace.operators.rollout.ace_task_stream_sampler import ACETaskStreamSampler
 from tests.system_tests.library.algorithms.ace.ace_recipe import ace_recipe
 
+pytestmark = pytest.mark.replay_e2e
+
 
 class FailingRollout(ACETaskStreamSampler):
     def plan_rollout(self, parent, tasks, cached, ctx):

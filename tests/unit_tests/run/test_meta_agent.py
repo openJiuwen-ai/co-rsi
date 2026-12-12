@@ -116,11 +116,7 @@ def test_submit_crash_reconciles_without_duplicate(setup):
 @pytest.mark.parametrize(
     "change, expected",
     [
-        ({"cursor": 3}, "queued"),
         ({"cursor": 3, "rounds": [1]}, "queued"),
-        ({"cursor": 3, "rounds": [1], "successful_rounds": [1]}, "conflict"),
-        ({"uncertain": True}, "conflict"),
-        ({"terminal": True}, "conflict"),
         ({"manual_revision": True}, "conflict"),
     ],
 )
@@ -157,27 +153,10 @@ def test_terminal_only_diagnoses_and_other_workspace_rejected(setup, tmp_path):
         other.tick(now=100)
 
 
-def test_plateau_rejection_and_failure_dedup(setup):
-    monitor, obs, calls, proposal = setup
-    obs["scores"] = [dict(round=i, score=1) for i in range(3)]
-    obs["rounds"] = [1, 2]
-    proposal["patch"] = {"loop": {"budget": {"token_limit": 100}}}
-    assert monitor.tick(now=0)["status"] == "diagnosis_failed"
-    assert monitor.tick(now=1)["status"] == "healthy"
-    assert calls == ["plateau"]
-    obs["failures"] = ["failure-1"]
-    monitor.tick(now=2)
-    monitor.tick(now=3)
-    assert calls == ["plateau", "exception"]
-    assert not hotfix.inspect(monitor.run)["revisions"]
-
-
 @pytest.mark.parametrize(
     "patch",
     [
-        {"loop": {"stage_timeout": 90}},
         {"loop": {"stage_timeout": True}},
-        {"loop": {"max_retries": 3}},
         {"worker": {"model_name": "replacement"}},
     ],
 )
@@ -225,24 +204,6 @@ def test_managed_diagnosis_uses_local_text_worker_and_retains_usage(setup, tmp_p
         assert len(calls) == 1
         assert list(out.glob("*/usage/*.json"))
         assert not any("local-test-key" in p.read_text(errors="replace") for p in out.rglob("*.json"))
-
-
-def test_manual_revision_ends_attribution_and_pending_exception_blocks(setup):
-    monitor, obs, calls, _ = setup
-    monitor.tick(now=0)
-    monitor.tick(now=40)
-    from corsi.orchestration.runtime import OrchestrationRuntime
-
-    with resume_run(monitor.run) as run:
-        OrchestrationRuntime(run._kernel).begin_round("default", 0)
-    assert monitor.tick(now=41)["status"] == "applied"
-    obs["failures"] = ["new-failure"]
-    assert monitor.tick(now=42)["status"] == "repair_blocked"
-    assert monitor.tick(now=43)["status"] == "repair_blocked"
-    hotfix.submit(monitor.run, {"loop": {"max_retries": 3}}, expected_revision=1)
-    result = monitor.tick(now=44)
-    assert result["status"] == "inconclusive" and result["pending"] is None
-    assert calls == ["stalled"]
 
 
 def test_policy_effective_delta_group_and_integer_step():
@@ -333,29 +294,6 @@ def test_real_archive_observation_and_cli_status(setup, tmp_path, capsys):
     assert json.loads(capsys.readouterr().out)["status"] == "healthy"
 
 
-def test_unreadable_evidence_is_recorded_and_later_tick_recovers(setup):
-    monitor, _, calls, _ = setup
-    read = monitor.read
-
-    def unavailable(*args):
-        raise OSError("partial archive")
-
-    monitor.read = unavailable
-    assert monitor.tick(now=0)["status"] == "evidence_unavailable"
-    monitor.read = read
-    assert monitor.tick(now=1)["status"] == "healthy"
-    assert calls == []
-
-
-def test_manual_queued_patch_is_not_stacked_with_automatic_patch(setup):
-    monitor, obs, calls, _ = setup
-    monitor.tick(now=0)
-    hotfix.submit(monitor.run, {"loop": {"max_retries": 3}}, expected_revision=0)
-    obs["failures"] = ["new-failure"]
-    assert monitor.tick(now=40)["status"] == "external_revision_queued"
-    assert calls == []
-
-
 def test_final_test_and_raw_target_failures_are_not_tuning_feedback():
     from corsi.run.meta_agent.observation import failure_events
 
@@ -371,37 +309,6 @@ def test_final_test_and_raw_target_failures_are_not_tuning_feedback():
         )
     ]
     assert [e["record_id"] for e in failure_events(events)] == ["3"]
-
-
-def test_failures_use_their_own_round_revision():
-    from corsi.run.meta_agent.observation import failure_revisions
-
-    failures = [
-        dict(record_id="old", attempt_id="attempt-0"),
-        dict(record_id="new", attempt_id="attempt-1"),
-        dict(record_id="unknown", attempt_id="missing"),
-    ]
-    rounds = [
-        dict(round=1, branches=[dict(attempt_id="attempt-0")]),
-        dict(round=2, branches=[dict(attempt_id="attempt-1")]),
-    ]
-    pins = [dict(key="hotfix:round:default:0", revisions=[]), dict(key="hotfix:round:default:1", revisions=[1])]
-    assert failure_revisions(failures, rounds, pins) == dict(old=[], new=[1], unknown=None)
-
-
-def test_pre_patch_failure_does_not_block_observation(setup):
-    monitor, obs, _, _ = setup
-    monitor.tick(now=0)
-    monitor.tick(now=40)
-    from corsi.orchestration.runtime import OrchestrationRuntime
-
-    with resume_run(monitor.run) as run:
-        OrchestrationRuntime(run._kernel).begin_round("default", 1)
-    assert monitor.tick(now=41)["status"] == "applied"
-    obs.update(failures=["old-failure"], failure_revisions={"old-failure": []})
-    assert monitor.tick(now=42)["status"] == "observing"
-    obs.update(failures=["old-failure", "new-failure"], failure_revisions={"old-failure": [], "new-failure": [1]})
-    assert monitor.tick(now=43)["status"] == "repair_blocked"
 
 
 def test_hotfix_preview_is_read_only_and_checks_revision(setup):

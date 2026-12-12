@@ -18,3 +18,8 @@ def test_managed_document_metadata_and_references():
     documents = [arg for path in tracked if path for arg in ("--document", path)]
     validator = ".agents/skills/corsi-doc-writing/scripts/validate_document.py"
     subprocess.run([sys.executable, validator, "--current-schema", *documents], cwd=root, check=True)
+
+
+def test_agent_lint_checks_pass():
+    root = Path(__file__).resolve().parents[2]
+    subprocess.run([sys.executable, "scripts/agent_lint/check.py"], cwd=root, check=True)

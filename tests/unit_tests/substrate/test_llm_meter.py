@@ -75,11 +75,11 @@ def test_cache_and_reasoning_not_double_counted():
     assert exclusive["ordinary_input"] == inclusive["ordinary_input"] == 600
 
 
-@pytest.mark.parametrize("value", [-1, True, "3", 1.2])
-def test_bad_counts_remain_unknown(value):
-    usage = normalize_usage(dict(input_tokens=value, output_tokens=20))
-    assert usage["input_tokens"] is None and usage["known_tokens"] == 20
-    assert not usage["complete"] and usage["diagnostics"]
+def test_bad_counts_remain_unknown():
+    for value in (-1, True, "3", 1.2):
+        usage = normalize_usage(dict(input_tokens=value, output_tokens=20))
+        assert usage["input_tokens"] is None and usage["known_tokens"] == 20
+        assert not usage["complete"] and usage["diagnostics"]
 
 
 def test_missing_external_and_automatic_usage_are_counted():

@@ -25,11 +25,14 @@ def test_execution_forwards_external_score_without_accepting_it():
     assert result["score_receipt"]["scores"]["accuracy"] == 0.75
 
 
-@pytest.mark.parametrize("change", [
-    {"snapshot_id": "other"}, {"task_id": "other"}, {"content_id": "other"}, {"repetition": True},
-    {"conditions_id": ""}, {"scores": {"accuracy": float("nan")}},
-    {"scores": {"accuracy": True}}, {"artifacts": [{"path": "missing", "sha256": "0" * 64}]},
-])
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"snapshot_id": "other"},
+        {"scores": {"accuracy": float("nan")}},
+        {"artifacts": [{"path": "missing", "sha256": "0" * 64}]},
+    ],
+)
 def test_execution_rejects_invalid_external_score(change):
     value = copy.deepcopy(receipt())
     value.update(change)

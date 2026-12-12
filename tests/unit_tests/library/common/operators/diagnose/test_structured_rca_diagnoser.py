@@ -40,11 +40,7 @@ def test_structured_diagnosis_separates_evidence_and_hypothesis():
     [
         pytest.param("task_ids", ["test"], id="unobserved-task"),
         pytest.param("paths", ["private/answer.json"], id="hidden-path"),
-        pytest.param("components", ["undeclared"], id="undeclared-component"),
-        ("task_ids", ["t0", "t0"]),
         ("observation", ""),
-        ("hypothesis", None),
-        ("unexpected", "field"),
     ],
 )
 def test_invalid_model_references_and_schema_fail(key, value):

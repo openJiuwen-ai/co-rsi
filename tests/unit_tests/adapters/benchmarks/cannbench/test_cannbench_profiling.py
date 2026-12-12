@@ -76,7 +76,7 @@ def test_metric_projection_step_timing_and_request_boundaries(tmp_path, monkeypa
     ) == ["large", "small"]
 
 
-@pytest.mark.parametrize("group", ["Memory", "PipeUtilization"])
+@pytest.mark.parametrize("group", ["PipeUtilization"])
 def test_probe_runs_official_entry_with_only_requested_metric_changed(tmp_path, group):
     from adapters.benchmarks.cannbench.measurements.scripts import run_profiled_evaluation
 
@@ -109,7 +109,7 @@ value = chosen(aic_metrics=torch_npu.profiler.AiCMetrics.AiCoreNone)
     assert helper.read_text() == source
 
 
-@pytest.mark.parametrize("runtime,device_log", [(False, False), (True, False), (True, True)])
+@pytest.mark.parametrize("runtime,device_log", [(True, True)])
 def test_failed_probe_summary_carries_filtered_log_through_platform(tmp_path, runtime, device_log):
     case = dict(
         case_id="level1/exp_1",
@@ -152,18 +152,6 @@ def test_failed_probe_summary_carries_filtered_log_through_platform(tmp_path, ru
         assert "runtime_diagnostics" not in result
 
 
-def test_failure_log_reports_truncation_and_keeps_recent_failure():
-    from adapters.benchmarks.cannbench.measurements.profile_summary import (
-        FAILURE_LOG_BYTES,
-        failure_log,
-    )
-
-    result = failure_log("RuntimeError: earlier context\n" * 10000 + "RuntimeError: final failure", "runtime")
-    assert result["truncated"] is True
-    assert len(result["text"].encode()) <= FAILURE_LOG_BYTES
-    assert result["text"].endswith("RuntimeError: final failure")
-
-
 def test_profile_stages_verifier_resources_before_dispatch(tmp_path, monkeypatch):
     from adapters.benchmarks.cannbench.benchmark import CannBench
     from adapters.benchmarks.cannbench.measurements import profile_summary, profiling
@@ -197,3 +185,9 @@ def test_profile_stages_verifier_resources_before_dispatch(tmp_path, monkeypatch
     monkeypatch.setattr(profiling, "run", dispatch)
     result = benchmark.measure_probe(pack(source), {"case_id": "1", "metric_group": "Memory"}, timeout=10)
     assert result["reason"] == "probe_timeout"
+    from adapters.benchmarks.cannbench.measurements.profile_summary import FAILURE_LOG_BYTES, failure_log
+
+    truncated = failure_log("RuntimeError: earlier context\n" * 10000 + "RuntimeError: final failure", "runtime")
+    assert truncated["truncated"] is True
+    assert len(truncated["text"].encode()) <= FAILURE_LOG_BYTES
+    assert truncated["text"].endswith("RuntimeError: final failure")

@@ -85,7 +85,7 @@ def test_roundtrip_keeps_socket_and_key_out_of_task_and_cleans(broker):
     assert "gateway-only-secret" not in "".join(p.read_text() for p in broker.directory.glob("*.json"))
 
 
-def test_repeated_create_reuses_resource_and_conflicting_body_fails(broker):
+def test_create_reuse_conflict_and_delete_before_create(broker):
     payload = request()
     first = broker.create(payload)
     count = len(broker.engine.calls)
@@ -93,6 +93,10 @@ def test_repeated_create_reuses_resource_and_conflicting_body_fails(broker):
     assert len(broker.engine.calls) == count
     with pytest.raises(ValueError, match="Conflicting"):
         broker.create(dict(payload, argv=["different"]))
+    late = dict(payload, execution_id="late-orphan")
+    assert broker.delete("run", "late-orphan")["cleanup_confirmed"]
+    with pytest.raises(ValueError, match="Conflicting"):
+        broker.create(late)
 
 
 def test_worker_history_replies_require_matching_ordered_requests(broker, monkeypatch):
@@ -139,13 +143,18 @@ def test_worker_history_replies_require_matching_ordered_requests(broker, monkey
     assert len([call for call in broker.engine.calls if call[0] == "PUT"]) == before + 1
 
 
-def test_foreign_labels_prevent_resource_deletion(broker):
+def test_cleanup_failure_and_foreign_labels_fail_closed(broker):
     state = broker.create(request())
     task = broker.engine.resources[state["resources"]["task"]]
     task["Config"]["Labels"]["corsi.run"] = "foreign"
     with pytest.raises(BrokerUncertain, match="ownership"):
         broker.delete("run", "execution")
     assert state["resources"]["task"] in broker.engine.resources
+    task["Config"]["Labels"]["corsi.run"] = "run"
+    broker.engine.conflict = True
+    with pytest.raises(DockerError):
+        broker.delete("run", "execution")
+    assert not broker.logs("run", "execution")["cleanup_confirmed"]
 
 
 def test_creation_intent_survives_response_loss_without_recreation(broker):
@@ -169,47 +178,31 @@ def test_creation_intent_survives_response_loss_without_recreation(broker):
     assert not broker.engine.resources
 
 
-def test_cleanup_failure_never_reports_success(broker):
-    broker.create(request())
-    broker.engine.conflict = True
-    with pytest.raises(DockerError):
-        broker.delete("run", "execution")
-    assert not broker.logs("run", "execution")["cleanup_confirmed"]
-
-
-def test_authentication_and_whitelist_block_without_docker_calls(broker):
-    with service(broker) as url:
-        client = BrokerClient(url, "wrong-secret" * 4)
-        with pytest.raises(SandboxError, match="403"):
-            client.call("create", request())
-        with pytest.raises(ValueError):
-            client.call("exec", request())
-    assert not broker.engine.calls
-
-
-@pytest.mark.parametrize("path", ["/create", "/v1/create?extra=1", "/v1/exec"])
-def test_service_rejects_operations_outside_exact_routes(broker, path):
+def test_service_auth_whitelist_and_routes_block_before_docker(broker):
     payload = request()
     token = scope_token(SECRET, payload["run_id"], payload["execution_id"])
     with service(broker) as url:
-        call = urllib.request.Request(
-            f"{url}{path}",
-            data=json.dumps(payload).encode(),
-            headers={"Authorization": f"Bearer {token}"},
-        )
-        with pytest.raises(urllib.error.HTTPError) as error:
-            urllib.request.urlopen(call, timeout=2)
-    assert error.value.code == 400
+        client = BrokerClient(url, "wrong-secret" * 4)
+        with pytest.raises(SandboxError, match="403"):
+            client.call("create", payload)
+        with pytest.raises(ValueError):
+            client.call("exec", payload)
+        for path in ("/create", "/v1/create?extra=1", "/v1/exec"):
+            call = urllib.request.Request(
+                f"{url}{path}",
+                data=json.dumps(payload).encode(),
+                headers={"Authorization": f"Bearer {token}"},
+            )
+            with pytest.raises(urllib.error.HTTPError) as error:
+                urllib.request.urlopen(call, timeout=2)
+            assert error.value.code == 400
     assert not broker.engine.calls
 
 
-@pytest.mark.parametrize(
-    "extra",
-    [dict(privileged=True), dict(mounts=["/"]), dict(profile="restricted"), dict(deadline=0)],
-)
-def test_denied_setup_never_starts_task(broker, extra):
-    with pytest.raises((ValueError, TimeoutError)):
-        broker.create(dict(request(), **extra))
+def test_denied_setup_never_starts_task(broker):
+    for extra in (dict(privileged=True), dict(mounts=["/"]), dict(profile="restricted"), dict(deadline=0)):
+        with pytest.raises((ValueError, TimeoutError)):
+            broker.create(dict(request(), **extra))
     assert not broker.engine.calls
 
 
@@ -242,14 +235,6 @@ def test_cancelled_client_confirms_owned_cleanup(broker):
             BrokerClient(url, SECRET).execute(request(), cancelled=lambda: True)
     assert not broker.engine.resources
     assert broker.logs("run", "execution")["cleanup_confirmed"]
-
-
-def test_delete_before_create_prevents_late_orphan(broker):
-    payload = request()
-    assert broker.delete("run", "execution")["cleanup_confirmed"]
-    with pytest.raises(ValueError, match="Conflicting"):
-        broker.create(payload)
-    assert not broker.engine.calls
 
 
 def test_executor_blocks_until_broker_cleanup_is_confirmed(broker, tmp_path, monkeypatch):

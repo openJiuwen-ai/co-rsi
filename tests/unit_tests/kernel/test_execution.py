@@ -64,11 +64,21 @@ def test_cancel_reaps_background_processes(tmp_path):
     assert all(not running(int(pid)) for pid in log.read_text().split())
 
 
-def test_wire_mapping_cannot_be_confused_with_codec_tags():
+def test_wire_codec_escapes_tags_and_preserves_legacy_bytes():
+    import base64
+    import os
+
     from corsi.kernel.execution.supervisor import decode, encode
 
     value = {"$type": "Task", "$bytes": "literal", "$tuple": [1], "nested": {"$map": 4}}
     assert decode(encode(value)) == value
+    data = os.urandom(8192)
+    assert decode({"$bytes": base64.b64encode(data).decode()}) == data
+    assert decode(encode(data)) == data
+    assert decode(encode({"$buffer": "literal", "$wire_buffers": "literal"})) == {
+        "$buffer": "literal",
+        "$wire_buffers": "literal",
+    }
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Legacy proofs refer to POSIX process ranges")
@@ -103,8 +113,7 @@ def test_invalid_new_proof_is_not_treated_as_legacy(current_execution_copy):
     assert not (finished.parent / "termination-recheck.json").exists()
 
 
-@pytest.mark.parametrize("complete,zombie,allowed", [(True, True, True), (True, False, False), (False, True, False)])
-def test_signal_permission_error_requires_complete_empty_observation(monkeypatch, complete, zombie, allowed):
+def test_signal_permission_error_requires_complete_empty_observation(monkeypatch):
     from types import SimpleNamespace
 
     import corsi.kernel.execution.supervisor as execution
@@ -113,19 +122,22 @@ def test_signal_permission_error_requires_complete_empty_observation(monkeypatch
         raise PermissionError("Group is not signalable")
 
     monkeypatch.setattr(execution.os, "killpg", denied)
-    monkeypatch.setattr(
-        execution,
-        "ProcessProbe",
-        lambda: SimpleNamespace(observe=lambda groups: dict(complete=complete, members=[dict(pid=123, zombie=zombie)])),
-    )
-    if allowed:
-        execution._kill_group(123)
-    else:
-        with pytest.raises(PermissionError):
+    for complete, zombie, allowed in ((True, True, True), (True, False, False), (False, True, False)):
+        monkeypatch.setattr(
+            execution,
+            "ProcessProbe",
+            lambda _c=complete, _z=zombie: SimpleNamespace(
+                observe=lambda groups: dict(complete=_c, members=[dict(pid=123, zombie=_z)])
+            ),
+        )
+        if allowed:
             execution._kill_group(123)
+        else:
+            with pytest.raises(PermissionError):
+                execution._kill_group(123)
 
 
-def test_empty_confirmation_reobserves_after_signal_exit_race(monkeypatch):
+def test_confirm_empty_handles_signal_exit_race_and_live_denial(monkeypatch):
     import time
     from types import SimpleNamespace
 
@@ -149,18 +161,6 @@ def test_empty_confirmation_reobserves_after_signal_exit_race(monkeypatch):
     )
     assert proof["confirmed"] and proof["empty_observations"] == 2
     assert len(observations) == 4
-
-
-def test_signal_denial_with_live_members_never_confirms_cleanup(monkeypatch):
-    import time
-    from types import SimpleNamespace
-
-    import corsi.kernel.execution.process_scope as scope
-
-    def denied(*args):
-        raise PermissionError("Persistent denial")
-
-    monkeypatch.setattr(scope.os, "killpg", denied)
     with pytest.raises(ExecutionUncertain, match="deadline"):
         scope.confirm_empty(
             {123},
@@ -194,18 +194,3 @@ def test_large_shared_views_use_one_compressed_verified_buffer():
     row["size"] -= 1
     with pytest.raises(ValueError):
         decode(wire)
-
-
-def test_wire_legacy_bytes_and_incompressible_payload_remain_readable():
-    import base64
-    import os
-
-    from corsi.kernel.execution.supervisor import decode, encode
-
-    data = os.urandom(8192)
-    assert decode({"$bytes": base64.b64encode(data).decode()}) == data
-    assert decode(encode(data)) == data
-    assert decode(encode({"$buffer": "literal", "$wire_buffers": "literal"})) == {
-        "$buffer": "literal",
-        "$wire_buffers": "literal",
-    }

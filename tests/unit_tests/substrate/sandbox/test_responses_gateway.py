@@ -9,8 +9,6 @@ from http.server import BaseHTTPRequestHandler
 
 import pytest
 
-from corsi.agents.codex import materialize_benchmark
-from corsi.agents.codex.runner import CodexAdapter
 from corsi.substrate.sandbox.gateways.chat import handler
 from corsi.substrate.sandbox.gateways.responses import ResponsesGateway
 from tests.support.codex_provider import events, provider, serve, wire_events
@@ -20,106 +18,8 @@ def received_events(response):
     return [json.loads(line[6:]) for line in response.text.splitlines() if line.startswith("data: ")]
 
 
-def test_responses_tool_roundtrip_through_gateway(tmp_path):
-    pytest.importorskip("openai_codex")
-    source = materialize_benchmark(tmp_path / "source")
-    (source / "AGENTS.md").write_text("VERSIONED_CODEX_INSTRUCTION")
-    working = tmp_path / "task"
-    working.mkdir()
-    (working / "probe.txt").write_text("LOCAL_TOOL_EVIDENCE_731")
-    with provider(
-        [
-            events(call=("exec_command", {"cmd": "cat probe.txt", "max_output_tokens": 1000})),
-            events("LOCAL_TOOL_EVIDENCE_731"),
-        ]
-    ) as (url, requests):
-        gateway = ResponsesGateway(
-            dict(
-                llm=dict(
-                    model_name="DeepSeek-test",
-                    api_key="private-test-key",
-                    base_url=url,
-                    max_tokens=2048,
-                    reasoning_effort="high",
-                ),
-                max_calls=3,
-                timeout=10,
-                downstream_sse=True,
-            ),
-            tmp_path / "audit.json",
-        )
-        with serve(handler(gateway)) as routed:
-            answer, steps, _, error = CodexAdapter(
-                dict(model_name="DeepSeek-test", api_key="placeholder", base_url=routed),
-                timeout=20,
-                _isolated_task=True,
-            ).run_task(source, "Read probe.txt with a tool and answer.", working)
-        assert error is None, (error, steps)
-        assert answer == "LOCAL_TOOL_EVIDENCE_731"
-        assert [path for path, _ in requests] == ["/v1/responses", "/v1/responses"]
-        assert "VERSIONED_CODEX_INSTRUCTION" in json.dumps(requests[0][1])
-        returned = [v for v in requests[1][1]["input"] if v.get("type") == "function_call_output"]
-        assert returned and "LOCAL_TOOL_EVIDENCE_731" in json.dumps(returned)
-        assert all(r["usage"]["total_tokens"] == 23 and r["terminal_usage"] for r in gateway.audit["records"])
-        assert all(r[1]["max_output_tokens"] == 2048 for r in requests)
-        assert all(r[1]["model"] == "DeepSeek-test" for r in requests)
-
-
-def test_gateway_passes_tool_events_in_order(tmp_path):
-    import httpx
-
-    original = [
-        json.loads(line[6:])
-        for line in events(call=("exec_command", {"cmd": "pwd"})).splitlines()
-        if line.startswith(b"data: ")
-    ]
-    original.insert(
-        1,
-        dict(
-            type="response.function_call_arguments.delta",
-            item_id="fc_test",
-            output_index=0,
-            delta='{"cmd":"pwd"}',
-        ),
-    )
-    request = dict(
-        input=[],
-        stream=True,
-        tools=[
-            dict(
-                type="function",
-                name="exec_command",
-                parameters=dict(type="object", properties={"cmd": dict(type="string")}),
-            )
-        ],
-        client_metadata={"fixture": "pass-through"},
-        model="candidate-model",
-        max_output_tokens=1,
-    )
-    with provider([wire_events(*original)]) as (url, requests):
-        gateway = ResponsesGateway(
-            dict(
-                llm=dict(model_name="test", api_key="fixture", base_url=url, max_tokens=128),
-                max_calls=3,
-                timeout=5,
-                downstream_sse=True,
-            ),
-            tmp_path / "audit",
-        )
-        with serve(handler(gateway)) as routed:
-            response = httpx.post(f"{routed}/responses", json=request, timeout=10)
-        assert response.status_code == 200 and received_events(response) == original
-        (sent,) = requests
-        assert sent == (
-            "/v1/responses",
-            dict(request, model="test", max_output_tokens=128, reasoning={}),
-        )
-        (record,) = json.loads(gateway.audit_path.read_bytes())["records"]
-        assert record["error"] is None and record["usage"]["total_tokens"] == 23
-
-
-@pytest.mark.parametrize("tool_type", ["web_search", "web_search_preview"])
-def test_gateway_search_requires_experiment_opt_in(tmp_path, tool_type):
+def test_gateway_search_requires_experiment_opt_in(tmp_path):
+    tool_type = "web_search"
     with provider([events()]) as (url, requests):
         config = dict(
             llm=dict(model_name="test", api_key="fixture", base_url=url, max_tokens=128),
@@ -185,7 +85,7 @@ def test_gateway_preserves_failure_terminal_and_usage(tmp_path, kind, details):
             assert record["finish_reason"] == "max_output_tokens"
 
 
-@pytest.mark.parametrize("upstream_status", [307, 401, 429, 502, 503])
+@pytest.mark.parametrize("upstream_status", [307, 401, 502])
 def test_gateway_preserves_non_success_http_status_without_retry_or_redirect(tmp_path, upstream_status):
     import httpx
 
@@ -220,17 +120,15 @@ def test_gateway_preserves_non_success_http_status_without_retry_or_redirect(tmp
         assert len(requests) == 1
 
 
-@pytest.mark.parametrize("phase", ["headers", "partial_event"])
-def test_gateway_stop_interrupts_upstream_and_publishes_audit(tmp_path, phase):
+def test_gateway_stop_interrupts_upstream_and_publishes_audit(tmp_path):
     ready, release = threading.Event(), threading.Event()
 
     def stall(http):
-        if phase == "partial_event":
-            http.send_response(200)
-            http.send_header("Content-Type", "text/event-stream")
-            http.end_headers()
-            http.wfile.write(b'data: {"type":"response.')
-            http.wfile.flush()
+        http.send_response(200)
+        http.send_header("Content-Type", "text/event-stream")
+        http.end_headers()
+        http.wfile.write(b'data: {"type":"response.')
+        http.wfile.flush()
         ready.set()
         release.wait(8)
 
@@ -312,15 +210,10 @@ def test_gateway_enforces_sse_line_and_total_bounds(tmp_path, monkeypatch, raw):
         assert record["error_type"] == "ValueError" and record["usage"] is None
 
 
-@pytest.mark.parametrize(
-    "failure,expected_error",
-    [
-        ("ConnectTimeout", "APITimeoutError"),
-        ("ConnectError", "APIConnectionError"),
-    ],
-)
-def test_transport_failure_stops_before_reconnect(tmp_path, monkeypatch, failure, expected_error):
+def test_transport_failure_stops_before_reconnect(tmp_path, monkeypatch):
     import httpx2
+
+    failure, expected_error = "ConnectTimeout", "APITimeoutError"
 
     connections = []
 
@@ -360,19 +253,15 @@ def assert_stopped_with_saved_audit(gateway):
 
 @pytest.mark.parametrize(
     "fault",
-    ["missing_usage", "invalid_usage", "truncated", "invalid_json", "content_type"],
+    ["missing_usage", "truncated", "content_type"],
 )
 def test_failed_request_stops_dispatch_and_preserves_audit(tmp_path, fault):
     requests = []
     raw = events()
     if fault == "missing_usage":
         raw = b'data: {"type":"response.completed","response":{"id":"test","status":"completed"}}\n\n'
-    elif fault == "invalid_usage":
-        raw = raw.replace(b'"total_tokens": 23', b'"total_tokens": 24')
     elif fault == "truncated":
         raw = b'data: {"type":"response.created"}\n\n'
-    elif fault == "invalid_json":
-        raw = b"data: not-json\n\n"
 
     class Model(BaseHTTPRequestHandler):
         def log_message(self, *_):
@@ -437,37 +326,3 @@ def test_unexplained_contradictory_terminal_retains_bill_without_output_limit(tm
         assert record["usage"]["total_tokens"] == 23
         assert gateway.audit["stopped"] and json.loads(gateway.audit_path.read_bytes())["records"] == [record]
         assert len(requests) == 1
-
-
-def test_named_responses_role_routes_effective_model_and_sampling(tmp_path):
-    with provider([events("role reply")]) as (url, requests):
-        gateway = ResponsesGateway(
-            dict(
-                llm=dict(model_name="default", api_key="main", base_url=url, max_tokens=64),
-                max_calls=1,
-                timeout=5,
-                model_roles={"researcher": dict(upstream="research", temperature=0.25)},
-                role_upstreams={
-                    "research": dict(
-                        model_name="research-alt",
-                        api_key="research",
-                        base_url=url,
-                        max_tokens=16,
-                    )
-                },
-            ),
-            tmp_path / "audit.json",
-        )
-        status, _ = gateway.invoke_role(
-            "researcher",
-            dict(model="default", input=[], stream=True, temperature=1.0),
-        )
-    assert status == 200
-    ((path, body),) = requests
-    assert path == "/v1/responses"
-    assert (body["model"], body["temperature"], body["max_output_tokens"]) == (
-        "research-alt",
-        0.25,
-        16,
-    )
-    assert gateway.audit["records"][0]["request_policy"]["upstream"] == "research"

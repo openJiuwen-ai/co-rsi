@@ -11,7 +11,7 @@ from corsi.substrate.metering.llm_meter import UsageRecorder
 from corsi.views.reporting import read_report
 from tests.system_tests.library.algorithms.dgm.components import recipe, self_referential_recipe
 
-pytestmark = pytest.mark.usefixtures("direct_evaluation")
+pytestmark = [pytest.mark.usefixtures("direct_evaluation"), pytest.mark.replay_e2e]
 
 
 def _model_requests(tmp_path):

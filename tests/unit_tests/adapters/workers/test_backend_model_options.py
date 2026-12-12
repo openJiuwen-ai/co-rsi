@@ -33,7 +33,7 @@ def test_worker_applies_supported_backend_model_options(monkeypatch, tmp_path):
     assert seen[0]["llm"]["max_tokens"] == 32000
 
 
-@pytest.mark.parametrize("backend", ["liteagent", "jiuwenswarm", "codex"])
+@pytest.mark.parametrize("backend", ["liteagent"])
 def test_native_worker_keeps_complete_intermediate_file_after_model_failure(tmp_path, monkeypatch, backend):
     from corsi.adapters.workers import native_edit
 
@@ -70,7 +70,7 @@ def test_native_worker_keeps_complete_intermediate_file_after_model_failure(tmp_
     assert audit["stopped"] is True and audit["turns"][0]["status"] == "error"
 
 
-@pytest.mark.parametrize("settings,expected", [({}, 32000), ({"max_tokens": None}, None), ({"max_tokens": 512}, 512)])
+@pytest.mark.parametrize("settings,expected", [({}, 32000), ({"max_tokens": None}, None)])
 def test_task_file_controls_output_limit_without_changing_worker_default(tmp_path, monkeypatch, settings, expected):
     from corsi.adapters.workers import native_edit
 

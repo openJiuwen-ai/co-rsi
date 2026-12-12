@@ -35,11 +35,8 @@ from adapters.benchmarks.paper.judge.pairwise import (
 pytestmark = pytest.mark.unit
 
 
-def test_b4_default_max_tokens():
+def test_usage_meter_accounting_and_cache_skips():
     assert DEFAULT_MAX_TOKENS == 32000
-
-
-def test_b1_unknown_attempt_keeps_known_tokens():
     u = add_usage(empty_usage(), unknown_attempt())
     u = add_usage(u, attempt_usage(120, 30, None))
     assert u == {
@@ -51,22 +48,8 @@ def test_b1_unknown_attempt_keeps_known_tokens():
         "cache_unknown": 2,
     }
     validate_usage(u)
-
-
-def test_validate_usage_rejects_bad_counts():
-    for bad in (
-        {**empty_usage(), "input_tokens": -1},
-        {**empty_usage(), "input_tokens": "unknown"},
-        {**empty_usage(), "n_unknown": 1},
-        {"input_tokens": 0},
-    ):
-        with pytest.raises(ValueError):
-            validate_usage(bad)
-
-
-def test_token_usage_meter_structure():
-    u = add_usage(add_usage(empty_usage(), attempt_usage(100, 10, 40)), attempt_usage(50, 5, 0))
-    t = token_usage(u, provider="p", model="m")
+    m = add_usage(add_usage(empty_usage(), attempt_usage(100, 10, 40)), attempt_usage(50, 5, 0))
+    t = token_usage(m, provider="p", model="m")
     assert t == {
         "provider": "p",
         "model": "m",
@@ -80,14 +63,19 @@ def test_token_usage_meter_structure():
         "call_count": 2,
         "granularity": "aggregate",
     }
-    t2 = token_usage(add_usage(u, unknown_attempt()), provider="p", model="m")
+    t2 = token_usage(add_usage(m, unknown_attempt()), provider="p", model="m")
     assert t2["complete"] is False and "cache_read_tokens" not in t2["usage"]
     assert t2["usage"]["input_tokens"] == 150 and t2["call_count"] == 3
-
-
-def test_billed_usage_skips_cache_hits():
-    u = add_usage(empty_usage(), attempt_usage(10, 1, 0))
-    assert billed_usage([{"usage": u, "cache_hit": True}, {"usage": u, "cache_hit": False}]) == u
+    single = add_usage(empty_usage(), attempt_usage(10, 1, 0))
+    assert billed_usage([{"usage": single, "cache_hit": True}, {"usage": single, "cache_hit": False}]) == single
+    for bad in (
+        {**empty_usage(), "input_tokens": -1},
+        {**empty_usage(), "input_tokens": "unknown"},
+        {**empty_usage(), "n_unknown": 1},
+        {"input_tokens": 0},
+    ):
+        with pytest.raises(ValueError):
+            validate_usage(bad)
 
 
 class _Scripted:
@@ -121,7 +109,7 @@ def _run(client, **kw):
     )
 
 
-def test_run_attempts_mixed_failures_then_ok():
+def test_run_attempts_mixed_failures_and_transport_error():
     c = _Scripted(
         JudgeTimeout("t"),
         JudgeTruncated("cut", attempt_usage(5, 7, 0)),
@@ -132,21 +120,8 @@ def test_run_attempts_mixed_failures_then_ok():
     assert r["usage"]["input_tokens"] == 8 and r["usage"]["output_tokens"] == 8
     assert (r["usage"]["requests"], r["usage"]["n_unknown"]) == (3, 1)
     assert len(r["attempt_errors"]) == 2
-
-
-def test_repair_hint_only_for_output_errors_not_truncation():
-    c = _Scripted(
-        JudgeTruncated("cut", unknown_attempt()),
-        ("bad", attempt_usage(1, 1, 0)),
-        ("ok", attempt_usage(1, 1, 0)),
-    )
-    _run(c, repair_hint=lambda e: "!fix")
-    assert [m[0]["content"] for m in c.seen] == ["q", "q", "q!fix"]
-
-
-def test_transport_error_adds_no_usage():
-    r = _run(_Scripted(JudgeTransportError("HTTP 400")), max_attempts=1)
-    assert r["status"] == "invalid" and r["usage"] == empty_usage()
+    t = _run(_Scripted(JudgeTransportError("HTTP 400")), max_attempts=1)
+    assert t["status"] == "invalid" and t["usage"] == empty_usage()
 
 
 def test_cache_roundtrip_and_disabled(tmp_path):
@@ -228,15 +203,25 @@ def test_request_and_usage(server_url, monkeypatch):
     assert parse_judgment(text)[0] == "B"
 
 
-def test_429_retried_then_ok(server_url):
+def test_validate_usage_rejects_bad_counts():
+    for bad in (
+        {**empty_usage(), "input_tokens": -1},
+        {**empty_usage(), "input_tokens": "unknown"},
+        {**empty_usage(), "n_unknown": 1},
+        {"input_tokens": 0},
+    ):
+        with pytest.raises(ValueError):
+            validate_usage(bad)
+
+
+def test_429_retried_and_exhausted_is_transport_error(server_url):
     _Handler.fail_first = 2
     sleeps = []
     j = OpenAICompatJudge("m1", base_url=server_url, transport_backoff_s=15, sleep=sleeps.append)
     _, usage = j.complete(build_messages("a", "b"), timeout=5)
     assert usage["input_tokens"] == 120 and sleeps == [15, 15] and len(_Handler.seen) == 3
 
-
-def test_429_exhausted_is_transport_error(server_url):
+    _Handler.seen.clear()
     _Handler.fail_first = 10
     j = OpenAICompatJudge("m1", base_url=server_url, transport_retries=1, sleep=lambda s: None)
     with pytest.raises(JudgeTransportError, match="HTTP 429") as caught:
@@ -253,13 +238,10 @@ def test_truncation_carries_usage(server_url):
     assert e.value.usage["output_tokens"] == 30
 
 
-def test_timeout(server_url):
+def test_timeout_and_missing_base_url(server_url, monkeypatch):
     _Handler.mode = "slow"
     with pytest.raises(JudgeTimeout):
         OpenAICompatJudge("m1", base_url=server_url).complete(build_messages("a", "b"), timeout=0.3)
-
-
-def test_missing_base_url(monkeypatch):
     monkeypatch.delenv("OPENAI_BASE_URL", raising=False)
     monkeypatch.delenv("OPENAI_API_BASE", raising=False)
     with pytest.raises(ValueError):

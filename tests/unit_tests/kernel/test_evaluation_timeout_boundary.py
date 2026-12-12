@@ -117,22 +117,23 @@ def test_real_grade_timeout_remains_fatal(tmp_path):
     assert result["retryable"] is False
 
 
-@pytest.mark.parametrize("deadline", ["missing", None, True, float("nan")])
-def test_current_execution_cannot_use_legacy_deadline_exception(current_execution_copy, deadline):
+def test_current_execution_cannot_use_legacy_deadline_exception(current_execution_copy):
     from corsi.kernel.execution.supervisor import ExecutionUncertain
 
     executor, directory = current_execution_copy
     path = directory / "request.json"
-    request = json.loads(path.read_text())
-    if deadline == "missing":
-        del request["deadline"]
-    else:
-        request["deadline"] = deadline
-    path.write_text(json.dumps(request))
+    original = path.read_text()
     before = (directory / "result.json").read_bytes()
-    with pytest.raises(ExecutionUncertain, match="deadline"):
-        executor.recover("current")
-    assert (directory / "result.json").read_bytes() == before
+    for deadline in ("missing", None, True, float("nan")):
+        request = json.loads(original)
+        if deadline == "missing":
+            del request["deadline"]
+        else:
+            request["deadline"] = deadline
+        path.write_text(json.dumps(request))
+        with pytest.raises(ExecutionUncertain, match="deadline"):
+            executor.recover("current")
+        assert (directory / "result.json").read_bytes() == before
 
 
 class SlowBenchmark(BaseBenchmark):

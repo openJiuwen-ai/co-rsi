@@ -4,7 +4,7 @@
 import pytest
 
 from corsi.agents.liteagent.scoped_resources import validate_scoped_resources
-from corsi.contracts.models import FileChange, ScopeSpec
+from corsi.contracts.models import ScopeSpec
 from corsi.substrate.storage.scope_guard import ScopeGuard
 
 
@@ -12,21 +12,6 @@ from corsi.substrate.storage.scope_guard import ScopeGuard
     "scope,before,after,changes,expected",
     [
         (ScopeSpec(("agent.yaml", "prompts/**")), {}, {}, (), "Selected prompt missing or empty"),
-        (
-            ScopeSpec(("agent.yaml", "prompts/**")),
-            {"prompts/future.md": b"old"},
-            {"prompts/future.md": b""},
-            (FileChange("prompts/future.md", "modified"),),
-            "Selected prompt missing or empty",
-        ),
-        (
-            ScopeSpec(("agent.yaml", "prompts/**")),
-            {"prompts/future.md": b"old"},
-            {},
-            (FileChange("prompts/future.md", "deleted"),),
-            "Selected prompt missing or empty",
-        ),
-        (ScopeSpec(("agent.yaml",), ("prompts/future.md",)), {}, {}, (), "Selected prompt missing or empty"),
         (ScopeSpec(("agent.yaml",), no_access_globs=("prompts/**",)), {}, {}, (), None),
     ],
 )

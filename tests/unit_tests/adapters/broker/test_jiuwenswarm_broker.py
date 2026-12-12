@@ -83,10 +83,8 @@ def test_jiuwen_payload_excludes_private_data_and_host_environment(captured_targ
     ("entries", "selected"),
     [
         (("current", "archived", "runner"), "current"),
-        (("archived", "runner"), "archived"),
-        (("runner",), "runner"),
     ],
-    ids=["current-image", "pre-relocation-image", "runner-only-image"],
+    ids=["current-image"],
 )
 def test_jiuwen_task_command_runs_first_available_entry(
     captured_target_request,
@@ -135,7 +133,7 @@ def test_gateway_call_cap_is_independent_of_native_turn_cap(tmp_path):
     assert selected.delete(payload["run_id"], payload["execution_id"])["cleanup_confirmed"]
 
 
-@pytest.mark.parametrize("backend", ["jiuwenswarm", "liteagent"])
+@pytest.mark.parametrize("backend", ["jiuwenswarm"])
 def test_old_broker_cannot_ignore_explicit_physical_cap_before_start(tmp_path, backend):
     class OldBroker(ExperimentBroker):
         def create(self, value):

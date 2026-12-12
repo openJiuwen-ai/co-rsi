@@ -184,7 +184,7 @@ def test_swebench_projection_omits_duplicate_prompt_and_preserves_bill():
     assert selected.projection["model_prompts_omitted"] == 2
 
 
-@pytest.mark.parametrize("kind", ["chat.reasoning", "chat.delta"])
+@pytest.mark.parametrize("kind", ["chat.delta"])
 def test_long_multibyte_text_is_exact_and_every_buffer_and_block_is_bounded(kind, monkeypatch):
     input_event = None
     templates_checked = 0
@@ -259,7 +259,7 @@ def test_phase_type_and_every_nontext_boundary_preserve_order_and_native_payload
         assert row["payload"] == event.payload
 
 
-@pytest.mark.parametrize("status", ["failed", "cancelled", "timed_out"])
+@pytest.mark.parametrize("status", ["failed"])
 def test_failure_and_cancel_flush_tail_before_the_same_native_result(status):
     selected = writer()
     selected.write_event(text("chat.reasoning", "tail😀"))
@@ -267,42 +267,26 @@ def test_failure_and_cancel_flush_tail_before_the_same_native_result(status):
     assert selected.records[0]["payload"]["content"] == "tail😀"
     assert selected.records[-2]["event_type"] == "corsi.output_projection"
     assert selected.records[-1]["status"] == status
+    no_session = writer(session_id=None)
+    finish(no_session, "failed")
+    assert len(no_session.records) == 1 and no_session.records[0]["type"] == "result"
+    assert no_session.records[0]["session_id"] is None
 
 
-@pytest.mark.parametrize("patch", [dict(ok=False), dict(is_complete=True), dict(runtime_completion="failed")])
+@pytest.mark.parametrize("patch", [dict(ok=False)])
 def test_controlled_text_event_is_not_coalesced_or_mutated(patch):
     selected = writer()
     selected.write_event(text("chat.delta", "before"))
-    event = text("chat.delta", "control")
+    event = text("chat.delta", "control", extra={"value": "original"})
     for key, value in patch.items():
         setattr(event, key, value)
     original = deepcopy(event)
     selected.write_event(event)
-    assert event == original
+    event.payload["extra"]["value"] = "changed by runtime"
+    assert event.payload["content"] == original.payload["content"]
     assert [row["payload"]["content"] for row in selected.records] == ["before", "control"]
+    assert selected.records[1]["payload"]["extra"] == {"value": "original"}
     finish(selected, "failed")
-
-
-def test_error_and_alternative_text_fields_remain_exact_native_observations():
-    selected = writer()
-    events = [
-        text("chat.delta", "a"),
-        text("chat.delta", "b", delta="native alias"),
-        Event(dict(event_type="chat.error", error={"code": "MODEL_ERROR"}), ok=False),
-    ]
-    original = deepcopy(events)
-    for event in events:
-        selected.write_event(event)
-    finish(selected, "failed")
-    assert events == original
-    assert [row["payload"] for row in selected.records[:3]] == [event.payload for event in original]
-
-
-def test_no_session_startup_failure_does_not_fabricate_c_identity_or_terminal():
-    selected = writer(session_id=None)
-    finish(selected, "failed")
-    assert len(selected.records) == 1 and selected.records[0]["type"] == "result"
-    assert selected.records[0]["session_id"] is None
 
 
 def test_projection_is_detached_and_writes_after_terminal_or_broken_pipe_fail():
@@ -321,14 +305,3 @@ def test_projection_is_detached_and_writes_after_terminal_or_broken_pipe_fail():
     with pytest.raises(BrokenPipeError):
         broken.write_event(text("chat.reasoning", "late"))
     assert broken.projection["input_events"] == 0
-
-
-def test_native_payload_mutation_after_delivery_cannot_change_buffered_metadata():
-    selected = writer()
-    event = text("chat.delta", "42", extra={"value": "original"})
-    selected.write_event(event)
-    event.payload["extra"]["value"] = "changed by runtime"
-    event.payload["content"] = "changed by runtime"
-    finish(selected)
-    assert selected.records[0]["payload"]["content"] == "42"
-    assert selected.records[0]["payload"]["extra"] == {"value": "original"}

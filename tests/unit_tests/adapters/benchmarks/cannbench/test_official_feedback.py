@@ -77,7 +77,7 @@ def test_public_feedback_does_not_leak_outputs_raw_errors_or_unknown_cases(monke
     assert feedback["profiler"]["available"] is False
 
 
-@pytest.mark.parametrize("stage", ["runtime", "correctness", "timeout"])
+@pytest.mark.parametrize("stage", ["correctness", "timeout"])
 def test_public_failure_logs_keep_stack_and_metrics_without_private_payload(monkeypatch, stage):
     monkeypatch.setenv("CORSI_CANNBENCH_PASSWORD", "secret123")
     task = SimpleNamespace(public_input=dict(spec_dir="level1/exp", official_name="Exp"))

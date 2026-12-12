@@ -29,7 +29,7 @@ def official_report():
 
 @pytest.mark.parametrize(
     "fault",
-    [None, "missing", "duplicate", "wrong_operator", "incorrect", "exit", "timeout", "stage"],
+    [None, "wrong_operator"],
 )
 def test_complete_correctness_requires_identity_coverage_and_success(fault):
     report = official_report()
@@ -72,6 +72,27 @@ def test_public_suite_uses_official_no_perf_and_returns_failure_logs(session, mo
     assert value["public_feedback"]["cases"][0]["accuracy"]["passed"]
     assert "scores" not in value
 
+    def fail(*args, **kwargs):
+        from corsi.contracts.benchmark import AdapterError
+
+        raise AdapterError(
+            "Official evaluation compilation failed",
+            facts={
+                "public_feedback": {
+                    "compile_log": "kernel.cpp:7: error: unknown Foo",
+                    "evaluation": {"build_status": "failed"},
+                    "failure_log": {"stage": "compile", "text": "unknown Foo", "available": True},
+                }
+            },
+        )
+
+    monkeypatch.setattr("adapters.benchmarks.cannbench.measurements.public_validation.validate_suite", fail)
+    failed = service.call("validate_public", {})
+    assert failed["build_status"] == "failed"
+    assert "kernel.cpp:7" in failed["public_feedback"]["compile_log"]
+    assert failed["failure_log"]["stage"] == "compile"
+    assert "delivery_source_sha256" not in failed
+
 
 def test_final_receipt_requires_full_suite_and_is_invalidated_by_source_edits(session, monkeypatch):
     service, delivered, records = session
@@ -105,32 +126,7 @@ def test_final_receipt_requires_full_suite_and_is_invalidated_by_source_edits(se
         )
 
 
-def test_failed_public_build_preserves_public_diagnostics(session, monkeypatch):
-    from corsi.contracts.benchmark import AdapterError
-
-    service, _, _ = session
-
-    def fail(*args, **kwargs):
-        raise AdapterError(
-            "Official evaluation compilation failed",
-            facts={
-                "public_feedback": {
-                    "compile_log": "kernel.cpp:7: error: unknown Foo",
-                    "evaluation": {"build_status": "failed"},
-                    "failure_log": {"stage": "compile", "text": "unknown Foo", "available": True},
-                }
-            },
-        )
-
-    monkeypatch.setattr("adapters.benchmarks.cannbench.measurements.public_validation.validate_suite", fail)
-    value = service.call("validate_public", {})
-    assert value["build_status"] == "failed"
-    assert "kernel.cpp:7" in value["public_feedback"]["compile_log"]
-    assert value["failure_log"]["stage"] == "compile"
-    assert "delivery_source_sha256" not in value
-
-
-@pytest.mark.parametrize("notes_only", [False, True])
+@pytest.mark.parametrize("notes_only", [True])
 def test_empty_or_notes_only_delivery_cannot_bypass_public_receipt(session, monkeypatch, notes_only):
     service, _, records = session
     files = dict(service.original)

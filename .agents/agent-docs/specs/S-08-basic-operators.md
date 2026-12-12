@@ -9,7 +9,7 @@ modules:
 files:
 - src/corsi/orchestration/worker_capability.py
 - library/algorithms/opro/operators/diagnose/opro_history_diagnoser.py
-- tests/unit_tests/library/algorithms/opro/operators/diagnose/test_opro_train_projection.py
+- tests/unit_tests/library/algorithms/opro/test_opro_contracts.py
 - tests/unit_tests/library/common/operators/diagnose/test_worker_diagnosis_contract.py
 - library/algorithms/gepa/operators/filter/gepa_minibatch_guard.py
 - library/common/operators/filter/novelty_and_minibatch_guard.py

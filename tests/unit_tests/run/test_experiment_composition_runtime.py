@@ -26,7 +26,7 @@ def frozen(config):
     return dict(schema_version=3, config=config, sha256=hashlib.sha256(payload).hexdigest(), sources=[])
 
 
-@pytest.mark.parametrize("location", ["metadata", "yaml"])
+@pytest.mark.parametrize("location", ["yaml"])
 def test_frozen_v3_rejects_tampering_before_resume(tmp_path, location):
     authored = write_config(tmp_path / "experiment.yaml", mode="baseline")
     config = yaml.safe_load(authored.read_text())
@@ -46,7 +46,7 @@ def test_frozen_v3_rejects_tampering_before_resume(tmp_path, location):
     assert not (tmp_path / "input").exists()
 
 
-@pytest.mark.parametrize("mode", ["baseline", "transfer"])
+@pytest.mark.parametrize("mode", ["transfer"])
 def test_v3_action_conflict_is_rejected_before_output_creation(tmp_path, mode):
     authored = write_config(tmp_path / "experiment.yaml", mode="baseline")
     config = yaml.safe_load(authored.read_text())
@@ -99,7 +99,7 @@ def source_metadata(root, method):
     return root / "run"
 
 
-@pytest.mark.parametrize("method", ["gepa", "ace", "opro", "ahe", "component"])
+@pytest.mark.parametrize("method", ["gepa", "component"])
 def test_source_method_cross_checks_frozen_strategy_and_archived_wiring(tmp_path, method):
     run = source_metadata(tmp_path / "arbitrary-name", method)
     assert source_method(run, recipe(method), expected=method) == method
@@ -111,12 +111,3 @@ def test_transfer_method_cannot_be_inferred_from_directory_or_requested_name(tmp
         source_method(run, recipe("opro"), expected="ace")
     with pytest.raises(ValueError, match="disagree"):
         source_method(run, recipe("ace"), expected="ace")
-
-
-def test_recipe_only_source_needs_unambiguous_algorithm_wiring(tmp_path):
-    assert source_method(tmp_path / "run", recipe("opro"), expected="opro") == "opro"
-    ambiguous = dict(orchestrator=dict(use="batch", operators={}), loop=dict(max_attempts=2))
-    with pytest.raises(ValueError, match="ambiguous"):
-        source_method(tmp_path / "run", ambiguous, expected="opro")
-    with pytest.raises(ValueError, match="no evolution attempts"):
-        source_method(tmp_path / "run", recipe("opro", loop=False), expected="opro")

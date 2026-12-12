@@ -7,6 +7,7 @@ import pytest
 
 from corsi.agents.jiuwenswarm.runtime.prompt_guard import message_audit
 from corsi.substrate.sandbox.gateways import chat as model_gateway
+from tests.support.replay import Cassette, Interaction, replay_server
 
 
 @pytest.mark.parametrize(
@@ -40,67 +41,50 @@ def test_standalone_gateway_summary_matches_native_guard_without_text(messages):
     assert "PRIVATE_INVALID_ROLE_FIXTURE" not in encoded and "private content" not in encoded
 
 
-def test_summary_is_of_the_final_forwarded_body_and_does_not_change_it_or_usage(tmp_path, monkeypatch):
-    received = []
+def test_summary_is_of_the_final_forwarded_body_and_does_not_change_it_or_usage(tmp_path):
     answer = dict(
         choices=[dict(message=dict(role="assistant", content="4"), finish_reason="stop")],
         usage=dict(prompt_tokens=7, completion_tokens=2, total_tokens=9),
     )
-
-    class Response:
-        status = 200
-
-        @staticmethod
-        def getheader(*_):
-            return "application/json"
-
-        @staticmethod
-        def read(*_):
-            return json.dumps(answer).encode()
-
-    class Connection:
-        sock = None
-
-        def __init__(self, *args, **kwargs):
-            pass
-
-        def connect(self):
-            pass
-
-        @staticmethod
-        def request(method, path, body, headers):
-            received.append(json.loads(body))
-
-        @staticmethod
-        def getresponse():
-            return Response()
-
-        def close(self):
-            pass
-
-    monkeypatch.setattr(model_gateway.http.client, "HTTPConnection", Connection)
-    config = dict(
-        max_calls=2,
-        timeout=3,
-        upstream_stream=False,
-        llm=dict(
-            api_key="test-secret-not-audit",
-            base_url="http://local-fixture/v1",
-            model_name="fixed-model",
-            max_tokens=16384,
-            reasoning_effort="high",
-        ),
+    cassette = Cassette(
+        protocol="chat",
+        interactions=[
+            Interaction(
+                index=0,
+                request={"method": "POST", "path": "/v1/chat/completions", "query": {}, "headers": {}, "body": {}},
+                response={"status": 200, "headers": {"content-type": "application/json"}, "body_json": answer},
+            )
+        ],
     )
-    gateway = model_gateway.Gateway(config, tmp_path / "gateway.json")
-    messages = [
-        dict(role="system", content="PRIVATE_SYSTEM_FIXTURE"),
-        dict(role="user", content="PRIVATE_QUESTION_FIXTURE"),
-    ]
-    request = dict(messages=messages, model="candidate-model", max_tokens=1, reasoning_effort="low")
-    before = json.dumps(request)
-    status, response = gateway.invoke(request)
+    cassette_path = tmp_path / "audit_chat.jsonl"
+    cassette.save(cassette_path)
+
+    with replay_server(cassette_path, mode="replay") as upstream:
+        upstream_url = upstream.base_url
+        config = dict(
+            max_calls=2,
+            timeout=3,
+            upstream_stream=False,
+            llm=dict(
+                api_key="test-secret-not-audit",
+                base_url=upstream_url,
+                model_name="fixed-model",
+                max_tokens=16384,
+                reasoning_effort="high",
+            ),
+        )
+        gateway = model_gateway.Gateway(config, tmp_path / "gateway.json")
+        messages = [
+            dict(role="system", content="PRIVATE_SYSTEM_FIXTURE"),
+            dict(role="user", content="PRIVATE_QUESTION_FIXTURE"),
+        ]
+        request = dict(messages=messages, model="candidate-model", max_tokens=1, reasoning_effort="low")
+        before = json.dumps(request)
+        status, response = gateway.invoke(request)
+
     assert status == 200 and json.loads(response) == answer and json.dumps(request) == before
-    (body,) = received
+    (req,) = upstream.requests
+    body = req["body"]
     assert body == dict(
         messages=messages,
         model="fixed-model",
@@ -118,6 +102,6 @@ def test_summary_is_of_the_final_forwarded_body_and_does_not_change_it_or_usage(
         "PRIVATE_SYSTEM_FIXTURE",
         "PRIVATE_QUESTION_FIXTURE",
         "test-secret-not-audit",
-        "http://local-fixture",
+        upstream_url,
     ):
         assert private not in audit

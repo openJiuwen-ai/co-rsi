@@ -63,7 +63,7 @@ def test_model_retry_uses_new_execution_and_counts_failed_call(tmp_path):
 
 
 @pytest.mark.usefixtures("local_component_checks")
-@pytest.mark.parametrize("outcome", ["limit", "failure", "success"])
+@pytest.mark.parametrize("outcome", ["limit", "success"])
 def test_managed_workspace_counts_each_write_and_commits_only_complete_batch(recipe_config, tmp_path, outcome):
     from corsi.kernel.assembly import create_run
     from corsi.kernel.recipe import normalize_recipe

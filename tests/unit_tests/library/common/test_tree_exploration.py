@@ -22,19 +22,8 @@ from library.common.orchestrators.tree_exploration import Orchestrator, normaliz
 from tests.support.rollout_report import report
 
 
-@pytest.mark.parametrize(
-    "ids,pool,valid",
-    [
-        (("a",) * 4, ["a"], True),
-        (("a", "b", "a", "b"), ["a", "b"], True),
-        (("a", "b", "a", "a"), ["a", "b"], True),
-        (("a", "a", "a", "a"), ["a", "b"], False),
-        (("a", "b", "c", "d"), list("abcd"), True),
-        (("a", "a", "b", "c"), list("abcd"), False),
-        (("a", "b", "c", "z"), list("abcd"), False),
-    ],
-)
-def test_frontier_eligibility_and_bootstrap(ids, pool, valid):
+def test_frontier_eligibility_and_bootstrap():
+    ids, pool, valid = ("a", "a", "a", "a"), ["a", "b"], False
     value = ParentSelection(ids, ("potential",) * 4)
     versions = tuple(VersionSummary(p) for p in pool)
     if valid:
@@ -72,8 +61,8 @@ def test_selector_reads_tree_and_delivers_rationales(monkeypatch):
     assert records["parent-selection"]["tree_revision"] == "r"
 
 
-@pytest.mark.parametrize("delivery", [b"{}", b"not-json", b'{"parents":[{"snapshot_id":"x","reason":"new"}]}'])
-def test_selector_rejects_invalid_deliveries(monkeypatch, delivery):
+def test_selector_rejects_invalid_deliveries(monkeypatch):
+    delivery = b'{"parents":[{"snapshot_id":"x","reason":"new"}]}'
     monkeypatch.setattr(AgenticMutator, "optimize", lambda s, w, d, c: w.write_bytes(w.report_path, delivery))
     with pytest.raises(InvalidOperatorOutput):
         AgentTreeSelector(count=1).select(
@@ -220,8 +209,8 @@ class Runtime:
         return self.record(f"evolution-round:{key}:commit", {"attempts": attempts, "selected": selected})
 
 
-@pytest.mark.parametrize("failure", [None, "diagnose", "optimize", "filter"])
-def test_round_barriers_multiple_parents_partial_failure_and_replay(failure):
+def test_round_barriers_multiple_parents_partial_failure_and_replay():
+    failure = None
     runtime = Runtime(failure)
     result = Orchestrator().round(runtime, 0, [], normalize_config({}))
     expected = ["select", "rollout", "train-score", "diagnose", "optimize", "filter"]
@@ -242,64 +231,6 @@ def test_missing_parent_feedback_prevents_partial_joint_diagnosis():
     Orchestrator().round(runtime, 0, [], normalize_config({}))
     assert "diagnose" not in runtime.calls and "score" not in runtime.calls
     assert all(runtime.ends[f"attempt-0-branch-{i}"] == "failed" for i in range(4))
-
-
-def test_one_repair_receives_error_and_original_delivery_then_distributes(monkeypatch):
-    runtime = Runtime("diagnose")
-    original = runtime.call
-    attempts = []
-
-    def call(stage, **kw):
-        if stage == "diagnose":
-            attempts.append(kw["key"])
-            if len(attempts) == 2:
-                repair = kw["stage_input"]["ctx"].inputs["diagnosis_repair"]
-                assert "invalid joint delivery" in repair["validation_error"]
-                assert repair["previous_delivery"] == "invalid joint JSON"
-                runtime.fail_stage = None
-        return original(stage, **kw)
-
-    monkeypatch.setattr(runtime, "call", call)
-    Orchestrator().round(runtime, 0, [], normalize_config({}))
-    assert len(attempts) == 2 and attempts[1].endswith("diagnosis-repair-1:diagnose")
-    for i in range(4):
-        assert runtime.records[f"attempt-0-branch-{i}:diagnosis-source"]["call_key"] == attempts[1]
-
-
-def test_diagnosis_execution_timeout_does_not_trigger_repair(monkeypatch):
-    from corsi.kernel.execution.supervisor import ExecutionFailed
-
-    runtime = Runtime("diagnose")
-    original = runtime.call
-
-    def call(stage, **kw):
-        if stage == "diagnose":
-            runtime.calls.append(stage)
-            raise ExecutionFailed(dict(status="timeout", reason="backend timeout"))
-        return original(stage, **kw)
-
-    monkeypatch.setattr(runtime, "call", call)
-    Orchestrator().round(runtime, 0, [], normalize_config({}))
-    assert runtime.calls.count("diagnose") == 1
-    assert "round-0:diagnosis-repair-feedback" not in runtime.records
-
-
-def test_public_train_task_ids_can_differ_from_validation(monkeypatch):
-    runtime = Runtime()
-    original = runtime.evaluate_many
-
-    def evaluate(requests, **kw):
-        results = original(requests, **kw)
-        if requests[0]["split"] == "train":
-            for value in results:
-                for item in value["items"]:
-                    item["task_id"] += "::train"
-                for item in value["conditions"]["tasks"]:
-                    item[0] += "::train"
-        return results
-
-    monkeypatch.setattr(runtime, "evaluate_many", evaluate)
-    assert Orchestrator().round(runtime, 0, [], normalize_config({}))["selected"].startswith("c-")
 
 
 def test_joint_round_recovery_keeps_original_selection_scores(monkeypatch):

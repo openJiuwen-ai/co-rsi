@@ -137,7 +137,7 @@ def fields(value, expected, label):
         raise RuleError(f"{label}: expected fields {sorted(expected)}")
 
 
-def entries(value, label, paths, *, tests=False, empty=False):
+def entries(value, label, paths, *, tests=False, empty=False, test_prefix=UT):
     if not isinstance(value, list) or (not value and not empty):
         raise RuleError(f"{label}: expected {'a list' if empty else 'a nonempty list'}")
     seen = set()
@@ -145,19 +145,20 @@ def entries(value, label, paths, *, tests=False, empty=False):
         if not isinstance(item, str) or item in seen:
             raise RuleError(f"{label}: invalid or duplicate entry {item!r}")
         seen.add(item)
-        path = item.partition("::")[0] if label == "base" else item
+        path = item.partition("::")[0] if label in {"base", "replay_e2e"} else item
         normalized = PurePosixPath(path)
         canonical = normalized.as_posix() == path.removesuffix("/") and path not in {".", "./", ""}
         relative = not normalized.is_absolute() and ".." not in normalized.parts
         forbidden = any(marker in path for marker in ("\\", "\0", "::")) or "" in item.split("::")
         if forbidden or not relative or not canonical:
             raise RuleError(f"{label}: invalid repository path or node {item!r}")
-        valid_target = test_file(path, UT) or (path.startswith(UT) and path.endswith("/"))
+        valid_target = test_file(path, test_prefix) or (path.startswith(test_prefix) and path.endswith("/"))
         if tests and not valid_target:
-            raise RuleError(f"{label}: expected a UT target, got {item!r}")
+            tier = "UT" if test_prefix == UT else "ST"
+            raise RuleError(f"{label}: expected a {tier} target, got {item!r}")
         if paths is None:
             continue
-        available = paths if not tests else {candidate for candidate in paths if test_file(candidate, UT)}
+        available = paths if not tests else {candidate for candidate in paths if test_file(candidate, test_prefix)}
         if not any(matches(candidate, path) for candidate in available):
             raise RuleError(f"{label}: no matching file for {item!r}")
 
@@ -176,10 +177,16 @@ def parse_rules(content, paths=None):
     rules = json.loads(content, object_pairs_hook=unique_fields)
     if isinstance(rules, dict):
         rules.pop("enabled_scopes", None)  # Historical PR snapshots carried this rollout setting.
-    fields(rules, {"base", "groups"}, RULES)
+    has_replay = isinstance(rules, dict) and "replay_e2e" in rules
+    expected_fields = {"base", "groups"} | ({"replay_e2e"} if has_replay else set())
+    fields(rules, expected_fields, RULES)
     entries(rules["base"], "base", paths, tests=True, empty=True)
     if any(target.endswith("/") for target in rules["base"]):
         raise RuleError("base: register individual UT files, not directories")
+    if has_replay:
+        entries(rules["replay_e2e"], "replay_e2e", paths, tests=True, empty=True, test_prefix=ST)
+        if any(target.endswith("/") for target in rules["replay_e2e"]):
+            raise RuleError("replay_e2e: register individual ST files, not directories")
     groups = rules["groups"]
     if not isinstance(groups, dict):
         raise RuleError("groups: expected named groups")
@@ -194,7 +201,7 @@ def parse_rules(content, paths=None):
 
 
 def rule_targets(rules):
-    return set(rules["base"]).union(*(group["tests"] for group in rules["groups"].values()))
+    return set(rules["base"]).union(rules.get("replay_e2e", ()), *(g["tests"] for g in rules["groups"].values()))
 
 
 # Collect each declared target independently within one pytest process. A directory
@@ -302,6 +309,7 @@ class Plan:
     unmatched: list = field(default_factory=list)
     fallback: list = field(default_factory=list)
     system: set = field(default_factory=set)
+    replay_targets: list = field(default_factory=list)
     collection_targets: list = field(default_factory=list)
     rule_error: str | None = None
     product: bool = False
@@ -316,7 +324,7 @@ class Plan:
         if self.rule_error:
             return []
         if self.product and self.fallback:
-            unit = [UT]
+            return deduplicate([UT, *self.replay_targets]) if self.replay_targets else [UT]
         return unit
 
 
@@ -388,18 +396,25 @@ def check_group_overlap(root, paths, groups):
 
 
 def select(root, paths, changes, rules, rule_error=None):
-    plan = Plan(rule_error=rule_error)
+    replay_list = list(rules.get("replay_e2e", [])) if rules is not None else []
+    registered_replay = {item.partition("::")[0] for item in replay_list}
+    plan = Plan(replay_targets=replay_list, rule_error=rule_error)
     if changes is None:
         plan.product = True
         plan.fallback.append("incremental Git diff unavailable")
         return plan
     product = set()
+    replay_changed = False
     for status, path in changes:
         if test_file(path, ST):
             if status == "D":
                 PLAN_LOG.info("Deleted ST: %s", path)
             elif path in paths:
-                plan.system.add(path)
+                if path in registered_replay:
+                    plan.reasons[path].add(f"{path}: changed replay_e2e")
+                    replay_changed = True
+                else:
+                    plan.system.add(path)
             continue
         if status == "T" and not path.startswith(".agents/skills/"):
             plan.fallback.append(f"{path}: Git file type changed")
@@ -415,12 +430,15 @@ def select(root, paths, changes, rules, rule_error=None):
                 plan.fallback.append(f"{path}: shared test input")
             elif status != "D" and (status not in {"A", "M"} or path not in paths):
                 plan.fallback.append(f"{path}: unsupported or missing checkout file ({status})")
-    plan.product = bool(product or rule_error)
+    plan.product = bool(product or replay_changed or rule_error)
     if rules is None:
         return plan
 
     for target in rules["base"]:
         plan.reasons[target].add("base")
+    if plan.product:
+        for target in replay_list:
+            plan.reasons[target].add("replay_e2e")
     python_changes = {path for path in product if path.endswith(".py") and not shared(path)}
     reverse = {}
     if python_changes:
@@ -447,10 +465,12 @@ def select(root, paths, changes, rules, rule_error=None):
 
 
 def add_changed_rule_targets(plan, previous, current, paths):
-    targets = set(current["base"])
-    for old in previous.get("base", []):
-        # A removed node may no longer collect. Exercise its surviving file.
-        targets.add(old if old in targets else old.partition("::")[0])
+    targets = set()
+    for key in ("base", "replay_e2e"):
+        targets.update(current.get(key, []))
+        for old in previous.get(key, []):
+            # A removed node may no longer collect. Exercise its surviving file.
+            targets.add(old if old in targets else old.partition("::")[0])
     old_groups = previous.get("groups", {})
     for name in old_groups.keys() | current["groups"].keys():
         old = old_groups.get(name, {})

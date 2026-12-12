@@ -12,6 +12,8 @@ import pytest
 from adapters.benchmarks.games.tank.context import engine
 from tests.support.paths import PROJECT
 
+pytestmark = pytest.mark.live_env
+
 requires_node = pytest.mark.skipif(shutil.which("node") is None, reason="Game execution requires Node.js")
 
 

@@ -13,6 +13,8 @@ import pytest
 from tests.support.paths import PROJECT as ROOT
 from tests.system_tests.examples.games.test_game_interface import game_workspace
 
+pytestmark = pytest.mark.live_env
+
 CASES = [
     ("tank", "adapters.targets.games.tank", "examples/tank_arena/seed", dict(map_size=21, max_ticks=300, lives=3)),
     (

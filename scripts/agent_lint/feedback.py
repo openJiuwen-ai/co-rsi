@@ -74,7 +74,7 @@ def handle(event):
 
 
 def document_and_example_diagnostics(session_id, paths):
-    from check import ROOT, diagnostics, example_diagnostics
+    from check import ROOT, diagnostics, example_diagnostics, instruction_diagnostics, reference_diagnostics
 
     session = hashlib.sha256(f"{ROOT}:{session_id}".encode()).hexdigest()
     cache = Path(tempfile.gettempdir()) / f"corsi-agent-lint-{os.getuid()}"
@@ -98,6 +98,8 @@ def document_and_example_diagnostics(session_id, paths):
             saved = {}
         parsed = saved.get("entries", {}) if saved.get("version") == version else {}
         issues = diagnostics(ROOT, paths, parsed) if paths else []
+        issues.extend(reference_diagnostics(ROOT, paths or None))
+        issues.extend(instruction_diagnostics(ROOT))
         issues.extend(example_diagnostics(ROOT))
         payload = json.dumps({"version": version, "entries": parsed})
         if previous_payload != payload:

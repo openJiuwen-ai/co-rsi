@@ -10,6 +10,8 @@ import pytest
 
 from tests.support.rsi_lab import external as external
 
+pytestmark = pytest.mark.live_env
+
 
 @pytest.mark.skipif(
     not os.environ.get("CORSI_LAB_ADOPT_TEST_IMAGE"),

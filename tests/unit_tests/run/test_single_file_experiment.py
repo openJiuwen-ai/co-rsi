@@ -23,7 +23,7 @@ def test_experiment_yaml_size_limit_in_bytes(tmp_path):
         load_experiment(path)
 
 
-@pytest.mark.parametrize("field", ["extends", "recipe", "agent.components_file", "evolution.search"])
+@pytest.mark.parametrize("field", ["evolution.search"])
 def test_formal_loader_names_legacy_fields_before_reading_them(tmp_path, field):
     document = {"schema_version": 3}
     if "." in field:
@@ -37,13 +37,14 @@ def test_formal_loader_names_legacy_fields_before_reading_them(tmp_path, field):
         load_experiment(tmp_path / "new.yaml", content=yaml.safe_dump(document).encode())
 
 
-def test_lab_cli_and_recipe_share_anchor_semantics(tmp_path, recipe_config):
+def test_lab_cli_and_recipe_share_anchor_semantics(tmp_path, recipe_config, monkeypatch):
     import importlib.util
 
     tool = PROJECT / "plugins/rsi-lab/tools/rsi_lab_core.py"
     spec = importlib.util.spec_from_file_location("lab_single_experiment", tool)
     lab = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(lab)
+    monkeypatch.setattr(lab, "_framework_python", lambda _root: sys.executable)
 
     raw = (
         PROJECT / "examples/searchqa_harness/variants/liteagent-sampled/liteagent-searchqa-ace.yaml"

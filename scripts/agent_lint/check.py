@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import logging
+import re
 import runpy
 import shutil
 import subprocess
@@ -22,6 +23,24 @@ SOURCES = (
     "src/corsi/agents/CLAUDE.md",
     ".agents/skills",
     ".agents/agent-docs",
+)
+REF_PREFIXES = (
+    "src/corsi/",
+    "adapters/",
+    "library/",
+    "config/",
+    "examples/",
+    "scripts/",
+    "docs/",
+    "tests/",
+    ".agents/agent-docs/",
+)
+SPEC_FILE_RE = re.compile(r"^S[-_]\d+[-_][A-Za-z0-9_-]+\.md$")
+MODULE_SYMBOL_RE = re.compile(r"^(corsi\.[a-zA-Z0-9_.]+):([A-Za-z_][A-Za-z0-9_]*)$")
+INLINE_CODE_RE = re.compile(r"`([^`\n]+)`")
+PLAIN_PATH_RE = re.compile(
+    r"(?<![A-Za-z0-9_./(\"-])((?:src/corsi|adapters|library|config|examples|scripts|docs|tests|\.agents/agent-docs)"
+    r"/[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)+\.(?:py|md|yaml|yml|json|sh))"
 )
 
 
@@ -138,19 +157,113 @@ def diagnostics(root, paths=None, parsed=None):
         if paths is not None and path not in paths:
             if "%" not in body and not any(name in body for name in names):
                 continue
-        if "#" not in body or "]" not in body:
+        if "#" not in body and "]" not in body:
             continue
         for line, href in extract(path, body, "links", document_links):
             url = urlsplit(href)
-            if url.scheme or url.netloc or not url.fragment:
+            if url.scheme or url.netloc:
+                continue
+            if not url.path and not url.fragment:
                 continue
             dest = (path.parent / unquote(url.path)).resolve() if url.path else path
-            if not dest.is_relative_to(root) or dest.suffix != ".md":
+            if not dest.is_relative_to(root):
                 continue
             if paths is not None and dest not in paths and path not in paths:
                 continue
-            if not dest.is_file() or unquote(url.fragment) not in headings(dest):
-                issues.append(f"{path.relative_to(root)}:{line} DOC_LINK 章节引用失效：{unquote(href)}")
+            if not dest.exists():
+                issues.append(f"{path.relative_to(root)}:{line} DOC_LINK 本地引用不存在：{unquote(href)}")
+            elif url.fragment and dest.suffix.lower() == ".md":
+                if unquote(url.fragment) not in headings(dest):
+                    issues.append(f"{path.relative_to(root)}:{line} DOC_LINK 章节引用失效：{unquote(href)}")
+    return issues
+
+
+def _instruction_files(root, paths=None):
+    files = git_paths(root, "ls-files", "--cached", "--", "AGENTS.md", "src/corsi/agents/AGENTS.md", ".agents/skills")
+    if paths is not None:
+        for path in paths:
+            if source(root, path) and not path.relative_to(root).as_posix().startswith(".agents/agent-docs/"):
+                files.add(path)
+    return sorted(p for p in files if p.suffix == ".md" and p.is_file() and not p.is_symlink())
+
+
+def _resolve_module_file(root, module_name):
+    parts = module_name.split(".")
+    py_file = root / "src" / Path(*parts[:-1], parts[-1] + ".py")
+    if py_file.is_file():
+        return py_file
+    pkg_init = root / "src" / Path(*parts, "__init__.py")
+    return pkg_init if pkg_init.is_file() else None
+
+
+def _check_inline_ref(root, rel, line_no, token):
+    if any(ch in token for ch in "<>*?{} \t") or token.endswith("/"):
+        return None
+    if token.startswith(REF_PREFIXES) or SPEC_FILE_RE.match(token):
+        candidates = [root / token]
+        if SPEC_FILE_RE.match(token):
+            candidates.append(root / ".agents/agent-docs/specs" / token)
+        if not any(cand.exists() for cand in candidates):
+            return f"{rel}:{line_no} DOC_REF 引用路径不存在：{token}"
+        return None
+    matched = MODULE_SYMBOL_RE.match(token)
+    if matched:
+        mod, sym = matched.groups()
+        module_file = _resolve_module_file(root, mod)
+        if module_file is None:
+            return f"{rel}:{line_no} DOC_REF 模块引用不存在：{token}"
+        if sym not in module_file.read_text(encoding="utf-8"):
+            if root != ROOT:
+                return f"{rel}:{line_no} DOC_REF 模块引用不存在：{token}"
+            import importlib
+
+            if not hasattr(importlib.import_module(mod), sym):
+                return f"{rel}:{line_no} DOC_REF 模块引用不存在：{token}"
+    return None
+
+
+def reference_diagnostics(root, paths=None):
+    issues = []
+    for path in _instruction_files(root, paths):
+        rel = path.relative_to(root)
+        in_fence = False
+        for line_no, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            if line.lstrip().startswith(("```", "~~~")):
+                in_fence = not in_fence
+                continue
+            if in_fence:
+                continue
+            for match in INLINE_CODE_RE.finditer(line):
+                issue = _check_inline_ref(root, rel, line_no, match.group(1).strip())
+                if issue:
+                    issues.append(issue)
+            for match in PLAIN_PATH_RE.finditer(line):
+                tok = match.group(1)
+                if not (root / tok).exists() and not (path.parent / tok).exists():
+                    issues.append(f"{rel}:{line_no} DOC_REF 引用路径不存在：{tok}")
+    return issues
+
+
+def instruction_diagnostics(root):
+    import yaml
+
+    issues = []
+    for rel in ("CLAUDE.md", "src/corsi/agents/CLAUDE.md"):
+        importer = root / rel
+        if importer.is_file() and importer.read_text(encoding="utf-8").strip() != "@AGENTS.md":
+            issues.append(f"{rel} CLAUDE_IMPORT 入口文件须仅包含 @AGENTS.md")
+    skills = git_paths(root, "ls-files", "--cached", "--", ".agents/skills/*/SKILL.md")
+    for path in sorted(skills):
+        if not path.is_file() or path.is_symlink():
+            continue
+        text = path.read_text(encoding="utf-8")
+        parts = text.split("---", 2)
+        meta = yaml.safe_load(parts[1]) if text.startswith("---") and len(parts) >= 3 else None
+        rel = path.relative_to(root)
+        if not isinstance(meta, dict) or meta.get("name") != path.parent.name:
+            issues.append(f"{rel} SKILL_META name 须与目录名 {path.parent.name} 一致")
+        elif not str(meta.get("description") or "").strip():
+            issues.append(f"{rel} SKILL_META 缺少 description")
     return issues
 
 
@@ -235,7 +348,10 @@ if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("paths", nargs="*", type=Path)
     args = cli.parse_args()
-    issues = diagnostics(ROOT, {p.resolve() for p in args.paths} or None)
+    target_paths = {p.resolve() for p in args.paths} or None
+    issues = diagnostics(ROOT, target_paths)
+    issues.extend(reference_diagnostics(ROOT, target_paths))
+    issues.extend(instruction_diagnostics(ROOT))
     issues.extend(example_diagnostics(ROOT))
     logging.basicConfig(stream=sys.stdout, format="%(message)s")
     for issue in issues:

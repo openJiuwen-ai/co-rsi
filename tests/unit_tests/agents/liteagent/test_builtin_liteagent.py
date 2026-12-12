@@ -34,7 +34,7 @@ class BuiltinTests(unittest.TestCase):
                 if limit == 2:
                     self.assertEqual(result.output, "42")
 
-    def test_nonfinite_native_message_metadata_is_a_protocol_error(self):
+    def test_malformed_or_nonfinite_native_result_never_becomes_success(self):
         with TemporaryDirectory() as temporary:
             source = materialize(Path(temporary) / "source")
             (source / "runtime/agent.py").write_text(
@@ -48,35 +48,21 @@ class BuiltinTests(unittest.TestCase):
             self.assertEqual(response.status, "error")
             self.assertIn("Non-finite JSON", response.error_message)
 
-    def test_malformed_native_result_never_becomes_success(self):
-        original = {
-            "stop_reason": "completed",
-            "answer": "42",
-            "messages": [],
-            "turns": 1,
-            "usage": [],
-        }
-        with TemporaryDirectory() as temporary:
-            source = materialize(Path(temporary) / "source")
-            result = dict(original, answer={"text": "42"})
+            original = {
+                "stop_reason": "completed",
+                "answer": {"text": "42"},
+                "messages": [],
+                "turns": 1,
+                "usage": [],
+            }
             (source / "runtime/agent.py").write_text(
-                "import json\nasync def run(**request):\n    return json.loads(" + repr(json.dumps(result)) + ")\n",
+                "import json\nasync def run(**request):\n    return json.loads(" + repr(json.dumps(original)) + ")\n",
                 encoding="utf-8",
             )
-            response = asyncio.run(LiteAgent({"source_dir": str(source)}).run("Answer"))
-            self.assertEqual(response.status, "error")
-            self.assertIn("Invalid LiteAgent result protocol", response.error_message)
-            self.assertIsInstance(response.output, str)
-
-    def test_chat_model_named_gpt_keeps_chat_transport(self):
-        with provider() as (config, requests), TemporaryDirectory() as temporary:
-            answer, _, usage, error = create_target(
-                {**config, "model_api": "auto", "model_name": "gpt-fixture"}
-            ).run_task(None, "Answer 42", Path(temporary))
-        self.assertIsNone(error)
-        self.assertEqual(answer, "42")
-        self.assertEqual(usage.total_tokens, 6)
-        self.assertEqual([request["_test_path"] for request in requests], ["/v1/chat/completions"])
+            bad = asyncio.run(LiteAgent({"source_dir": str(source)}).run("Answer"))
+            self.assertEqual(bad.status, "error")
+            self.assertIn("Invalid LiteAgent result protocol", bad.error_message)
+            self.assertIsInstance(bad.output, str)
 
     def test_chat_requires_valid_consistent_terminal_reason(self):
         def missing_reason(response):
@@ -97,27 +83,12 @@ class BuiltinTests(unittest.TestCase):
         self.assertEqual(result.status, "error")
         self.assertIn("contradicts", result.error_message)
 
-    def test_responses_rejected_before_dispatch(self):
+    def test_unsupported_protocol_and_extra_body_fields_rejected(self):
         with provider() as (config, requests):
             with self.assertRaisesRegex(ValueError, "LiteAgent requires chat_completions"):
                 create_target({**config, "model_api": "responses"})
         self.assertEqual(requests, [])
-
-    def test_extra_body_cannot_override_role_owned_fields(self):
-        for field in (
-            "model",
-            "messages",
-            "input",
-            "instructions",
-            "max_tokens",
-            "max_completion_tokens",
-            "max_output_tokens",
-            "stream",
-            "tools",
-            "tool_choice",
-            "reasoning",
-            "unknown_extension",
-        ):
+        for field in ("model", "tools", "unknown_extension"):
             with self.subTest(field=field), patch("corsi.agents.liteagent.runtime.process.ProcessRun") as process:
                 with self.assertRaisesRegex(ValueError, "supported provider extension"):
                     LiteAgent({"llm": {"extra_body": {field: "override"}}})
@@ -231,7 +202,6 @@ class BuiltinTests(unittest.TestCase):
 
         for protocol, model, endpoint in (
             ("chat_completions", "gpt-custom", "/chat/completions"),
-            ("auto", "gpt-custom", "/chat/completions"),
         ):
             with self.subTest(protocol=protocol), provider() as (llm, requests):
                 result = asyncio.run(

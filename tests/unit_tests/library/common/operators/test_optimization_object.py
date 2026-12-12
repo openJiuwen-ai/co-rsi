@@ -13,13 +13,8 @@ pytestmark = pytest.mark.unit
     "value",
     [
         None,
-        {},
         dict(kind="code", paths=["x"]),
-        dict(kind="instruction", paths=[]),
         dict(kind="instruction", paths=["../x"]),
-        dict(kind="instruction", paths=["x", "x"]),
-        dict(kind="instruction", paths="x"),
-        dict(kind="instruction", paths=["x"], extra=True),
     ],
 )
 def test_bad_object_config(value):

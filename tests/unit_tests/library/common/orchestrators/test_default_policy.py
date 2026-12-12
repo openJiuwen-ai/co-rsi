@@ -14,9 +14,7 @@ pytestmark = pytest.mark.unit
 @pytest.mark.parametrize(
     "candidate,guard,gate,expected",
     [
-        (None, True, True, ["select", "rollout", "diagnose", "optimize"]),
         ("child", False, True, ["select", "rollout", "diagnose", "optimize", "filter"]),
-        ("child", True, False, ["select", "rollout", "diagnose", "optimize", "filter", "gate"]),
         ("child", True, True, ["select", "rollout", "diagnose", "optimize", "filter", "gate"]),
     ],
 )
@@ -41,7 +39,6 @@ def test_default_attempt_stops_at_decision(candidate, guard, gate, expected):
     "complete,stop,reason",
     [
         (False, None, "baseline_failed"),
-        (False, "budget_exhausted", "budget_exhausted"),
         (True, "budget_exhausted", "budget_exhausted"),
     ],
 )

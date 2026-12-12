@@ -37,9 +37,12 @@ def test_short_and_explicit_yaml_and_python_are_equivalent(recipe_config, tmp_pa
     assert not (tmp_path / "model.jsonl").exists()
 
 
-@pytest.mark.parametrize(
-    "reference,path",
-    [
+def test_bad_references_fail_before_component_execution(recipe_config, tmp_path, monkeypatch):
+    def unexpected_executor(*args, **kwargs):
+        raise AssertionError("Invalid references must fail before component checks")
+
+    monkeypatch.setattr("corsi.kernel.recipe.ProcessExecutor", unexpected_executor)
+    for reference, path in (
         ({"use": "unknown"}, "use"),
         ({"use": "simple_hillclimb_gate"}, "use"),
         ({"use": None}, "use"),
@@ -50,17 +53,12 @@ def test_short_and_explicit_yaml_and_python_are_equivalent(recipe_config, tmp_pa
         ({"use": "greedy_best", "config": []}, "config"),
         ({"name": "greedy_best"}, "module"),
         ({"module": "", "name": "GreedyBest"}, "module"),
-    ],
-)
-def test_bad_references_fail_before_component_execution(recipe_config, tmp_path, monkeypatch, reference, path):
-    def unexpected_executor(*args, **kwargs):
-        raise AssertionError("Invalid references must fail before component checks")
-
-    monkeypatch.setattr("corsi.kernel.recipe.ProcessExecutor", unexpected_executor)
-    recipe_config["orchestrator"]["operators"]["select"] = reference
-    with pytest.raises(RecipeError) as raised:
-        normalize_recipe(recipe_config, base_dir=tmp_path)
-    assert [error["path"] for error in raised.value.errors] == [f"orchestrator.operators.select.{path}"]
+    ):
+        cfg = copy.deepcopy(recipe_config)
+        cfg["orchestrator"]["operators"]["select"] = reference
+        with pytest.raises(RecipeError) as raised:
+            normalize_recipe(cfg, base_dir=tmp_path)
+        assert [error["path"] for error in raised.value.errors] == [f"orchestrator.operators.select.{path}"]
     assert sorted(p.name for p in tmp_path.iterdir()) == ["seed"]
 
 
@@ -70,43 +68,30 @@ def test_custom_registry_is_not_implicitly_merged(recipe_config, tmp_path):
         normalize_recipe(recipe_config, base_dir=tmp_path, registry=OperatorRegistry())
 
 
-@pytest.mark.parametrize("location", ["target", "benchmark", "client"])
-def test_shorthand_is_only_for_operators(recipe_config, tmp_path, location):
+def test_shorthand_is_only_for_operators(recipe_config, tmp_path):
     """An operator short name cannot select a component from another registry."""
-    parent, key = {
-        "target": (recipe_config["target"], "adapter"),
-        "benchmark": (recipe_config["evaluation"], "benchmark"),
-        "client": (recipe_config["worker"], "client"),
-    }[location]
-    parent[key] = {"use": "greedy_best"}
-    error_path, reason = {
-        "target": ("target.adapter.use", "Unknown field"),
-        "benchmark": ("evaluation.benchmark", "Unknown registered benchmark: greedy_best"),
-        "client": ("worker.client.use", "Unknown field"),
-    }[location]
-    with pytest.raises(RecipeError, match=reason) as raised:
-        normalize_recipe(recipe_config, base_dir=tmp_path)
-    assert [error["path"] for error in raised.value.errors] == [error_path]
+    for location in ("target", "benchmark", "client"):
+        cfg = copy.deepcopy(recipe_config)
+        parent, key = {
+            "target": (cfg["target"], "adapter"),
+            "benchmark": (cfg["evaluation"], "benchmark"),
+            "client": (cfg["worker"], "client"),
+        }[location]
+        parent[key] = {"use": "greedy_best"}
+        error_path, reason = {
+            "target": ("target.adapter.use", "Unknown field"),
+            "benchmark": ("evaluation.benchmark", "Unknown registered benchmark: greedy_best"),
+            "client": ("worker.client.use", "Unknown field"),
+        }[location]
+        with pytest.raises(RecipeError, match=reason) as raised:
+            normalize_recipe(cfg, base_dir=tmp_path)
+        assert [error["path"] for error in raised.value.errors] == [error_path]
 
 
 @pytest.mark.parametrize(
     "stage,module,implementation,config,error",
     [
         ("select", "missing_plugin", "Select", {}, "Component check failed"),
-        (
-            "select",
-            "library.common.operators.gate.simple_hillclimb_gate",
-            "SimpleHillclimbGate",
-            {},
-            "Missing required method",
-        ),
-        (
-            "optimize",
-            "library.common.operators.optimize.direct_llm_patch",
-            "DirectLLMPatch",
-            {"objective": ""},
-            "objective",
-        ),
         (
             "diagnose",
             "tests.unit_tests.kernel.recipe_checks",

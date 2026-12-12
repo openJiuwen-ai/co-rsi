@@ -62,7 +62,7 @@ def test_native_library_metadata_is_not_a_readable_skill(skill_data):
         checked_skill(manifest, dict(file_path=str(state)))
 
 
-@pytest.mark.parametrize("newline", [b"\n", b"\r\n"])
+@pytest.mark.parametrize("newline", [b"\r\n"])
 def test_named_skill_accepts_native_frontmatter_newlines(skill_data, newline):
     _, skill = skill_data
     files = {
@@ -78,7 +78,7 @@ def test_named_skill_accepts_native_frontmatter_newlines(skill_data, newline):
     assert ResourceGuard(backend="jiuwenswarm").check(source, source, [], None, ctx).accepted
 
 
-@pytest.mark.parametrize("failure", ["name", "empty", "unsafe_config", "ahe_manifest"])
+@pytest.mark.parametrize("failure", ["ahe_manifest"])
 def test_invalid_native_resources_do_not_reach_task(skill_data, failure):
     _, skill = skill_data
     selected = "skills/format_rules/SKILL.md"

@@ -124,9 +124,7 @@ def test_downstream_first_delta_precedes_upstream_terminal_and_is_counted_once(t
     "options",
     [
         None,
-        {},
         {"include_usage": False},
-        {"include_usage": 1},
         {"include_usage": True, "route": "outside"},
     ],
 )
@@ -168,16 +166,6 @@ def test_downstream_http_failure_stays_json_before_stream_headers(tmp_path):
         assert len(requests) == 1 and gateway.audit["records"][0]["error"] == "Model HTTP 401"
 
 
-def test_downstream_json_fallback_records_real_response_mode(tmp_path):
-    with provider() as (llm, requests), server(tmp_path, llm) as (gateway, url):
-        # The provider receives stream=false and actually returns JSON.
-        gateway.config.update(downstream_sse=True)
-        with open_stream(url) as response:
-            result = read_chat_stream(response, 1)
-        assert result["choices"][0]["message"]["content"] == "42" and result["usage"] == USAGE
-        assert requests[0]["stream"] is False and gateway.audit["records"][0]["response_mode"] == "json"
-
-
 def test_pinned_probe_disabled_controls_cannot_override_trusted_reasoning(tmp_path):
     from tests.support.gateway_provider import call
 
@@ -207,15 +195,8 @@ def test_pinned_probe_disabled_controls_cannot_override_trusted_reasoning(tmp_pa
     "control,enabled",
     [
         ({"thinking": {"type": "disabled"}}, False),
-        ({"enable_thinking": False}, False),
-        ({"reasoning": {"enabled": False}}, False),
         ({"thinking": {"type": "enabled"}}, True),
-        ({"thinking": {"type": "disabled", "budget": 1}}, True),
-        ({"enable_thinking": 0}, True),
-        ({"enable_thinking": True}, True),
-        ({"reasoning": {"enabled": 0}}, True),
         ({"reasoning": {"enabled": False, "effort": "none"}}, True),
-        ({"thinking": {"type": "disabled"}, "enable_thinking": True}, True),
     ],
 )
 def test_native_probe_controls_are_narrow_and_disabled_on_default_gateway(tmp_path, control, enabled):

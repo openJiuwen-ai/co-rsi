@@ -27,6 +27,8 @@ from corsi.substrate.storage.snapshot_store import (
 from tests.support.codex_provider import provider, wire_events
 from tests.support.sandbox_broker import SECRET, assert_worker_runtime_identity, service
 
+pytestmark = pytest.mark.live_env
+
 
 def messages_reply(text=None, *, command=None):
     start = dict(

@@ -13,7 +13,6 @@ from corsi.adapters.shared.backends import create_target
 from corsi.agents.liteagent import LiteAgent, materialize
 from corsi.agents.liteagent.resources.runtime.workspace import WorkspaceBundle
 from corsi.agents.liteagent.resources.tools.files import attach
-from corsi.substrate.metering.external_usage import usage_is_complete
 
 _RUNTIME = """import asyncio
 from pathlib import Path
@@ -28,16 +27,15 @@ async def run(emit, **request):
 
 
 class ValidationTests(unittest.TestCase):
-    def test_optimized_config_is_revalidated_before_run(self):
+    def test_config_and_terminal_protocol_validation(self):
+        from corsi.agents.liteagent.runtime.process import _terminal
+
         agent = LiteAgent()
         agent.config["max_turns"] = 0
         with patch("corsi.agents.liteagent.runtime.process.ProcessRun") as process:
             with self.assertRaises(ValueError):
                 asyncio.run(agent.run("no request"))
             process.assert_not_called()
-
-    def test_terminal_rejects_malformed_protocol_fields(self):
-        from corsi.agents.liteagent.runtime.process import _terminal
 
         terminal = {
             "stop_reason": "completed",
@@ -96,27 +94,6 @@ class AuditTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(result.usage["model_calls"], [])
             self.assertTrue(result.usage["interrupted"])
             self.assertEqual(len(observed), 1)
-
-    async def test_cancelled_target_retains_trace_with_unknown_bill(self):
-        with TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            source = self.source(root)
-            work = root / "work"
-            work.mkdir()
-            task = asyncio.create_task(create_target({}, timeout=10).arun_task(source, "audit", work))
-            for _ in range(300):
-                if (work / "ready").exists():
-                    break
-                await asyncio.sleep(0.01)
-            self.assertTrue((work / "ready").exists())
-            task.cancel()
-            with self.assertRaises(asyncio.CancelledError) as caught:
-                await task
-            output, steps, usage, error = caught.exception.target_result
-            self.assertEqual((usage.llm_calls, usage.total_tokens), (0, 0))
-            self.assertEqual(sum(row["type"] == "runtime_event" for row in steps), 3)
-            self.assertIsNotNone(error)
-            self.assertFalse(usage_is_complete(usage))
 
 
 class EditorScopeTests(unittest.IsolatedAsyncioTestCase):

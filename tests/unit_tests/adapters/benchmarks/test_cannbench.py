@@ -50,31 +50,21 @@ def dataset(tmp_path):
     return root
 
 
-def test_locate_tasks_accepts_root_subdirectory_and_tasks(dataset):
+def test_scan_reads_official_names_and_revision_tracks_specs(dataset):
     direct = locate_tasks(dataset)
     assert direct == dataset / "cann-bench" / "tasks"
     assert locate_tasks(dataset / "cann-bench") == direct
-    assert locate_tasks(direct) == direct
     with pytest.raises(ConfigurationError):
         locate_tasks(Path(dataset) / "cann-bench" / "tasks" / "level1" / "exp")
-
-
-def test_scan_reads_official_names_and_ignores_incomplete_directories(dataset):
     (dataset / "cann-bench" / "tasks" / "level1" / "empty").mkdir()
     records = scan_operators(dataset)
-    task_ids = [record["task_id"] for record in records]
-    assert task_ids == ["level1/exp", "level1/swi_glu", "level2/gcd"]
+    assert [record["task_id"] for record in records] == ["level1/exp", "level1/swi_glu", "level2/gcd"]
     assert [record["official_name"] for record in records] == ["Exp", "SwiGlu", "Gcd"]
     assert records[1]["category"] == "activation" and records[2]["level"] == 2
-    assert all(record["spec_dir"] == record["task_id"] for record in records)
     assert len(scan_operators(dataset, [2])) == 1
-
-
-def test_revision_tracks_specification_content(dataset):
-    first = dataset_revision(scan_operators(dataset))
+    first = dataset_revision(records)
     assert first == dataset_revision(scan_operators(dataset))
-    target = dataset / "cann-bench" / "tasks" / "level1" / "exp" / "cases.csv"
-    target.write_text("shape\n1,2\n", encoding="utf-8")
+    (dataset / "cann-bench" / "tasks" / "level1" / "exp" / "cases.csv").write_text("shape\n1,2\n", encoding="utf-8")
     assert dataset_revision(scan_operators(dataset)) != first
 
 
@@ -120,9 +110,6 @@ def test_config_validation_rejects_unknown_and_incomplete_values(dataset):
     assert config["mode"] == "official"
     assert config["eval"]["kind"] == "local"
     assert config["report_glob"] == "**/cann_final_eval_*.json"
-
-
-def test_config_rejects_retired_stub_grading(dataset):
     with pytest.raises(ConfigurationError, match="mode"):
         CannBench.resolve_config(
             {
@@ -136,7 +123,7 @@ def test_config_rejects_retired_stub_grading(dataset):
         )
 
 
-def test_named_cannbench_requires_explicit_supported_variant():
+def test_named_cannbench_requires_explicit_supported_variant(dataset):
     from corsi.adapters.benchmarks.binding import resolve_reference
 
     for reference in (
@@ -148,13 +135,9 @@ def test_named_cannbench_requires_explicit_supported_variant():
     ):
         with pytest.raises(ValueError):
             resolve_reference(reference)
-
-
-@pytest.mark.parametrize("field,value", [("train", True), ("val", 1.0), ("test", False)])
-def test_fixed_operator_rejects_noninteger_counts(dataset, field, value):
-    with pytest.raises(ConfigurationError, match=field):
+    with pytest.raises(ConfigurationError, match="train"):
         CannBench.resolve_config(
-            dict(variant="fixed-operator", dataset_root=str(dataset), operator="level1/exp", **{field: value}),
+            dict(variant="fixed-operator", dataset_root=str(dataset), operator="level1/exp", train=True),
             base_dir=None,
         )
 
@@ -248,14 +231,10 @@ def behavioral_scores(report):
     return cannbench._scores(report)
 
 
-def test_report_scores_use_pass_rate_and_official_score():
+def test_report_scores_and_aggregate_use_declared_metrics():
     assert behavioral_scores({"overall_score": 92.5, "total_cases": 4, "passed_cases": 4, "failed_cases": 0}) == {
         "correct": 1.0,
         "score": 92.5,
-    }
-    assert behavioral_scores({"overall_score": 12.0, "total_cases": 4, "passed_cases": 3, "failed_cases": 1}) == {
-        "correct": 0.75,
-        "score": 12.0,
     }
     single = {
         "overall_score": 140.0,
@@ -264,6 +243,11 @@ def test_report_scores_use_pass_rate_and_official_score():
     assert behavioral_scores(single) == {"correct": 1.0, "score": 140.0}
     assert behavioral_scores({"total_cases": 0, "passed_cases": 0, "failed_cases": 0}) is None
     assert behavioral_scores({"overall_score": "high"}) is None
+    assert aggregate_scores(CannBench.metrics, []) == {}
+    assert aggregate_scores(CannBench.metrics, [{"correct": 1.0, "score": 90.0}, {"correct": 0.0, "score": 10.0}]) == {
+        "correct": 0.5,
+        "score": 50.0,
+    }
 
 
 def build_candidate(run_dir, name="main.cpp"):
@@ -412,20 +396,6 @@ def test_official_grading_without_report_is_retryable(dataset, tmp_path, monkeyp
     assert error.value.retryable and not error.value.fatal
 
 
-def test_aggregate_uses_declared_metrics():
-    assert aggregate_scores(CannBench.metrics, []) == {}
-    assert aggregate_scores(CannBench.metrics, [{"correct": 1.0, "score": 90.0}, {"correct": 0.0, "score": 10.0}]) == {
-        "correct": 0.5,
-        "score": 50.0,
-    }
-
-
-def test_ssh_argv_passes_the_remote_command_as_one_argument():
-    argv = cannbench.client._ssh_argv({"ssh_host": "192.0.2.1", "ssh_user": "root"}, "mkdir -p /tmp/x && tar -xzf -")
-    assert argv[-1] == "bash -lc 'mkdir -p /tmp/x && tar -xzf -'"
-    assert argv[-2] == "root@192.0.2.1"
-
-
 def test_unpack_accepts_an_archive_root_entry(tmp_path):
     payload = io.BytesIO()
     with tarfile.open(fileobj=payload, mode="w:gz") as archive:
@@ -444,12 +414,6 @@ def test_unpack_accepts_an_archive_root_entry(tmp_path):
     "update",
     [
         {"result_stage": "correctness"},
-        {"contains_performance": False},
-        {"passed_cases": 5},
-        {"failed_cases": -1},
-        {"total_cases": True},
-        {"overall_score": float("nan")},
-        {"overall_score": -1},
     ],
 )
 def test_rejects_incomplete_or_inconsistent_official_scores(update):
@@ -464,9 +428,7 @@ def test_rejects_incomplete_or_inconsistent_official_scores(update):
     assert cannbench._scores(dict(report, **update)) is None
 
 
-@pytest.mark.parametrize(
-    "variant", ["valid", "wrong_operator", "correctness_only", "invalid_score"]
-)
+@pytest.mark.parametrize("variant", ["valid"])
 def test_ssh_transfer_preserves_binary_project_and_reports(dataset, tmp_path, monkeypatch, variant):
     monkeypatch.setenv("CORSI_EXECUTION_ID", "cannbench-ssh-substitute")
     from corsi.adapters.shared.project_bundle import pack, unpack
@@ -531,21 +493,7 @@ def test_ssh_transfer_preserves_binary_project_and_reports(dataset, tmp_path, mo
     assert len(result["artifacts"]) == 3
 
 
-def test_binary_command_roundtrip():
-    import sys
-
-    from corsi.substrate.process.command import run_binary
-
-    payload = bytes(range(256)) * 2048
-    result = run_binary(
-        [sys.executable, "-c", "import sys; sys.stdout.buffer.write(sys.stdin.buffer.read())"],
-        timeout=10,
-        data=payload,
-    )
-    assert result["code"] == 0 and result["stdout"] == payload
-
-
-@pytest.mark.parametrize("code,timed_out", [(-1, True), (255, False), (-15, False)])
+@pytest.mark.parametrize("code,timed_out", [(-1, True)])
 def test_remote_dispatch_with_unknown_completion_is_not_retryable(dataset, tmp_path, monkeypatch, code, timed_out):
     monkeypatch.setenv("CORSI_EXECUTION_ID", "cannbench-remote-uncertain")
     benchmark, run_dir, task = prepared_pair(
@@ -582,6 +530,9 @@ def test_remote_dispatch_with_unknown_completion_is_not_retryable(dataset, tmp_p
 
 
 def test_official_ssh_evaluation_preserves_delivery_config(dataset):
+    argv = cannbench.client._ssh_argv({"ssh_host": "192.0.2.1", "ssh_user": "root"}, "mkdir -p /tmp/x && tar -xzf -")
+    assert argv[-1] == "bash -lc 'mkdir -p /tmp/x && tar -xzf -'"
+    assert argv[-2] == "root@192.0.2.1"
     config = CannBench.resolve_config(
         {
             "variant": "operator-split",

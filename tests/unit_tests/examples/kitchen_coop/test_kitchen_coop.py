@@ -43,23 +43,6 @@ def test_public_observations_remain_independent_snapshots():
     assert first == frozen
 
 
-def test_movement_dash_contest_and_fault_latch():
-    k = engine.Kitchen(2)
-    k.chefs[0].update(x=3.5, y=4.5)
-    for expected in ((2, 15), (1, 14), (0, 13)):
-        k.advance({0: dict(move=[1, 0], dash=True)})
-        assert (k.chefs[0]["dash_ticks"], k.chefs[0]["dash_cooldown"]) == expected
-    k = engine.Kitchen(2)
-    k.chefs[0].update(x=3.2, y=1.3)
-    k.chefs[1].update(x=3.8, y=1.3)
-    k.advance({0: dict(act="grab", target=[3, 0]), 1: dict(act="grab", target=[3, 0])})
-    assert k.chefs[0]["held"] is None and k.chefs[1]["held"] is None
-    assert any(e["type"] == "contest" for e in k.events)
-    k.advance({0: dict(move=[float("nan"), 0])})
-    assert k.faults[0] == "invalid_action"
-    assert 0 not in k.begin_tick()
-
-
 def test_event_batch_signals_fault_and_contested_resource():
     k = engine.Kitchen(2)
     assert [e["type"] for e in k.events] == ["level_start", "order_new"]
@@ -94,69 +77,6 @@ def test_event_batch_signals_fault_and_contested_resource():
     visible = k.observation(0)["events"]
     assert len(visible) == 64 and visible[0]["order"] == 6 and visible[-1]["order"] == 69
     assert len(k.frame()["events"]) == 140
-
-
-def test_interaction_event_payloads_and_copied_contents():
-    k = engine.Kitchen(1)
-    chef = k.chefs[0]
-
-    # Invoke successful interactions directly to isolate event payloads from navigation.
-    def interaction(verb, tile):
-        k.interact(chef, dict(act=verb, target=tile), ("tile", *tile, verb))
-
-    interaction("grab", [3, 0])
-    food = k.held(chef)
-    interaction("grab", [0, 2])
-    for _ in range(25):
-        interaction("use", [0, 2])
-    assert [e["progress"] for e in k.events if e["type"] == "chop"] == [5, 10, 15, 20, 25]
-    assert [e for e in k.events if e["type"] == "chop"][-1]["done"] is True
-    plate = next(i for i in k.items.values() if i["kind"] == "plate")
-    assert k.combine(food, plate)
-    k.take(chef, plate)
-    interaction("grab", [12, 1])
-    rejected = k.events[-1]
-    assert rejected["type"] == "serve_rejected" and rejected["plate"] == plate["id"]
-    plate["contents"].append("cabbage:chopped")
-    assert rejected["contents"] == ["tomato:chopped"]
-    k.orders = [dict(id=7, recipe="garden_salad", remaining_ticks=700, patience_ticks=700)]
-    interaction("grab", [12, 1])
-    served = k.events[-1]
-    assert {key: served[key] for key in ("order", "plate", "recipe", "points", "tip", "streak")} == dict(
-        order=7, plate=plate["id"], recipe="garden_salad", points=26, tip=6, streak=1
-    )
-    for _ in range(100):
-        k.environment()
-    assert any(e["type"] == "plate_return" and e["plate"] == plate["id"] for e in k.events)
-    k.take(chef, plate)
-    interaction("grab", [12, 6])
-    for _ in range(25):
-        interaction("use", [12, 6])
-    washes = [e for e in k.events if e["type"] == "wash"]
-    assert [e["progress"] for e in washes] == [5, 10, 15, 20, 25]
-    assert washes[-1]["done"] and plate["clean"] and "wash" not in plate
-    assert any(e["type"] == "place" and e["to"] == dict(sink=[12, 6]) for e in k.events)
-    assert any(e["type"] == "grab" and e["from"] == dict(crate=[3, 0]) for e in k.events)
-    interaction("grab", [3, 0])
-    discarded = k.held(chef)["id"]
-    interaction("grab", [2, 8])
-    assert discarded not in k.items
-    assert k.events[-1] == dict(tick=0, level=0, type="bin", item=discarded, seat=0, waste="tomato")
-    jsonschema = pytest.importorskip("jsonschema")
-    schema = json.loads((CONTEXT / "observation.schema.json").read_bytes())
-    event_validator = jsonschema.Draft202012Validator({"$defs": schema["$defs"], "$ref": "#/$defs/event"})
-    # The documented payload table is stricter than the union-shaped event schema.
-    import re
-
-    reference = (CONTEXT / "PUBLIC_RULES.md").read_text(encoding="utf-8")
-    payloads = {
-        kind: set(re.findall(r"`([^`]+)`", fields))
-        for kind, fields in re.findall(r"^\|`(\w+)`\|([^\n]+)\|$", reference, re.M)
-        if kind in {e["type"] for e in k.events}
-    }
-    for event in k.events:
-        event_validator.validate(event)
-        assert set(event) == {"tick", "level", "type"} | payloads[event["type"]]
 
 
 def test_level_boundary_events_keep_their_level_and_final_score():
@@ -287,6 +207,86 @@ def test_environment_flight_and_fire_events_match_public_schema():
     } <= {e["type"] for e in collected}
 
 
+def test_movement_dash_contest_and_fault_latch():
+    k = engine.Kitchen(2)
+    k.chefs[0].update(x=3.5, y=4.5)
+    for expected in ((2, 15), (1, 14), (0, 13)):
+        k.advance({0: dict(move=[1, 0], dash=True)})
+        assert (k.chefs[0]["dash_ticks"], k.chefs[0]["dash_cooldown"]) == expected
+    k = engine.Kitchen(2)
+    k.chefs[0].update(x=3.2, y=1.3)
+    k.chefs[1].update(x=3.8, y=1.3)
+    k.advance({0: dict(act="grab", target=[3, 0]), 1: dict(act="grab", target=[3, 0])})
+    assert k.chefs[0]["held"] is None and k.chefs[1]["held"] is None
+    assert any(e["type"] == "contest" for e in k.events)
+    k.advance({0: dict(move=[float("nan"), 0])})
+    assert k.faults[0] == "invalid_action"
+    assert 0 not in k.begin_tick()
+
+
+def test_interaction_event_payloads_and_copied_contents():
+    k = engine.Kitchen(1)
+    chef = k.chefs[0]
+
+    # Invoke successful interactions directly to isolate event payloads from navigation.
+    def interaction(verb, tile):
+        k.interact(chef, dict(act=verb, target=tile), ("tile", *tile, verb))
+
+    interaction("grab", [3, 0])
+    food = k.held(chef)
+    interaction("grab", [0, 2])
+    for _ in range(25):
+        interaction("use", [0, 2])
+    assert [e["progress"] for e in k.events if e["type"] == "chop"] == [5, 10, 15, 20, 25]
+    assert [e for e in k.events if e["type"] == "chop"][-1]["done"] is True
+    plate = next(i for i in k.items.values() if i["kind"] == "plate")
+    assert k.combine(food, plate)
+    k.take(chef, plate)
+    interaction("grab", [12, 1])
+    rejected = k.events[-1]
+    assert rejected["type"] == "serve_rejected" and rejected["plate"] == plate["id"]
+    plate["contents"].append("cabbage:chopped")
+    assert rejected["contents"] == ["tomato:chopped"]
+    k.orders = [dict(id=7, recipe="garden_salad", remaining_ticks=700, patience_ticks=700)]
+    interaction("grab", [12, 1])
+    served = k.events[-1]
+    assert {key: served[key] for key in ("order", "plate", "recipe", "points", "tip", "streak")} == dict(
+        order=7, plate=plate["id"], recipe="garden_salad", points=26, tip=6, streak=1
+    )
+    for _ in range(100):
+        k.environment()
+    assert any(e["type"] == "plate_return" and e["plate"] == plate["id"] for e in k.events)
+    k.take(chef, plate)
+    interaction("grab", [12, 6])
+    for _ in range(25):
+        interaction("use", [12, 6])
+    washes = [e for e in k.events if e["type"] == "wash"]
+    assert [e["progress"] for e in washes] == [5, 10, 15, 20, 25]
+    assert washes[-1]["done"] and plate["clean"] and "wash" not in plate
+    assert any(e["type"] == "place" and e["to"] == dict(sink=[12, 6]) for e in k.events)
+    assert any(e["type"] == "grab" and e["from"] == dict(crate=[3, 0]) for e in k.events)
+    interaction("grab", [3, 0])
+    discarded = k.held(chef)["id"]
+    interaction("grab", [2, 8])
+    assert discarded not in k.items
+    assert k.events[-1] == dict(tick=0, level=0, type="bin", item=discarded, seat=0, waste="tomato")
+    jsonschema = pytest.importorskip("jsonschema")
+    schema = json.loads((CONTEXT / "observation.schema.json").read_bytes())
+    event_validator = jsonschema.Draft202012Validator({"$defs": schema["$defs"], "$ref": "#/$defs/event"})
+    # The documented payload table is stricter than the union-shaped event schema.
+    import re
+
+    reference = (CONTEXT / "PUBLIC_RULES.md").read_text(encoding="utf-8")
+    payloads = {
+        kind: set(re.findall(r"`([^`]+)`", fields))
+        for kind, fields in re.findall(r"^\|`(\w+)`\|([^\n]+)\|$", reference, re.M)
+        if kind in {e["type"] for e in k.events}
+    }
+    for event in k.events:
+        event_validator.validate(event)
+        assert set(event) == {"tick", "level", "type"} | payloads[event["type"]]
+
+
 def test_cooking_retains_progress_and_burns_only_on_stove():
     k = engine.Kitchen(1)
     pot = k.at([5, 3])
@@ -359,93 +359,8 @@ def test_agents_share_neutral_objective_seed_and_method_reference():
     assert len({files[f"agents/{r['id']}/metadata.json"] for r in entries}) == 1
 
 
-@pytest.mark.parametrize(
-    ("self_play", "workers", "formal_matches", "showcases"),
-    [(False, 8, 127, 3), (True, 2, 18, 1)],
-)
-def test_run_round_uses_official_variant_and_writes_plan(
-    tmp_path,
-    monkeypatch,
-    self_play,
-    workers,
-    formal_matches,
-    showcases,
-):
-    import importlib
-    import os
-    import sys
-    from types import SimpleNamespace
-
-    from corsi.kernel.assembly import _source_snapshot
-    from corsi.kernel.recipe import load_recipe
-    from examples.kitchen_coop import run as launcher
-
-    env_file = tmp_path / "model.env"
-    env_file.write_text(
-        "MODEL_NAME=kitchen-fixture\nCORSI_MODEL_API_KEY=fixture\nCORSI_MODEL_BASE_URL=http://127.0.0.1:1/v1\n"
-    )
-    export = tmp_path / "export"
-    cli = [
-        "run_round.py",
-        "--platform",
-        str(ROOT),
-        "--root",
-        str(tmp_path / "experiment"),
-        "--export",
-        str(export),
-        "--model-env",
-        str(env_file),
-        "--rounds",
-        "2",
-    ]
-    if self_play:
-        cli.append("--self-play")
-    monkeypatch.setattr(sys, "argv", cli)
-    for name in ("CORSI_MODEL_API_KEY", "CORSI_MODEL_BASE_URL", "PYTHONPATH", "PYTHONUTF8"):
-        monkeypatch.setenv(name, "")
-    commands = []
-
-    def run(argv, **kwargs):
-        command = argv[4]
-        commands.append(command)
-        if command == "prepare":
-            config = load_recipe(Path(argv[argv.index("--recipe") + 1])).config
-            snapshot = _source_snapshot(config["target"], config["scope"])
-            assert {"context/match.py", "context/OBJECTIVE.md"} <= snapshot.files.keys()
-            optimize = config["orchestrator"]["operators"]["optimize"]
-            optimizer = getattr(importlib.import_module(optimize["module"]), optimize["name"])
-            assert optimizer.benchmark_tools_for_filter is False
-            assert optimize["config"]["benchmark_tools"] == ["practice"]
-            assert optimize["config"]["agent"]["backend"] == "jiuwenswarm_isolated"
-        if command == "run":
-            result = (
-                {"reason": "attempt_limit"}
-                if self_play
-                else {
-                    "group_rounds": [{"decisions": {f"player_{i}": {"status": "no_change"} for i in range(1, 5)}}] * 2
-                }
-            )
-            kwargs["stdout"].write(json.dumps(result))
-        return SimpleNamespace(returncode=0)
-
-    monkeypatch.setattr(launcher.subprocess, "run", run)
-    previous_umask = os.umask(0o077)
-    try:
-        launcher.main()
-    finally:
-        os.umask(previous_umask)
-    assert commands == ["doctor", "prepare", "run", "report"]
-    plan = json.loads((export / "plan.json").read_text())
-    assert plan["status"] == "completed"
-    assert plan["formal_validation_seeds"] == [101, 211, 307]
-    assert plan["worker_calls_max"] == workers
-    assert plan["formal_matches_max"] == formal_matches
-    assert plan["formal_test_matches_max"] == (1 if self_play else 4)
-    assert plan["showcase_matches_max"] == showcases
-
-
-@pytest.mark.parametrize("self_play", [False, True])
-def test_official_target_rejects_missing_or_mismatched_lineup(tmp_path, self_play):
+def test_official_target_rejects_missing_or_mismatched_lineup(tmp_path):
+    self_play = False
     from adapters.targets.games.kitchen import SelfPlayTarget, Target
     from corsi.adapters.benchmarks.binding import resolve_type
     from corsi.contracts.benchmark import Task

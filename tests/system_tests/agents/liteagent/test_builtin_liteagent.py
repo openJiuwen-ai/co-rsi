@@ -7,20 +7,26 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
+import pytest
+
 from corsi.agents.liteagent import LiteAgent, materialize
-from tests.support.liteagent_http import provider
+from tests.support.paths import PROJECT
+from tests.support.replay import replay_server
+
+pytestmark = pytest.mark.replay_e2e
 
 
 class BuiltinTests(unittest.TestCase):
     def test_isolated_native_runtime_executes_shell_tool(self):
-        import os
-
-        command = "Write-Output 'NATIVE_SHELL_OK'" if os.name == "nt" else "printf NATIVE_SHELL_OK"
-        with provider(shell_command=command) as (llm, requests):
-            result = asyncio.run(LiteAgent({"llm": llm, "timeout": 30}).run("Use the shell."))
+        with replay_server(PROJECT / "tests/cassettes/agents/liteagent_shell_roundtrip.jsonl", mode="replay") as srv:
+            result = asyncio.run(LiteAgent({"llm": srv.llm_config(), "timeout": 30}).run("Use the shell."))
         self.assertEqual(result.status, "finished", result.error_message)
-        self.assertEqual(len(requests), 2)
-        tool_result = next(message["content"] for message in requests[1]["messages"] if message["role"] == "tool")
+        self.assertEqual(len(srv.requests), 2)
+        tool_result = next(
+            message["content"]
+            for message in srv.requests[1]["body"]["messages"]
+            if message["role"] == "tool"
+        )
         self.assertIn("NATIVE_SHELL_OK", tool_result)
         self.assertEqual(json.loads(tool_result)["exit_code"], 0)
 

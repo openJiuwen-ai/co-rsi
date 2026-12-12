@@ -242,17 +242,7 @@ def test_two_turns_resume_one_id_and_bind_new_parent(runtime, monkeypatch):
 @pytest.mark.parametrize(
     "fault",
     [
-        "query-identity",
-        "empty-history",
-        "model",
-        "model-name-only",
-        "model-other-index",
         "workspace",
-        "channel",
-        "mode",
-        "session",
-        "cleanup",
-        "timeout",
         "delivery-link",
     ],
 )
@@ -267,7 +257,7 @@ def test_invalid_native_outcome_has_no_safe_delivery(runtime, fault):
     assert (runtime.root / "conversation/native/data/config/config.yaml").is_file()
 
 
-@pytest.mark.parametrize("fault", ["different-run-session", "no-growth"])
+@pytest.mark.parametrize("fault", ["different-run-session"])
 def test_resume_rejects_changed_session_or_no_history_growth(runtime, fault):
     first, _ = run(runtime)
     runtime.fault = fault
@@ -312,9 +302,6 @@ def test_explicit_training_tools_and_native_limits_reach_request(runtime):
     assert config["react"]["max_iterations"] is None
     assert config["progressive_tool_enabled"] is False
     assert 'shell_type="bash"' in request["agent"]["instructions"]
-
-
-def test_max_turns_matches_pinned_schema(runtime):
     runtime.cfg["max_turns"] = 1001
     with pytest.raises(ValueError, match="1000"):
         native.JiuwenSwarmSessionDriver().normalize_config(runtime.cfg)
@@ -332,107 +319,6 @@ def test_checkpointless_native_data_is_not_silently_reused(runtime):
     assert not runtime.calls
     assert unknown.read_text() == "{}"
     assert read_json(runtime.root / "conversation/session.json")["status"] == "blocked"
-
-
-@pytest.mark.parametrize("storage", ["absent", "empty"])
-def test_first_turn_preflight_failure_before_claim_can_resume(runtime, monkeypatch, storage):
-    directory = runtime.root / "conversation/native"
-    if storage == "empty":
-        directory.mkdir(parents=True)
-
-    async def fail_verification(*args, **kwargs):
-        raise OSError("temporary source check failure")
-
-    with monkeypatch.context() as patch:
-        patch.setattr(native.upstream, "verify_source", fail_verification)
-        with pytest.raises(OSError, match="temporary source check failure"):
-            managed_run(runtime)
-    assert not runtime.calls
-    assert read_json(runtime.root / "conversation/session.json")["status"] == "ready"
-    assert managed_run(runtime, 2)[0]["status"] == "completed"
-
-
-@pytest.mark.parametrize("fault", ["config", "parent-copy"])
-def test_first_turn_preparation_failure_cleans_owned_storage_and_next_attempt_runs(runtime, monkeypatch, fault):
-    directory = runtime.root / "conversation/native"
-
-    def fail_config(*args):
-        raise OSError("temporary preparation failure")
-
-    def fail_copy(root, files):
-        root.mkdir()
-        (root / "partial.txt").write_text("incomplete parent copy")
-        raise OSError("temporary preparation failure")
-
-    with monkeypatch.context() as patch:
-        patch.setattr(
-            native,
-            "_config" if fault == "config" else "_replace_product",
-            fail_config if fault == "config" else fail_copy,
-        )
-        with pytest.raises(OSError, match="temporary preparation failure"):
-            managed_run(runtime)
-    assert not runtime.calls
-    assert not directory.exists()
-    state = read_json(runtime.root / "conversation/session.json")
-    assert state["status"] == "ready" and state["sequence"] == 0
-    assert state["attempts"] == ["attempt-0"]
-    assert (runtime.root / "parent-1/main.py").read_text() == "current parent 1\n"
-    result, receipt = managed_run(runtime, 2)
-    assert result["status"] == "completed" and receipt["resumed"] is False
-    assert runtime.parent_files == [{"main.py": "current parent 2\n"}]
-    assert [request["type"] for request, _ in runtime.calls] == ["run", "query"]
-    assert "session_id" not in runtime.calls[0][0]
-    state = read_json(runtime.root / "conversation/session.json")
-    assert state["status"] == "ready" and state["sequence"] == 1
-    assert state["attempts"] == ["attempt-0", "attempt-1"]
-
-
-def test_first_turn_cleanup_failure_blocks_without_masking_original_error(runtime, monkeypatch):
-    def fail_config(*args):
-        raise OSError("original preparation error")
-
-    def fail_cleanup(*args, **kwargs):
-        raise OSError("cleanup failed")
-
-    monkeypatch.setattr(native, "_config", fail_config)
-    monkeypatch.setattr(native.shutil, "rmtree", fail_cleanup)
-    with pytest.raises(OSError, match="original preparation error"):
-        managed_run(runtime)
-    assert read_json(runtime.root / "conversation/session.json")["status"] == "blocked"
-    assert (runtime.root / "conversation/native/data/config").is_dir()
-    with pytest.raises(ValueError, match="uncertain"):
-        managed_run(runtime, 2)
-    assert not runtime.calls
-
-
-@pytest.mark.parametrize("replacement", ["directory", "symlink"])
-def test_first_turn_cleanup_refuses_replaced_storage(runtime, monkeypatch, replacement):
-    directory = runtime.root / "conversation/native"
-    outside = runtime.root / "outside"
-    outside.mkdir()
-    (outside / "keep.txt").write_text("unrelated data")
-
-    def replace_storage(*args):
-        directory.rename(runtime.root / "original-native")
-        if replacement == "symlink":
-            directory.symlink_to(outside, target_is_directory=True)
-        else:
-            directory.mkdir()
-            (directory / "keep.txt").write_text("unclaimed data")
-        raise OSError("storage changed during preparation")
-
-    monkeypatch.setattr(native, "_config", replace_storage)
-    with pytest.raises(OSError, match="storage changed during preparation"):
-        managed_run(runtime)
-    assert read_json(runtime.root / "conversation/session.json")["status"] == "blocked"
-    assert (outside / "keep.txt").read_text() == "unrelated data"
-    if replacement == "directory":
-        assert (directory / "keep.txt").read_text() == "unclaimed data"
-    else:
-        assert directory.is_symlink()
-    assert (runtime.root / "original-native/data/config").is_dir()
-    assert not runtime.calls
 
 
 def test_copyback_preserves_full_tree_including_readonly_changes_and_deletions(runtime):

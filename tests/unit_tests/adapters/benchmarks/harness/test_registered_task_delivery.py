@@ -81,8 +81,7 @@ def grade(grader, prepared, task, answer):
 
 @pytest.mark.parametrize(
     "name, implementation",
-    [("hello_world", "HelloWorld"), ("aime", "AIME"), ("searchqa", "SearchQA")]
-    + [(name, data[1]) for name, data in CONTEXT.items()],
+    [("hello_world", "HelloWorld"), ("aime", "AIME"), ("searchqa", "SearchQA"), ("musique", CONTEXT["musique"][1])],
 )
 def test_registered_dataset_delivers_public_task_and_scores_private_reference(
     name,

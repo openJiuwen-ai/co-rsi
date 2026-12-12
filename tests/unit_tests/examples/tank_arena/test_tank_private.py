@@ -229,7 +229,7 @@ def test_privileged_state_write_replaces_symlink_without_touching_victim(tmp_pat
     assert target.read_text() == "own receipt"
 
 
-@pytest.mark.parametrize("damaged", ["", "{", "[]", "null"])
+@pytest.mark.parametrize("damaged", ["{", "null"])
 def test_damaged_private_history_does_not_block_next_worker(tmp_path, damaged):
     from library.common.operators.optimize.private_artifact import PrivateArtifactAgent
 

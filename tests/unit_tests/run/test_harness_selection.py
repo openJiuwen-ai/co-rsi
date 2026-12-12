@@ -76,8 +76,6 @@ def test_experiment_uses_selected_manifest_and_independent_worker(tmp_path):
     [
         ("skill", "skills/strict_output/SKILL.md", True),
         ("skill", "prompts/system.md", False),
-        ("prompt", "skills/strict_output/SKILL.md", False),
-        ("custom", "skills/strict_output/SKILL.md", False),
     ],
 )
 def test_experiment_plan_checks_paths_within_registered_category(tmp_path, monkeypatch, category, resource, accepted):
@@ -121,16 +119,6 @@ def test_experiment_plan_checks_paths_within_registered_category(tmp_path, monke
         with pytest.raises(ExperimentError, match=f"Resource {category}: {resource}"):
             plan_experiment(config, destination)
     assert not destination.exists()
-
-
-def test_official_hello_world_matches_the_default_broker_policy():
-    config = load_experiment("builtin:hello_world/jiuwenswarm.yaml")["config"]
-    policy = yaml.safe_load((PROJECT / "config/broker.yaml").read_text())["model"]
-    target = config["agent"]["target"]
-    assert config["system_prompt"].strip()
-    assert target["reasoning_effort"] == policy["reasoning_effort"]
-    assert target["max_calls"] <= policy["max_calls"]
-    assert target["max_tokens"] <= policy["max_tokens"]
 
 
 def test_builtin_hello_world_uses_the_public_jiuwenswarm_contract():

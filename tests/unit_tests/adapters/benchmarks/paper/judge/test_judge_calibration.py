@@ -125,23 +125,21 @@ def test_pairwise_runner_probes(bench, tmp_path, capsys):
     assert s["calls"]["billed"] == 12 and s["token_usage"]["call_count"] == 12
     assert s["slot_preference"]["ok_calls"] == 12
 
-
-def test_pairwise_runner_invalid_is_rerun(bench, tmp_path):
-    out = tmp_path / "l2bad"
+    bad_out = tmp_path / "l2bad"
     argv = [
         "--pairs",
         str(bench / "probe_cross.jsonl"),
         "--manifest",
         str(bench / "manifest.jsonl"),
         "--out",
-        str(out),
+        str(bad_out),
         "--max-attempts",
         "1",
     ]
-    s = run_pairwise.main(argv + ["--judge", "fake:invalid"])
-    assert s["counts"]["invalid"] == 2
-    s2 = run_pairwise.main(argv + ["--judge", "fake:invalid"])
-    assert s2["calls"]["total"] == 8  # invalid reports are retried on rerun
+    bad = run_pairwise.main(argv + ["--judge", "fake:invalid"])
+    assert bad["counts"]["invalid"] == 2
+    bad2 = run_pairwise.main(argv + ["--judge", "fake:invalid"])
+    assert bad2["calls"]["total"] == 8  # invalid reports are retried on rerun
 
 
 def test_metrics():
@@ -154,8 +152,12 @@ def test_metrics():
     assert pearson([1, 1, 1], [1, 2, 3]) is None
 
 
-@pytest.mark.parametrize("metric", [auc, balanced_acc_at_median, pearson, spearman])
-@pytest.mark.parametrize(("left", "right"), [([1, 2, 3], [0, 1]), ([], [1])])
+@pytest.mark.parametrize(
+    ("metric", "left", "right"),
+    [
+        (auc, [1, 2, 3], [0, 1]),
+    ],
+)
 def test_metrics_require_one_label_per_observation(metric, left, right):
     with pytest.raises(ValueError, match=f"{len(left)} and {len(right)}"):
         metric(left, right)

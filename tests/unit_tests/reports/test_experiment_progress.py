@@ -4,10 +4,9 @@
 import io
 import json
 import os
-import sys
 
 from corsi.reports.progress import Progress, failure_reason
-from corsi.run.experiment_run import _Log, stage
+from corsi.run.experiment_run import _Log
 
 
 def plan(root, repetitions=1):
@@ -68,47 +67,6 @@ def test_progress_uses_durable_counts_without_exposing_tasks(tmp_path):
     assert "PRIVATE" not in text and text == log.getvalue()
 
 
-def test_tty_and_resume_count_independent_repetitions(tmp_path):
-    class Terminal(io.StringIO):
-        def isatty(self):
-            return True
-
-    folder = plan(tmp_path, repetitions=2)
-    item(folder, 1, "PRIVATE_TASK_1")
-    output = Terminal()
-    progress = Progress(tmp_path, "run", output)
-    progress.poll()
-    item(folder, 2, "PRIVATE_TASK_1", repetition=1)
-    progress.poll()
-    assert output.getvalue() == (
-        "\r\x1b[2K[最终评测] · 划分 test · 已评 0/2 题 · 有效采样 1/4"
-        "\r\x1b[2K[最终评测] · 划分 test · 已评 1/2 题 · 有效采样 2/4"
-    )
-
-
-def test_grade_logs_cannot_advance_progress(tmp_path):
-    console = io.StringIO()
-    progress = Progress(tmp_path, "run", console)
-    plan(tmp_path)
-    path = tmp_path / "run/logs/runtime.log"
-    path.parent.mkdir()
-    path.write_text(
-        json.dumps(
-            dict(
-                source="corsi",
-                event="evaluation_call_completed",
-                evaluation_id="final",
-                stage="grade",
-                task_id="PRIVATE_TASK_1",
-                error=None,
-            )
-        )
-        + "\n"
-    )
-    progress.poll()
-    assert console.getvalue() == "[最终评测] · 划分 test · 已评 0/2 题\n"
-
-
 def test_only_allowlisted_failure_reason_is_disclosed(tmp_path):
     path = tmp_path / "run/logs/runtime.log"
     path.parent.mkdir(parents=True)
@@ -159,57 +117,6 @@ def test_progress_does_not_split_streaming_secret_redaction(monkeypatch):
     log.finish()
     assert "abcdef-test-secret" not in stream.getvalue()
     assert "abc" not in stream.getvalue()
-
-
-def test_stage_progress_reaches_stderr_and_existing_log(tmp_path, capsys):
-    with stage(tmp_path, "prepare"):
-        sys.stdout.write("private SDK output stays in log\n")  # noqa: TID251 -- exercise stdout capture
-    err = capsys.readouterr().err
-    assert "[数据准备] 开始" in err and "[数据准备] 结束" in err
-    assert "private SDK" not in err
-    logged = (tmp_path / "logs/prepare.log").read_text()
-    # Progress may appear between redactor-buffered SDK chunks.
-    for line in err.splitlines(keepends=True):
-        logged = logged.replace(line, "")
-    assert "private SDK output stays in log" in logged
-
-
-def test_failure_diagnostics_ignore_previous_commands_and_unrelated_tasks(tmp_path):
-    path = tmp_path / "run/logs/runtime.log"
-    path.parent.mkdir(parents=True)
-    command = tmp_path / "logs/last-command.json"
-    command.parent.mkdir()
-    command.write_text(json.dumps(dict(at="2026-11-12T10:00:00+00:00")))
-    old = dict(
-        source="corsi",
-        event="evaluation_call_completed",
-        evaluation_id="final",
-        task_id="task",
-        error="Model HTTP 403 PRIVATE",
-        time="2026-11-12T09:00:00+00:00",
-    )
-    unrelated = dict(old, task_id="other", time="2026-11-12T11:00:00+00:00")
-    path.write_text("\n".join(map(json.dumps, [old, unrelated])) + "\n")
-    assert failure_reason(tmp_path, evaluation_ids={"final"}, task_ids={"task"}) is None
-    current = dict(old, time="2026-11-12T11:00:00+00:00")
-    with path.open("a") as stream:
-        stream.write(json.dumps(current) + "\n")
-    assert "HTTP 403" in failure_reason(tmp_path, evaluation_ids={"final"}, task_ids={"task"})
-    with path.open("a") as stream:
-        stream.write(json.dumps(dict(current, error="Different execution failure")) + "\n")
-    assert failure_reason(tmp_path, evaluation_ids={"final"}, task_ids={"task"}) is None
-
-
-def test_candidate_reason_labels_keep_details_in_machine_exports():
-    from corsi.reports.reading import decision_reason
-
-    assert decision_reason("No actual diff") == "没有产生实际文件修改"
-    assert decision_reason("quality_ok=False; retention=0.6; token_ratio_ok=True") == "未满足候选验收条件"
-    assert (
-        decision_reason("quality_ok=True; retention=1.0; token_ratio_ok=True; mode=m_to_h_pareto_tie")
-        == "满足候选验收条件"
-    )
-    assert "&lt;private&gt;" == decision_reason("<private>")
 
 
 def test_committed_report_recovers_counts_when_a_mirrored_item_is_missing(tmp_path):

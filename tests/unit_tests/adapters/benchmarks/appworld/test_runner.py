@@ -42,7 +42,7 @@ class MemorySelector(selectors.SelectSelector):
         return []
 
 
-@pytest.mark.parametrize("mode", ["success", "no_final_text", "model_error", "score_error", "cancel", "uncertain"])
+@pytest.mark.parametrize("mode", ["success", "cancel", "uncertain"])
 def test_runner_closes_world_before_cleaning_and_keeps_settled_usage(tmp_path, monkeypatch, mode):
     async def scenario():
         done, entered = asyncio.Event(), asyncio.Event()

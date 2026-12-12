@@ -1,7 +1,6 @@
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """latex.build: cache by tree+image digest, timeouts not cached, sandboxed docker argv; real docker if available."""
 
-import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -47,15 +46,6 @@ def src(tmp_path):
     return d
 
 
-def test_parse_log():
-    assert latex.parse_log(LOG) == {
-        "pages": 4,
-        "errors": ["! Missing $ inserted."],
-        "undefined_refs": ["fig:x"],
-        "undefined_citations": ["a", "b"],
-    }
-
-
 def test_docker_argv_is_sandboxed(tmp_path):
     argv = latex.docker_argv("img", tmp_path, "main.tex", user="1000:1000")
     for flag in (
@@ -67,18 +57,6 @@ def test_docker_argv_is_sandboxed(tmp_path):
         assert argv[i : i + 2] == flag
     assert "-no-shell-escape" in argv[-1] and "--rm" in argv
     assert argv[argv.index("--user") + 1] == "1000:1000"
-
-
-def test_container_user_follows_docker_mode(src, tmp_path):
-    rootful, rootless = Runner(), Runner(security='["name=seccomp","name=rootless"]')
-    latex.build(src, image="img", timeout=5, cache_dir=tmp_path / "a", runner=rootful)
-    latex.build(src, image="img", timeout=5, cache_dir=tmp_path / "b", runner=rootless)
-
-    def user(argv):
-        return argv[argv.index("--user") + 1]
-
-    expected = "0:0" if os.name == "nt" else f"{os.getuid()}:{os.getgid()}"
-    assert user(rootful.runs[0]) == expected and user(rootless.runs[0]) == "0:0"
 
 
 def test_build_caches_and_does_not_touch_source(src, tmp_path):

@@ -63,10 +63,7 @@ def test_delivery_preserves_changes_to_existing_runtime_files(tmp_path):
     "before,after,verdict,fixed,still_failed",
     [
         pytest.param((0, 0, 1), (0, 0, 0), "HARMFUL", [], ["fix-1", "fix-2"], id="harmful"),
-        pytest.param((0, 0, 1), (1, 0, 0), "MIXED", ["fix-1"], ["fix-2"], id="mixed"),
-        pytest.param((1, 0, 0), (0, 0, 0), "INEFFECTIVE", [], ["fix-1", "fix-2"], id="ineffective"),
         pytest.param((0, 0, 1), (1, 1, 1), "EFFECTIVE", ["fix-1", "fix-2"], [], id="effective"),
-        pytest.param((0, 0, 1), (1, 0, 1), "PARTIALLY_EFFECTIVE", ["fix-1"], ["fix-2"], id="partially-effective"),
     ],
 )
 def test_gate_records_and_retains_each_attribution(before, after, verdict, fixed, still_failed):

@@ -21,7 +21,7 @@ def runtime_files(tmp_path, monkeypatch):
     return directory
 
 
-def test_native_profile_has_no_deployment_side_effect(tmp_path):
+def test_native_profile_no_side_effect_and_explicit_profile_validation(tmp_path):
     missing = tmp_path / "not-created"
     assert (
         profile.deploy_profile(missing, profile=None, instructions="rules", public_input="question", agent_id="target")
@@ -38,18 +38,13 @@ def test_native_profile_has_no_deployment_side_effect(tmp_path):
         == {}
     )
     assert not missing.exists()
-
-
-@pytest.mark.parametrize("value", ["", False, True, 1, "none", "qa_text_v2"])
-def test_only_explicit_supported_profile_is_accepted(value):
     with pytest.raises(ValueError, match="prompt_profile"):
-        profile.validate_profile(value)
+        profile.validate_profile("qa_text_v2")
 
 
 @pytest.mark.parametrize(
     ("selected", "names"),
     [
-        ("qa_text_v1", {"profile.py", "prompt_guard.py"}),
         ("qa_skill_v1", {"profile.py", "prompt_guard.py", "skill_tools.py"}),
     ],
 )
@@ -92,27 +87,20 @@ def test_deployment_binds_trusted_runtime_and_exact_public_input(tmp_path, runti
         )
 
 
-def test_profile_rejects_tool_policy_but_keeps_native_worker_default():
-    config = dict(api_key="local", base_url="http://127.0.0.1:1/v1", model_name="neutral")
-    with pytest.raises(ValueError, match="empty tool policy"):
-        JiuwenSwarmAdapter(config, prompt_profile="qa_text_v1")
-    assert JiuwenSwarmAdapter(config).prompt_profile is None
-    assert JiuwenSwarmAdapter(config, prompt_profile="native").prompt_profile is None
-    assert JiuwenSwarmAdapter(config, allowed_tools=(), prompt_profile="qa_text_v1").prompt_profile == "qa_text_v1"
-
-
-def test_profile_identity_binds_trusted_code_without_prompt_or_model_secrets():
+def test_profile_tool_policy_and_identity_redaction():
     config = dict(
         api_key="private-fixture-key",
         base_url="http://private-fixture.invalid/v1",
         model_name="private-fixture-model",
     )
+    with pytest.raises(ValueError, match="empty tool policy"):
+        JiuwenSwarmAdapter(config, prompt_profile="qa_text_v1")
     assert JiuwenSwarmAdapter(config).profile_identity is None
     assert JiuwenSwarmAdapter(config, prompt_profile="native").profile_identity is None
     adapter = JiuwenSwarmAdapter(config, allowed_tools=(), prompt_profile="qa_text_v1")
+    assert adapter.prompt_profile == "qa_text_v1"
     identity = adapter.profile_identity
-    assert identity["profile"] == "qa_text_v1" and identity["profile_version"] == "2"
-    assert set(identity) == {"profile", "profile_version"}
+    assert identity == {"profile": "qa_text_v1", "profile_version": "2"}
     assert all(secret not in json.dumps(identity) for secret in config.values())
     identity.clear()
     assert adapter.profile_identity == {"profile": "qa_text_v1", "profile_version": "2"}

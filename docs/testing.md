@@ -8,9 +8,15 @@
 
 ## 选择验证边界与环境
 
-在最早能可靠观察目标行为的入口验证。按断言所覆盖的职责选择层级。直接验证单个模块拥有的行为时使用单元测试（UT），可以读取真实 YAML、写入文件或启动子进程，例如[内核在子进程崩溃后的恢复测试](../tests/unit_tests/kernel/test_durable_concurrency_recovery.py)。要证明正式装配下多个组件完成调度、持久化或恢复交接时，从相应入口运行系统测试（ST）。
+在最早能可靠观察目标行为的入口验证，按断言所覆盖的职责划分三层验证：
 
-Python UT 必须能在没有 Node.js 的环境中运行。用例、fixture 和被测代码都不得直接或间接启动真实 Node.js，也不得以缺少 Node.js 为由跳过用例。验证 Python 如何构造请求、消费返回值或处理错误时，在调用边界提供替身。JavaScript 自身的行为由独立的 JavaScript 测试验证。
+- **`unit`（纯逻辑与高危不变量）**：聚焦安全/隔离（Scope、凭据与写保护）、持久化/CAS/恢复幂等、计量与预算硬上限、Schema/公开契约校验和纯算法确定性逻辑；可读取真实 YAML、写入临时文件或启动子进程（例如[内核在子进程崩溃后的恢复测试](../tests/unit_tests/kernel/test_durable_concurrency_recovery.py)），禁止新增用 `SimpleNamespace` 或大量 `monkeypatch` 镜像内部调用顺序、伪造外部服务的胶水单测。
+- **`replay_e2e`（确定性离线集成与端到端）**：零外网、零 Docker、零 Node.js，通过真实装配与 `tests/support/replay/` 统一 HTTP/SSE 重放盒带覆盖多组件协作和协议边界；登记在选例清单 `replay_e2e` 组中的场景随 PR CI 运行。
+- **`live_env`（真实环境与防漂移校验）**：承接依赖 Docker 镜像、Node.js 或真实模型后端的兼容验证，以及用于发现上游协议字段漂移的定时/手动重录校验。
+
+既有非不变量的伪集成与重 Mock 胶水单测可直接裁撤，无需等待 PR CI 补齐 1:1 替代，主链路交付由开发者本地提前验证与 Nightly `replay_e2e` 承接；参数化矩阵按代表性等价类与极端边界采样，避免跨字段/跨类别笛卡尔积重复展开。
+
+Python UT 与 `replay_e2e` 必须能在没有 Node.js 的环境中运行。用例、fixture 和被测代码都不得直接或间接启动真实 Node.js，也不得以缺少 Node.js 为由跳过用例。验证 Python 如何构造请求、消费返回值或处理错误时，优先在网关或调用边界使用 `tests/support/replay/`。JavaScript 自身的行为由独立的 JavaScript 测试验证。
 
 为每个 ST 先确定场景承诺，包括触发条件、负责交接的组件和消费者应观察到的结果。保留证明承诺所需的最小真实边界。若承诺是下一轮使用上一轮的决策，让上一轮通过正式路径生成状态，再从下一轮实际读取的输入或调用记录验证选用结果。可替换边界之外的模型或服务。
 
@@ -33,10 +39,19 @@ Python UT 必须能在没有 Node.js 的环境中运行。用例、fixture 和�
 
 ```text
 tests/
-├── unit_tests/<模块>/      模块拥有的行为
-├── system_tests/<模块>/    正式装配下的交接
-└── support/                稳定的跨模块辅助
+├── unit_tests/<模块>/      模块纯逻辑与不变量（unit）
+├── system_tests/<模块>/    正式装配下的离线重放 E2E（replay_e2e）与真实环境测试（live_env）
+├── cassettes/<领域>/       脱敏后的 JSONL 确定性重放盒带
+└── support/                稳定的跨模块辅助与统一重放代理（tests/support/replay/）
 ```
+
+### 确定性 HTTP/SSE 重放规范
+
+模型网关、Agent 运行时与外部 HTTP 服务的集成测试优先复用 [replay 模块](../tests/support/replay/__init__.py)（支持 Chat Completions、Responses、Messages 的 JSON 与 SSE 流式录制回放），不再为新用例手写局部假 HTTP 协议桩。
+
+- **模式隔离**：本地默认 `CORSI_REPLAY_MODE=replay`；仅在本地接入真实/沙箱上游重录时使用 `record` 或 `rewrite`，CI 环境（`CI=true`）强制禁止非 `replay` 模式，盒带缺失或请求失配直接失败。
+- **脱敏与密钥扫描**：重放引擎在落盘前剥离易变传输头并替换 `Authorization`、`x-api-key` 等凭据与令牌模式为 `<REDACTED>`；禁止提交未脱敏密钥或私网凭据，新增盒带须通过 `scripts/verify_cassettes.py --check`（结构、协议完整性与密钥脱敏作为硬门禁；超过 90 天默认输出维护者预警不阻塞 CI，需严格卡点时显式传入 `--fail-on-stale`）。
+- **防漂移与重录**：Nightly/发版前通过 `scripts/verify_cassettes.py --live-probe <cassette>` 对真实上游做协议结构防漂移探测（`CI=true` 下默认禁用除非显式设置 `CORSI_ALLOW_LIVE_VERIFY=1`）；结构变更时使用 `--rerecord` 刷新 `tests/cassettes/` 盒带并在同一 PR 审查 diff，不在代码中旁路真实返回字段。
 
 单文件辅助随用例定义，同模块共享 fixture 放就近的 `conftest.py`。普通调用和子进程共用的组件随所属测试模块维护，以完整模块名绑定受管组件。仓库资源通过 `tests.support.paths.PROJECT` 定位。
 
@@ -48,9 +63,9 @@ tests/
 
 沿实际差异追踪直接消费者，选择断言合起来能覆盖受影响行为的最小用例集合。内部实现变化可从对应节点开始；接口、持久化格式或启动入口变化时，补测承担交接的消费者。生产端恢复逻辑变了，即使恢复 ST 文件没有改动，也要核对该场景是否已执行。[当前 CI 选择规则](../tests/README.md#按变更选测)
 
-### PR UT 基础清单与功能组
+### PR UT、`replay_e2e` 与功能组
 
-[规则文件](../scripts/ut_selection.json)的 `base` 保存每次变更都应验证的公共能力。加入条目时，写明哪个消费者依赖该能力、哪条断言会在它失效时失败，以及为什么值得每次运行。可登记 UT 文件或 pytest 用例标识（如 `test_file.py::test_name`）；登记参数化函数时覆盖其所有参数实例。测试须能在标准 UT 环境离线独立运行。
+[规则文件](../scripts/ut_selection.json)的 `base` 保存每次变更都应验证的公共能力，可登记 UT 文件或 pytest 用例标识（如 `test_file.py::test_name`）；`replay_e2e` 保存纳入 PR CI 门禁的纯离线确定性端到端 ST 文件或节点（要求零 Docker、零 Node.js、零外网）。两类清单登记参数化函数时均覆盖其所有参数实例，测试须能在标准离线 CI 环境独立运行。
 
 `groups` 按可验证的功能命名。`sources` 登记静态导入难以覆盖的输入，例如正式 YAML、注册短名所在文件或子进程入口。`tests` 登记能直接观察该功能的 UT 文件或目录。目录条目以 `/` 结尾，文件按完整路径匹配。同一变更可命中多个组，修改组内 UT 也会带上整组。移动目标、替换资源或增加动态消费者时，同一 PR 更新关联。用 `--check-rules` 校验路径与 pytest 收集，给每个试点保留一个代表性选例回归，并用可成功装配但绑定错误的实现验证目标断言。
 
@@ -58,7 +73,7 @@ tests/
 
 ### 按变更选测与全量回退
 
-每个产品文件都命中自动关联或功能组时，运行基础 UT 与命中 UT 的去重合集。缺少关联的路径单独记录，继续执行已选 UT。修改选例器或全局测试配置时执行全量 UT。规则无效时直接报告错误。PR CI 只运行 UT。开发者在本地运行变更的 ST 和受产品改动影响的交接用例。
+每个产品文件都命中自动关联或功能组时，运行 `base`、`replay_e2e` 与命中 UT 的去重合集。缺少关联的路径单独记录，继续执行已选范围。修改选例器或全局测试配置时执行全量 UT 与 `replay_e2e`。规则无效时直接报告错误。PR CI 运行选中的 UT 与 `replay_e2e`；开发者在本地运行其余未入 `replay_e2e` 的 ST 或 `live_env` 交接用例。
 
 优先回放有真实失败记录的历史 PR。固定比较基线、受测提交、运行环境和 worker 配置，对照候选与全量的失败节点、跳过项、pytest 耗时及含选例开销的总耗时。全绿的对照用于计时，历史失败或受控负向验证用于核对漏选。审阅规则更新频率和每个功能组额外带出的 UT；漏选时查明具体依赖，再修复分析、补组或继续保留全量。
 

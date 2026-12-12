@@ -15,6 +15,8 @@ import yaml
 from tests.support.paths import PROJECT
 from tests.support.recipe import offline_recipe
 
+pytestmark = pytest.mark.live_env
+
 TEST_IMAGE = "corsi-artifact-runtime:local"
 
 

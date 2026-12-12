@@ -3,10 +3,13 @@
 
 import json
 
+import pytest
 import yaml
 
 from corsi.cli import main
 from tests.support.recipe import make_config
+
+pytestmark = pytest.mark.replay_e2e
 
 
 def configuration(tmp_path):

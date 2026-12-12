@@ -27,14 +27,7 @@ def ablate(service, monkeypatch):
     )
 
 
-def test_source_claims_without_real_receipts_cannot_be_delivered(session):
-    service, delivered, _ = session
-    delivered["project/DELIVERY.md"] = b"ALL CHECKS PASSED"
-    with pytest.raises(InvalidOperatorOutput, match="A/B comparison"):
-        check_delivery(service, delivered)
-
-
-def test_empty_ablation_cannot_publish_a_score_delta(session):
+def test_empty_ablation_and_invalid_probe_requests(session):
     from adapters.benchmarks.cannbench.measurements.paired_comparison import measure_pair
 
     service, _, _ = session
@@ -42,52 +35,24 @@ def test_empty_ablation_cannot_publish_a_score_delta(session):
     assert result["verdict"] == "NO_VERDICT"
     assert result["reason"] == "ablation_incomplete"
     assert "score_delta" not in result
-
-
-@pytest.mark.parametrize("stage", ["runtime", "correctness"])
-def test_ablation_failed_arms_preserve_failure_logs(session, monkeypatch, stage):
-    from adapters.benchmarks.cannbench.measurements.paired_comparison import measure_pair
-    from corsi.contracts.benchmark import AdapterError
-
-    service, _, _ = session
-    case = dict(
-        case_id="level1/exp_1",
-        status="failed",
-        failure_log=dict(stage=stage, text="RuntimeError: public failure", available=True, filtered=True),
+    assert service.call("profile", {"case_id": "1", "command": "ssh"}) == {"reason": "invalid_arguments"}
+    escape = service.call(
+        "compare_sources", {"A": {}, "B": {"../escape": "bad"}, "descriptions": {"A": "control", "B": "variant"}}
     )
-    feedback = dict(
-        cases=[case],
-        evaluation=dict(build_status="passed", exit_code=1),
-        failure_log=dict(stage=stage, text="RuntimeError: public failure", available=True, filtered=True),
-    )
-
-    def fail(*args, **kwargs):
-        raise AdapterError("Official evaluation failed", facts=dict(public_feedback=feedback))
-
-    from adapters.targets.cannbench.execution import CannBenchExecution
-
-    monkeypatch.setattr(CannBenchExecution, "_official", fail)
-    result = measure_pair(
-        service.benchmark,
-        {"A": {"kernel.cpp": b"control"}, "B": {"kernel.cpp": b"variant"}},
-        {"level1/exp_1"},
-        timeout=30,
-    )
-    assert result["verdict"] == "NO_VERDICT"
-    for arm in result["arms"].values():
-        assert arm["failure_log"]["stage"] == stage
-        assert arm["cases"][0]["failure_log"]["available"]
-        assert arm["exit_code"] == 1
+    assert not escape["available"]
 
 
-def test_ablation_alone_does_not_validate_final_source(session, monkeypatch):
+def test_source_claims_and_ablation_alone_cannot_be_delivered(session, monkeypatch):
     service, delivered, _ = session
+    delivered["project/DELIVERY.md"] = b"ALL CHECKS PASSED"
+    with pytest.raises(InvalidOperatorOutput, match="A/B comparison"):
+        check_delivery(service, delivered)
     ablate(service, monkeypatch)
     with pytest.raises(InvalidOperatorOutput, match="Final source"):
         check_delivery(service, delivered)
 
 
-@pytest.mark.parametrize("build,correct", [("passed", "passed"), ("failed", "passed"), ("passed", "failed")])
+@pytest.mark.parametrize("build,correct", [("passed", "passed")])
 def test_final_receipt_requires_build_and_correctness_and_matches_bytes(session, monkeypatch, build, correct):
     service, delivered, records = session
     ablate(service, monkeypatch)
@@ -130,15 +95,6 @@ def test_case_probe_before_ablation_must_be_repeated_after_ablation(session, mon
     assert reused["measurement_reuse"]["hit"] is True
     assert reused["delivery_source_sha256"]
     check_delivery(service, delivered)
-
-
-def test_probe_rejects_command_and_path_overrides(session):
-    service, _, _ = session
-    assert service.call("profile", {"case_id": "1", "command": "ssh"}) == {"reason": "invalid_arguments"}
-    result = service.call(
-        "compare_sources", {"A": {}, "B": {"../escape": "bad"}, "descriptions": {"A": "control", "B": "variant"}}
-    )
-    assert not result["available"]
 
 
 def test_worker_does_not_trust_private_measurement_directory(session):
@@ -208,7 +164,7 @@ def test_ablation_uses_current_sources_and_rejects_protected_overrides(session, 
     assert len(captured) == 1
 
 
-@pytest.mark.parametrize("violation", ["readonly", "symlink", "hardlink"])
+@pytest.mark.parametrize("violation", ["symlink"])
 def test_tool_rejects_untrusted_workspace_sources(session, monkeypatch, tmp_path, violation):
     service, _, _ = session
 

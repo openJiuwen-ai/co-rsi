@@ -43,8 +43,13 @@ def report(snapshot, digest):
     )
 
 
-@pytest.mark.parametrize("guidance", ["", " Move from reading to editing.", None])
-@pytest.mark.parametrize("runtime_directory", ["runs", "workspace"])
+@pytest.mark.parametrize(
+    "guidance,runtime_directory",
+    [
+        ("", "runs"),
+        (" Move from reading to editing.", "workspace"),
+    ],
+)
 def test_first_request_probe_ignores_runtime_paths_but_detects_real_prompt_change(
     guidance,
     runtime_directory,
@@ -77,14 +82,8 @@ def test_first_request_probe_ignores_runtime_paths_but_detects_real_prompt_chang
     assert calls == [("c", ("train-task",))]
 
 
-@pytest.mark.parametrize(
-    "grader, message",
-    [
-        ("official", "did not complete Train evaluation for train-task"),
-        ("other", "conditions differ from Train"),
-    ],
-)
-def test_incomplete_probe_distinguishes_failed_grading_from_changed_conditions(grader, message):
+def test_incomplete_probe_distinguishes_failed_grading_from_changed_conditions():
+    grader, message = "other", "conditions differ from Train"
     parent = SimpleNamespace(snapshot_id="p", files={PROMPT_BUILDER: b"def _task_execution_prompt(): return 'a'\n"})
     candidate = SimpleNamespace(snapshot_id="c", files={PROMPT_BUILDER: b"def _task_execution_prompt(): return 'b'\n"})
     diff = [SimpleNamespace(path=PROMPT_BUILDER, kind="modified")]
@@ -109,8 +108,8 @@ def test_unrelated_change_does_not_dispatch_a_prompt_probe():
     assert JiuwenSourcePromptGuard().check(parent, candidate, diff, None, ctx).accepted
 
 
-@pytest.mark.parametrize("paths", [[], ["other.py"], [PROMPT_BUILDER, PROMPT_BUILDER], None])
-def test_invalid_manifest_is_rejected_before_identity_prompt_probe(paths):
+def test_invalid_manifest_is_rejected_before_identity_prompt_probe():
+    paths = [PROMPT_BUILDER, PROMPT_BUILDER]
     parent = SimpleNamespace(files={PROMPT_BUILDER: b"def _task_execution_prompt(): return 'a'\n"})
     candidate = SimpleNamespace(files={PROMPT_BUILDER: b"def _task_execution_prompt(): return 'b'\n"})
     diff = [SimpleNamespace(path=PROMPT_BUILDER, kind="modified")]

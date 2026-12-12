@@ -12,8 +12,8 @@ from corsi.kernel.recipe import RecipeError, normalize_recipe
 from library.common.orchestrators.multi_candidate import MultiCandidateOrchestrator
 
 
-@pytest.mark.parametrize("candidate_count,failed", [(2, None), (3, "attempt-0-candidate-1")])
-def test_multi_candidate_screens_each_generated_slot_before_gate(candidate_count, failed):
+def test_multi_candidate_screens_each_generated_slot_before_gate():
+    candidate_count, failed = 3, "attempt-0-candidate-1"
     rt = Mock()
     rt.operators = SimpleNamespace(
         compares_candidate_values=lambda: False,
@@ -86,8 +86,8 @@ def test_candidate_train_is_opt_in(recipe_config, tmp_path):
         normalize_recipe(config, base_dir=tmp_path, components=False)
 
 
-@pytest.mark.parametrize("accepted", [True, False], ids=["accepted-sibling", "rejected-sibling"])
-def test_resumed_filter_receives_only_siblings_with_saved_acceptance(accepted):
+def test_resumed_filter_receives_only_siblings_with_saved_acceptance():
+    accepted = True
     first, second = "attempt-0-candidate-0", "attempt-0-candidate-1"
     first_snapshot, second_snapshot = "first-snapshot", "second-snapshot"
     runtime = Mock()

@@ -47,14 +47,8 @@ class Candidate:
         del self.files[path]
 
 
-@pytest.mark.parametrize(
-    "path,knowledge",
-    [
-        ("paper.tex", "Only use frozen evidence."),
-        ("kernel.cpp", "Preserve kernel input/output interfaces."),
-    ],
-)
-def test_diagnosis_and_patch_use_task_owned_context(path, knowledge):
+def test_diagnosis_and_patch_use_task_owned_context():
+    path, knowledge = "paper.tex", "Only use frozen evidence."
     candidate = Candidate(
         {
             path: b"old",

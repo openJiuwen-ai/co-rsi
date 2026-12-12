@@ -19,6 +19,8 @@ from library.algorithms.ace.operators._shared.ace.playbook import MARKER
 from tests.support.paths import PROJECT
 from tests.system_tests.library.algorithms.ace.ace_recipe import ace_recipe
 
+pytestmark = pytest.mark.replay_e2e
+
 
 @pytest.mark.usefixtures("direct_evaluation")
 def test_offline_ace_tallies_committed_reflection_and_reopens_without_calls(recipe_config, tmp_path):

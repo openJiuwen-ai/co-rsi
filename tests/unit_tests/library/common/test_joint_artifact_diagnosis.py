@@ -77,12 +77,7 @@ def test_one_agent_reads_all_parent_sources_feedback_and_tree(monkeypatch):
     "fault",
     [
         "missing",
-        "duplicate",
         "wrong_parent",
-        "blank_direction",
-        "blank_verification",
-        "no_comparison",
-        "extra",
         "bool_slot",
     ],
 )

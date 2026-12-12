@@ -45,7 +45,14 @@
     "tests/unit_tests/substrate/test_snapshot_store.py::test_each_materialization_has_an_independent_directory",
     "tests/unit_tests/substrate/test_snapshot_store.py::test_successor_identity_includes_parent_and_inherited_root",
     "tests/unit_tests/substrate/test_snapshot_store.py::test_interrupted_save_never_publishes_a_partial_snapshot",
-    "tests/unit_tests/substrate/test_snapshot_store.py::test_load_validates_file_content_even_when_json_is_well_formed"
+    "tests/unit_tests/substrate/test_snapshot_store.py::test_load_validates_file_content_even_when_json_is_well_formed",
+    "tests/unit_tests/test_replay_engine.py",
+    "tests/unit_tests/scripts/test_verify_cassettes.py"
+  ],
+  "replay_e2e": [
+    "tests/system_tests/substrate/sandbox/test_gateway_replay_e2e.py",
+    "tests/system_tests/cli/test_cli.py::test_prepare_resumes_before_recipe_identity_is_published",
+    "tests/system_tests/cli/test_doctor.py"
   ],
   "groups": {
     "ace-recipe-operator-binding": {
@@ -86,14 +93,6 @@
         "tests/unit_tests/run/test_harness_selection.py"
       ]
     },
-    "cannbench-lab-operator-options": {
-      "sources": [
-        "examples/cannbench/config/operator_options.json"
-      ],
-      "tests": [
-        "tests/unit_tests/plugins/rsi_lab/test_cannbench_launch.py"
-      ]
-    },
     "cannbench-task-operator-bindings": {
       "sources": [
         "examples/cannbench/config/operators.yaml"
@@ -102,17 +101,10 @@
         "tests/unit_tests/kernel/test_cannbench_registry.py"
       ]
     },
-    "codex-release-identity": {
+    "codex-harness-metadata": {
       "sources": [
+        "src/corsi/agents/codex/resources.yaml",
         "src/corsi/agents/codex/upstream.json"
-      ],
-      "tests": [
-        "tests/unit_tests/agents/codex/test_codex_harness.py"
-      ]
-    },
-    "codex-resource-inventory": {
-      "sources": [
-        "src/corsi/agents/codex/resources.yaml"
       ],
       "tests": [
         "tests/unit_tests/agents/codex/test_codex_harness.py"
@@ -229,15 +221,6 @@
         "tests/unit_tests/examples/searchqa_harness/test_jiuwenswarm_published_editor_defaults.py"
       ]
     },
-    "jiuwenswarm-private-runtime-source-identity": {
-      "sources": [
-        "src/corsi/agents/jiuwenswarm/runtime/run_agent.py",
-        "src/corsi/agents/jiuwenswarm/runtime/output.py"
-      ],
-      "tests": [
-        "tests/unit_tests/agents/jiuwenswarm/test_source_target.py"
-      ]
-    },
     "jiuwenswarm-prompt-worker-binding": {
       "sources": [
         "examples/searchqa_harness/variants/jiuwenswarm-sampled/jiuwenswarm-searchqa-component-prompt.yaml"
@@ -256,13 +239,15 @@
         "tests/unit_tests/agents/jiuwenswarm/test_jiuwenswarm_profile.py"
       ]
     },
-    "jiuwenswarm-source-layout-binding": {
+    "jiuwenswarm-source-target-binding": {
       "sources": [
         "examples/searchqa_harness/variants/jiuwenswarm-sampled/jiuwenswarm-hotpotqa-subtrees-ahe.yaml",
         "experiments/swebench/jiuwenswarm-ahe-control-formal.yaml",
         "experiments/swebench/jiuwenswarm-ahe-control-smoke.yaml",
         "experiments/swebench/jiuwenswarm-dsh-ahe-formal.yaml",
         "experiments/swebench/jiuwenswarm-dsh-ahe-smoke.yaml",
+        "src/corsi/agents/jiuwenswarm/runtime/output.py",
+        "src/corsi/agents/jiuwenswarm/runtime/run_agent.py",
         "src/corsi/agents/jiuwenswarm/source/exclusions.yaml",
         "src/corsi/agents/jiuwenswarm/source/layouts.yaml"
       ],
@@ -303,37 +288,23 @@
         "tests/unit_tests/adapters/test_swebench_workspace.py"
       ]
     },
-    "kitchen-observation-and-events": {
+    "kitchen-coop-contracts": {
       "sources": [
+        "adapters/benchmarks/games/kitchen/context/PUBLIC_RULES.md",
         "adapters/benchmarks/games/kitchen/context/engine.py",
         "adapters/benchmarks/games/kitchen/context/observation.schema.json",
-        "adapters/benchmarks/games/kitchen/context/PUBLIC_RULES.md"
-      ],
-      "tests": [
-        "tests/unit_tests/examples/kitchen_coop/test_kitchen_coop.py"
-      ]
-    },
-    "kitchen-official-lineup-validation": {
-      "sources": [
         "examples/kitchen_coop/recipe.yaml",
-        "examples/kitchen_coop/selfplay.yaml"
-      ],
-      "tests": [
-        "tests/unit_tests/examples/kitchen_coop/test_kitchen_coop.py"
-      ]
-    },
-    "kitchen-seed-shared-objective-and-policy": {
-      "sources": [
-        "examples/kitchen_coop/seeds/team/agents/player_1/metadata.json",
         "examples/kitchen_coop/seeds/self-play/agents/team/policy.js",
-        "examples/kitchen_coop/seeds/team/agents/player_2/metadata.json",
+        "examples/kitchen_coop/seeds/team/agents/player_1/metadata.json",
         "examples/kitchen_coop/seeds/team/agents/player_1/policy.js",
-        "examples/kitchen_coop/seeds/team/agents/player_3/metadata.json",
+        "examples/kitchen_coop/seeds/team/agents/player_2/metadata.json",
         "examples/kitchen_coop/seeds/team/agents/player_2/policy.js",
-        "examples/kitchen_coop/seeds/team/agents/player_4/metadata.json",
+        "examples/kitchen_coop/seeds/team/agents/player_3/metadata.json",
         "examples/kitchen_coop/seeds/team/agents/player_3/policy.js",
+        "examples/kitchen_coop/seeds/team/agents/player_4/metadata.json",
+        "examples/kitchen_coop/seeds/team/context/OBJECTIVE.md",
         "examples/kitchen_coop/seeds/team/context/task.json",
-        "examples/kitchen_coop/seeds/team/context/OBJECTIVE.md"
+        "examples/kitchen_coop/selfplay.yaml"
       ],
       "tests": [
         "tests/unit_tests/examples/kitchen_coop/test_kitchen_coop.py"
@@ -366,8 +337,9 @@
     },
     "lab-cannbench-launch-contract": {
       "sources": [
-        "plugins/rsi-lab/tools/rsi_lab_cannbench.py",
-        "apps/rsi_lab/tools/rsi_lab_cannbench.py"
+        "apps/rsi_lab/tools/rsi_lab_cannbench.py",
+        "examples/cannbench/config/operator_options.json",
+        "plugins/rsi-lab/tools/rsi_lab_cannbench.py"
       ],
       "tests": [
         "tests/unit_tests/plugins/rsi_lab/test_cannbench_launch.py"
@@ -409,14 +381,6 @@
         "tests/unit_tests/plugins/rsi_lab/test_rsi_lab_dataset_validation.py"
       ]
     },
-    "lab-deploy-settings-ownership": {
-      "sources": [
-        "plugins/rsi-lab/deploy.py"
-      ],
-      "tests": [
-        "tests/unit_tests/plugins/rsi_lab/test_plugin_integration.py"
-      ]
-    },
     "lab-experiment-assistant-api": {
       "sources": [
         "plugins/rsi-lab/tools/rsi_lab_experiment_assistant.py",
@@ -436,18 +400,20 @@
         "tests/unit_tests/plugins/rsi_lab/test_game_replay.py"
       ]
     },
-    "lab-installed-api-and-chat-tools": {
+    "lab-plugin-integration": {
       "sources": [
-        "plugins/rsi-lab/tools/rsi_lab_api.py",
-        "plugins/rsi-lab/tools/rsi_lab_core.py",
-        "plugins/rsi-lab/tools/rsi_lab_catalog_tool.py",
-        "plugins/rsi-lab/tools/rsi_lab_monitor_tool.py",
-        "plugins/rsi-lab/tools/rsi_lab_run_tool.py",
         "apps/rsi_lab/tools/rsi_lab_api.py",
-        "apps/rsi_lab/tools/rsi_lab_core.py",
         "apps/rsi_lab/tools/rsi_lab_catalog_tool.py",
+        "apps/rsi_lab/tools/rsi_lab_core.py",
         "apps/rsi_lab/tools/rsi_lab_monitor_tool.py",
-        "apps/rsi_lab/tools/rsi_lab_run_tool.py"
+        "apps/rsi_lab/tools/rsi_lab_run_tool.py",
+        "plugins/rsi-lab/deploy.py",
+        "plugins/rsi-lab/extension.py",
+        "plugins/rsi-lab/tools/rsi_lab_api.py",
+        "plugins/rsi-lab/tools/rsi_lab_catalog_tool.py",
+        "plugins/rsi-lab/tools/rsi_lab_core.py",
+        "plugins/rsi-lab/tools/rsi_lab_monitor_tool.py",
+        "plugins/rsi-lab/tools/rsi_lab_run_tool.py"
       ],
       "tests": [
         "tests/unit_tests/plugins/rsi_lab/test_plugin_integration.py"
@@ -459,14 +425,6 @@
       ],
       "tests": [
         "tests/unit_tests/plugins/rsi_lab/test_catalog_portability.py"
-      ]
-    },
-    "lab-native-host-dispatch": {
-      "sources": [
-        "plugins/rsi-lab/extension.py"
-      ],
-      "tests": [
-        "tests/unit_tests/plugins/rsi_lab/test_plugin_integration.py"
       ]
     },
     "lab-native-session-lifecycle": {
@@ -530,18 +488,11 @@
         "tests/unit_tests/agents/liteagent/test_shell.py"
       ]
     },
-    "liteagent-candidate-workspace-scope": {
-      "sources": [
-        "src/corsi/agents/liteagent/resources/runtime/workspace.py"
-      ],
-      "tests": [
-        "tests/unit_tests/agents/liteagent/test_execution_boundaries.py"
-      ]
-    },
-    "liteagent-default-workspace-configuration": {
+    "liteagent-execution-boundaries": {
       "sources": [
         "src/corsi/agents/liteagent/resources/agent.yaml",
-        "src/corsi/agents/liteagent/resources/prompts/system.md"
+        "src/corsi/agents/liteagent/resources/prompts/system.md",
+        "src/corsi/agents/liteagent/resources/runtime/workspace.py"
       ],
       "tests": [
         "tests/unit_tests/agents/liteagent/test_execution_boundaries.py"
@@ -558,18 +509,11 @@
         "tests/unit_tests/examples/searchqa_harness/test_full_pool_conditions.py"
       ]
     },
-    "liteagent-isolated-subprocess-entry": {
+    "liteagent-resource-profiles": {
       "sources": [
-        "src/corsi/agents/liteagent/runtime/run_agent.py",
-        "src/corsi/agents/liteagent/resources/runtime-layout.txt"
-      ],
-      "tests": [
-        "tests/unit_tests/agents/liteagent/test_resource_profiles.py"
-      ]
-    },
-    "liteagent-resource-profile-inventory": {
-      "sources": [
-        "src/corsi/agents/liteagent/resources.yaml"
+        "src/corsi/agents/liteagent/resources.yaml",
+        "src/corsi/agents/liteagent/resources/runtime-layout.txt",
+        "src/corsi/agents/liteagent/runtime/run_agent.py"
       ],
       "tests": [
         "tests/unit_tests/agents/liteagent/test_resource_profiles.py"
@@ -620,19 +564,12 @@
         "tests/unit_tests/kernel/test_paper_registry.py"
       ]
     },
-    "paper-seed-evidence": {
+    "paper-seed-assets": {
       "sources": [
         "examples/paper_refinement/case-0.defects.json",
         "examples/paper_refinement/seed/evidence/citations.json",
+        "examples/paper_refinement/seed/evidence/claims.json",
         "examples/paper_refinement/seed/evidence/numbers.json",
-        "examples/paper_refinement/seed/evidence/claims.json"
-      ],
-      "tests": [
-        "tests/unit_tests/examples/paper_refinement/test_paper_seed.py"
-      ]
-    },
-    "paper-seed-tex-structure": {
-      "sources": [
         "examples/paper_refinement/seed/main.tex",
         "examples/paper_refinement/seed/refs.bib",
         "examples/paper_refinement/seed/sections/"
@@ -667,7 +604,7 @@
         "examples/searchqa_harness/variants/liteagent-rrsi.yaml"
       ],
       "tests": [
-        "tests/unit_tests/library/algorithms/rrsi/test_rrsi_recipe_policy.py",
+        "tests/unit_tests/library/algorithms/rrsi/test_rrsi_contracts.py",
         "tests/unit_tests/run/test_rrsi_configuration.py"
       ]
     },
@@ -791,6 +728,32 @@
       ],
       "tests": [
         "tests/unit_tests/library/algorithms/hyperagents/test_hyperagents.py"
+      ]
+    },
+    "meta-harness-recipe-and-experiment": {
+      "sources": [
+        "library/algorithms/meta_harness/recipe.yaml",
+        "examples/searchqa_harness/variants/liteagent-sampled/liteagent-searchqa-meta-harness.yaml"
+      ],
+      "tests": [
+        "tests/unit_tests/library/algorithms/meta_harness/test_meta_harness.py"
+      ]
+    },
+    "hgm-recipe-layout": {
+      "sources": [
+        "library/algorithms/hgm/recipe.yaml"
+      ],
+      "tests": [
+        "tests/unit_tests/library/common/test_operator_layout.py"
+      ]
+    },
+    "replay-cassettes": {
+      "sources": [
+        "tests/cassettes/"
+      ],
+      "tests": [
+        "tests/unit_tests/scripts/test_verify_cassettes.py",
+        "tests/unit_tests/test_replay_engine.py"
       ]
     }
   }

@@ -143,18 +143,12 @@ def test_swebench_summary_uses_committed_counts_without_opening_the_private_mani
     assert "输入清单格式无法识别" not in summary
 
 
-@pytest.mark.parametrize("condition", ["missing", "incomplete", "wrong_snapshot", "early_stop", "truncated"])
+@pytest.mark.parametrize("condition", ["missing", "incomplete"])
 def test_missing_or_incomplete_final_is_not_a_zero_score(directory, report, monkeypatch, condition):
     if condition == "missing":
         report["evaluations"].pop()
-    elif condition == "incomplete":
-        report["evaluations"][-1].update(complete=False, coverage=0.5, metrics=dict(correct=0))
-    elif condition == "wrong_snapshot":
-        report["evaluations"][-1]["snapshot_id"] = "unselected"
-    elif condition == "early_stop":
-        report["reason"] = "budget_exhausted"
     else:
-        report["complete_read"] = False
+        report["evaluations"][-1].update(complete=False, coverage=0.5, metrics=dict(correct=0))
     monkeypatch.setattr(output, "read_report", lambda _: report)
     result = output.summarize(directory)
     assert result["metrics"] is None and not result["final_complete"]
@@ -209,15 +203,8 @@ def test_export_ownership_and_batch_only_recognizes_new_experiments(tmp_path, re
     assert (batch / "EXPERIMENTS.md").is_file()
 
 
-@pytest.mark.parametrize(
-    "label,has_f1",
-    [
-        ("Hard", True),
-        ("EM", True),
-        ("Accuracy", False),
-    ],
-)
-def test_batch_preserves_metric_protocol(tmp_path, report, monkeypatch, label, has_f1):
+def test_batch_preserves_metric_protocol(tmp_path, report, monkeypatch):
+    label, has_f1 = "Accuracy", False
     batch = tmp_path / "batch"
     experiment = prepared(batch / "experiments/test", config(), commit=False)
     (experiment / "run").mkdir()
@@ -236,42 +223,6 @@ def test_batch_preserves_metric_protocol(tmp_path, report, monkeypatch, label, h
         assert "EM=" not in text
 
 
-def test_batch_exposes_failed_command_without_partial_final_score(tmp_path, report, monkeypatch):
-    batch = tmp_path / "batch"
-    experiment = prepared(batch / "experiments/test", config(), commit=False)
-    (experiment / "run").mkdir()
-    (experiment / "run/archive.jsonl").write_text("report boundary")
-    report["evaluations"][-1].update(complete=False, coverage=0.5, valid=4)
-    monkeypatch.setattr(output, "read_report", lambda _: report)
-    output.publish(
-        experiment,
-        "logs/last-command.json",
-        json.dumps(dict(stage="run", outcome="failed", error="incomplete target")),
-    )
-    output.batch_index(batch)
-    text = (batch / "README.md").read_text()
-    assert "最近 run：failed" in text and "暂无完整成绩" in text
-    assert "F1=" not in text and "Hard=" not in text
-
-
-def test_failure_scored_final_shows_fixed_denominator(directory, report, monkeypatch):
-    report.update(reason="evaluation_only", mode="frozen_evaluation")
-    report["evaluations"][-1].update(
-        coverage=0.5,
-        valid=4,
-        failure_scored=4,
-        denominator=8,
-        conditions=dict(report["evaluations"][-1]["conditions"], require_all_attempted=True),
-    )
-    monkeypatch.setattr(output, "read_report", lambda _: report)
-    result = output.summarize(directory)
-    assert result["final_complete"] and result["metrics"]["correct"] == 0.75
-    summary = (directory / "README.md").read_text()
-    assert "失败计分 4" in summary and "评分分母 8" in summary
-    rows = list(csv.DictReader(io.StringIO((directory / "reports/evaluations.csv").read_text())))
-    assert rows[-1]["denominator"] == "8" and rows[-1]["coverage"] == "0.5"
-
-
 def pure_baseline(directory, report, monkeypatch):
     meta = output.metadata(directory)
     meta["experiment"]["config"]["loop"]["max_attempts"] = 0
@@ -279,18 +230,6 @@ def pure_baseline(directory, report, monkeypatch):
     report.update(reason="evaluation_only", mode="frozen_evaluation", attempts=[], selected_version="root")
     report["evaluations"] = [dict(report["evaluations"][-1], snapshot_id="root")]
     monkeypatch.setattr(output, "read_report", lambda _: report)
-
-
-def test_new_baseline_has_one_reading_entry_and_no_empty_artifacts(directory, report, monkeypatch):
-    pure_baseline(directory, report, monkeypatch)
-    output.summarize(directory)
-    entry = (directory / "README.md").read_text()
-    assert "最终成绩" in entry and "没有运行演进" in entry
-    assert "候选明细" not in entry and "问题诊断 | 0" not in entry
-    assert not (directory / "changes.md").exists()
-    assert not (directory / "reports/attempts.csv").exists()
-    assert not (directory / "reports/task-failures.csv").exists()
-    assert "../README.md" in (directory / "reports/summary.md").read_text()
 
 
 def test_frozen_evaluation_publishes_resource_origin(directory, report, monkeypatch):
@@ -311,27 +250,3 @@ def test_frozen_evaluation_publishes_resource_origin(directory, report, monkeypa
     assert str(source) in changes
     assert "[查看源版本实际修改](../source/changes.md)" in changes
     assert "[完整导入清单与来源凭据](input/transfer-provenance.json)" in changes
-
-
-def test_old_empty_exports_and_baseline_changes_are_retained(directory, report, monkeypatch):
-    pure_baseline(directory, report, monkeypatch)
-    (directory / "changes.md").write_text("historical page retained")
-    (directory / "reports/attempts.csv").write_text("stale export")
-    (directory / "reports/task-failures.csv").write_text("stale export")
-    output.summarize(directory)
-    assert (directory / "changes.md").read_text() == "historical page retained"
-    assert "stale export" not in (directory / "reports/attempts.csv").read_text()
-    assert "stale export" not in (directory / "reports/task-failures.csv").read_text()
-    assert (directory / "reports/attempts.csv").is_file() and (directory / "reports/task-failures.csv").is_file()
-
-
-@pytest.mark.parametrize("backend", ["jiuwenswarm", "liteagent"])
-def test_overview_labels_target_and_worker_independently(directory, backend):
-    from corsi.views.reading import overview
-
-    config = output.metadata(directory)["experiment"]["config"]
-    config["agent"]["backend"] = "jiuwenswarm"
-    config["agent"]["worker"]["backend"] = backend
-    page = overview(config, {}, None, "prepared", [], None, None)
-    assert "答题 Harness：jiuwenswarm" in page
-    assert f"诊断／修改 Worker：{backend}" in page

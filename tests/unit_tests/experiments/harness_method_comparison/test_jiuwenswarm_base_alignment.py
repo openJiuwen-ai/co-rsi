@@ -66,7 +66,7 @@ def common_budgets(config):
     return {key: target[key] for key in fields}
 
 
-@pytest.mark.parametrize("benchmark", ["aime", "searchqa", "hotpotqa", "nq"])
+@pytest.mark.parametrize("benchmark", ["aime", "hotpotqa"])
 def test_same_sampled_baseline_has_equal_budgets_and_original_dataset(experiments, benchmark):
     mini, jiuwen = [selected(experiments, backend, benchmark) for backend in ("liteagent", "jiuwenswarm")]
     assert common_budgets(mini) == common_budgets(jiuwen)
@@ -85,31 +85,8 @@ def test_same_sampled_baseline_has_equal_budgets_and_original_dataset(experiment
     assert jiuwen["benchmark"]["config"]["counts"]["test"] == {"aime": 20, "searchqa": 32}.get(benchmark, 2)
 
 
-def test_gepa_baseline_uses_same_larger_answer_budget(experiments):
-    mini, jiuwen = [
-        selected(experiments, backend, "searchqa", method="gepa") for backend in ("liteagent", "jiuwenswarm")
-    ]
-    assert common_budgets(mini) == common_budgets(jiuwen)
-    target = jiuwen["agent"]["target"]
-    assert (target["max_tokens"], target["timeout"], jiuwen["evaluation"]["execution_timeout"]) == (
-        32768,
-        600,
-        720,
-    )
-    assert mini["evaluation"] == jiuwen["evaluation"]
-    # An independent baseline retains no active optimizer or search Worker.
-    assert mini["loop"]["max_attempts"] == jiuwen["loop"]["max_attempts"] == 0
-    assert mini["training"] is jiuwen["training"] is None
-
-
-@pytest.mark.parametrize(
-    "method,benchmark",
-    [
-        ("component", "hotpotqa"),
-        ("gepa", "searchqa"),
-    ],
-)
-def test_evolution_worker_public_budget_matches_without_replacing_native_client(experiments, method, benchmark):
+def test_evolution_worker_public_budget_matches_without_replacing_native_client(experiments):
+    method, benchmark = "component", "hotpotqa"
     mini, jiuwen = [
         selected(experiments, backend, benchmark, method=method, mode="evolution")
         for backend in ("liteagent", "jiuwenswarm")

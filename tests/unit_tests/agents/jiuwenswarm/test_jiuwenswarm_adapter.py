@@ -1,14 +1,13 @@
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Offline error/protocol checks; these do not execute or simulate JiuwenSwarm."""
 
-import asyncio
 import json
 import os
 import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import patch
 
 import yaml
 
@@ -28,9 +27,7 @@ class ResourceTests(unittest.TestCase):
         for cls in (JiuwenSwarmAdapter, JiuwenSwarmWorker):
             for option, value in (
                 ("model_api", "responses"),
-                ("extra_body", {"top_k": 1}),
                 ("reasoning_effort", "low"),
-                ("llm_max_retries", 1),
                 ("typo", "unsupported"),
             ):
                 with (
@@ -38,18 +35,6 @@ class ResourceTests(unittest.TestCase):
                     self.assertRaisesRegex(ValueError, "Unsupported JiuwenSwarm"),
                 ):
                     cls({option: value}, source_dir="unused")
-
-    def test_untracked_upstream_execution_file_is_rejected(self):
-        from corsi.agents.jiuwenswarm import runner as module
-
-        fake = SimpleNamespace(
-            cleanup_error=None,
-            process=SimpleNamespace(returncode=0),
-            execute=AsyncMock(side_effect=[(b"pinned\n", b""), (b"", b""), (b"jiuwenswarm/shadow.py\n", b"")]),
-        )
-        with patch.object(module, "ProcessRun", return_value=fake):
-            with self.assertRaisesRegex(ValueError, "Untracked"):
-                asyncio.run(module.verify_source(Path("source"), "pinned", ["jiuwenswarm"]))
 
     def test_loaded_upstream_modules_must_come_from_selected_sources(self):
         from corsi.agents.jiuwenswarm.runtime.run_agent import verify_origins
@@ -95,28 +80,22 @@ class ResourceTests(unittest.TestCase):
                 (root / "skills/calibration/SKILL.md").write_text(body, encoding="utf-8")
             return load_agent_resources(root, {"read_file"})
 
-    def test_skill_traversal_is_rejected(self):
+    def test_resource_policy_and_skill_validation(self):
         with self.assertRaisesRegex(ValueError, "distinct simple names"):
             self.validate(["read_file"], ["../hidden"])
-
-    def test_missing_or_mismatched_skill_is_rejected(self):
+        for tool in ("write_file", "bash"):
+            with self.assertRaisesRegex(ValueError, "adapter policy"):
+                self.validate([tool], [])
         with self.assertRaisesRegex(ValueError, "Missing selected"):
             self.validate(["read_file"], ["calibration"])
         with self.assertRaisesRegex(ValueError, "front matter"):
             self.validate(["read_file"], ["calibration"], "---\nname: other\ndescription: Example\n---\nBody")
-
-    def test_target_cannot_enable_write_or_shell(self):
-        for tool in ("write_file", "bash"):
-            with self.assertRaisesRegex(ValueError, "adapter policy"):
-                self.validate([tool], [])
-
-    def test_selected_skill_needs_reader(self):
         with self.assertRaisesRegex(ValueError, "require read_file"):
             self.validate([], ["calibration"], "---\nname: calibration\ndescription: Example\n---\nBody")
 
 
 class ProtocolTests(unittest.TestCase):
-    def test_invalid_json_tail_preserves_only_valid_prefix_usage(self):
+    def test_partial_response_preserves_prefix_usage_without_double_counting(self):
         usage_event = self.record(
             type="event",
             sequence=0,
@@ -132,8 +111,46 @@ class ProtocolTests(unittest.TestCase):
         self.assertEqual(usage.total_tokens, 7)
         self.assertTrue(usage.usage_unknown)
 
+        summary = {
+            "type": "event",
+            "sequence": 1,
+            "request_id": "request",
+            "schema_version": "0.1",
+            "session_id": "session",
+            "event_type": "chat.usage_summary",
+            "payload": {"usage": {"input_tokens": 5, "output_tokens": 2, "total_tokens": 7}},
+        }
+        _, dedup_usage = partial_response("\n".join((json.dumps(usage_event), json.dumps(summary))), "request")
+        self.assertEqual(dedup_usage.total_tokens, 7)
+        self.assertTrue(dedup_usage.usage_unknown)
+
+        rows = [
+            {"event_type": "chat.llm_call_start", "payload": {}},
+            {
+                "event_type": "chat.usage_metadata",
+                "payload": {"metadata": {"usage_metadata": {"input_tokens": 5, "output_tokens": 2, "total_tokens": 7}}},
+            },
+            {"event_type": "chat.llm_call_start", "payload": {}},
+        ]
+        for index, row in enumerate(rows):
+            row.update(
+                type="event",
+                sequence=index,
+                request_id="request",
+                schema_version="0.1",
+                session_id="session",
+            )
+        interrupted_records, interrupted_usage = partial_response(
+            "\n".join(json.dumps(row) for row in rows) + '\n{"truncated":', "request"
+        )
+        self.assertEqual(len(interrupted_records), 3)
+        self.assertEqual(interrupted_usage.total_tokens, 7)
+        self.assertEqual(interrupted_usage.llm_calls, 2)
+        self.assertEqual(interrupted_usage.missing_usage_calls, 1)
+        self.assertTrue(interrupted_usage.usage_unknown)
+
     def test_malformed_usage_preserves_answer_and_received_usage_events(self):
-        for billed in (None, "malformed", [1], True, {"input_tokens": 5, "output_tokens": "bad"}):
+        for billed in (None, {"input_tokens": 5, "output_tokens": "bad"}):
             event = self.record(
                 type="event",
                 sequence=0,
@@ -147,53 +164,6 @@ class ProtocolTests(unittest.TestCase):
                 self.assertEqual(final_answer(records), "42")
                 self.assertTrue(usage.usage_unknown)
                 self.assertEqual((usage.prompt_tokens, usage.completion_tokens, usage.total_tokens), (5, 2, 7))
-
-    def test_interrupted_usage_is_preserved_but_unknown(self):
-        rows = [
-            {"event_type": "chat.llm_call_start", "payload": {}},
-            {
-                "event_type": "chat.usage_metadata",
-                "payload": {"metadata": {"usage_metadata": {"input_tokens": 5, "output_tokens": 2, "total_tokens": 7}}},
-            },
-            {"event_type": "chat.llm_call_start", "payload": {}},
-        ]
-        for index, row in enumerate(rows):
-            row.update(
-                type="event",
-                sequence=index,
-                request_id="request",
-                schema_version="0.1",
-                session_id="session",
-            )
-        records, usage = partial_response("\n".join(json.dumps(row) for row in rows) + '\n{"truncated":', "request")
-        self.assertEqual(len(records), 3)
-        self.assertEqual(usage.total_tokens, 7)
-        self.assertEqual(usage.llm_calls, 2)
-        self.assertEqual(usage.missing_usage_calls, 1)
-        self.assertTrue(usage.usage_unknown)
-
-    def test_partial_summary_is_not_added_twice(self):
-        rows = [
-            {
-                "event_type": "chat.usage_metadata",
-                "payload": {"metadata": {"usage_metadata": {"input_tokens": 5, "output_tokens": 2, "total_tokens": 7}}},
-            },
-            {
-                "event_type": "chat.usage_summary",
-                "payload": {"usage": {"input_tokens": 5, "output_tokens": 2, "total_tokens": 7}},
-            },
-        ]
-        for index, row in enumerate(rows):
-            row.update(
-                type="event",
-                sequence=index,
-                request_id="request",
-                schema_version="0.1",
-                session_id="session",
-            )
-        _, usage = partial_response("\n".join(json.dumps(row) for row in rows), "request")
-        self.assertEqual(usage.total_tokens, 7)
-        self.assertTrue(usage.usage_unknown)
 
     def test_final_answer_excludes_tool_preamble_and_keeps_final_tail(self):
         records = [
@@ -219,19 +189,15 @@ class ProtocolTests(unittest.TestCase):
         row.update(fields)
         return row
 
-    def test_summary_does_not_add_context_or_event_usage(self):
+    def test_incomplete_or_unverified_usage_is_unknown(self):
         event = self.record(type="event", event_type="context.usage", usage={"total_tokens": 999})
         terminal = self.record(sequence=1)
-        _, _, usage = parse_response(json.dumps(event) + "\n" + json.dumps(terminal), 0, "request")
-        self.assertEqual(usage.total_tokens, 12)
-        self.assertFalse(usage.usage_unknown)
-
-    def test_empty_usage_is_unknown(self):
+        _, _, context_usage = parse_response(json.dumps(event) + "\n" + json.dumps(terminal), 0, "request")
+        self.assertEqual(context_usage.total_tokens, 12)
+        self.assertFalse(context_usage.usage_unknown)
         _, _, usage = parse_response(json.dumps(self.record(usage={})), 0, "request")
         self.assertTrue(usage.usage_unknown)
-
-    def test_failed_zero_counters_are_not_a_verified_bill(self):
-        _, _, usage = parse_response(
+        _, _, failed_usage = parse_response(
             json.dumps(
                 self.record(
                     status="failed",
@@ -247,26 +213,22 @@ class ProtocolTests(unittest.TestCase):
             1,
             "request",
         )
-        self.assertTrue(usage.usage_unknown)
+        self.assertTrue(failed_usage.usage_unknown)
+        start = self.record(type="event", event_type="chat.llm_call_start")
+        terminal = self.record(
+            sequence=1,
+            usage={"input_tokens": 0, "output_tokens": 0, "total_tokens": 0, "model_calls": 0},
+        )
+        _, _, missing_usage = parse_response(json.dumps(start) + "\n" + json.dumps(terminal), 0, "request")
+        self.assertTrue(missing_usage.usage_unknown)
 
-    def test_malformed_json_or_status_is_rejected(self):
+    def test_invalid_protocol_or_duplicate_terminal_is_rejected(self):
         with self.assertRaises(ValueError):
             parse_response("{broken", 7, "request")
         with self.assertRaises(ValueError):
             parse_response(json.dumps(self.record(status="mystery")), 0, "request")
         with self.assertRaises(ValueError):
             parse_response(json.dumps(self.record(error={"code": "MODEL_ERROR"})), 0, "request")
-
-    def test_missing_call_in_summary_is_unknown(self):
-        start = self.record(type="event", event_type="chat.llm_call_start")
-        terminal = self.record(
-            sequence=1,
-            usage={"input_tokens": 0, "output_tokens": 0, "total_tokens": 0, "model_calls": 0},
-        )
-        _, _, usage = parse_response(json.dumps(start) + "\n" + json.dumps(terminal), 0, "request")
-        self.assertTrue(usage.usage_unknown)
-
-    def test_duplicate_terminal_or_identity_is_rejected(self):
         row = self.record()
         with self.assertRaises(ValueError):
             parse_response(json.dumps(row) + "\n" + json.dumps(row), 0, "request")

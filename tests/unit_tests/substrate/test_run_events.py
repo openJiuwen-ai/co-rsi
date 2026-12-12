@@ -99,39 +99,36 @@ def test_pages_resume_from_persisted_cursor_without_history_copy(tmp_path, monke
     assert end.sequence == 5
 
 
-@pytest.mark.parametrize(
-    "cursor",
-    [
+def test_invalid_cursor(tmp_path):
+    service = RunEvents(Archive(tmp_path, "run"))
+    for cursor in (
         EventCursor("other"),
         EventCursor("run", "telemetry"),
         EventCursor("run", sequence=-1),
         EventCursor("run", sequence=True),
-    ],
-)
-def test_invalid_cursor(tmp_path, cursor):
-    with pytest.raises((ValueError, EventValidationError)):
-        RunEvents(Archive(tmp_path, "run")).read_events(cursor)
+    ):
+        with pytest.raises((ValueError, EventValidationError)):
+            service.read_events(cursor)
 
 
-@pytest.mark.parametrize("limit", [0, -1, True, 1.5])
-def test_invalid_page_limit(tmp_path, limit):
-    with pytest.raises(EventValidationError):
-        RunEvents(Archive(tmp_path, "run")).read_events(limit=limit)
+def test_invalid_page_limit(tmp_path):
+    service = RunEvents(Archive(tmp_path, "run"))
+    for limit in (0, -1, True, 1.5):
+        with pytest.raises(EventValidationError):
+            service.read_events(limit=limit)
 
 
-@pytest.mark.parametrize(
-    "fields",
-    [
+def test_invalid_envelope(tmp_path):
+    service = RunEvents(Archive(tmp_path, "run"))
+    for fields in (
         dict(schema_version=True),
         dict(schema_version=2),
         dict(source=""),
         dict(observed_at="2026-11-17T00:00:00"),
         dict(call_id=""),
-    ],
-)
-def test_invalid_envelope(tmp_path, fields):
-    with pytest.raises(EventValidationError):
-        RunEvents(Archive(tmp_path, "run")).append_fact(dict(fact(), **fields))
+    ):
+        with pytest.raises(EventValidationError):
+            service.append_fact(dict(fact(), **fields))
 
 
 def test_journal_frozen_event_recovers_after_commit_failure(tmp_path, monkeypatch):
@@ -351,7 +348,7 @@ def test_event_load_keeps_queue_bounded_and_formal_facts_complete(tmp_path):
 def test_orphan_artifact_reconciliation_is_a_single_formal_recovery_fact(tmp_path):
     import hashlib
 
-    archive = Archive(tmp_path, "run")
+    archive = Archive(tmp_path / "plain", "run")
     key = "orphan"
     path = "runtime/" + hashlib.sha256(key.encode()).hexdigest() + ".json"
     archive.write_json_artifact(path, dict(value=123))
@@ -362,17 +359,13 @@ def test_orphan_artifact_reconciliation_is_a_single_formal_recovery_fact(tmp_pat
     assert len(records) == 1 and records[0]["event"]["action"] == "reconciled"
     assert records[0]["event"]["metadata"]["key"] == key
 
-
-def test_reconciled_retry_decision_does_not_count_frozen_journal_event(tmp_path):
-    import hashlib
-
-    archive = Archive(tmp_path, "run")
-    key = "attempt-0:diagnose:recovery:0"
-    path = "runtime/" + hashlib.sha256(key.encode()).hexdigest() + ".json"
-    archive.write_json_artifact(path, dict(previous_execution_id="previous", next_ordinal=1))
-    Journal(archive).get(key)
-    assert len(archive.query(kind="recovery_recorded")) == 1
-    assert Journal(archive).get(key)["next_ordinal"] == 1
+    retry_archive = Archive(tmp_path / "retry", "run")
+    retry_key = "attempt-0:diagnose:recovery:0"
+    retry_path = "runtime/" + hashlib.sha256(retry_key.encode()).hexdigest() + ".json"
+    retry_archive.write_json_artifact(retry_path, dict(previous_execution_id="previous", next_ordinal=1))
+    Journal(retry_archive).get(retry_key)
+    assert len(retry_archive.query(kind="recovery_recorded")) == 1
+    assert Journal(retry_archive).get(retry_key)["next_ordinal"] == 1
 
 
 def test_non_usage_append_preserves_existing_meter_facts(tmp_path, monkeypatch):

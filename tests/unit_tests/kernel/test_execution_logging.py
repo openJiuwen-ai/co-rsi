@@ -5,8 +5,6 @@ import hashlib
 import os
 import sys
 
-import pytest
-
 from corsi.kernel.execution.supervisor import ProcessExecutor
 
 SPEC = dict(module=__name__, name="LogProducer")
@@ -36,15 +34,15 @@ def test_sdk_and_raw_output_are_redacted_and_recoverable(tmp_path, monkeypatch):
     assert (directory / "worker.log").read_bytes() == original
 
 
-@pytest.mark.parametrize("name", ["worker.log", "sdk.log", "supervisor.log"])
-def test_unwritable_log_does_not_block_large_output(tmp_path, name):
+def test_unwritable_log_does_not_block_large_output(tmp_path):
     executor = ProcessExecutor(tmp_path / "executions")
-    directory = execution_dir(tmp_path)
-    directory.mkdir()
-    (directory / name).mkdir()
-    result = executor.execute("call", SPEC, "output", [], timeout=15, kwargs={"count": 100})
-    assert result["status"] == "completed"
-    assert executor.recover("call") == result
+    for idx, name in enumerate(("worker.log", "sdk.log", "supervisor.log")):
+        directory = execution_dir(tmp_path, f"call-{idx}")
+        directory.mkdir()
+        (directory / name).mkdir()
+        result = executor.execute(f"call-{idx}", SPEC, "output", [], timeout=15, kwargs={"count": 100})
+        assert result["status"] == "completed"
+        assert executor.recover(f"call-{idx}") == result
 
 
 def test_business_failure_is_distinct_from_process_exit(tmp_path):

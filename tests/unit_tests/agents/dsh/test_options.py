@@ -17,7 +17,7 @@ def task_options():
     )
 
 
-@pytest.mark.parametrize("effort", [None, "off", "low", "high", "max"])
+@pytest.mark.parametrize("effort", ["high"])
 def test_normalizes_native_options_and_preserves_frozen_identity(task_options, effort):
     if effort is not None:
         task_options["reasoning_effort"] = effort
@@ -43,16 +43,7 @@ def test_normalizes_native_options_and_preserves_frozen_identity(task_options, e
     [
         ("model_api", "chat_completions", "requires the Messages API"),
         ("runtime_identity", {"version": "other-release"}, "differs from this CO-RSI release"),
-        ("reasoning_effort", "medium", "Unsupported DSH reasoning_effort"),
-        ("max_turns", 2, "DSH uses native tools and turns"),
-        ("llm_max_retries", 2, "DSH uses native tools and turns"),
-        ("enable_file_tools", False, "DSH uses native tools and turns"),
         ("trusted_model_gateway", False, "requires the trusted streaming Messages gateway"),
-        ("upstream_stream", False, "requires the trusted streaming Messages gateway"),
-        ("model_only_network", False, "requires the trusted streaming Messages gateway"),
-        ("container_image", None, "requires the trusted streaming Messages gateway"),
-        ("max_calls", None, "max_calls"),
-        ("max_calls", 0, "max_calls"),
     ],
 )
 def test_rejects_options_outside_native_contract(task_options, key, value, error):

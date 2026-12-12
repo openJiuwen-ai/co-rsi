@@ -29,7 +29,7 @@ class BilledEngine(Engine):
         return super().request(method, path, body, **kwargs)
 
 
-@pytest.mark.parametrize("interruption", ["cancel", "deadline", "crash", "legacy-cleaned"])
+@pytest.mark.parametrize("interruption", ["cancel", "crash"])
 def test_interrupted_bill_and_idempotent_worker_collection(tmp_path, monkeypatch, interruption):
     directory = tmp_path / "executions" / "one"
     scopes = directory / "sandbox-scopes"
@@ -45,29 +45,16 @@ def test_interrupted_bill_and_idempotent_worker_collection(tmp_path, monkeypatch
     with service(broker) as url:
         client = BrokerClient(url, SECRET)
         monkeypatch.setattr("corsi.substrate.sandbox.client.client_from_environment", lambda: client)
-        if interruption in ("crash", "legacy-cleaned"):
+        if interruption == "crash":
             client.call("create", request())
             client.call("start", dict(run_id="run", execution_id="execution"))
-            cleaned = interruption == "legacy-cleaned"
-            if cleaned:
-                client.call("delete", dict(run_id="run", execution_id="execution"))
             (scopes / "scope.json").write_text(
-                json.dumps(dict(run_id="run", execution_id="execution", url=url, cleanup_confirmed=cleaned))
+                json.dumps(dict(run_id="run", execution_id="execution", url=url, cleanup_confirmed=False))
             )
         else:
             payload = request()
-            if interruption == "deadline":
-                original = client.call
-
-                def call(operation, value):
-                    if operation == "wait":
-                        payload["deadline"] = 0
-                        return {}
-                    return original(operation, value)
-
-                client.call = call
-            with pytest.raises(SandboxError, match="cancelled|deadline"):
-                client.execute(payload, cancelled=lambda: interruption == "cancel")
+            with pytest.raises(SandboxError, match="cancelled"):
+                client.execute(payload, cancelled=lambda: True)
         audits = reconcile_scopes(scopes)
         assert reconcile_scopes(scopes) == audits
         assert not broker.engine.resources

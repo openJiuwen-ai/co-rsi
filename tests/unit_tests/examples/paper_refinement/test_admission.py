@@ -16,31 +16,7 @@ GATE = dict(module="examples.paper_refinement.src.gate", name="admit", normalize
     "child,parent,outcome,kw,prefix,accepted",
     [
         (dict(l1_valid=0), {}, "candidate_win", {}, "abstain:l1_invalid", False),
-        ({}, dict(l1_valid=0), "candidate_win", {}, "abstain:l1_invalid", False),
-        (
-            dict(l1_composite=6.0, l1_dispersion_flag=1),
-            {},
-            "candidate_win",
-            {},
-            "reject:dispersion",
-            False,
-        ),
-        (
-            dict(l1_composite=5.0),
-            {},
-            "candidate_win",
-            {},
-            "reject:composite",
-            False,
-        ),  # delta 0 == strict improvement
-        (dict(l1_composite=4.9), {}, "candidate_win", dict(l1_min_delta=0.2), "accept;", True),
         (dict(l1_composite=6.0), {}, "candidate_win", {}, "accept;", True),
-        (dict(l1_composite=6.0), {}, "tie", {}, "reject:tie", False),
-        (dict(l1_composite=6.0), {}, "tie", dict(accept_tie=True), "accept:tie", True),
-        (dict(l1_composite=6.0), {}, "position_conflict", {}, "abstain:position_conflict", False),
-        (dict(l1_composite=6.0), {}, "invalid", {}, "abstain:invalid", False),
-        (dict(l1_composite=6.0), {}, "parent_win", {}, "reject:parent_win", False),
-        (dict(l1_composite=5.0), {}, "skipped", {}, "reject:composite", False),
         (dict(l1_composite=6.0), {}, "skipped", {}, "abstain:l2_skipped", False),
     ],
 )

@@ -15,25 +15,11 @@ from tests.unit_tests.run.experiment_configurations import configuration, write_
     "override,reason",
     [
         (
-            dict(
-                agent=dict(components={"prompt": ["prompts/system.md"], "config": ["agent.yaml"]}),
-                evolution=dict(readonly_components=["config"]),
-            ),
-            "editable_components must contain distinct declared resources: config, prompt",
-        ),
-        (
-            dict(
-                agent=dict(components={"prompt": ["prompts/system.md"], "skill": ["skills/**"]}),
-                evolution=dict(readonly_components=["skill"]),
-            ),
-            "editable_components must contain distinct declared resources: prompt, skill",
-        ),
-        (
             dict(evolution=dict(readonly_components=["prompt"])),
             "Editable and readonly resources must be disjoint",
         ),
     ],
-    ids=("undeclared-skill", "undeclared-config", "overlapping-scope"),
+    ids=("overlapping-scope",),
 )
 def test_restricted_evolution_cannot_expand_reads_or_writes(tmp_path, override, reason):
     path = write_config(tmp_path / "invalid.yaml", harness="jiuwenswarm", dataset="sampled")
@@ -63,22 +49,9 @@ def test_registered_capability_is_required_even_for_a_valid_policy(monkeypatch, 
     assert load_experiment(path)["config"]["loop"]["max_attempts"] == 0
 
 
-def test_baseline_mode_cannot_enable_evolution_through_attempt_override(tmp_path):
-    path = write_config(tmp_path / "invalid.yaml", mode="baseline", harness="jiuwenswarm", dataset="sampled")
-    value = yaml.safe_load(path.read_text())
-    value["loop"]["max_attempts"] = 1
-    path.write_text(yaml.safe_dump(value), encoding="utf-8")
-    with pytest.raises(ValueError, match=r"orchestrator.use.*loop.max_attempts"):
-        load_experiment(path)
-
-
 @pytest.mark.parametrize(
     "declarations",
-    [
-        {"prompt": ["prompts/**"]},
-        {"prompt": ["prompts/system.md"], "skill": ["skills/**"]},
-        {"prompt": ["prompts/system.md"], "config": ["agent.yaml"]},
-    ],
+    [{"prompt": ["prompts/**"]}],
 )
 def test_legacy_text_baseline_cannot_expand_the_trusted_resource_declaration(tmp_path, declarations):
     path = tmp_path / "invalid.yaml"

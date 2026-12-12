@@ -12,6 +12,8 @@ from corsi.kernel.assembly import PreparationCall, _validate_prepared
 from corsi.kernel.recipe import load_recipe
 from tests.support.paths import PROJECT
 
+pytestmark = pytest.mark.live_env
+
 ROOT = PROJECT
 
 

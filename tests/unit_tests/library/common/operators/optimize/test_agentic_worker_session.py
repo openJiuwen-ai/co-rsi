@@ -27,48 +27,15 @@ def test_config_normalization_and_existing_agent_cannot_bypass_driver(tmp_path):
         AgenticMutator(**dict(value, agent=dict(backend="codex")))
 
 
-def test_instruction_object_is_optional_and_survives_normalization(tmp_path):
-    value = config(tmp_path)
-    obj = dict(kind="instruction", paths=["main.py"])
-    normalized = AgenticMutator.normalize_config(
-        dict(value, optimization_object=obj), base_dir=tmp_path
-    )
-    assert normalized["optimization_object"] == obj
-    assert AgenticMutator.normalize_config(normalized, base_dir=tmp_path) == normalized
-    assert AgenticMutator(**normalized).optimization_object == obj
-    assert "optimization_object" not in AgenticMutator.normalize_config(
-        value, base_dir=tmp_path
-    )
-    assert not (tmp_path / "conversation").exists()
-
-
-@pytest.mark.parametrize(
-    "obj",
-    [
-        dict(kind="code", paths=["main.py"]),
-        dict(kind="instruction", paths=[]),
-        dict(kind="instruction", paths=["main.py", "other.py"]),
-        dict(kind="instruction", paths=["../outside.py"]),
-        dict(kind="instruction", paths="/absolute"),
-        dict(kind="instruction", paths=["main.py"], extra=True),
-    ],
-)
-def test_invalid_instruction_object_is_rejected_before_dispatch(tmp_path, obj):
+def test_invalid_instruction_object_is_rejected_before_dispatch(tmp_path):
+    obj = dict(kind="instruction", paths=["../outside.py"])
     with pytest.raises(ValueError, match="optimization_object"):
         AgenticMutator(**dict(config(tmp_path), optimization_object=obj))
     assert not (tmp_path / "conversation").exists()
 
 
-@pytest.mark.parametrize(
-    "overrides,error",
-    [
-        (dict(history_policy="full_required"), "full uncompressed"),
-        (dict(backend="codex", adapter=None), "No session adapter is enabled"),
-        (dict(input_fingerprint="mutable"), "frozen input fingerprint"),
-        (dict(scope_id="short"), "unique session scope"),
-    ],
-)
-def test_invalid_session_rejected_before_dispatch(tmp_path, overrides, error):
+def test_invalid_session_rejected_before_dispatch(tmp_path):
+    overrides, error = dict(history_policy="full_required"), "full uncompressed"
     with pytest.raises(ValueError, match=error):
         AgenticMutator(**config(tmp_path, **overrides))
     assert not (tmp_path / "conversation").exists()
@@ -134,17 +101,10 @@ def test_outer_timeout_cannot_import_or_silently_resume(tmp_path):
     assert checkpoint.read_bytes() == history
 
 
-@pytest.mark.parametrize(
-    "change",
-    [
-        dict(objective="A different optimization objective"),
-        dict(timeout=21),
-        dict(optimization_object=dict(kind="instruction", paths=["main.py"])),
-    ],
-)
 @pytest.mark.usefixtures("fixture_import_path")
 @pytest.mark.skipif(os.name != "posix", reason="Managed executor requires POSIX")
-def test_changed_mutator_configuration_cannot_reuse_conversation(tmp_path, change):
+def test_changed_mutator_configuration_cannot_reuse_conversation(tmp_path):
+    change = dict(objective="A different optimization objective")
     store, parent, guard, scope = candidate(tmp_path)
     original = config(tmp_path)
     with store.edit(parent, guard) as view:

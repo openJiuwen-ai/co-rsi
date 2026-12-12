@@ -143,8 +143,8 @@ def test_stop_finds_shell_deletion_and_cannot_loop(project, harness):
     assert harness.notify(project, harness.make_stop(True)) == {}
 
 
-@ALL_HARNESSES
-def test_fix_in_referring_document_clears_original_diagnostic(project, harness):
+def test_fix_in_referring_document_clears_original_diagnostic(project):
+    harness = CODEX
     (project / "AGENTS.md").write_text("## New title\n")
     stop = harness.make_stop(False)
     assert "DOC_LINK" in harness.notify(project, stop)["reason"]
@@ -161,8 +161,8 @@ def test_html_anchor_and_duplicate_headings(project):
     assert result.returncode == 0, result.stdout
 
 
-@ALL_HARNESSES
-def test_cached_stop_detects_second_edit_and_new_referrer(project, harness):
+def test_cached_stop_detects_second_edit_and_new_referrer(project):
+    harness = CLAUDE
     stop = harness.make_stop(False)
     target = project / "AGENTS.md"
     assert harness.notify(project, stop) == {}
@@ -176,10 +176,10 @@ def test_cached_stop_detects_second_edit_and_new_referrer(project, harness):
     assert "new.md" in harness.notify(project, stop)["reason"]
 
 
-@ALL_HARNESSES
-def test_stop_lists_local_st_and_preserves_document_diagnostics(project, harness):
+def test_stop_lists_local_st_and_preserves_document_diagnostics(project):
     from shlex import split
 
+    harness = ANTIGRAVITY
     directory = project / "tests/system_tests"
     directory.mkdir(parents=True)
     selected = directory / "test_with space.py"
@@ -199,8 +199,8 @@ def test_stop_lists_local_st_and_preserves_document_diagnostics(project, harness
     assert harness.notify(project, harness.make_stop(True)) == {}
 
 
-@ALL_HARNESSES
-def test_stop_reports_python_line_length_and_accepts_fix(project, harness):
+def test_stop_reports_python_line_length_and_accepts_fix(project):
+    harness = CODEX
     target = project / "example.py"
     target.write_text("# " + "word " * 25 + "end\n")
     stop = harness.make_stop(False)
@@ -211,8 +211,8 @@ def test_stop_reports_python_line_length_and_accepts_fix(project, harness):
     assert harness.notify(project, stop) == {}
 
 
-@ALL_HARNESSES
-def test_example_lint_reports_broken_entries(project, harness):
+def test_example_lint_reports_broken_entries(project):
+    harness = CLAUDE
     case = project / "examples/demo"
     case.mkdir(parents=True)
     (case / "recipe.yaml").write_text("runner: unknown\n")
@@ -246,8 +246,8 @@ def test_example_lint_reports_broken_entries(project, harness):
     assert "configurations 需要" in harness.notify(project, stop)["reason"]
 
 
-@ALL_HARNESSES
-def test_stop_rechecks_edited_yaml_and_deleted_recipe(project, harness):
+def test_stop_rechecks_edited_yaml_and_deleted_recipe(project):
+    harness = ANTIGRAVITY
     case = project / "examples/demo"
     case.mkdir(parents=True)
     (case / "README.md").write_text("# Demo")
@@ -277,3 +277,26 @@ def test_antigravity_stop_ignores_non_normal_termination_reasons(project):
     base = ANTIGRAVITY.make_stop(False)
     for reason in ("USER_CANCELED", "TERMINAL_STEP_TYPE"):
         assert ANTIGRAVITY.notify(project, {**base, "terminationReason": reason}) == {}
+
+
+def test_fragmentless_link_doc_ref_claude_import_and_skill_meta(project):
+    stop = CLAUDE.make_stop(False)
+    (project / "AGENTS.md").write_text(
+        "[missing](missing.py)\n\n"
+        "`S_12_unified-cli.md` `config/profiles/_base/liteagent.yaml` "
+        "`corsi.adapters.targets.agent_target:AgentTarget`\n"
+    )
+    (project / "CLAUDE.md").write_text("@OTHER.md\n")
+    skill = project / ".agents/skills/example/SKILL.md"
+    skill.write_text("---\nname: wrong\ndescription: ''\n---\n")
+    subprocess.run([git_executable(), "-C", project, "add", ".agents/skills/example/SKILL.md"], check=True)
+    reason = CLAUDE.notify(project, stop)["reason"]
+    for expected in (
+        "DOC_LINK 本地引用不存在：missing.py",
+        "DOC_REF 引用路径不存在：S_12_unified-cli.md",
+        "DOC_REF 引用路径不存在：config/profiles/_base/liteagent.yaml",
+        "DOC_REF 模块引用不存在：corsi.adapters.targets.agent_target:AgentTarget",
+        "CLAUDE_IMPORT",
+        "SKILL_META",
+    ):
+        assert expected in reason

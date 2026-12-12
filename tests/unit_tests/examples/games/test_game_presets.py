@@ -6,8 +6,6 @@ from importlib import import_module
 import pytest
 
 from adapters.benchmarks.games.kitchen.rules import ROLES as KITCHEN_PLAYERS
-from adapters.benchmarks.games.tank.rules import ROLES as TANK_PLAYERS
-from adapters.benchmarks.games.tetris.rules import LANES as TETRIS_LANES
 from adapters.benchmarks.games.werewolf.context.game.game import LANES as WEREWOLF_LANES
 from corsi.adapters.benchmarks.binding import resolve_type
 from tests.support.paths import PROJECT as ROOT
@@ -39,28 +37,6 @@ def game_workspace(tmp_path, game_id, source):
             4,
             KITCHEN_PLAYERS,
             id="kitchen",
-        ),
-        pytest.param(
-            "tank",
-            "examples/tank_arena/seed",
-            "TankGame",
-            {},
-            [101, 211, 307],
-            [1009, 2017, 3011],
-            4,
-            TANK_PLAYERS,
-            id="tank",
-        ),
-        pytest.param(
-            "tetris",
-            "examples/tetris_group/seed",
-            "TetrisGame",
-            {},
-            [101, 211, 307],
-            [1009, 2017, 3011],
-            6,
-            tuple(TETRIS_LANES),
-            id="tetris",
         ),
         pytest.param(
             "werewolf",

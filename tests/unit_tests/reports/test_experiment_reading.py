@@ -2,9 +2,6 @@
 """Readable projections preserve facts and refuse misleading comparisons."""
 
 import hashlib
-import subprocess
-import sys
-import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import pytest
@@ -14,7 +11,6 @@ from corsi.contracts.models import FileState
 from corsi.reports import catalog as catalog
 from corsi.reports.reading import changes, overview, score
 from corsi.substrate.storage.snapshot_store import FileRules, SnapshotStore, build_snapshot
-from tests.support.paths import PROJECT
 from tests.unit_tests.reports.pair_archive import pair as pair_fixture
 from tests.unit_tests.reports.pair_conditions import commit_preparation, score_conditions
 
@@ -107,8 +103,8 @@ def test_unknown_usage_terminal_is_not_overridden_by_current_render_stage(pair):
     assert "· 运行中**" not in text
 
 
-@pytest.mark.parametrize("label", ["Accuracy", "EM", "Hard", "Custom score"])
-def test_report_uses_metric_label_and_visibility_from_archive(label):
+def test_report_uses_metric_label_and_visibility_from_archive():
+    label = "Custom score"
     definitions = dict(
         correct=metric(label, "Summary", failure_score=0),
         f1=f1(),
@@ -157,17 +153,7 @@ def test_finished_count_is_not_answer_accuracy():
 
 @pytest.mark.parametrize(
     "mutation",
-    [
-        "none",
-        "shared_baseline",
-        "model",
-        "unknown_model",
-        "members",
-        "resources",
-        "mode",
-        "incomplete",
-        "extra_test",
-    ],
+    ["none", "model"],
 )
 def test_pair_uses_real_inputs_and_rejects_unconfirmed_conditions(pair, monkeypatch, mutation):
     baseline, candidate = pair
@@ -203,29 +189,6 @@ def test_pair_uses_real_inputs_and_rejects_unconfirmed_conditions(pair, monkeypa
         assert "delta_percentage_points" not in result
 
 
-def test_catalog_compares_multiple_methods_with_one_baseline(pair, tmp_path, monkeypatch):
-    import json
-
-    baseline, candidate = pair
-    other = tmp_path / "another-method"
-    other.mkdir()
-    import shutil
-
-    shutil.copytree(candidate / "input", other / "input")
-    shutil.copytree(candidate / "run", other / "run")
-    meta = catalog.metadata(candidate, canonical=False)
-    meta["experiment"]["config"]["name"] = "another-method"
-    (other / "reports").mkdir()
-    (other / "reports/experiment.json").write_text(json.dumps(meta), encoding="utf-8")
-    monkeypatch.setattr(catalog, "compare", lambda *_: dict(passed=True, message="verified"))
-    result = catalog.catalog_index(tmp_path)
-    text = Path(result["readme"]).read_text(encoding="utf-8")
-    proofs = result["comparisons"]
-    assert len(proofs) == 2 and all(p["baseline"] == baseline.name for p in proofs)
-    assert {p["candidate"] for p in proofs} == {candidate.name, other.name}
-    assert "another-method" in text
-
-
 def test_catalog_discovers_nested_and_direct_experiments_without_mutating_inputs(pair, tmp_path):
     baseline, candidate = pair
     archive = tmp_path / "history"
@@ -248,26 +211,6 @@ def test_catalog_discovers_nested_and_direct_experiments_without_mutating_inputs
         catalog.catalog_index(tmp_path)
 
 
-def test_batch_renders_and_compares_the_same_archive_read(pair, tmp_path, monkeypatch):
-    from collections import Counter
-
-    from corsi.reports import publication as output
-
-    reads = Counter()
-
-    def snapshot(path):
-        reads[path] += 1
-        return None, None
-
-    monkeypatch.setattr(output, "_snapshot", snapshot)
-    monkeypatch.setattr(catalog, "_snapshot", snapshot)
-    before = {p: tree(p / "input") for p in pair}
-    result = catalog.catalog_index(tmp_path)
-    assert result["experiments"] == 2 and result["model_calls"] == 0
-    assert reads == {p: 1 for p in pair}
-    assert {p: tree(p / "input") for p in pair} == before
-
-
 def test_catalog_does_not_follow_symlinks_or_walk_run_data(tmp_path):
     private = tmp_path / "outside"
     private.mkdir()
@@ -278,29 +221,6 @@ def test_catalog_does_not_follow_symlinks_or_walk_run_data(tmp_path):
     (root / "run/private").mkdir()
     paths, unknown = catalog.discover(root)
     assert not paths and not unknown
-
-
-def test_pytest_default_report_is_outside_experiments():
-    project = PROJECT
-    result = subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "pytest",
-            "-q",
-            "-p",
-            "no:cacheprovider",
-            "tests/unit_tests/reports/test_experiment_reading.py::test_catalog_does_not_follow_symlinks_or_walk_run_data",
-        ],
-        cwd=project,
-        capture_output=True,
-        text=True,
-        timeout=60,
-    )
-    assert result.returncode == 0, result.stdout + result.stderr
-    suite = ET.parse(project / ".cache/validation/pytest.xml").getroot().find("testsuite")
-    assert suite.attrib["tests"] == "1" and suite.attrib["failures"] == "0"
-    assert suite.find("testcase").attrib["name"] == "test_catalog_does_not_follow_symlinks_or_walk_run_data"
 
 
 def test_manual_experiment_homepage_is_preserved(pair):

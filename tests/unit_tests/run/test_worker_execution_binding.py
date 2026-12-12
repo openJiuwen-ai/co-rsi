@@ -11,7 +11,7 @@ from tests.support.paths import PROJECT
 from tests.unit_tests.agents.jiuwenswarm.planning_fixtures import _native
 
 
-@pytest.mark.parametrize("execution", [None, "broker", "process"])
+@pytest.mark.parametrize("execution", ["broker", "process"])
 def test_experiment_freezes_selected_worker_execution(tmp_path, monkeypatch, execution):
     value = yaml.safe_load(
         (

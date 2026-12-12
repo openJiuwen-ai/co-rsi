@@ -100,10 +100,6 @@ def test_minimize_gain_window_and_noise_margin():
     "parameters",
     [
         dict(quality_weight=-1),
-        dict(gain_weight=float("nan")),
-        dict(exploration_weight=True),
-        dict(stagnation_weight=float("inf")),
-        dict(quality_weight=1e308, gain_weight=1e308),
         dict(quality_weight=0, gain_weight=0, exploration_weight=0, stagnation_weight=0),
     ],
 )

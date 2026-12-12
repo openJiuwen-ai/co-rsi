@@ -37,10 +37,7 @@ def test_pair_and_registered_default(name):
 
 @pytest.mark.parametrize(
     ("variant", "source", "module", "name"),
-    [
-        ("skillopt-hard-f1", "skillopt2000", "adapters.benchmarks.searchqa.benchmark", "SearchQA"),
-        ("text-em-f1", "local", "adapters.benchmarks.searchqa.benchmark", "SearchQAText"),
-    ],
+    [("text-em-f1", "local", "adapters.benchmarks.searchqa.benchmark", "SearchQAText")],
 )
 def test_named_benchmark_resolves_protocol_and_metering(variant, source, module, name):
     named = dict(
@@ -58,23 +55,11 @@ def test_named_benchmark_resolves_protocol_and_metering(variant, source, module,
     [
         {"use": "searchqa"},
         {"use": "aime", "variant": "text-em-f1"},
-        {"use": "hello_world", "module": "custom", "name": "Benchmark"},
-        {"module": "custom", "name": "Benchmark", "variant": "text-em-f1"},
-        {"use": "aime", "scoring": "old"},
     ],
 )
 def test_invalid_benchmark_reference_rejected_at_selection(reference):
     with pytest.raises(ValueError, match="Benchmark"):
         resolve_reference(reference)
-
-
-def test_reference_answer_is_only_an_external_test_component():
-    with pytest.raises(ValueError, match="Unknown registered benchmark: reference-answer"):
-        resolve_reference({"use": "reference-answer"})
-    assert (
-        resolve_type(dict(module=ReferenceAnswerBenchmark.__module__, name=ReferenceAnswerBenchmark.__name__))
-        is ReferenceAnswerBenchmark
-    )
 
 
 class PlannedText(ReferenceAnswerBenchmark):

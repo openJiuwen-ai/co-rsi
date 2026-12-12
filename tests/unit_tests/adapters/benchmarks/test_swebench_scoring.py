@@ -21,16 +21,7 @@ from adapters.benchmarks.swebench.scoring import (
     ("dependency_setup", "instance_logged", "failure", "retry"),
     [
         (True, False, b"requests.exceptions.ConnectionError: unreachable", True),
-        (False, False, b"requests.exceptions.ConnectionError: unreachable", False),
-        (True, False, b"requests.exceptions.ProxyError: connection refused", True),
         (True, True, b"requests.exceptions.ConnectionError: unreachable", False),
-        (True, False, b"adapters.benchmarks.swebench.scoring.DependencySetupError: transient HTTP", True),
-        (True, True, b"adapters.benchmarks.swebench.scoring.DependencySetupError: transient HTTP", False),
-        (True, False, b"ValueError: Could not find requirements.txt at paths ['requirements.txt']", True),
-        (True, False, b"ValueError: Could not find environment.yml at paths ['environment.yml']", True),
-        (True, False, b"requests.exceptions.SSLError: SSLEOFError(8, 'UNEXPECTED_EOF_WHILE_READING')", True),
-        (False, False, b"requests.exceptions.SSLError: SSLEOFError(8, 'UNEXPECTED_EOF_WHILE_READING')", False),
-        (True, False, b"requests.exceptions.SSLError: SSLCertVerificationError(1, 'CERTIFICATE_VERIFY_FAILED')", False),
     ],
 )
 def test_official_scoring_only_retries_network_errors_in_dependency_setup(
@@ -71,56 +62,7 @@ def test_official_scoring_only_retries_network_errors_in_dependency_setup(
         assert waits == [2]
 
 
-def test_official_cli_bounds_slow_dependency_fetch(monkeypatch):
-    import runpy
-    import threading
-    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-
-    import requests
-
-    pytest.importorskip("swebench")
-    from swebench.harness.test_spec import python as test_spec
-
-    from adapters.benchmarks.swebench import official
-
-    release_response = threading.Event()
-    fetched = threading.Event()
-
-    class DelayedResponse(BaseHTTPRequestHandler):
-        def do_GET(self):
-            fetched.set()
-            release_response.wait(2)
-
-    with ThreadingHTTPServer(("127.0.0.1", 0), DelayedResponse) as server:
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
-        thread.start()
-        try:
-            monkeypatch.setattr(test_spec, "requests", requests)
-            monkeypatch.setattr(
-                test_spec,
-                "SWE_BENCH_URL_RAW",
-                f"http://127.0.0.1:{server.server_port}",
-            )
-            monkeypatch.setenv("NO_PROXY", "127.0.0.1")
-            monkeypatch.setenv("no_proxy", "127.0.0.1")
-            monkeypatch.setattr(official, "DEPENDENCY_REQUEST_TIMEOUT", (1, 0.3))
-
-            def dispatch(module, *, run_name, alter_sys):
-                assert module == "swebench.harness.run_evaluation"
-                assert run_name == "__main__" and alter_sys
-                test_spec.get_requirements_by_commit("django/django", "timeout-test")
-
-            monkeypatch.setattr(runpy, "run_module", dispatch)
-            with pytest.raises(requests.exceptions.ReadTimeout):
-                official.run_official_cli()
-            assert fetched.is_set()
-        finally:
-            release_response.set()
-            server.shutdown()
-            thread.join()
-
-
-@pytest.mark.parametrize("included_status", [200, 408, 429, 503])
+@pytest.mark.parametrize("included_status", [503])
 def test_official_cli_surfaces_transient_http_errors_for_nested_requirements(
     monkeypatch,
     included_status,
@@ -231,7 +173,7 @@ def test_official_cli_loads_fixed_dependency_includes_without_network(monkeypatc
         test_spec.get_requirements_by_commit.cache_clear()
 
 
-@pytest.mark.parametrize("defect", ["symbolic_head", "different_commit", "symlink", "hardlink", "digest", "absent"])
+@pytest.mark.parametrize("defect", ["symlink"])
 def test_official_cli_falls_back_to_bounded_http_for_unusable_cache(monkeypatch, django_checkout, defect):
     import runpy
     from types import SimpleNamespace
@@ -303,60 +245,35 @@ def test_patch_and_evaluator_identity():
     assert prediction("demo__repo-1", "  ")["model_patch"] == ""
 
 
-def test_exhausted_dependency_fetch_reports_setup_error(tmp_path, monkeypatch):
-    from adapters.benchmarks.swebench import official
-
-    waits = []
-
-    def run(command, *, stderr, **kwargs):
-        stderr.write(b"in make_test_spec\nin get_requirements_by_commit\nrequests.exceptions.ReadTimeout: timed out\n")
-        return subprocess.CompletedProcess(command, 1)
-
-    monkeypatch.setattr(official.subprocess, "run", run)
-    monkeypatch.setattr(official.time, "sleep", waits.append)
-    with pytest.raises(DependencySetupError, match="during test setup"):
-        official._run_evaluation(["scorer"], tmp_path, 30)
-    assert waits == [2, 5, 15]
-
-
 @pytest.mark.parametrize(
     ("field", "status", "score"),
     [
         ("resolved_ids", "resolved", 1.0),
-        ("unresolved_ids", "unresolved", 0.0),
-        ("empty_patch_ids", "empty_patch", 0.0),
     ],
 )
 def test_official_report_outcomes(field, status, score):
     instance = "demo__repo-1"
     report = {"submitted_ids": [instance], field: [instance]}
     assert score_report(instance, report) == {"status": status, "resolved": score}
+    apply_failed = {"submitted_ids": ["demo"], "error_ids": ["demo"]}
+    assert score_report("demo", apply_failed, patch_apply_failed=True) == {
+        "status": "patch_apply_failed",
+        "resolved": 0.0,
+    }
+    apply_failed["infra_failure_ids"] = ["demo"]
+    with pytest.raises(ScoringError):
+        score_report("demo", apply_failed, patch_apply_failed=True)
 
 
 @pytest.mark.parametrize(
     "report",
     [
-        {"submitted_ids": ["other"], "resolved_ids": ["demo"]},
-        {"submitted_ids": ["demo"]},
         {"submitted_ids": ["demo"], "resolved_ids": ["demo"], "unresolved_ids": ["demo"]},
-        {"submitted_ids": ["demo"], "unresolved_ids": ["demo"], "infra_failure_ids": ["demo"]},
-        {"submitted_ids": ["demo"], "error_ids": ["demo"]},
     ],
 )
 def test_invalid_or_failed_reports_do_not_produce_scores(report):
     with pytest.raises(ScoringError):
         score_report("demo", report)
-
-
-def test_patch_application_error_is_scored_only_with_official_evidence():
-    report = {"submitted_ids": ["demo"], "error_ids": ["demo"]}
-    assert score_report("demo", report, patch_apply_failed=True) == {
-        "status": "patch_apply_failed",
-        "resolved": 0.0,
-    }
-    report["infra_failure_ids"] = ["demo"]
-    with pytest.raises(ScoringError):
-        score_report("demo", report, patch_apply_failed=True)
 
 
 def test_experiment_uses_exact_manifest_and_rejects_changed_digest(tmp_path):

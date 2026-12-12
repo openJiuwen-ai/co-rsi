@@ -99,7 +99,7 @@ def test_large_rollouts_keep_failure_details_and_debugger_overview(monkeypatch):
     assert records["ahe-evidence"]["rollouts"]["a-success"]["items"][0]["trace"] == rollout["items"][0]["trace"]
 
 
-@pytest.mark.parametrize("limit", [1, 2, 20, 100, 1000])
+@pytest.mark.parametrize("limit", [20, 1000])
 def test_evidence_budget_preserves_json_with_escaped_text(limit):
     from library.algorithms.ahe.operators.diagnose.ahe_debugger import bounded_evidence
 

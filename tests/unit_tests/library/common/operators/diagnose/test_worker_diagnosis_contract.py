@@ -22,8 +22,8 @@ def request():
     return [dict(role="system", content=PROMPT_TEMPLATE), dict(role="user", content=json.dumps(data))]
 
 
-@pytest.mark.parametrize("projected", [False, True])
-def test_effective_request_has_complete_schema_and_current_reference_allowlists(projected):
+def test_effective_request_has_complete_schema_and_current_reference_allowlists():
+    projected = True
     messages = request()
     if projected:
         data = json.loads(messages[1]["content"])
@@ -45,7 +45,7 @@ def test_effective_request_has_complete_schema_and_current_reference_allowlists(
     assert result.content == '{"summary":"No supported change","findings":[]}'
 
 
-@pytest.mark.parametrize("bad", ["missing_component", "trace_path", "private_task"])
+@pytest.mark.parametrize("bad", ["trace_path", "private_task"])
 def test_invalid_model_output_still_fails_without_repair_or_retry(bad):
     finding = dict(
         observation="Wrong answer",
@@ -55,9 +55,7 @@ def test_invalid_model_output_still_fails_without_repair_or_retry(bad):
         components=["instruction"],
         insufficient_evidence="",
     )
-    if bad == "missing_component":
-        del finding["components"]
-    elif bad == "trace_path":
+    if bad == "trace_path":
         finding["paths"].append("agent-outputs/log.json")
     else:
         finding["task_ids"] = ["sealed-1"]
@@ -75,8 +73,8 @@ def test_invalid_model_output_still_fails_without_repair_or_retry(bad):
     assert len(model.requests) == 1
 
 
-@pytest.mark.parametrize("kind", ["patch", "private_split"])
-def test_unrelated_requests_are_not_augmented(kind):
+def test_unrelated_requests_are_not_augmented():
+    kind = "private_split"
     messages = request()
     if kind == "patch":
         messages[0]["content"] = "Return JSON operations for a patch."

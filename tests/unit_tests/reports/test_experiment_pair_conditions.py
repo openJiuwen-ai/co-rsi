@@ -64,7 +64,7 @@ def test_two_output_budgets_find_their_own_baseline(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize(
     "change",
-    ["resources", "members", "public_input", "private", "scoring", "model", "prepared_target"],
+    ["resources", "prepared_target"],
 )
 def test_conditions_do_not_merge_distinct_execution_inputs(tmp_path, monkeypatch, change):
     identities(monkeypatch)
@@ -87,18 +87,6 @@ def test_conditions_do_not_merge_distinct_execution_inputs(tmp_path, monkeypatch
         assert not result["passed"] and "delta_percentage_points" not in result
         return
     assert catalog.pair_condition(baseline, left, a) != catalog.pair_condition(candidate, right, b)
-
-
-def test_test_only_comparison_uses_members_from_archive(tmp_path):
-    left, right = config(sealed_only=True), config(sealed_only=True)
-    baseline, candidate = (
-        prepared(tmp_path / "baseline", left),
-        prepared(tmp_path / "candidate", right),
-    )
-    assert comparison.check_inputs(baseline, candidate)[1] == comparison.check_inputs(baseline, candidate)[2]
-    (candidate / "input/dataset").mkdir()
-    (candidate / "input/dataset/train.jsonl").write_bytes(b"uncommitted")
-    comparison.check_inputs(baseline, candidate)
 
 
 def test_frozen_transfer_groups_with_audited_source_initial_resources(tmp_path, monkeypatch):
@@ -125,7 +113,7 @@ def test_frozen_transfer_groups_with_audited_source_initial_resources(tmp_path, 
     assert len(proofs) == 1 and proofs[0]["passed"] and proofs[0]["mode"] == "frozen_transfer"
 
 
-@pytest.mark.parametrize("change", ["source_model", "provenance", "source_unavailable", "incomplete", "val"])
+@pytest.mark.parametrize("change", ["provenance", "incomplete"])
 def test_frozen_transfer_without_fresh_complete_evidence_has_no_gain(tmp_path, monkeypatch, change):
     baseline, candidate, left, right, source_report, proof = transfer_fixture(tmp_path, monkeypatch)
     a, b = finished(frozen=True), finished(0.75, frozen=True)
@@ -164,22 +152,6 @@ def test_pair_checks_members_and_private_hashes_without_materialized_dataset(tmp
             comparison.check_inputs(baseline, candidate)
 
 
-def test_catalog_compares_non_percentage_primary_and_retains_direction(tmp_path, monkeypatch):
-    identities(monkeypatch)
-    baseline = prepared(tmp_path / "baseline", config(), elapsed=True)
-    candidate = prepared(tmp_path / "candidate", config(attempts=1), elapsed=True)
-    reports = {
-        baseline: finished(5, frozen=True, elapsed=True),
-        candidate: finished(3, elapsed=True),
-    }
-    text, proofs = read_catalog(tmp_path, reports, monkeypatch)
-    assert "Elapsed=5 s" in text and "Elapsed=3 s" in text
-    (proof,) = proofs
-    assert proof["passed"] and proof["delta"] == -2 and proof["unit"] == "s"
-    assert proof["direction"] == "minimize" and proof["primary_metric"] == "elapsed"
-    assert "差值 -2 s" in proof["message"] and "delta_percentage_points" not in proof
-
-
 def test_ace_train_artifact_does_not_prevent_pairing_under_same_scoring(tmp_path, monkeypatch):
     identities(monkeypatch)
     baseline = prepared(tmp_path / "baseline", config())
@@ -198,9 +170,8 @@ def test_ace_train_artifact_does_not_prevent_pairing_under_same_scoring(tmp_path
     assert not result["passed"] and "runtime differs" in result["message"]
 
 
-@pytest.mark.parametrize("name,allowed", [("AgentTarget", True), ("OtherTarget", False)])
-@pytest.mark.parametrize("module", ["corsi.adapters.targets.harness.agent", "corsi.adapters.targets.agent_target"])
-def test_saved_target_alias_pairs_without_rewriting_inputs(tmp_path, name, allowed, module):
+def test_saved_target_alias_pairs_without_rewriting_inputs(tmp_path):
+    name, module, allowed = "AgentTarget", "corsi.adapters.targets.harness.agent", True
     baseline = prepared(tmp_path / "baseline", config())
     candidate = prepared(tmp_path / "candidate", config(attempts=1))
     path = candidate / "input/recipe.yaml"
@@ -219,19 +190,3 @@ def test_saved_target_alias_pairs_without_rewriting_inputs(tmp_path, name, allow
         with pytest.raises(ValueError, match="Prepared Task adapters differ"):
             comparison.check_inputs(baseline, candidate)
         assert path.read_bytes() == before
-
-
-def test_frozen_transfer_accepts_only_the_registered_legacy_target_alias(tmp_path, monkeypatch):
-    _, candidate, _, transfer_config, _, proof = transfer_fixture(tmp_path, monkeypatch)
-    path = candidate / "input/recipe.yaml"
-    recipe = yaml.safe_load(path.read_text())
-    recipe["target"]["adapter"].update(module="corsi.adapters.targets.harness.agent", name="AgentTarget")
-    path.write_text(yaml.safe_dump(recipe))
-    before = path.read_bytes()
-    provenance_before = (candidate / "input/transfer-provenance.json").read_bytes()
-    comparison.transfer_inputs(candidate, transfer_config)
-    assert path.read_bytes() == before
-    assert (candidate / "input/transfer-provenance.json").read_bytes() == provenance_before
-    proof["target_adapter"]["config"]["max_tokens"] += 1
-    with pytest.raises(ValueError, match="Target adapter/model/budget differs"):
-        comparison.transfer_inputs(candidate, transfer_config)

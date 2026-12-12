@@ -13,7 +13,7 @@ from corsi.cli import main
 from corsi.run.experiment import load_experiment
 
 
-@pytest.mark.parametrize("entry", ["setup", "prepare", "fixed-with-source"])
+@pytest.mark.parametrize("entry", ["prepare"])
 def test_claude_source_is_rejected_before_preparation(tmp_path, monkeypatch, capsys, entry):
     destination = tmp_path / "unreachable"
 

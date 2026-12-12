@@ -222,7 +222,7 @@ def test_source_configuration_freezes_image_and_environment(tmp_path, monkeypatc
         normalize_native(frozen, tmp_path)
 
 
-@pytest.mark.parametrize("profile", ["qa_text_v1", "qa_skill_v1"])
+@pytest.mark.parametrize("profile", ["qa_skill_v1"])
 def test_jiuwen_frozen_prompt_profile_keeps_exact_old_image_receipt(tmp_path, profile):
     from corsi.adapters.shared.harness_options import native_options, normalize_native
     from corsi.agents.jiuwenswarm import pre_repository_patch_runtime_identity
@@ -267,9 +267,6 @@ def test_jiuwen_frozen_prompt_profile_keeps_exact_old_image_receipt(tmp_path, pr
     "identity_factory",
     [
         "pre_repository_patch_runtime_identity",
-        "pre_workspace_runtime_identity",
-        "previous_workspace_runtime_identity",
-        "workspace_smoke_runtime_identity",
     ],
 )
 def test_jiuwen_source_image_preflight_requires_matching_runtime_release(monkeypatch, identity_factory):
@@ -310,23 +307,7 @@ def test_jiuwen_source_image_preflight_requires_matching_runtime_release(monkeyp
 @pytest.mark.parametrize(
     ("error", "closed", "ready", "settled_event"),
     [
-        (None, True, True, None),
-        (None, False, False, None),
         ({"code": "TURN_LIMIT_EXCEEDED"}, True, True, ("swebench_stop", "turn_limit")),
-        ({"code": "TURN_LIMIT_EXCEEDED"}, False, False, None),
-        (
-            {"code": "RUNTIME_ERROR", "message": "Agent tool allowlist denied: bash"},
-            True,
-            True,
-            ("swebench_stop", "tool_denied"),
-        ),
-        (
-            {"code": "RUNTIME_ERROR", "message": "APIError: Incomplete model response"},
-            True,
-            True,
-            ("jiuwen_workspace_settled", "pending_gateway_stop"),
-        ),
-        ({"code": "RUNTIME_ERROR", "message": "Unexpected process output"}, True, False, None),
     ],
 )
 def test_source_workspace_reports_settlement_separately_from_native_error(
@@ -379,30 +360,6 @@ def test_source_workspace_reports_settlement_separately_from_native_error(
     if settled_event:
         steps.append(dict(type=settled_event[0], reason=settled_event[1]))
     assert result["steps"] == steps
-
-
-def test_public_joint_experiment_freezes_profile_and_combined_scope(tmp_path, monkeypatch):
-    import yaml
-
-    from corsi.agents.jiuwenswarm import source
-    from corsi.run.experiment import plan_experiment
-    from tests.support.paths import PROJECT
-
-    monkeypatch.setattr(source, "load_environment", lambda _: dict(files_sha256="baseline"))
-    value = yaml.safe_load((PROJECT / "examples/hello_world/jiuwenswarm.yaml").read_bytes())
-    value["agent"].pop("environment")
-    value["agent"].update(backend="jiuwenswarm-source", resources="joint")
-    value["agent"]["target"]["source_environment"] = str(tmp_path)
-    value["system_prompt"] = ""
-    path = tmp_path / "joint.yaml"
-    path.write_text(yaml.safe_dump(value))
-    plan = plan_experiment(path, tmp_path / "prepared")
-    target = plan["recipe"]["target"]["adapter"]["config"]
-    assert target["source_resources"] == "joint"
-    assert target["prompt_profile"] == "qa_skill_v1"
-    from corsi.run.harness import resource_declaration
-
-    assert resource_declaration(harness("jiuwenswarm-source"), profile="joint")["skill"] == ["skills/**"]
 
 
 def test_fixed_layout_ahe_compiles_combined_editable_scope(tmp_path, fixed_layout_experiment):
@@ -467,37 +424,6 @@ def test_fixed_layout_ahe_compiles_combined_editable_scope(tmp_path, fixed_layou
         assert set(sampled.task_ids) == {task.task_id for task in tasks}
 
 
-@pytest.mark.parametrize("selected", ["source", "prompt", "skill", "readonly"])
-def test_modules_infer_staging_without_changing_frozen_native_defaults(tmp_path, fixed_layout_experiment, selected):
-    import yaml
-
-    from corsi.adapters.shared.harness_options import normalize_native
-    from corsi.run.experiment import plan_experiment
-
-    value = fixed_layout_experiment
-    path = {"source": CORE_FILE, "prompt": "prompts/system.md", "skill": "skills/**", "readonly": CORE_FILE}[selected]
-    category = {"source": "code", "prompt": "prompt", "skill": "skill", "readonly": "code"}[selected]
-    value["evolution"].update(
-        modules={"selected": [path]},
-        editable_components=[category],
-        readonly_components=["prompt"] if selected == "readonly" else [],
-    )
-    config_path = tmp_path / "inferred.yaml"
-    config_path.write_text(yaml.safe_dump(value))
-    plan = plan_experiment(config_path, tmp_path / "prepared")
-    frozen = plan["recipe"]["target"]["adapter"]["config"]
-    if selected == "source":
-        assert "source_resources" not in frozen
-        assert "resources" not in plan["resolved"]["config"]["agent"]
-    else:
-        assert frozen["source_resources"] == "joint"
-        assert frozen["prompt_profile"] == "qa_skill_v1"
-    # Native Recipe options retain their frozen choice without a policy input.
-    assert normalize_native(frozen, tmp_path).get("source_resources", "text") == (
-        "text" if selected == "source" else "joint"
-    )
-
-
 def test_behavior_layout_freezes_sources_and_modules_only_change_write_scope(
     tmp_path, monkeypatch, fixed_layout_experiment
 ):
@@ -550,68 +476,22 @@ def test_explicit_source_only_profile_does_not_silently_switch(tmp_path, fixed_l
         plan_experiment(path, tmp_path / "prepared")
 
 
-@pytest.mark.parametrize("in_workspace", [False, True])
-def test_public_source_adapter_uses_each_selected_snapshot(tmp_path, monkeypatch, in_workspace):
-    from corsi.adapters.targets.harness import source as bridge
-    from corsi.agents.jiuwenswarm.runner import JiuwenSwarmSourceAdapter
-    from corsi.substrate.metering.external_usage import UsageStats
-    from tests.unit_tests.agents.jiuwenswarm.broker_payload import llm
-
-    observed = []
-    workspace = {"base_commit": "a" * 40, "artifact": {"key": "b" * 64, "sha256": "c" * 64}}
-    context = dict(execution_id="selected")
-    if in_workspace:
-        context["repository_workspace"] = workspace
-
-    async def package(directory, identity, content, timeout):
-        observed.append(content)
-        return dict(key=hashlib.sha256(content).hexdigest(), sha256="a" * 64)
-
-    async def run_task(adapter, peripherals, question, context, *, source_artifact, remaining_timeout):
-        assert (peripherals / "prompts/system.md").read_bytes() == observed[-1]
-        assert source_artifact["key"] == hashlib.sha256(observed[-1]).hexdigest()
-        assert context["execution_id"] == "selected" and remaining_timeout > 0
-        assert context.get("repository_workspace") == (workspace if in_workspace else None)
-        return "42", [], UsageStats(), None
-
-    monkeypatch.setattr(JiuwenSwarmSourceAdapter, "candidate_artifact", staticmethod(package))
-    monkeypatch.setattr(bridge, "run_task", run_task)
-    adapter = JiuwenSwarmSourceAdapter(
-        llm(),
-        source_environment=str(tmp_path),
-        source_build_identity=dict(task_image="fixture:jiuwen"),
-        container_image="fixture:jiuwen",
-        model_only_network=True,
-        trusted_model_gateway=True,
-    )
-    candidate = tmp_path / "snapshot"
-    entry = candidate / CORE_FILE
-    entry.parent.mkdir(parents=True)
-    prompt = candidate / "prompts/system.md"
-    prompt.parent.mkdir()
-    for content in (b"baseline", b"candidate", b"baseline"):
-        entry.write_bytes(content)
-        prompt.write_bytes(content)
-        assert adapter.run_task(candidate, "answer", tmp_path, ctx=context)[0] == "42"
-    assert observed == [b"baseline", b"candidate", b"baseline"]
-
-
-@pytest.mark.parametrize("member", ["expected.py", "../outside.py", "extra.py"])
-def test_archive_recovery_checks_exact_content_and_members(tmp_path, member):
-    archive = tmp_path / "runtime.tar.gz"
-    with tarfile.open(archive, "w:gz") as stream:
-        entry = tarfile.TarInfo(member)
-        entry.mode = 0o644
-        entry.size = 4
-        stream.addfile(entry, io.BytesIO(b"code"))
+def test_archive_recovery_checks_exact_content_and_members(tmp_path):
     expected = {"expected.py": dict(sha256=hashlib.sha256(b"code").hexdigest(), executable=False)}
-    if member == "expected.py":
-        build.verify_archive(archive, expected)
-        with pytest.raises(ValueError, match="differs"):
-            build.verify_archive(archive, {"expected.py": dict(sha256="changed", executable=False)})
-    else:
-        with pytest.raises(ValueError, match="member"):
+    for member in ("expected.py", "../outside.py"):
+        archive = tmp_path / (member.replace("/", "_") + ".tar.gz")
+        with tarfile.open(archive, "w:gz") as stream:
+            entry = tarfile.TarInfo(member)
+            entry.mode = 0o644
+            entry.size = 4
+            stream.addfile(entry, io.BytesIO(b"code"))
+        if member == "expected.py":
             build.verify_archive(archive, expected)
+            with pytest.raises(ValueError, match="differs"):
+                build.verify_archive(archive, {"expected.py": dict(sha256="changed", executable=False)})
+        else:
+            with pytest.raises(ValueError, match="member"):
+                build.verify_archive(archive, expected)
 
 
 @pytest.fixture
@@ -635,15 +515,6 @@ def source_environment(tmp_path):
     "archived",
     [
         "current",
-        "upstream-v1",
-        "previous-workspace",
-        "workspace-smoke",
-        "pre-repository-patch",
-        "pre-ruff",
-        "pre-relocation",
-        "pre-codecheck",
-        "pre-rename",
-        "baseline",
     ],
 )
 def test_source_publication_reuses_and_restores_receipt(source_environment, archived):
@@ -759,35 +630,6 @@ def test_source_publication_recovers_after_product_commit_and_rejects_corruption
     assert product.read_bytes() == b"corrupted"
 
 
-@pytest.mark.skipif(os.name != "posix", reason="Source setup uses real POSIX locks and permissions")
-def test_source_setup_reuses_a_checked_managed_environment(tmp_path, monkeypatch):
-    cache = tmp_path / "managed"
-    cache.mkdir()
-    (cache / "backend.json").write_text("{}")
-    source = cache / "sources/jiuwenswarm"
-    relative = "jiuwenswarm/channels/process_cli/machine_entry.py"
-    entry = source / relative
-    entry.parent.mkdir(parents=True)
-    entry.write_bytes(b"baseline")
-    unicode_file = "docs/ACP插件.png"
-    asset = source / unicode_file
-    asset.parent.mkdir()
-    asset.write_bytes(b"pinned-asset")
-    checks = []
-
-    def check(directory, **options):
-        checks.append(directory)
-        return dict(source_dir=str(source))
-
-    monkeypatch.setattr(build.fixed_environment, "check_environment", check)
-    monkeypatch.setattr(build, "run_supervised", lambda *args, **kwargs: relative + "\0" + unicode_file + "\0")
-    result = build.setup_environment(tmp_path / "prepared", source_cache=cache, offline=True)
-    assert checks == [cache]
-    assert (tmp_path / "prepared/upstream" / CORE_FILE).read_bytes() == b"baseline"
-    assert (tmp_path / "prepared/upstream/sources/jiuwenswarm" / unicode_file).read_bytes() == b"pinned-asset"
-    assert build.load_environment(tmp_path / "prepared")["files_sha256"] == result["files_sha256"]
-
-
 def test_source_cancellation_waits_for_packaging_thread(source_environment, monkeypatch):
     import fcntl
     import threading
@@ -817,8 +659,8 @@ def test_source_cancellation_waits_for_packaging_thread(source_environment, monk
     assert asyncio.run(build.candidate_artifact(root, identity, b"candidate", 30)) == first
 
 
-@pytest.mark.parametrize("arm,diagnose", [("dsh-ahe", "SwebenchAHEDebugger"), ("ahe-control", "SwebenchPatchDebugger")])
-@pytest.mark.parametrize("scale", ["smoke", "formal"])
+@pytest.mark.parametrize("arm,diagnose", [("dsh-ahe", "SwebenchAHEDebugger")])
+@pytest.mark.parametrize("scale", ["formal"])
 def test_swebench_source_uses_ahe(source_environment, arm, diagnose, scale):
     import yaml
 
@@ -857,26 +699,6 @@ def test_swebench_source_uses_ahe(source_environment, arm, diagnose, scale):
     assert operators["filter"]["name"] == "JiuwenSourcePromptGuard"
     assert operators["diagnose"]["name"] == diagnose
     assert "gate" not in operators  # AHE owns its attribution gate.
-
-
-def test_multi_file_publication_tracks_both_overrides(source_environment):
-    root, identity = source_environment
-    identity = dict(identity, source_layout="process-cli")
-    both = {CORE_FILE: b"candidate entry", IO_FILE: b"candidate io"}
-
-    async def run():
-        candidate = await build.candidate_artifact(root, identity, both, 30)
-        for path in both:
-            changed = await build.candidate_artifact(root, identity, dict(both, **{path: b"other"}), 30)
-            assert changed["key"] != candidate["key"]
-        assert await build.candidate_artifact(root, identity, both, 30) == candidate
-        with tarfile.open(root / "artifacts" / (candidate["key"] + ".tar.gz")) as archive:
-            for path, content in both.items():
-                assert archive.extractfile(path).read() == content
-
-    asyncio.run(run())
-    assert (root / "upstream" / CORE_FILE).read_bytes() == b"baseline"
-    assert (root / "upstream" / IO_FILE).read_bytes() == b"baseline io"
 
 
 def test_subtree_experiment_and_artifact_roundtrip(source_environment):

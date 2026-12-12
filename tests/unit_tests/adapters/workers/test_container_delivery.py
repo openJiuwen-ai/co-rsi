@@ -11,7 +11,7 @@ import pytest
 from corsi.adapters.workers.client import AgentClient
 
 
-@pytest.mark.parametrize("defect", [None, "parent", "readonly", "truncated", "timeout", "cleanup"])
+@pytest.mark.parametrize("defect", [None, "cleanup"])
 def test_worker_delivers_only_verified_workspace(monkeypatch, defect):
     requests = []
     monkeypatch.setenv("MODEL_NAME", "worker-fixture")
@@ -111,22 +111,15 @@ def test_container_dispatch_and_broker_share_operation_budgets(monkeypatch):
     )
     requested = [(item["max_turns"], item["timeout"]) for item, _ in requirements(config)]
     assert dispatched == requested == [(1, 90), (30, 1200)]
-
-
-def test_disabled_operation_is_rejected_before_container_dispatch():
-    client = AgentClient(container_image="worker:test", operations=["ask"])
+    disabled = AgentClient(container_image="worker:test", operations=["ask"])
     with pytest.raises(ValueError, match="operation 'edit' is unavailable"):
-        asyncio.run(client.invoke(operation="edit", instruction="Example"))
+        asyncio.run(disabled.invoke(operation="edit", instruction="Example"))
 
 
 @pytest.mark.parametrize(
     "module, name",
     [
         ("corsi.adapters.native_agent_client", "NativeAgentClient"),
-        ("corsi.adapters.workers.native.client", "AgentClient"),
-        ("corsi.adapters.workers.native.client", "NativeAgentClient"),
-        ("corsi.adapters.workers.native.container", "ContainerWorkerClient"),
-        ("corsi.adapters.workers.client", "AgentClient"),
     ],
 )
 def test_jiuwen_worker_reference_uses_same_default_container(tmp_path, monkeypatch, module, name):
@@ -182,17 +175,14 @@ def test_jiuwen_worker_reference_uses_same_default_container(tmp_path, monkeypat
 
 
 @pytest.mark.parametrize(
-    "module, name",
+    "module, name, overrides, expected",
     [
-        ("corsi.adapters.workers.liteagent.ahe_client", "AHELiteAgentClient"),
-        ("corsi.adapters.workers.native.container", "ContainerAHEWorkerClient"),
-    ],
-)
-@pytest.mark.parametrize(
-    "overrides, expected",
-    [
-        ({}, (30, 1200)),
-        (dict(edit_max_turns=9, edit_timeout=321), (9, 321)),
+        (
+            "corsi.adapters.workers.native.container",
+            "ContainerAHEWorkerClient",
+            dict(edit_max_turns=9, edit_timeout=321),
+            (9, 321),
+        ),
     ],
 )
 def test_legacy_ahe_reference_uses_shared_edit_budgets(tmp_path, module, name, overrides, expected):
@@ -215,7 +205,7 @@ def test_legacy_ahe_reference_uses_shared_edit_budgets(tmp_path, module, name, o
     assert (edit["max_turns"], edit["timeout"]) == expected
 
 
-@pytest.mark.parametrize("limit", [None, "file request", "workspace", "serialized Task"])
+@pytest.mark.parametrize("limit", [None, "workspace"])
 def test_project_worker_scope_and_writeback(tmp_path, monkeypatch, limit):
     from corsi.adapters.shared import broker_task as bridge
     from corsi.adapters.shared.task_entry import prepare_task

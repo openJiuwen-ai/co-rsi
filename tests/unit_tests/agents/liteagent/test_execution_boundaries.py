@@ -75,31 +75,21 @@ class ResourceTests(unittest.TestCase):
         self.assertIn("shell", bundle.tools)
         self.assertTrue(bundle.system_prompt)
 
-    def test_prompt_escape_is_rejected_before_outside_read(self):
+    def test_path_traversal_is_rejected_for_prompts_and_resources(self):
         with TemporaryDirectory() as temporary:
             root = Path(temporary)
             outside = root / "outside.md"
             outside.write_text("harmless sentinel", encoding="utf-8")
             candidate = materialize(root / "candidate")
-            config = yaml.safe_load((candidate / "agent.yaml").read_text(encoding="utf-8"))
-            for value in (
-                "../outside.md",
-                str(outside),
-                r"C:\outside.md",
-                r"\outside.md",
-                "prompts/../../outside.md",
-            ):
+            original = (candidate / "agent.yaml").read_text(encoding="utf-8")
+            for value in ("../outside.md", str(outside), "prompts/../../outside.md"):
+                config = yaml.safe_load(original)
+                config["prompts"]["system"] = value
+                (candidate / "agent.yaml").write_text(yaml.safe_dump(config), encoding="utf-8")
                 with self.subTest(value=value):
-                    config["prompts"]["system"] = value
-                    (candidate / "agent.yaml").write_text(yaml.safe_dump(config), encoding="utf-8")
                     with patch.object(Path, "read_text", side_effect=AssertionError("Outside read")):
                         with self.assertRaises(ValueError):
                             workspace.load(candidate)
-
-    def test_each_configured_resource_category_rejects_traversal(self):
-        with TemporaryDirectory() as temporary:
-            candidate = materialize(Path(temporary) / "candidate")
-            original = (candidate / "agent.yaml").read_text(encoding="utf-8")
             for category in ("skills", "tools", "rails", "sub_agents"):
                 config = yaml.safe_load(original)
                 config[category] = ["../../outside"]

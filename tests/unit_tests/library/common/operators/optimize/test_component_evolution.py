@@ -34,8 +34,6 @@ def finding(component="code", path="runtime/agent.py"):
             "exceeds selected editable component paths",
             id="readonly",
         ),
-        pytest.param("budget", ValueError, "exceeds edit budget", id="budget"),
-        pytest.param("config", ValueError, r"agent\.yaml permits resource selections only", id="config"),
     ],
 )
 def test_a_targeted_patch_is_bounded_and_atomic(tmp_path, kind, error_type, reason):

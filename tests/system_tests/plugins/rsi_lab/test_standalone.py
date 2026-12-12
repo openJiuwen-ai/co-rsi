@@ -21,8 +21,9 @@ from apps.rsi_lab.agent_service import Tasks
 from apps.rsi_lab.agent_service import make_server as make_agent
 from apps.rsi_lab.server import load_api, make_server
 from tests.support.paths import PROJECT
-from tests.support.rsi_lab import PLUGIN, load
-from tests.unit_tests.plugins.rsi_lab.test_rsi_lab import RecordBuilder
+from tests.support.rsi_lab import PLUGIN, RecordBuilder, load
+
+pytestmark = pytest.mark.replay_e2e
 
 
 @contextmanager
@@ -318,3 +319,134 @@ def test_plugin_package_contains_shared_sources_and_installs_idempotently(tmp_pa
     ).read_bytes()
     packaged = load("packaged_lab", destination / "tools/rsi_lab_api.py")
     assert Path(packaged.load_core().__file__).parent == destination / "tools"
+
+
+def test_http_light_bootstrap_and_archive_copy_lifecycle(root, monkeypatch):
+    server = make_server(root, 0)
+    core = server.api.load_core()
+    monkeypatch.setattr(core, "_container_index", lambda _root: {})
+    monkeypatch.setattr(core, "_docker_bin", lambda: None)
+    run = RecordBuilder(root / "local_runs/imports/old")
+    run.fact("run_started")
+    stat = (run.directory / "archive.jsonl").stat()
+    (run.directory / ".rsi-lab-archive-copy.json").write_text(
+        json.dumps(
+            {
+                "kind": "archive-copy",
+                "status": "completed",
+                "archive_signature": [stat.st_size, stat.st_mtime_ns],
+            }
+        ),
+        encoding="utf-8",
+    )
+    with serving(server) as base:
+        status, boot = request(f"{base}/api/bootstrap?root={root}&light=1")
+        assert status == 200 and boot["success"] and boot["catalog_pending"]
+        assert boot["platform_root"] == str(root.resolve())
+        assert "settings" in boot and "agent_backends" in boot
+
+        status, runs = request(f"{base}/api/runs")
+        assert status == 200 and runs["success"]
+        row = next(item for item in runs["runs"] if item["name"] == "imports/old")
+        assert row["status"] == "completed" and row["execution"]["source"] == "archive_copy"
+
+        status, detail = request(f"{base}/api/run?name=imports/old")
+        assert status == 200 and detail["status"] == "completed"
+
+        run.fact("attempt_started", attempt_id="new-attempt")
+        status, refreshed = request(f"{base}/api/runs")
+        assert status == 200 and refreshed["success"]
+        updated = next(item for item in refreshed["runs"] if item["name"] == "imports/old")
+        assert updated["status"] == "unknown"
+
+
+def test_http_overview_catalog_and_lazy_call_record(root, monkeypatch):
+    server = make_server(root, 0)
+    core = server.api.load_core()
+    monkeypatch.setattr(core, "_container_index", lambda _root: {})
+    monkeypatch.setattr(core, "_docker_bin", lambda: None)
+    run = RecordBuilder(root / "local_runs/old-plugin/run")
+    run.fact("snapshot_recorded", snapshot=dict(snapshot_id="root-snap"))
+    run.fact(
+        "evaluation_recorded",
+        evaluation_id="baseline",
+        purpose="val",
+        snapshot=dict(snapshot_id="root-snap"),
+        metrics=dict(score=0.5),
+        metadata=dict(complete=True),
+    )
+    run.runtime("call:attempt-0:optimize:identity", dict(input="large-payload-" * 50))
+    run.call("attempt-0:optimize", terminal=True)
+    with serving(server) as base:
+        status, boot = request(f"{base}/api/bootstrap?root={root}&refresh=1")
+        assert status == 200 and boot["success"] and "experiments" in boot
+        status, cached_boot = request(f"{base}/api/bootstrap?root={root}")
+        assert status == 200 and cached_boot["catalog_cached"] is True
+
+        def forbidden(*_args, **_kwargs):
+            pytest.fail("Overview must use light event summaries, not full detail or container copies")
+
+        with monkeypatch.context() as overview_guard:
+            overview_guard.setattr(core, "_read_archive", forbidden)
+            overview_guard.setattr(core, "sync_container_run", forbidden)
+            status, overview = request(f"{base}/api/overview?root={root}&limit=5")
+        assert status == 200 and overview["success"] and overview["total"] == 1
+        assert overview["board"][0]["name"] == "old-plugin"
+        assert overview["board"][0]["score"] == 0.5
+
+        status, detail = request(f"{base}/api/run?root={root}&name=old-plugin")
+        assert status == 200 and detail["success"]
+        assert "result" not in detail["calls"][0]
+
+        status, record = request(
+            f"{base}/api/call-record?root={root}&name=old-plugin&call_id=attempt-0:optimize&max_bytes=40"
+        )
+        assert status == 200 and record["success"] and record["has_more"]
+        assert len(record["text"]) == 40 and record["next_offset"] == 40
+
+
+def test_http_experiment_preview_and_validation(root, monkeypatch):
+    import yaml
+
+    from tests.support.recipe import offline_recipe
+
+    server = make_server(root, 0)
+    core = server.api.load_core()
+    monkeypatch.setattr(core, "_container_index", lambda _root: {})
+    monkeypatch.setattr(core, "_docker_bin", lambda: None)
+    (root / "examples/demo/seed").mkdir(parents=True)
+    (root / "examples/demo/seed/solver.py").write_text("def solve():\n    return 1\n", encoding="utf-8")
+    (root / "examples/demo/recipe.yaml").write_text(yaml.safe_dump(offline_recipe()), encoding="utf-8")
+    (root / "examples/demo/rsi-lab-artifact.yaml").write_text(
+        "title: Demo\nrelative_paths: [target.source]\nruntime_image: offline:local\n",
+        encoding="utf-8",
+    )
+    (root / "config").mkdir(parents=True)
+    (root / "config/official_cases.json").write_text(
+        json.dumps({"configurations": {}, "artifacts": {"demo": "examples/demo/rsi-lab-artifact.yaml"}}),
+        encoding="utf-8",
+    )
+    with serving(server) as base:
+        status, boot = request(f"{base}/api/bootstrap?root={root}")
+        assert status == 200 and boot["success"]
+        assert any(item["path"] == "artifact:demo" for item in boot["experiments"])
+
+        status, preview = request(
+            f"{base}/api/experiment",
+            body={
+                "root": str(root),
+                "base": "artifact:demo",
+                "name": "demo-preview",
+                "optimization_object": "artifact",
+                "editable_paths": ["solver.py"],
+                "max_attempts": 1,
+                "action": "preview-yaml",
+            },
+        )
+        assert status == 200 and preview["preview"] and "max_attempts: 1" in preview["content"]
+
+        status, bad = request(
+            f"{base}/api/experiment",
+            body={"root": str(root), "base": "artifact:../escape", "name": "bad"},
+        )
+        assert status >= 400 and not bad["success"]

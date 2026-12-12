@@ -84,36 +84,36 @@ def test_context_fields_and_exceptions_redacted(tmp_path, monkeypatch):
     assert any(item["event"] == "run_error" for item in lines(tmp_path))
 
 
-@pytest.mark.parametrize("failure", ["open", "write", "flush", "close"])
-def test_sink_failure_never_retries_business(tmp_path, monkeypatch, failure):
-    path = tmp_path / "runtime.log"
-    sink = AppendLog(path)
-    if failure == "open":
-        path.mkdir()
-    else:
+def test_sink_failure_never_retries_business(tmp_path):
+    for failure in ("open", "write", "flush", "close"):
+        path = tmp_path / f"{failure}.log"
+        sink = AppendLog(path)
+        if failure == "open":
+            path.mkdir()
+        else:
 
-        class Broken:
-            @staticmethod
-            def write(text):
-                if failure == "write":
-                    raise OSError("disk")
+            class Broken:
+                @staticmethod
+                def write(text, _f=failure):
+                    if _f == "write":
+                        raise OSError("disk")
 
-            @staticmethod
-            def flush():
-                if failure == "flush":
-                    raise OSError("disk")
+                @staticmethod
+                def flush(_f=failure):
+                    if _f == "flush":
+                        raise OSError("disk")
 
-            @staticmethod
-            def close():
-                if failure == "close":
-                    raise OSError("disk")
+                @staticmethod
+                def close(_f=failure):
+                    if _f == "close":
+                        raise OSError("disk")
 
-        sink.stream = Broken()
-    sink.write("once\n")
-    sink.flush()
-    sink.close()
-    assert sink.failed
-    sink.write("again\n")
+            sink.stream = Broken()
+        sink.write("once\n")
+        sink.flush()
+        sink.close()
+        assert sink.failed
+        sink.write("again\n")
 
 
 def test_sink_failure_reports_only_once_even_if_stderr_is_unavailable(tmp_path, monkeypatch):
@@ -166,16 +166,16 @@ def test_sdk_serialized_nested_credentials_are_redacted():
     }
 
 
-@pytest.mark.parametrize("chunk_size", [1, 3, 17, 1024])
-def test_multiline_secret_across_arbitrary_chunks(chunk_size):
+def test_multiline_secret_across_arbitrary_chunks():
     from corsi.substrate.telemetry.log_redaction import SecretStream
 
     secret = "first-private-line\nsecond-private-line"
     text = "prefix " + secret + " suffix\n"
-    stream = SecretStream((secret,))
-    output = "".join(stream.feed(text[i : i + chunk_size]) for i in range(0, len(text), chunk_size))
-    output += stream.feed("", final=True)
-    assert output == "prefix [REDACTED] suffix\n"
+    for chunk_size in (1, 3, 17, 1024):
+        stream = SecretStream((secret,))
+        output = "".join(stream.feed(text[i : i + chunk_size]) for i in range(0, len(text), chunk_size))
+        output += stream.feed("", final=True)
+        assert output == "prefix [REDACTED] suffix\n"
 
 
 def test_hyphenated_config_credential_is_collected():

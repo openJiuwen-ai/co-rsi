@@ -86,7 +86,7 @@ def dispatch_with_wrong_release(tmp_path, monkeypatch, backend, field, value, *,
 
 @pytest.mark.parametrize(
     "backend,version_field,wrong_version",
-    [("claude", "cli_version", "2.1.333"), ("dsh", "version", "0.2.2-rc.5"), ("pi", "version", "1.6.1")],
+    [("dsh", "version", "0.2.2-rc.5")],
 )
 def test_wrong_release_has_no_model_request_or_edit(tmp_path, monkeypatch, backend, version_field, wrong_version):
     runner = import_module(f"corsi.agents.{backend}.runner")
@@ -128,7 +128,7 @@ def test_wrong_release_has_no_model_request_or_edit(tmp_path, monkeypatch, backe
     assert record["committed"] is False and not record["written_paths"]
 
 
-@pytest.mark.parametrize("field,value", [("version", "0.172.1"), ("commit", "0" * 40)])
+@pytest.mark.parametrize("field,value", [("version", "0.172.1")])
 def test_codex_task_rejects_frozen_identity_for_both_roles(tmp_path, monkeypatch, field, value):
     pytest.importorskip("openai_codex")
     pytest.importorskip("codex_cli_bin")

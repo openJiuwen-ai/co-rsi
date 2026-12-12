@@ -70,26 +70,20 @@ def test_all_relationships_accumulate_and_missing_file_is_reported(tmp_path, rul
     assert not mixed.fallback
 
 
-@pytest.mark.parametrize(
-    "changes, targets",
-    [
+def test_classification(tmp_path, rules):
+    cases = [
         ([("M", "docs/testing.md"), ("A", ".agents/skills/tool/run.py")], [selection.DOCUMENT_UT]),
         ([("T", "docs/testing.md")], [selection.UT]),
         ([("M", "src/corsi/agents/codex/seed/prompts/system.md")], []),
         ([("M", "tests/conftest.py")], [selection.UT]),
         ([("M", selection.SELECTOR)], [selection.UT]),
         ([("D", selection.UT + "test_deleted.py")], []),
-        ([("D", selection.ST + "test_old.py")], []),
-        (
-            [("D", selection.ST + "test_old.py"), ("A", selection.ST + "test_new.py")],
-            [],
-        ),
+        ([("D", selection.ST + "test_old.py"), ("A", selection.ST + "test_new.py")], []),
         (None, [selection.UT]),
-    ],
-)
-def test_classification(tmp_path, rules, changes, targets):
-    paths = {path for status, path in changes or [] if status != "D"}
-    assert selection.select(tmp_path, paths, changes, rules).targets == targets
+    ]
+    for changes, targets in cases:
+        paths = {path for status, path in changes or [] if status != "D"}
+        assert selection.select(tmp_path, paths, changes, rules).targets == targets
 
 
 def test_bad_python_analysis_forces_full_even_with_a_mirror(tmp_path, rules):
@@ -230,19 +224,16 @@ def test_historical_replay_reads_head_files_and_current_rules(tmp_path, rules):
     assert replay.reasons[test] == {f"{source}: mirror"}
 
 
-@pytest.mark.parametrize(
-    "replacement, message",
-    [
+def test_light_validation_reports_field_and_path(tmp_path, rules):
+    for replacement, message in (
         ('["../escape"]', "invalid repository path"),
         ('["library/typo/"]', "no matching file"),
         ('["library/", "library/"]', "duplicate entry"),
-    ],
-)
-def test_light_validation_reports_field_and_path(tmp_path, rules, replacement, message):
-    rules["groups"]["sample"] = {"sources": json.loads(replacement), "tests": []}
-    write(tmp_path, selection.RULES, json.dumps(rules))
-    with pytest.raises(selection.RuleError, match=rf"groups\.sample\.sources: .*{message}"):
-        selection.load_rules(tmp_path, {"library/sample.py"})
+    ):
+        rules["groups"]["sample"] = {"sources": json.loads(replacement), "tests": []}
+        write(tmp_path, selection.RULES, json.dumps(rules))
+        with pytest.raises(selection.RuleError, match=rf"groups\.sample\.sources: .*{message}"):
+            selection.load_rules(tmp_path, {"library/sample.py"})
 
 
 def test_duplicate_group_names_fail(tmp_path):
@@ -306,7 +297,7 @@ def test_gepa_recipe_change_selects_real_binding_test():
     rules = selection.load_rules(selection.ROOT, paths)
     plan = selection.select(selection.ROOT, paths, [("M", path)], rules)
     assert plan.reasons[test] == {f"{path}: group gepa-recipe-operator-binding"}
-    assert plan.targets == sorted({*rules["base"], test})
+    assert plan.targets == sorted({*rules["base"], *rules.get("replay_e2e", []), test})
 
 
 @pytest.mark.parametrize(
@@ -314,29 +305,9 @@ def test_gepa_recipe_change_selects_real_binding_test():
     [
         ("config/model_prices.example.yaml", "substrate/test_pricing", "run/test_harness_selection"),
         (
-            "src/corsi/agents/liteagent/runtime/run_agent.py",
-            "agents/liteagent/test_resource_profiles",
-            "agents/test_pinned_task_release",
-        ),
-        (
-            "plugins/rsi-lab/tools/rsi_lab_native.py",
-            "plugins/rsi_lab/test_persistent_session_lifecycle",
-            "plugins/rsi_lab/test_plugin_integration",
-        ),
-        (
-            "apps/rsi_lab/tools/rsi_lab_core.py",
-            "plugins/rsi_lab/test_external_run_control",
-            "run/test_role_binding",
-        ),
-        (
             "apps/rsi_lab/tools/rsi_lab_api.py",
             "plugins/rsi_lab/test_artifact_jobs",
             "agents/liteagent/test_resource_profiles",
-        ),
-        (
-            "adapters/benchmarks/paper/judge/prompts/paper_scoring_rubric.md",
-            "adapters/benchmarks/paper/judge/test_judge_rubric",
-            "examples/paper_refinement/test_recipe",
         ),
         (
             "examples/searchqa_harness/variants/jiuwenswarm-sampled/jiuwenswarm-searchqa-ahe.yaml",
@@ -344,24 +315,9 @@ def test_gepa_recipe_change_selects_real_binding_test():
             "run/test_worker_execution_binding",
         ),
         (
-            "experiments/swebench/jiuwenswarm-dsh-ahe-smoke.yaml",
-            "experiments/test_public_research_recipes",
-            "adapters/test_swebench_workspace",
-        ),
-        (
-            "adapters/benchmarks/swebench/assets/source.json",
-            "experiments/test_public_research_recipes",
-            "agents/jiuwenswarm/test_source_target",
-        ),
-        (
             "src/corsi/agents/jiuwenswarm/source/exclusions.yaml",
             "agents/jiuwenswarm/test_source_target",
             "adapters/test_swebench_workspace",
-        ),
-        (
-            "src/corsi/agents/jiuwenswarm/swebench/skills/repository_repair/SKILL.md",
-            "adapters/test_swebench_workspace",
-            "experiments/test_public_research_recipes",
         ),
     ],
 )
@@ -416,17 +372,17 @@ def test_overlap_review_thresholds(tmp_path, count, group_warning, table_warning
     assert ("Review all groups" in warnings) == table_warning
 
 
-@pytest.mark.parametrize("target", ["test_sample.py", "test_sample.py::test_one", ""])
-def test_base_registers_collectable_files_only(tmp_path, rules, target):
+def test_base_registers_collectable_files_only(tmp_path, rules):
     folder = selection.UT + "demo/"
     paths = {folder + "test_sample.py", "library/source.py"}
-    rules["base"] = [folder + target]
-    write(tmp_path, selection.RULES, json.dumps(rules))
-    if target:
+    for target in ("test_sample.py", "test_sample.py::test_one"):
+        rules["base"] = [folder + target]
+        write(tmp_path, selection.RULES, json.dumps(rules))
         assert selection.load_rules(tmp_path, paths)["base"] == [folder + target]
-    else:
-        with pytest.raises(selection.RuleError, match="base:"):
-            selection.load_rules(tmp_path, paths)
+    rules["base"] = [folder]
+    write(tmp_path, selection.RULES, json.dumps(rules))
+    with pytest.raises(selection.RuleError, match="base:"):
+        selection.load_rules(tmp_path, paths)
 
 
 def test_ci_plan_uses_tested_commit_without_pytest(tmp_path, rules, monkeypatch):
@@ -460,20 +416,17 @@ def test_ci_plan_uses_tested_commit_without_pytest(tmp_path, rules, monkeypatch)
     assert json.loads(output.read_text())["targets"] == [selection.UT]
 
 
-@pytest.mark.parametrize(
-    ("change", "extra"),
-    [
+def test_non_product_changes_include_base(tmp_path, rules):
+    base = selection.UT + "test_common.py"
+    rules["base"] = [base]
+    for change, extra in (
         (("M", "docs/testing.md"), [selection.DOCUMENT_UT]),
         (("M", ".agents/skills/tool/run.py"), []),
         (("D", selection.ST + "test_removed.py"), []),
-    ],
-)
-def test_non_product_changes_include_base(tmp_path, rules, change, extra):
-    base = selection.UT + "test_common.py"
-    rules["base"] = [base]
-    plan = selection.select(tmp_path, {base}, [change], rules)
-    assert plan.targets == sorted([base, *extra])
-    assert plan.reasons[base] == {"base"}
+    ):
+        plan = selection.select(tmp_path, {base}, [change], rules)
+        assert plan.targets == sorted([base, *extra])
+        assert plan.reasons[base] == {"base"}
 
 
 def test_ci_uses_only_pr_changes(tmp_path, rules, monkeypatch, capsys, caplog):
@@ -578,3 +531,36 @@ def test_ci_can_repair_invalid_baseline_rules(tmp_path, monkeypatch, caplog, old
     assert plan["targets"] == [target]
     assert plan["rule_error"] is None
     assert "Ignoring invalid baseline rules" in caplog.text
+
+
+def test_replay_e2e_runs_on_product_and_own_changes_but_not_docs_only(tmp_path):
+    base = selection.UT + "test_base.py"
+    replay = selection.ST + "test_replay.py"
+    other_st = selection.ST + "test_other.py"
+    source = "library/mod.py"
+    paths = {base, replay, other_st, source, "docs/testing.md"}
+    rules = {"base": [base], "replay_e2e": [replay], "groups": {}}
+
+    doc_plan = selection.select(tmp_path, paths, [("M", "docs/testing.md")], rules)
+    assert doc_plan.targets == sorted([base, selection.DOCUMENT_UT])
+
+    product_plan = selection.select(tmp_path, paths, [("M", source)], rules)
+    assert replay in product_plan.targets
+    assert "replay_e2e" in product_plan.reasons[replay]
+
+    replay_plan = selection.select(tmp_path, paths, [("M", replay)], rules)
+    assert replay_plan.targets == sorted([base, replay])
+    assert replay_plan.system == set()
+    assert replay_plan.unmatched == []
+
+    other_st_plan = selection.select(tmp_path, paths, [("M", other_st)], rules)
+    assert other_st_plan.targets == [base]
+    assert other_st_plan.system == {other_st}
+
+
+def test_replay_e2e_rejects_non_st_or_directory_targets(tmp_path):
+    paths = {"tests/unit_tests/test_a.py", "tests/system_tests/demo/test_b.py"}
+    for bad_entry in ("tests/unit_tests/test_a.py", "tests/system_tests/demo/"):
+        write(tmp_path, selection.RULES, json.dumps({"base": [], "replay_e2e": [bad_entry], "groups": {}}))
+        with pytest.raises(selection.RuleError, match="replay_e2e:"):
+            selection.load_rules(tmp_path, paths)

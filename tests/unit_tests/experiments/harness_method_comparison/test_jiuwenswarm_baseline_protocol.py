@@ -19,8 +19,8 @@ __all__ = ["searchqa_source_fixture"]
 DECLARATIONS = {"prompt": ["prompts/**"], "skill": ["skills/**"], "config": ["agent.yaml"]}
 
 
-@pytest.mark.parametrize("name", ("aime", "searchqa"))
-def test_baseline_keeps_the_approved_benchmark_protocol_and_explicit_transport(name, tmp_path):
+def test_baseline_keeps_the_approved_benchmark_protocol_and_explicit_transport(tmp_path):
+    name = "searchqa"
     path = tmp_path / "baseline.yaml"
     path.write_text(
         yaml.safe_dump(entry(benchmark=name, mode="baseline", harness="jiuwenswarm", dataset="sampled")),

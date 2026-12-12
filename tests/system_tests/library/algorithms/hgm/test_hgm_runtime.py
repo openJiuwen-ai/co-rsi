@@ -12,6 +12,8 @@ from corsi.views.reporting import read_report
 from tests.fixtures.hgm_searchqa_smoke import prepare
 from tests.support.hgm_smoke import Target
 
+pytestmark = pytest.mark.replay_e2e
+
 
 class WrongAnswerTarget(Target):
     def execute(self, snapshot_id, task, *, timeout):

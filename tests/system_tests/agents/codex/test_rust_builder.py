@@ -10,6 +10,8 @@ import pytest
 from corsi.agents.codex.source import CORE_FILE, build
 from tests.support.codex_source import source_environment as source_environment
 
+pytestmark = pytest.mark.live_env
+
 
 def test_rust_builder_cancellation_removes_docker_container(tmp_path, monkeypatch):
     import os

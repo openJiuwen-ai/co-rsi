@@ -171,9 +171,9 @@ def test_proposal_threshold_and_sampled_leader_evidence(history, monkeypatch):
     assert empty["evidence_truncated"] and len(empty["evidence"]) == 8
 
 
-@pytest.mark.parametrize(
-    "query",
-    [
+def test_rejects_hidden_paths_unknown_ids_and_invalid_queries(history):
+    service, before, after, _ = history
+    for query in (
         dict(kind="artifact", snapshot_id="outside", path="main.py"),
         dict(kind="artifact", snapshot_id="BEFORE", path="secret.txt"),
         dict(kind="artifact", snapshot_id="BEFORE", path="../../secret.txt"),
@@ -181,12 +181,9 @@ def test_proposal_threshold_and_sampled_leader_evidence(history, monkeypatch):
         dict(kind="list", unexpected=True),
         dict(kind="list", offset=-1),
         dict(kind="list", limit=True),
-    ],
-)
-def test_rejects_hidden_paths_unknown_ids_and_invalid_queries(history, query):
-    service, before, after, _ = history
-    query = {k: before if v == "BEFORE" else after if v == "AFTER" else v for k, v in query.items()}
-    assert "error" in service.query(query)
+    ):
+        resolved = {k: before if v == "BEFORE" else after if v == "AFTER" else v for k, v in query.items()}
+        assert "error" in service.query(resolved)
 
 
 def test_pagination_budget_and_frozen_catalogue(history):

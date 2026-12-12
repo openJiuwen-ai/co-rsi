@@ -15,7 +15,7 @@ from tests.support.synthetic_dataset import install_synthetic_dataset, set_offli
 from tests.unit_tests.run.experiment_configurations import configuration, entry, write_single_config
 from tests.unit_tests.run.experiment_fixture_materialization import write_fixture
 
-pytestmark = pytest.mark.usefixtures("local_component_checks")
+pytestmark = [pytest.mark.usefixtures("local_component_checks"), pytest.mark.replay_e2e]
 
 
 def test_workspace_baseline_completes_and_resumes_without_replaying_test(tmp_path, monkeypatch):

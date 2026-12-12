@@ -18,7 +18,7 @@ from tests.system_tests.library.algorithms.hyperagents.components import (
     self_referential_recipe,
 )
 
-pytestmark = pytest.mark.usefixtures("direct_evaluation")
+pytestmark = [pytest.mark.usefixtures("direct_evaluation"), pytest.mark.replay_e2e]
 
 
 def _model_requests(tmp_path):

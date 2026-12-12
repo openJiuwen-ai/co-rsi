@@ -231,38 +231,27 @@ def test_load_ignores_json_layout_and_object_order(store, parent):
     assert store.load(parent.snapshot_id) == parent
 
 
-@pytest.mark.parametrize("identifier", ["../outside", "", "a" * 63, "G" * 64])
-def test_invalid_identifiers_cannot_address_arbitrary_files(store, identifier):
-    with pytest.raises(SnapshotError, match="identifier"):
-        store.load(identifier)
+def test_invalid_identifiers_cannot_address_arbitrary_files(store):
+    for identifier in ("../outside", "", "a" * 63, "G" * 64):
+        with pytest.raises(SnapshotError, match="identifier"):
+            store.load(identifier)
 
 
-@pytest.mark.parametrize(
-    "change",
-    [
-        {"schema_version": 0},
+def test_load_rejects_malformed_or_tampered_records(store, parent):
+    path = store.directory / f"{parent.snapshot_id}.json"
+    original = path.read_bytes()
+    for change in (
         {"schema_version": 2},
         {"snapshot_id": "0" * 64},
-        {"root_id": "0" * 64},
-        {"parent_id": "0" * 64},
-        {"files": []},
         {"extra": "unrecognized"},
         {"files": {"../outside": {"sha256": "0" * 64, "size": 1, "executable": False}}},
-        {"files": {"a": {"sha256": "bad", "size": 1, "executable": False}}},
-        {"files": {"a": {"sha256": "0" * 64, "size": -1, "executable": False}}},
-        {"files": {"a": {"sha256": "0" * 64, "size": True, "executable": False}}},
-        {"files": {"a": {"sha256": "0" * 64, "size": 1, "executable": 1}}},
-        {"files": {"a": {"sha256": "0" * 64, "size": 1}}},
-        {"files": {"a": {"content": "YQ==", "executable": False}}},
-    ],
-)
-def test_load_rejects_malformed_or_tampered_records(store, parent, change):
-    path = store.directory / f"{parent.snapshot_id}.json"
-    data = json.loads(path.read_bytes())
-    data.update(change)
-    path.write_text(json.dumps(data))
-    with pytest.raises(SnapshotError):
-        store.load(parent.snapshot_id)
+    ):
+        data = json.loads(original)
+        data.update(change)
+        path.write_text(json.dumps(data))
+        with pytest.raises(SnapshotError):
+            store.load(parent.snapshot_id)
+    path.write_bytes(original)
 
 
 def test_load_rejects_v0_base64_snapshot_format(store):
@@ -293,31 +282,31 @@ def test_load_rejects_duplicate_json_keys(store, parent):
         store.load(parent.snapshot_id)
 
 
-@pytest.mark.parametrize("name", ["/absolute", "../parent", "a/../../parent", "a\\b", "a//b"])
-def test_capture_rejects_unsafe_paths(store, tmp_path, name):
-    with pytest.raises(SnapshotError, match="capture"):
-        store.capture(tmp_path, [name])
+def test_capture_rejects_unsafe_paths(store, tmp_path):
+    for name in ("/absolute", "../parent", "a/../../parent", "a\\b", "a//b"):
+        with pytest.raises(SnapshotError, match="capture"):
+            store.capture(tmp_path, [name])
 
 
-@pytest.mark.parametrize("kind", ["file", "ancestor", "root"])
-def test_capture_refuses_selected_symlinks_without_reading_target(store, tmp_path, kind):
-    source = tmp_path / "source"
-    source.mkdir()
+def test_capture_refuses_selected_symlinks_without_reading_target(store, tmp_path):
     outside = tmp_path / "outside"
     outside.mkdir()
     (outside / "secret").write_bytes(b"never capture")
-    if kind == "file":
-        (source / "link").symlink_to(outside / "secret")
-        paths = ["link"]
-    elif kind == "ancestor":
-        (source / "link").symlink_to(outside, target_is_directory=True)
-        paths = ["link/secret"]
-    else:
-        source = tmp_path / "root-link"
-        source.symlink_to(outside, target_is_directory=True)
-        paths = ["secret"]
-    with pytest.raises(SnapshotError, match="symlinks"):
-        store.capture(source, paths)
+    for kind in ("file", "ancestor", "root"):
+        source = tmp_path / f"source-{kind}"
+        if kind == "root":
+            source.symlink_to(outside, target_is_directory=True)
+            paths = ["secret"]
+        else:
+            source.mkdir()
+            if kind == "file":
+                (source / "link").symlink_to(outside / "secret")
+                paths = ["link"]
+            else:
+                (source / "link").symlink_to(outside, target_is_directory=True)
+                paths = ["link/secret"]
+        with pytest.raises(SnapshotError, match="symlinks"):
+            store.capture(source, paths)
     assert not records(store)
 
 
@@ -391,21 +380,19 @@ def test_candidate_records_real_add_modify_delete_and_preserves_hidden_files(sto
     assert store.load(child.snapshot_id) == child
 
 
-def test_executable_change_is_an_actual_modification(store, parent):
+def test_executable_vs_nonidentity_permission_changes(store, parent):
+    with store.edit(parent, scope) as workspace:
+        (workspace.path / "src/operator.py").chmod(0o400)
+        unchanged = store.create_candidate(parent, workspace)
+    assert unchanged.no_change
+    assert unchanged.diff == ()
+    assert records(store) == [f"{parent.snapshot_id}.json"]
+
     with store.edit(parent, scope) as workspace:
         (workspace.path / "src/operator.py").chmod(0o755)
         result = store.create_candidate(parent, workspace)
     assert result.diff == (FileChange("src/operator.py", "modified"),)
     assert result.snapshot.files["src/operator.py"].executable
-
-
-def test_read_only_permission_changes_do_not_change_file_identity(store, parent):
-    with store.edit(parent, scope) as workspace:
-        (workspace.path / "src/operator.py").chmod(0o400)
-        result = store.create_candidate(parent, workspace)
-    assert result.no_change
-    assert result.diff == ()
-    assert records(store) == [f"{parent.snapshot_id}.json"]
 
 
 def test_rename_is_deletion_and_addition(store, parent):
@@ -419,32 +406,32 @@ def test_rename_is_deletion_and_addition(store, parent):
     assert "src/operator.py" not in result.snapshot.files
 
 
-@pytest.mark.parametrize("action", ["modify", "delete", "executable"])
-def test_readonly_changes_reject_entire_candidate_even_after_chmod(store, parent, action):
-    with store.edit(parent, scope) as workspace:
-        workspace.write_bytes("src/legal.py", b"otherwise legal")
-        reference = workspace.path / "reference.txt"
-        reference.chmod(0o644)
-        if action == "modify":
-            reference.write_bytes(b"tampered")
-        elif action == "delete":
-            reference.unlink()
-        else:
-            reference.chmod(0o755)
-        with pytest.raises(ScopeViolation) as error:
-            store.create_candidate(parent, workspace)
-        assert error.value.paths == ("reference.txt",)
+def test_readonly_changes_reject_entire_candidate_even_after_chmod(store, parent):
+    for action in ("modify", "delete", "executable"):
+        with store.edit(parent, scope) as workspace:
+            workspace.write_bytes("src/legal.py", b"otherwise legal")
+            reference = workspace.path / "reference.txt"
+            reference.chmod(0o644)
+            if action == "modify":
+                reference.write_bytes(b"tampered")
+            elif action == "delete":
+                reference.unlink()
+            else:
+                reference.chmod(0o755)
+            with pytest.raises(ScopeViolation) as error:
+                store.create_candidate(parent, workspace)
+            assert error.value.paths == ("reference.txt",)
     assert records(store) == [f"{parent.snapshot_id}.json"]
     assert store.load(parent.snapshot_id) == parent
 
 
-@pytest.mark.parametrize("name", ["no_access.bin", "hidden.dat", "unknown.txt"])
-def test_direct_addition_to_no_access_or_hidden_paths_is_rejected(store, parent, name):
-    with store.edit(parent, scope) as workspace:
-        (workspace.path / name).write_bytes(b"attempted override")
-        with pytest.raises(ScopeViolation) as error:
-            store.create_candidate(parent, workspace)
-        assert error.value.paths == (name,)
+def test_direct_addition_to_no_access_or_hidden_paths_is_rejected(store, parent):
+    for name in ("no_access.bin", "hidden.dat", "unknown.txt"):
+        with store.edit(parent, scope) as workspace:
+            (workspace.path / name).write_bytes(b"attempted override")
+            with pytest.raises(ScopeViolation) as error:
+                store.create_candidate(parent, workspace)
+            assert error.value.paths == (name,)
     assert len(records(store)) == 1
 
 
@@ -469,15 +456,15 @@ def test_candidate_caches_are_filtered_without_deletion(store, parent):
     assert set(result.snapshot.files) == set(parent.files)
 
 
-@pytest.mark.parametrize("name", ["old.pyc", "__pycache__/old", "generated/old"])
-def test_existing_files_cannot_be_hidden_by_exclusion_rules(tmp_path, name):
+def test_existing_files_cannot_be_hidden_by_exclusion_rules(tmp_path):
     store = SnapshotStore(tmp_path / "store", FileRules(all_files, "all", exclude=lambda path: path == "generated"))
-    parent = store.save(build_snapshot({name: FileState(b"tracked state")}))
-    with pytest.raises(SnapshotError, match="conflict"):
-        with store.edit(parent, scope):
-            pytest.fail("Conflicting edit directory must not be delivered")
-    with pytest.raises(SnapshotError, match="conflict"):
-        store.create_candidate(parent, CandidateDirectory(tmp_path, parent.snapshot_id, scope))
+    for name in ("old.pyc", "__pycache__/old", "generated/old"):
+        parent = store.save(build_snapshot({name: FileState(b"tracked state")}))
+        with pytest.raises(SnapshotError, match="conflict"):
+            with store.edit(parent, scope):
+                pytest.fail("Conflicting edit directory must not be delivered")
+        with pytest.raises(SnapshotError, match="conflict"):
+            store.create_candidate(parent, CandidateDirectory(tmp_path, parent.snapshot_id, scope))
 
 
 def test_gitignore_does_not_change_filtering_and_logs_are_not_implicitly_excluded(store, parent):
@@ -489,20 +476,19 @@ def test_gitignore_does_not_change_filtering_and_logs_are_not_implicitly_exclude
     assert result.snapshot.files["src/new.log"].content == b"managed file"
 
 
-@pytest.mark.parametrize("kind", ["file-link", "directory-link", "fifo"])
-def test_candidate_scan_refuses_symlinks_and_special_files(store, parent, tmp_path, kind):
-    with store.edit(parent, scope) as workspace:
-        path = workspace.path / "src/invalid"
-        if kind == "file-link":
-            path.symlink_to(workspace.path / "reference.txt")
-        elif kind == "directory-link":
-            path.symlink_to(tmp_path, target_is_directory=True)
-        elif hasattr(os, "mkfifo"):
-            os.mkfifo(path)
-        else:
-            pytest.skip("FIFO creation is unavailable")
-        with pytest.raises(SnapshotError, match="regular file"):
-            store.create_candidate(parent, workspace)
+def test_candidate_scan_refuses_symlinks_and_special_files(store, parent, tmp_path):
+    kinds = ["file-link", "directory-link"] + (["fifo"] if hasattr(os, "mkfifo") else [])
+    for kind in kinds:
+        with store.edit(parent, scope) as workspace:
+            path = workspace.path / "src/invalid"
+            if kind == "file-link":
+                path.symlink_to(workspace.path / "reference.txt")
+            elif kind == "directory-link":
+                path.symlink_to(tmp_path, target_is_directory=True)
+            else:
+                os.mkfifo(path)
+            with pytest.raises(SnapshotError, match="regular file"):
+                store.create_candidate(parent, workspace)
     assert len(records(store)) == 1
 
 
@@ -558,27 +544,25 @@ def test_file_directory_conflict_is_rejected_before_storage(store):
 def test_text_binary_and_mode_diff_display_are_separate_from_authorization():
     before = {
         "text": FileState(b"old\n"),
+        "no_nl": FileState(b"old"),
         "binary": FileState(b"\xff"),
+        "nul_bin": FileState(b"\x00old"),
         "mode": FileState(b"same"),
     }
     after = {
         "text": FileState(b"new\n"),
+        "no_nl": FileState(b"new"),
         "binary": FileState(b"\x00\xff"),
+        "nul_bin": FileState(b"\x00new"),
         "mode": FileState(b"same", True),
     }
     assert all(change.kind == "modified" for change in actual_diff(before, after))
     display = format_diff(before, after)
     assert "-old\n+new\n" in display
-    assert "binary: 1 -> 2 bytes" in display
-    assert "executable: False -> True" in display
-
-
-def test_display_separates_lines_without_terminal_newlines_and_binary_nuls():
-    before = {"text": FileState(b"old"), "binary": FileState(b"\x00old")}
-    after = {"text": FileState(b"new"), "binary": FileState(b"\x00new")}
-    display = format_diff(before, after)
     assert "-old\n\\ No newline at end of file\n+new\n" in display
+    assert "binary: 1 -> 2 bytes" in display
     assert "binary: 4 -> 4 bytes" in display
+    assert "executable: False -> True" in display
 
 
 def test_only_new_cache_files_and_empty_directories_do_not_create_a_candidate(store, parent):

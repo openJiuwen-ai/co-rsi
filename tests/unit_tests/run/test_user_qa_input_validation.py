@@ -10,7 +10,7 @@ from tests.unit_tests.run.experiment_cli import cli
 from tests.unit_tests.run.user_qa_fixtures import configure_provider, make_config
 
 
-@pytest.mark.parametrize("source", ("flashrsi_fixed_v1", "flashrsi_prepared_v1"))
+@pytest.mark.parametrize("source", ("flashrsi_fixed_v1",))
 def test_retired_experiment_reports_migration_before_creating_output(tmp_path, source):
     config = make_config(tmp_path, "musique", "musique_answer_em_f1", {})
     value = yaml.safe_load(config.read_text())

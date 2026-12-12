@@ -4,6 +4,8 @@ import json
 
 import pytest
 
+pytestmark = pytest.mark.replay_e2e
+
 
 @pytest.mark.usefixtures("direct_evaluation")
 def test_gepa_attempt_records_duplicate_without_evaluating_candidate(tmp_path):

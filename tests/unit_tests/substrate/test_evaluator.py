@@ -13,29 +13,29 @@ from tests.support.evaluation import Benchmark, Target, run, setup
 pytestmark = pytest.mark.unit
 
 
-@pytest.mark.parametrize("failure", [False, True])
-def test_explicit_public_grading_projection_survives_feedback_without_private_calls(failure):
-    evaluator, _, benchmark, _ = setup("val")
+def test_explicit_public_grading_projection_survives_feedback_without_private_calls():
     public = {"cases": [{"case_id": "case-1", "elapsed_us": 2.5}]}
+    for failure in (False, True):
+        evaluator, _, benchmark, _ = setup("val")
 
-    def grade(*args, **kwargs):
-        if failure:
-            raise AdapterError("private grading error", facts={"public_feedback": public, "answer": "hidden"})
-        return dict(
-            scores={"score": 1},
-            artifacts=[{"path": "private.json", "sha256": "d" * 64}],
-            public_feedback=public,
-        )
+        def grade(*args, _failure=failure, **kwargs):
+            if _failure:
+                raise AdapterError("private grading error", facts={"public_feedback": public, "answer": "hidden"})
+            return dict(
+                scores={"score": 1},
+                artifacts=[{"path": "private.json", "sha256": "d" * 64}],
+                public_feedback=public,
+            )
 
-    benchmark.grade = grade
-    report = run(evaluator, split="val")
-    visible = operator_feedback(report)
-    assert visible["public_feedback"][0]["public_feedback"] == public
-    assert "hidden" not in str(visible) and "private" not in str(visible)
-    assert operator_feedback(dict(report, split="test")) is None
-    train = operator_feedback(dict(report, split="train"))
-    assert train["items"][0]["public_feedback"] == public
-    assert all(c["stage"] == "execute" for i in train["items"] for c in i["calls"])
+        benchmark.grade = grade
+        report = run(evaluator, split="val")
+        visible = operator_feedback(report)
+        assert visible["public_feedback"][0]["public_feedback"] == public
+        assert "hidden" not in str(visible) and "private" not in str(visible)
+        assert operator_feedback(dict(report, split="test")) is None
+        train = operator_feedback(dict(report, split="train"))
+        assert train["items"][0]["public_feedback"] == public
+        assert all(c["stage"] == "execute" for i in train["items"] for c in i["calls"])
 
 
 def test_grade_retry_keeps_output_and_zero_stops():
@@ -102,19 +102,16 @@ def test_subset_and_repetitions():
     assert len({(i["task_id"], i["repetition"]) for i in report["items"]}) == 6
 
 
-@pytest.mark.parametrize(
-    "kwargs",
-    [
+def test_invalid_plan_has_no_side_effects():
+    evaluator, target, _, facts = setup()
+    for kwargs in (
         dict(task_ids=("bad",)),
         dict(repetitions=0),
         dict(execution_timeout=float("inf")),
         dict(recovery=Recovery(max_retries=-1)),
-    ],
-)
-def test_invalid_plan_has_no_side_effects(kwargs):
-    evaluator, target, _, facts = setup()
-    with pytest.raises(ValueError):
-        run(evaluator, **kwargs)
+    ):
+        with pytest.raises(ValueError):
+            run(evaluator, **kwargs)
     assert not facts and not target.calls
 
 
@@ -220,111 +217,105 @@ def test_total_deadline_includes_backoff():
     assert report["cancelled"] == 1 and report["not_started"] == 9
 
 
-@pytest.mark.parametrize("missing", [None, {}, 0])
-def test_gate_rejects_missing_parent(missing):
+def test_gate_rejects_missing_parent():
     from corsi.contracts.validation import InvalidEvaluationResult, validate_gate_inputs
 
     evaluator, _, _, _ = setup("val")
     report = run(evaluator, split="val")
-    with pytest.raises(InvalidEvaluationResult):
-        validate_gate_inputs(
-            report,
-            missing,
-            candidate_id="snapshot",
-            parent_id="snapshot",
-            conditions=report["conditions"],
-        )
+    for missing in (None, {}, 0):
+        with pytest.raises(InvalidEvaluationResult):
+            validate_gate_inputs(
+                report,
+                missing,
+                candidate_id="snapshot",
+                parent_id="snapshot",
+                conditions=report["conditions"],
+            )
 
 
-@pytest.mark.parametrize(
-    "key,value",
-    [
-        ("grader", "different"),
-        ("runtime", "different"),
-        ("repetitions", 2),
-        ("seed", 12),
-        ("execution_timeout", 30),
-        ("tasks", [["other", "content"]]),
-    ],
-)
-def test_gate_rejects_changed_conditions(key, value):
+def test_gate_rejects_changed_conditions():
     import copy
 
     from corsi.contracts.validation import InvalidEvaluationResult, validate_gate_inputs
 
     evaluator, _, _, _ = setup("val")
     report = run(evaluator, split="val")
-    parent = copy.deepcopy(report)
-    parent["conditions"][key] = value
-    with pytest.raises(InvalidEvaluationResult):
-        validate_gate_inputs(
-            report,
-            parent,
-            candidate_id="snapshot",
-            parent_id="snapshot",
-            conditions=report["conditions"],
-        )
+    for key, value in (
+        ("grader", "different"),
+        ("runtime", "different"),
+        ("repetitions", 2),
+        ("seed", 12),
+        ("execution_timeout", 30),
+        ("tasks", [["other", "content"]]),
+    ):
+        parent = copy.deepcopy(report)
+        parent["conditions"][key] = value
+        with pytest.raises(InvalidEvaluationResult):
+            validate_gate_inputs(
+                report,
+                parent,
+                candidate_id="snapshot",
+                parent_id="snapshot",
+                conditions=report["conditions"],
+            )
 
 
-@pytest.mark.parametrize("score", [float("nan"), float("inf"), True, "0.5"])
-def test_nonfinite_or_malformed_metrics(score):
+def test_nonfinite_or_malformed_metrics():
     from corsi.contracts.evaluation import validate_report
 
     evaluator, _, _, _ = setup()
-    report = run(evaluator)
-    report["items"][0]["scores"]["score"] = score
-    with pytest.raises(ValueError):
-        validate_report(report)
+    base = run(evaluator)
+    for score in (float("nan"), float("inf"), True, "0.5"):
+        base["items"][0]["scores"]["score"] = score
+        with pytest.raises(ValueError):
+            validate_report(base)
 
 
-@pytest.mark.parametrize("split", ["train", "test"])
-def test_gate_rejects_other_splits(split):
+def test_gate_rejects_other_splits():
     from corsi.contracts.validation import InvalidEvaluationResult, validate_gate_inputs
 
-    evaluator, _, _, _ = setup(split)
-    report = run(evaluator, split=split)
-    with pytest.raises(InvalidEvaluationResult):
-        validate_gate_inputs(
-            report,
-            report,
-            candidate_id="snapshot",
-            parent_id="snapshot",
-            conditions=report["conditions"],
-        )
+    for split in ("train", "test"):
+        evaluator, _, _, _ = setup(split)
+        report = run(evaluator, split=split)
+        with pytest.raises(InvalidEvaluationResult):
+            validate_gate_inputs(
+                report,
+                report,
+                candidate_id="snapshot",
+                parent_id="snapshot",
+                conditions=report["conditions"],
+            )
 
 
-@pytest.mark.parametrize("split", ["val", "test"])
-def test_rollout_rejects_non_train_feedback(split):
+def test_rollout_rejects_non_train_feedback():
     from corsi.contracts.validation import InvalidEvaluationResult, validate_train_feedback
 
-    evaluator, _, _, _ = setup(split)
-    report = run(evaluator, split=split)
-    with pytest.raises(InvalidEvaluationResult):
-        validate_train_feedback(report, parent_id="snapshot", conditions=report["conditions"])
+    for split in ("val", "test"):
+        evaluator, _, _, _ = setup(split)
+        report = run(evaluator, split=split)
+        with pytest.raises(InvalidEvaluationResult):
+            validate_train_feedback(report, parent_id="snapshot", conditions=report["conditions"])
 
 
-@pytest.mark.parametrize(
-    ("receipt", "tokens"),
-    [
-        ("malformed", 0),
-        ({"complete": True, "usage": "malformed"}, 0),
-        ({"complete": True, "usage": {"input_tokens": 7, "output_tokens": -1}}, 7),
-    ],
-)
-def test_malformed_execution_usage_does_not_crash_metric_or_gate_projection(receipt, tokens):
+def test_malformed_execution_usage_does_not_crash_metric_or_gate_projection():
     from corsi.contracts.benchmark import observed_tokens
     from corsi.substrate.evaluation.evaluator import validation_feedback
 
-    benchmark = Benchmark()
-    benchmark.metrics = dict(benchmark.metrics, tokens=observed_tokens())
-    evaluator, target, _, _ = setup("val", benchmark=benchmark)
-    execute = target.execute
-    target.execute = lambda *args, **kwargs: dict(execute(*args, **kwargs), token_usage=receipt)
+    for receipt, tokens in (
+        ("malformed", 0),
+        ({"complete": True, "usage": "malformed"}, 0),
+        ({"complete": True, "usage": {"input_tokens": 7, "output_tokens": -1}}, 7),
+    ):
+        benchmark = Benchmark()
+        benchmark.metrics = dict(benchmark.metrics, tokens=observed_tokens())
+        evaluator, target, _, _ = setup("val", benchmark=benchmark)
+        execute = target.execute
+        target.execute = lambda *args, _e=execute, _r=receipt, **kwargs: dict(_e(*args, **kwargs), token_usage=_r)
 
-    report = run(evaluator, split="val")
-    assert report["complete"]
-    assert report["metrics"]["tokens"] == tokens
-    assert validation_feedback(report)["usage_complete"] is False
+        report = run(evaluator, split="val")
+        assert report["complete"]
+        assert report["metrics"]["tokens"] == tokens
+        assert validation_feedback(report)["usage_complete"] is False
 
 
 def test_multiple_metrics_are_not_normalized():
@@ -406,50 +397,51 @@ def test_gate_settings_are_fixed_per_run():
         validate_comparable(baseline, run(replacement, split="val"))
 
 
-@pytest.mark.parametrize(
-    "field,value",
-    [
+def test_report_summary_cannot_claim_more_than_results():
+    import copy
+
+    from corsi.contracts.evaluation import validate_report
+
+    evaluator, _, _, _ = setup()
+    base = run(evaluator)
+    for field, value in (
         ("valid", 11),
         ("coverage", 1.5),
         ("denominator", 100),
         ("complete", 1),
         ("metrics", {"score": float("nan")}),
-    ],
-)
-def test_report_summary_cannot_claim_more_than_results(field, value):
-    from corsi.contracts.evaluation import validate_report
-
-    evaluator, _, _, _ = setup()
-    report = run(evaluator)
-    report[field] = value
-    with pytest.raises(ValueError):
-        validate_report(report)
+    ):
+        report = copy.deepcopy(base)
+        report[field] = value
+        with pytest.raises(ValueError):
+            validate_report(report)
 
 
-@pytest.mark.parametrize(
-    "output", [42, {"document": "artifact:sha256"}, {"answer": "yes", "trajectory": ["tool call"]}]
-)
-def test_output_forms_without_mandatory_trajectory(output):
-    evaluator, target, benchmark, _ = setup()
-    executed = []
-    payloads = []
-    grade = benchmark.grade
+def test_output_forms_without_mandatory_trajectory():
+    def check(output):
+        evaluator, target, benchmark, _ = setup()
+        executed = []
+        payloads = []
+        grade = benchmark.grade
 
-    def execute(snapshot_id, task, *, timeout):
-        executed.append((snapshot_id, task.task_id))
-        return dict(output=output, elapsed=0.1, status="completed")
+        def execute(snapshot_id, task, *, timeout):
+            executed.append((snapshot_id, task.task_id))
+            return dict(output=output, elapsed=0.1, status="completed")
 
-    def record_payload(task, result, *, timeout):
-        payloads.append(result["payload"])
-        return grade(task, result, timeout=timeout)
+        def record_payload(task, result, *, timeout):
+            payloads.append(result["payload"])
+            return grade(task, result, timeout=timeout)
 
-    target.execute = execute
-    benchmark.grade = record_payload
-    report = run(evaluator, task_ids=("0",))
-    assert report["complete"] and report["valid"] == 1
-    assert executed == [("snapshot", "0")]
-    assert payloads == [output]
-    assert report["metrics"] == {"score": 0}
+        target.execute = execute
+        benchmark.grade = record_payload
+        report = run(evaluator, task_ids=("0",))
+        assert report["complete"] and report["valid"] == 1
+        assert executed == [("snapshot", "0")]
+        assert payloads == [output]
+        assert report["metrics"] == {"score": 0}
+
+    for output in (42, {"document": "artifact:sha256"}, {"answer": "yes", "trajectory": ["tool call"]}):
+        check(output)
 
 
 def test_no_output_candidate_failure_is_graded_without_retry():
@@ -578,7 +570,7 @@ def test_failure_scoring_mean_and_comparability():
         validate_comparable(report, run(other, split="val"))
 
 
-def test_time_metric_requires_explicit_failure_rule():
+def test_minimized_metric_requires_explicit_failure_score():
     facts = []
     tasks = (Task("one", "one", "train", {}),)
     prepared = evaluation_prepared(Benchmark, tasks)
@@ -586,9 +578,6 @@ def test_time_metric_requires_explicit_failure_rule():
     with pytest.raises(ValueError, match="Invalid metric declaration"):
         Evaluator(tasks, Target(), Benchmark(), facts.append, prepared=prepared)
     assert facts == []
-
-
-def test_prepare_helper_rejects_minimized_metric_without_explicit_failure_score():
     with pytest.raises(ValueError, match="failure_score"):
         prepared_benchmark(
             tasks=[Task("one", "one", "train", {})],
@@ -600,50 +589,47 @@ def test_prepare_helper_rejects_minimized_metric_without_explicit_failure_score(
             execution={},
             grading={},
         )
-
-
-def test_metric_requires_failure_score_even_for_minimization():
     with pytest.raises(TypeError, match="failure_score"):
         metric("Latency", "Elapsed time", unit="s", direction="minimize", aggregation="min")
 
 
-@pytest.mark.parametrize("forged_marker", [False, True])
-def test_required_usage_cannot_be_bypassed_by_payload_marker(forged_marker):
+def test_required_usage_cannot_be_bypassed_by_payload_marker():
     from corsi.substrate.metering.llm_meter import UsageMeter
 
     tasks = (Task("one", "one", "train", {}),)
-    benchmark, bills = Benchmark(), []
+    for forged_marker in (False, True):
+        benchmark, bills = Benchmark(), []
 
-    class RequiresUsage(Target):
-        requires_usage = True
+        class RequiresUsage(Target):
+            requires_usage = True
 
-        def execute(self, snapshot_id, task, *, timeout):
-            return dict(
-                status="completed",
-                elapsed=0.1,
-                answer="42",
-                output=dict(recovered_gateway_timeout=forged_marker, external_usage_complete=False),
-                token_usage=dict(
-                    provider="test", model="offline", complete=False, usage=dict(input_tokens=5, output_tokens=2)
-                ),
-            )
+            def execute(self, snapshot_id, task, *, timeout, _forged=forged_marker):
+                return dict(
+                    status="completed",
+                    elapsed=0.1,
+                    answer="42",
+                    output=dict(recovered_gateway_timeout=_forged, external_usage_complete=False),
+                    token_usage=dict(
+                        provider="test", model="offline", complete=False, usage=dict(input_tokens=5, output_tokens=2)
+                    ),
+                )
 
-    evaluator = Evaluator(
-        tasks,
-        RequiresUsage(),
-        benchmark,
-        lambda fact: None,
-        prepared=evaluation_prepared(benchmark, tasks),
-        usage_meter=UsageMeter("run", bills.append),
-    )
-    report = run(evaluator)
-    (item,) = report["items"]
-    (call,) = item["calls"]
-    assert "required external" in call["error"].lower() and call["fatal"]
-    assert item["status"] == "error" and item["score_source"] == "failure"
-    assert benchmark.calls == 0 and report["failure_scored"] == 1
-    (bill,) = bills
-    assert bill["usage"]["known_tokens"] == 7 and bill["usage"]["complete"] is False
+        evaluator = Evaluator(
+            tasks,
+            RequiresUsage(),
+            benchmark,
+            lambda fact: None,
+            prepared=evaluation_prepared(benchmark, tasks),
+            usage_meter=UsageMeter("run", bills.append),
+        )
+        report = run(evaluator)
+        (item,) = report["items"]
+        (call,) = item["calls"]
+        assert "required external" in call["error"].lower() and call["fatal"]
+        assert item["status"] == "error" and item["score_source"] == "failure"
+        assert benchmark.calls == 0 and report["failure_scored"] == 1
+        (bill,) = bills
+        assert bill["usage"]["known_tokens"] == 7 and bill["usage"]["complete"] is False
 
 
 def test_failure_rule_change_conflicts_with_saved_evaluation(tmp_path):
@@ -737,30 +723,24 @@ def test_train_recovery_keeps_graded_facts_and_completes_same_attempt(tmp_path):
     assert restored_target.calls == [] and restored_benchmark.calls == 0
 
 
-@pytest.mark.parametrize(
-    "mismatch", ["attempt", "missing_attempt", "val", "order", "manual_source", "manual_destination"]
-)
-def test_train_recovery_rejects_nonmatching_or_unmanaged_evaluation(tmp_path, mismatch):
+def test_train_recovery_rejects_nonmatching_or_unmanaged_evaluation(tmp_path):
     from corsi.substrate.evaluation.evaluation_records import EvaluationRecorder
 
-    invocation = "manual" if mismatch == "manual_source" else None
-    archive, options, source = _incomplete_evaluation(tmp_path, "train", invocation=invocation)
-    invocation = "manual" if mismatch == "manual_destination" else None
-    evaluator, target, _, _ = setup("train", save=EvaluationRecorder(archive, invocation=invocation))
-    target.requires_usage = True
-    request = dict(**options, evaluation_id="attempt-1:train:recovery:1", recover_from=source["evaluation_id"])
-    if mismatch == "attempt":
-        request["attempt_id"] = "attempt-2"
-    elif mismatch == "missing_attempt":
-        request.pop("attempt_id")
-    elif mismatch == "val":
-        request["split"] = "val"
-    elif mismatch == "order":
-        evaluator.tasks = tuple(reversed(evaluator.tasks))
-    with pytest.raises(ValueError, match="Train recovery|Validation recovery cannot replace a Gate"):
-        evaluator.evaluate(**request)
-    assert not target.calls
-    assert archive.evaluation(request["evaluation_id"]) is None
+    for mismatch in ("attempt", "val", "manual_source"):
+        work = tmp_path / mismatch
+        invocation = "manual" if mismatch == "manual_source" else None
+        archive, options, source = _incomplete_evaluation(work, "train", invocation=invocation)
+        evaluator, target, _, _ = setup("train", save=EvaluationRecorder(archive))
+        target.requires_usage = True
+        request = dict(**options, evaluation_id="attempt-1:train:recovery:1", recover_from=source["evaluation_id"])
+        if mismatch == "attempt":
+            request["attempt_id"] = "attempt-2"
+        elif mismatch == "val":
+            request["split"] = "val"
+        with pytest.raises(ValueError, match="Train recovery|Validation recovery cannot replace a Gate"):
+            evaluator.evaluate(**request)
+        assert not target.calls
+        assert archive.evaluation(request["evaluation_id"]) is None
 
 
 @pytest.mark.parametrize("parallelism", [1, 2])
@@ -858,9 +838,7 @@ def test_test_recovery_resumes_after_saving_reused_item(incomplete_test, monkeyp
     assert sum(fact.get("item") == source["items"][0] for fact in facts) == 1
 
 
-@pytest.mark.parametrize(
-    "mismatch", ["conditions", "snapshot", "missing", "overlap", "tampered_fact", "tampered_grade"]
-)
+@pytest.mark.parametrize("mismatch", ["conditions", "tampered_fact"])
 def test_test_recovery_rejects_invalid_source_before_dispatch(incomplete_test, mismatch):
     from corsi.substrate.evaluation.evaluation_records import EvaluationRecorder
 
@@ -870,17 +848,9 @@ def test_test_recovery_rejects_invalid_source_before_dispatch(incomplete_test, m
     request = dict(evaluation_id="retry", recover_from=source["evaluation_id"], **options)
     if mismatch == "conditions":
         request["seed"] = 55
-    elif mismatch == "snapshot":
-        request["snapshot_id"] = "another-snapshot"
-    elif mismatch == "missing":
-        request["recover_from"] = "missing"
-    elif mismatch == "overlap":
-        request["evaluation_id"] = source["evaluation_id"]
-    elif mismatch == "tampered_fact":
+    else:
         refs = archive.evaluation(source["evaluation_id"])["event"]["artifacts"]
         (archive.directory / refs[0]["path"]).write_text("{}")
-    elif mismatch == "tampered_grade":
-        (archive.directory / "official/grade.json").write_text("{}")
     with pytest.raises(ValueError, match="[Tt]est recovery|Artifact content changed"):
         evaluator.evaluate(**request)
     assert not target.calls

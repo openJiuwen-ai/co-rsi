@@ -19,6 +19,8 @@ from corsi.substrate.storage.archive import Archive
 from corsi.substrate.storage.snapshot_store import FileRules, SnapshotStore
 from tests.support.paths import PROJECT
 
+pytestmark = pytest.mark.live_env
+
 CASE = PROJECT / "examples/tetris_group"
 ROLES = ("expectimax", "monte-carlo", "tactics", "adaptive", "distillation", "self-play")
 TRAINING_ROLES = {"distillation": "distill", "self-play": "self-play"}

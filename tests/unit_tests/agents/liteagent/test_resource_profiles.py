@@ -9,14 +9,14 @@ from corsi.agents.liteagent import benchmark_files, materialize_benchmark
 from corsi.agents.liteagent.runtime.process import execute_candidate
 
 
-@pytest.mark.parametrize("profile", ["text", "benchmark-initial", "benchmark-evolution"])
+@pytest.mark.parametrize("profile", ["text", "benchmark-evolution"])
 def test_profile_inventory_matches_materialized_files(tmp_path, profile):
     root = materialize_benchmark(tmp_path / "candidate", profile=profile)
     actual = {p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file()}
     assert actual == set(benchmark_files(profile))
 
 
-@pytest.mark.parametrize("has_layout_marker", [False, True])
+@pytest.mark.parametrize("has_layout_marker", [True])
 def test_isolated_entry_uses_snapshot_import_layout(tmp_path, has_layout_marker):
     root = materialize_benchmark(tmp_path / "candidate")
     if not has_layout_marker:

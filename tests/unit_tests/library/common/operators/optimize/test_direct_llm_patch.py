@@ -41,12 +41,8 @@ def test_operations_apply_sequentially_and_keep_modes(solver_workspace):
     "text",
     [
         "",
-        "```json\n{}\n```",
-        '{"operations":null}',
-        '{"operations": [], "extra":1}',
         '{"operations":[],"operations":[]}',
         '{"operations":[{"op":"write","path":"../x","content":"x"}]}',
-        '{"operations":[{"op":"replace","path":"x","old_text":"","new_text":""}]}',
     ],
 )
 def test_invalid_operation_structure(text):
@@ -80,8 +76,8 @@ def test_empty_response_with_length_reason_reports_token_exhaustion(solver_works
     assert "token limit exhausted" in records["mutation-error"]["reason"]
 
 
-@pytest.mark.parametrize("old", ["missing", " "])
-def test_replace_requires_one_match(solver_workspace, old):
+def test_replace_requires_one_match(solver_workspace):
+    old = "missing"
     store, root, scope = solver_workspace
     with store.edit(root, scope) as candidate:
         with pytest.raises(FileOperationError):

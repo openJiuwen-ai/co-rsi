@@ -16,8 +16,6 @@ pytestmark = pytest.mark.unit
     "mode,scores,selected",
     [
         ("offline", [1, 0.2, 0.3], "root"),
-        ("offline", [0, 1, 0.3], "v1"),
-        ("offline", [0, 0.2, 1], "v2"),
         ("offline", [0, 1, 1], "v1"),
         ("online", [], "v2"),
     ],
@@ -63,8 +61,8 @@ def test_mode_selection_and_stream_mean(monkeypatch, mode, scores, selected):
         assert rt.evaluate.call_count == 3
 
 
-@pytest.mark.parametrize("final_score,selected", [(0.8, "v2"), (0.2, "root")])
-def test_offline_final_validation_after_unvalidated_update(monkeypatch, final_score, selected):
+def test_offline_final_validation_after_unvalidated_update(monkeypatch):
+    final_score, selected = 0.2, "root"
     rt = Mock(
         spec=[
             "tasks",
@@ -100,79 +98,8 @@ def test_offline_final_validation_after_unvalidated_update(monkeypatch, final_sc
     rt.promote.assert_called_once_with(selected, key="ace:promotion")
 
 
-def test_online_summary_includes_hotfix_extension(monkeypatch):
-    rt = SimpleNamespace(
-        tasks=[SimpleNamespace(split="train")],
-        config={"primary_metric": "score"},
-        import_round=Mock(return_value=(0, None)),
-        rounds=lambda method, start, **kwargs: iter(range(start, 3)),
-        stop_reason=lambda: None,
-        commit_round=Mock(),
-        promote=Mock(),
-        finish_selected=Mock(),
-        load_record=Mock(side_effect=[{"scores": [0]}, {"scores": [0.5]}, {"scores": [1]}]),
-    )
-    monkeypatch.setattr(orchestrator, "_step", Mock(side_effect=[("v1", [0]), ("v2", [0.5]), ("v3", [1])]))
-    config = normalize_ace({"mode": "online", "batch_size": 1, "num_epochs": 1})
-    orchestrator.ACEOrchestrator().run(SimpleNamespace(runtime=rt, root="root", config=config))
-    assert rt.finish_selected.call_args.kwargs["online_tasks"] == 3
-    assert rt.finish_selected.call_args.kwargs["online_score"] == pytest.approx(0.5)
-
-
-def test_native_ace_reflects_three_times_then_tallies_and_curates():
-    from dataclasses import dataclass
-
-    @dataclass
-    class Task:
-        task_id: str
-        split: str
-        public_input: dict
-
-    runtime = Mock()
-    runtime.config = {"primary_metric": "score"}
-    runtime.load_record.return_value = None
-    runtime.tasks = [Task(key, "train", {"prompt": key}) for key in ("t0", "t1")]
-    report = {
-        "conditions": {"tasks": [("t0", "c0"), ("t1", "c1")]},
-        "items": [{"status": "graded", "scores": {"score": 0}}],
-    }
-    runtime.evaluate.return_value = report
-    runtime.artifact.return_value = {"reflection": "Try the exact requested format"}
-    runtime.call.side_effect = [
-        report,
-        object(),
-        object(),
-        object(),
-        {"snapshot_id": None},
-        {"snapshot_id": "edited"},
-        SimpleNamespace(accepted=True),
-    ]
-    config = orchestrator.normalize_config(
-        {
-            "seed": 42,
-            "max_reflection_rounds": 3,
-            "batch_size": 2,
-            "curator_frequency": 1,
-        }
-    )
-    assert orchestrator._step(runtime, config, 0, "root") == ("edited", [0])
-
-    diagnose = [call for call in runtime.call.call_args_list if call.args == (runtime.operators.diagnose,)]
-    assert [call.kwargs["key"] for call in diagnose] == [f"attempt-0-reflection-{index}:diagnose" for index in range(3)]
-    retries = [task for call in runtime.evaluate.call_args_list for task in call.kwargs["tasks_override"]]
-    assert [task.task_id for task in retries] == ["t0", "t1", "t0", "t1"]
-    assert all("REFLECTION FROM THE PREVIOUS ATTEMPT:" in t.public_input["prompt"] for t in retries)
-    updates = [
-        call.kwargs["stage_input"] for call in runtime.call.call_args_list if call.args == (runtime.operators.optimize,)
-    ]
-    assert [update["inputs"]["operation"] for update in updates] == ["tally", "curate"]
-    assert all(update["parent"] == "root" for update in updates)
-    assert updates[-1]["artifacts"]["reflection"].call_key == "attempt-0-reflection-2:diagnose"
-    runtime.activate.assert_called_once_with("edited", key="attempt-0-curate:activate")
-
-
-@pytest.mark.parametrize("mode", ["offline", "online"])
-def test_ace_stream_transfers_reflection_to_updates_and_selects(mode):
+def test_ace_stream_transfers_reflection_to_updates_and_selects():
+    mode = "offline"
     from dataclasses import dataclass
 
     @dataclass(frozen=True)

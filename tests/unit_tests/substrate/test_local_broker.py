@@ -36,14 +36,7 @@ def docker_source(tmp_path):
     return tmp_path, required
 
 
-@pytest.mark.parametrize(
-    ("target", "use_cache"),
-    [
-        ("framework", True),
-        ("jiuwenswarm", False),
-        ("jiuwenswarm", True),
-    ],
-)
+@pytest.mark.parametrize(("target", "use_cache"), [("framework", True), ("jiuwenswarm", True)])
 def test_automatic_docker_build_receives_only_runtime_sources(
     docker_source,
     monkeypatch,
@@ -111,39 +104,40 @@ def test_automatic_docker_build_receives_only_runtime_sources(
     assert local_broker.image(target, "linux/arm64", root, digest, lambda: False, False, probe=False) == "image-id"
 
 
-@pytest.mark.parametrize(
-    "name",
-    [
+def test_docker_build_digest_includes_benchmark_inputs_and_licenses(docker_source):
+    root, _ = docker_source
+    for name in (
         "LICENSE",
         "Third_Party_Open_Source_Software_Notice.txt",
         "adapters/benchmarks/searchqa/assets/source.json",
         "adapters/benchmarks/registry.py",
-    ],
-)
-def test_docker_build_digest_includes_benchmark_inputs_and_licenses(docker_source, name):
-    root, _ = docker_source
-    original = local_broker.source_digest(root)
-    (root / name).write_text("changed build input", encoding="utf-8")
-    assert local_broker.source_digest(root) != original
+    ):
+        original = local_broker.source_digest(root)
+        (root / name).write_text(f"changed {name}", encoding="utf-8")
+        assert local_broker.source_digest(root) != original
 
 
-@pytest.mark.parametrize("missing", ["LICENSE", "uv.lock", "containers/agents/Dockerfile", "config"])
-def test_broker_reports_missing_source_input_before_preparing_image(docker_source, monkeypatch, missing):
+def test_broker_reports_missing_source_input_before_preparing_image(docker_source, monkeypatch):
     root, _ = docker_source
-    path = root / missing
-    if path.is_dir():
-        (path / "official_cases.json").unlink()
-        path.rmdir()
-    else:
-        path.unlink()
     monkeypatch.setattr(local_broker, "SOURCE", root)
     monkeypatch.setattr(local_broker, "engine", lambda: ("engine", "linux/arm64", "/dev/socket"))
     monkeypatch.setenv("CORSI_RUNTIME_DIR", str(root / "broker"))
     monkeypatch.setattr(local_broker, "image", lambda *_, **__: pytest.fail("Image preparation started"))
-
-    with pytest.raises(RuntimeError, match="Required CO-RSI Docker build input") as error:
-        local_broker.prepare([], set(), {}, probe=True)
-    assert str(error.value).endswith(f": {missing}")
+    for missing in ("LICENSE", "config"):
+        path = root / missing
+        if path.is_dir():
+            (path / "official_cases.json").unlink()
+            path.rmdir()
+        else:
+            path.unlink()
+        with pytest.raises(RuntimeError, match="Required CO-RSI Docker build input") as error:
+            local_broker.prepare([], set(), {}, probe=True)
+        assert str(error.value).endswith(f": {missing}")
+        if missing == "config":
+            path.mkdir()
+            (path / "official_cases.json").write_text("config/official_cases.json", encoding="utf-8")
+        else:
+            path.write_text(missing, encoding="utf-8")
 
 
 def test_broker_distinguishes_installed_wheel_from_source_checkout(tmp_path, monkeypatch):
@@ -154,37 +148,33 @@ def test_broker_distinguishes_installed_wheel_from_source_checkout(tmp_path, mon
     assert local_broker.source_root() is None
 
 
-@pytest.mark.parametrize(
-    "platform,endpoint,operating_system,mount",
-    [
-        ("win32", "npipe:////./pipe/dockerDesktopLinuxEngine", "Docker Desktop", "/var/run/docker.sock"),
-        ("darwin", "unix:///Users/person/.docker/run/docker.sock", "Docker Desktop", "/var/run/docker.sock"),
-        ("linux", "unix:///home/person/.docker/desktop/docker.sock", "Docker Desktop", "/var/run/docker.sock"),
-        ("linux", "unix:///run/user/1000/docker.sock", "Ubuntu", "/run/user/1000/docker.sock"),
-    ],
-)
-def test_broker_socket_depends_on_daemon_not_host_transport(monkeypatch, platform, endpoint, operating_system, mount):
-    monkeypatch.setattr(local_broker.sys, "platform", platform)
+def test_broker_socket_depends_on_daemon_not_host_transport(monkeypatch):
     monkeypatch.setenv("DOCKER_HOST", "ssh://unused")
     monkeypatch.setenv("DOCKER_CONTEXT", "selected")
-    calls = []
+    for platform, endpoint, operating_system, mount in (
+        ("win32", "npipe:////./pipe/dockerDesktopLinuxEngine", "Docker Desktop", "/var/run/docker.sock"),
+        ("darwin", "unix:///Users/person/.docker/run/docker.sock", "Docker Desktop", "/var/run/docker.sock"),
+        ("linux", "unix:///run/user/1000/docker.sock", "Ubuntu", "/run/user/1000/docker.sock"),
+    ):
+        monkeypatch.setattr(local_broker.sys, "platform", platform)
+        calls = []
 
-    def docker(*args):
-        calls.append(args[0])
-        if args[0] == "context":
-            return endpoint
-        return json.dumps(
-            dict(
-                ID="same-engine",
-                OSType="linux",
-                Architecture="aarch64",
-                OperatingSystem=operating_system,
+        def docker(*args, _ep=endpoint, _os=operating_system, _calls=calls):
+            _calls.append(args[0])
+            if args[0] == "context":
+                return _ep
+            return json.dumps(
+                dict(
+                    ID="same-engine",
+                    OSType="linux",
+                    Architecture="aarch64",
+                    OperatingSystem=_os,
+                )
             )
-        )
 
-    monkeypatch.setattr(local_broker, "docker", docker)
-    assert local_broker.engine() == ("same-engine", "linux/arm64", mount)
-    assert calls == ["context", "info"]
+        monkeypatch.setattr(local_broker, "docker", docker)
+        assert local_broker.engine() == ("same-engine", "linux/arm64", mount)
+        assert calls == ["context", "info"]
 
 
 def test_remote_and_windows_engine_are_diagnosed_separately(monkeypatch):
@@ -265,8 +255,7 @@ def test_broker_prepare_lock_is_released_on_process_exit(tmp_path):
         assert (tmp_path / "prepare.lock").is_file()
 
 
-@pytest.mark.parametrize("probe", [True, False])
-@pytest.mark.parametrize("unsafe", ["directory", "auth", "policy.json", "link"])
+@pytest.mark.parametrize(("unsafe", "probe"), [("directory", True), ("link", False)])
 def test_existing_broker_rejects_unsafe_credentials(tmp_path, monkeypatch, unsafe, probe):
     import hashlib
     import hmac

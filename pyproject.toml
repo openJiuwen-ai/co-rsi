@@ -115,6 +115,8 @@ exclude = ["/src/corsi/agents/jiuwenswarm/seed", "/src/corsi/agents/jiuwenswarm/
 [tool.pytest.ini_options]
 markers = [
     "unit: fast module and orchestration policy tests",
+    "replay_e2e: deterministic offline integration/E2E tests using local replay fixtures (PR CI eligible)",
+    "live_env: tests requiring Docker images, Node.js, or live external backends (scheduled/manual)",
     "timeout: per-test deadline for pytest-timeout",
 ]
 testpaths = ["tests"]

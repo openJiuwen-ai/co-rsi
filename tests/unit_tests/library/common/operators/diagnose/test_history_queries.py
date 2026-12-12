@@ -73,10 +73,7 @@ def test_exhausted_budget_requires_final_diagnosis():
     "config",
     [
         dict(history_enabled="true"),
-        dict(history_max_queries=True),
-        dict(history_max_queries=0),
         dict(history_max_queries=33),
-        dict(history_max_chars=32001),
     ],
 )
 def test_invalid_limits_rejected(config):

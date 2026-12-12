@@ -22,7 +22,10 @@ from tests.support.paths import PROJECT
 from tests.support.recipe import make_config
 
 IMAGE = os.environ.get("CORSI_LAB_TEST_IMAGE")
-pytestmark = pytest.mark.skipif(not IMAGE, reason="Set CORSI_LAB_TEST_IMAGE for real Docker Lab acceptance")
+pytestmark = [
+    pytest.mark.live_env,
+    pytest.mark.skipif(not IMAGE, reason="Set CORSI_LAB_TEST_IMAGE for real Docker Lab acceptance"),
+]
 
 
 def wait_for(check, timeout=70):

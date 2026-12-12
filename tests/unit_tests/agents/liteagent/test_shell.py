@@ -24,12 +24,6 @@ spec.loader.exec_module(shell)
 
 
 class ShellTests(unittest.IsolatedAsyncioTestCase):
-    async def test_unicode_output(self):
-        marker = "\u6d4b\u8bd5\u5b8c\u6210"
-        result = await self.call("Write-Output '" + marker + "'" if os.name == "nt" else "printf '" + marker + "'")
-        self.assertEqual(result["exit_code"], 0)
-        self.assertIn(marker, result["output"])
-
     async def call(self, command, timeout=10):
         with TemporaryDirectory() as temporary:
             return json.loads(
@@ -39,22 +33,22 @@ class ShellTests(unittest.IsolatedAsyncioTestCase):
                 )
             )
 
-    async def test_output_stderr_and_exit_code(self):
+    async def test_output_unicode_stderr_exit_code_and_bounds(self):
+        marker = "\u6d4b\u8bd5\u5b8c\u6210"
         command = (
-            "Write-Output 'SHELL_OK'; [Console]::Error.WriteLine('ERR_OK'); exit 7"
+            f"Write-Output '{marker}'; [Console]::Error.WriteLine('ERR_OK'); exit 7"
             if os.name == "nt"
-            else "printf 'SHELL_OK\\n'; printf 'ERR_OK\\n' >&2; exit 7"
+            else f"printf '{marker}\\n'; printf 'ERR_OK\\n' >&2; exit 7"
         )
         result = await self.call(command)
         self.assertEqual(result["exit_code"], 7)
-        self.assertIn("SHELL_OK", result["output"])
+        self.assertIn(marker, result["output"])
         self.assertIn("ERR_OK", result["output"])
         self.assertFalse(result["timed_out"])
 
-    async def test_bounded_output(self):
-        result = await self.call("[Console]::Write(('x' * 100000))" if os.name == "nt" else "printf '%100000s' x")
-        self.assertTrue(result["truncated"])
-        self.assertEqual(len(result["output"].encode()), 32768)
+        bounded = await self.call("[Console]::Write(('x' * 100000))" if os.name == "nt" else "printf '%100000s' x")
+        self.assertTrue(bounded["truncated"])
+        self.assertEqual(len(bounded["output"].encode()), 32768)
 
     async def test_timeout_cleans_scope(self):
         observed = []

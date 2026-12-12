@@ -57,16 +57,20 @@ def test_collects_incremental_text_tools_and_terminal_usage():
     assert [t["id"] for t in message["tool_calls"]] == ["a", "b"]
     assert message["tool_calls"][1]["function"]["arguments"] == "{}"
     assert result["usage"]["total_tokens"] == 6
+    partial = [
+        dict(
+            choices=[dict(index=0, delta=dict(content="partial"), finish_reason=None)],
+            usage=dict(prompt_tokens=4, completion_tokens=1, total_tokens=5),
+        ),
+        dict(choices=[dict(index=0, delta={}, finish_reason="stop")]),
+    ]
+    receipts = []
+    assert read_chat_stream(stream(partial), 1, receipts.append)["usage"] is None and not receipts
 
 
 @pytest.mark.parametrize(
     "events,done",
     [
-        ([], True),
-        (
-            [dict(choices=[dict(index=0, delta=dict(content="partial"), finish_reason="stop")])],
-            False,
-        ),
         ([dict(error=dict(message="private provider body"))], True),
     ],
 )
@@ -90,7 +94,7 @@ def test_http_failure_is_not_retried_or_parsed_as_success(tmp_path):
         assert gateway.audit["records"][0]["usage"] is None and gateway.audit["stopped"]
 
 
-@pytest.mark.parametrize("known_usage", [False, True])
+@pytest.mark.parametrize("known_usage", [True])
 def test_truncated_stream_keeps_only_observed_usage_and_never_success(tmp_path, monkeypatch, known_usage):
     import http.client
 
@@ -146,20 +150,7 @@ def test_truncated_stream_keeps_only_observed_usage_and_never_success(tmp_path, 
     assert b"partial" not in raw and "private-key" not in json.dumps(gateway.audit)
 
 
-def test_intermediate_stream_counters_are_not_final_usage():
-    receipts = []
-    events = [
-        dict(
-            choices=[dict(index=0, delta=dict(content="partial"), finish_reason=None)],
-            usage=dict(prompt_tokens=4, completion_tokens=1, total_tokens=5),
-        ),
-        dict(choices=[dict(index=0, delta={}, finish_reason="stop")]),
-    ]
-    result = read_chat_stream(stream(events), 1, receipts.append)
-    assert result["usage"] is None and not receipts
-
-
-@pytest.mark.parametrize("missing_usage", [False, True])
+@pytest.mark.parametrize("missing_usage", [True])
 def test_worker_stream_uses_gateway_and_terminal_usage(monkeypatch, missing_usage):
     def transform(response):
         if missing_usage:

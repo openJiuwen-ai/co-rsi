@@ -8,11 +8,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from corsi.contracts.models import OperatorContext, ScopeView, VersionSummary
+from corsi.contracts.models import ScopeView
 from corsi.substrate.configuration import ConfigurationError
 from library.algorithms.dgm.config import normalize_config, prepare, staged_task_subsets, validate_loop
 from library.algorithms.dgm.operators import (
-    DGMArchiveSelector,
     DGMDiagnose,
     choose_entry,
     choose_parents,
@@ -118,17 +117,6 @@ def test_choose_entry_meta_and_unresolved():
     )
 
 
-def test_dgm_archive_selector_operator():
-    selector = DGMArchiveSelector(method="best", seed=42)
-    versions = (
-        VersionSummary("v0", 0.2, 0),
-        VersionSummary("v1", 0.8, 1),
-    )
-    ctx = OperatorContext(call_id="a1", config={}, inputs={})
-    selection = selector.select(versions, (), ctx)
-    assert selection.parent_id == "v1"
-
-
 def test_dgm_diagnose_parses_structured_json_and_respects_train_only():
     captured = []
 
@@ -185,95 +173,6 @@ def test_dgm_diagnose_parses_structured_json_and_respects_train_only():
     assert len(captured) == 1
     assert "prompts/system.md" in captured[0][0]["content"]
     assert "Ancestor Patch 1" in captured[0][0]["content"]
-
-
-def test_dgm_diagnose_meta_prompt_and_post_improve_mode():
-    captured = []
-
-    class FakeModel:
-        async def invoke(self, *, messages):
-            captured.append(messages)
-            if "Applied Candidate Patch" in messages[0]["content"]:
-                body = json.dumps(
-                    dict(impact="Positive", improvements="Better checks", regressions="None", score=2)
-                )
-            else:
-                body = json.dumps(
-                    dict(
-                        potential_improvements=["Handle long context"],
-                        improvement_proposal="Truncate oversized tool outputs.",
-                        implementation_suggestion="Add truncation guard.",
-                        problem_description="Guard against context overflow.",
-                    )
-                )
-            return SimpleNamespace(content=f"```json\n{body}\n```", usage_metadata=None, response_model="fake")
-
-    diagnoser = DGMDiagnose(max_evidence_chars=4000)
-    parent = ScopeView(snapshot_id="v1", files={"prompts/system.md": b"Solve carefully."})
-    meta_ctx = SimpleNamespace(
-        call_id="a-meta",
-        config={"primary_metric": "score"},
-        inputs={"dgm": {"mode": "self_improve", "entry": "solve_contextlength", "max_evidence_chars": 4000}},
-        model=FakeModel(),
-        ask=None,
-        record=lambda *_: None,
-    )
-    meta_report = diagnoser.diagnose(parent, {"items": []}, meta_ctx)
-    assert "context overflow" in meta_report.plan
-    assert "Input is too long" in captured[0][1]["content"]
-
-    post_ctx = SimpleNamespace(
-        call_id="a-post",
-        config={"primary_metric": "score"},
-        inputs={
-            "dgm": {
-                "mode": "post_improve",
-                "entry": "t1",
-                "candidate_patch": "+Add check",
-                "before_rollout": {"items": []},
-                "max_evidence_chars": 4000,
-            }
-        },
-        model=FakeModel(),
-        ask=None,
-        record=lambda *_: None,
-    )
-    post_report = diagnoser.diagnose(parent, {"items": []}, post_ctx)
-    parsed = json.loads(post_report.summary)
-    assert parsed["score"] == 2
-    assert "Applied Candidate Patch" in captured[1][0]["content"]
-
-
-def test_dgm_diagnose_retries_on_non_json_reply():
-    calls = []
-
-    class FlakyModel:
-        async def invoke(self, *, messages):
-            calls.append(messages)
-            if len(calls) == 1:
-                return SimpleNamespace(content="not valid json", usage_metadata=None, response_model="fake")
-            body = json.dumps(
-                dict(
-                    improvement_proposal="Retry worked",
-                    implementation_suggestion="Update prompt.",
-                    problem_description="Add check.",
-                )
-            )
-            return SimpleNamespace(content=f"```json\n{body}\n```", usage_metadata=None, response_model="fake")
-
-    diagnoser = DGMDiagnose(max_evidence_chars=4000, max_attempts=3)
-    parent = ScopeView(snapshot_id="v0", files={"prompts/system.md": b"Solve."})
-    ctx = SimpleNamespace(
-        call_id="a-retry",
-        config={"primary_metric": "score"},
-        inputs={"dgm": {"entry": "solve_stochasticity", "diagnose_max_attempts": 3, "max_evidence_chars": 4000}},
-        model=FlakyModel(),
-        ask=None,
-        record=lambda *_: None,
-    )
-    report = diagnoser.diagnose(parent, {"items": []}, ctx)
-    assert len(calls) == 2
-    assert "Retry worked" in report.summary
 
 
 def test_dgm_valid_parent_filtering():

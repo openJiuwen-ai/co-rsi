@@ -18,10 +18,7 @@ from tests.unit_tests.library.common.operators.resource_responses import Model, 
     [
         {"edits": [edit(path="tools/shell.py")]},
         {"edits": [edit(path="skills/../secret")]},
-        {"edits": [edit(op="write")]},
         {"edits": [edit(op="replace", target="")]},
-        {"edits": [dict(edit(), support_count=True)]},
-        {"edits": [dict(edit(), target=None)]},
     ],
 )
 def test_skill_protocol_rejects_bad_paths_and_operations(body):

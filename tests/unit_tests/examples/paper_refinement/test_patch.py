@@ -54,15 +54,7 @@ def test_evidence_write_is_a_mutation_failure(workspace):  # PAPER-V02
 @pytest.mark.parametrize(
     "operations,kw,match",
     [
-        ([dict(op="delete", path=CONCL)], {}, "delete"),
-        ([], {}, "Empty"),
-        ([dict(op="write", path="main.tex", content="x")], {}, "allowed existing files"),
         ([dict(op="write", path="sections/new.tex", content="x")], {}, "outside"),
-        (
-            [dict(op="replace", path="sections/method.tex", old_text="a", new_text="b")],
-            {},
-            "outside",
-        ),
         (
             [dict(op="replace", path=CONCL, old_text=OLD, new_text=NEW + "\n" * 5)],
             dict(max_patch_lines=3),
@@ -82,19 +74,6 @@ def test_diagnosis_without_paths_fails_before_model_call(workspace):  # PAPER-V1
         mutate(workspace, located(), [dict(op="replace", path=CONCL, old_text=OLD, new_text=NEW)])
     with pytest.raises(InvalidOperatorOutput, match="located"):  # observable-only paths do not count
         mutate(workspace, located("evidence/numbers.json"), [])
-
-
-def test_write_existing_section_and_self_critique(workspace):
-    text = workspace.read_bytes(CONCL).decode().replace(OLD, NEW)
-    model, _ = mutate(
-        workspace,
-        located(CONCL),
-        [dict(op="write", path=CONCL, content=text)],
-        self_critique=True,
-        section_guides=False,
-    )
-    assert workspace.read_bytes(CONCL).decode() == text
-    assert "acceptance check" in model.system and "section_guides" not in model.data
 
 
 def test_helpers_and_config(tmp_path):

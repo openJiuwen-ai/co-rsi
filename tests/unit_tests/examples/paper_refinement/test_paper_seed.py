@@ -36,9 +36,10 @@ def test_layout_and_no_private_files_in_target():
     assert not any(p.startswith("private/") or "defects" in p for p in files)
 
 
-@pytest.mark.parametrize("defect", DEFECTS, ids=lambda d: d["id"])
-def test_planted_defects_present(defect):
-    assert defect["snippet"] in load()[defect["path"]].decode()
+def test_planted_defects_present():
+    files = load()
+    for defect in DEFECTS:
+        assert defect["snippet"] in files[defect["path"]].decode(), defect["id"]
 
 
 def fixed(files):

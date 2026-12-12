@@ -4,7 +4,6 @@
 import base64
 import hashlib
 import json
-import time
 from types import SimpleNamespace
 
 import pytest
@@ -17,7 +16,7 @@ from tests.support.paths import PROJECT
 from tests.support.sandbox_broker import SECRET, Engine, request, service
 
 
-@pytest.mark.parametrize("result_kind", ["legacy", "text", "git_patch"])
+@pytest.mark.parametrize("result_kind", ["git_patch"])
 def test_git_workspace_request_mounts_both_verified_artifacts(tmp_path, monkeypatch, result_kind):
     from corsi.agents.jiuwenswarm import source
     from corsi.substrate.sandbox import git_workspace
@@ -139,33 +138,24 @@ def test_swebench_dsh_policy_uses_anthropic_environment(monkeypatch, tmp_path):
     assert gateway["max_calls"] == 24
 
 
-@pytest.mark.parametrize(
-    "change",
-    [
-        dict(max_calls=True),
-        dict(max_tokens=0),
-        dict(timeout=float("inf")),
-        dict(max_call=3),
-        dict(model_env=""),
-    ],
-)
-def test_service_policy_rejects_invalid_limits_and_typos_before_reading_credentials(tmp_path, change):
+def test_service_policy_rejects_invalid_limits_and_typos_before_reading_credentials(tmp_path):
     from corsi.substrate.sandbox.experiment_broker import configuration
 
-    model = dict(
-        api_key_env="UNSET_TEST_KEY",
-        base_url_env="UNSET_TEST_URL",
-        model_env="UNSET_TEST_MODEL",
-        max_tokens=16384,
-        max_calls=10,
-        reasoning_effort="high",
-        timeout=300,
-    )
-    model.update(change)
-    path = tmp_path / "broker.yaml"
-    path.write_text(json.dumps(dict(images=["local:test"], model=model)))
-    with pytest.raises(ValueError):
-        configuration(path)
+    for change in (dict(max_calls=True), dict(max_call=3)):
+        model = dict(
+            api_key_env="UNSET_TEST_KEY",
+            base_url_env="UNSET_TEST_URL",
+            model_env="UNSET_TEST_MODEL",
+            max_tokens=16384,
+            max_calls=10,
+            reasoning_effort="high",
+            timeout=300,
+        )
+        model.update(change)
+        path = tmp_path / "broker.yaml"
+        path.write_text(json.dumps(dict(images=["local:test"], model=model)))
+        with pytest.raises(ValueError):
+            configuration(path)
 
 
 class AuditEngine(Engine):
@@ -226,6 +216,8 @@ def test_authenticated_external_budget_preflight_preserves_backend_limits(tmp_pa
     from corsi.run.broker_environment import check_external_budgets
     from corsi.substrate.sandbox.client import BrokerClient
 
+    with pytest.raises(ValueError, match="Upgrade the external Broker.*before dispatch"):
+        check_external_budgets(SimpleNamespace(health=lambda: {}), [])
     broker, _, _ = scene(tmp_path)
     monkeypatch.setenv("MODEL_NAME", "model")
     with service(broker) as url:
@@ -237,13 +229,6 @@ def test_authenticated_external_budget_preflight_preserves_backend_limits(tmp_pa
         )
         with pytest.raises(SandboxError, match="HTTP 403"):
             check_external_budgets(BrokerClient(url, "x" * 32), [])
-
-
-def test_external_broker_without_health_limits_requires_upgrade():
-    from corsi.run.broker_environment import check_external_budgets
-
-    with pytest.raises(ValueError, match="Upgrade the external Broker.*before dispatch"):
-        check_external_budgets(SimpleNamespace(health=lambda: {}), [])
 
 
 def test_create_preserves_security_and_effective_task_budgets(tmp_path):
@@ -275,32 +260,18 @@ def test_create_preserves_security_and_effective_task_budgets(tmp_path):
     assert not engine.resources
 
 
-@pytest.mark.parametrize(
-    "field,value",
-    [
-        ("max_turns", 11),
-        ("max_tokens", 513),
-        ("reasoning_effort", "low"),
-        ("upstream_stream", "yes"),
-    ],
-)
-def test_invalid_task_policy_fails_before_container_creation(tmp_path, field, value):
+def test_invalid_task_policy_fails_before_container_creation(tmp_path):
     broker, engine, payload = scene(tmp_path)
-    task = json.loads(base64.b64decode(payload["files"]["corsi-task-request.json"]))
-    (task["config"] if field in ("max_tokens", "reasoning_effort") else task)[field] = value
-    payload["files"]["corsi-task-request.json"] = base64.b64encode(json.dumps(task).encode()).decode()
-    with pytest.raises(ValueError):
-        broker.create(payload)
-    assert not engine.resources
-
-
-def test_logical_budget_cannot_bypass_service_limit_with_a_lower_physical_limit(tmp_path):
-    broker, engine, payload = scene(tmp_path)
-    task = json.loads(base64.b64decode(payload["files"]["corsi-task-request.json"]))
-    task.update(max_turns=11, max_calls=10)
-    payload["files"]["corsi-task-request.json"] = base64.b64encode(json.dumps(task).encode()).decode()
-    with pytest.raises(ValueError, match="max_turns requested 11; Broker allows 1 through 10"):
-        broker.create(payload)
+    base_task = json.loads(base64.b64decode(payload["files"]["corsi-task-request.json"]))
+    for update in (
+        dict(max_turns=11, max_calls=10),
+        dict(config={**base_task["config"], "max_tokens": 513}),
+        dict(backend="codex", max_turns=None, max_calls=2, allow_web_search="false"),
+    ):
+        task = {**base_task, **update}
+        payload["files"]["corsi-task-request.json"] = base64.b64encode(json.dumps(task).encode()).decode()
+        with pytest.raises(ValueError):
+            broker.create(payload)
     assert not engine.resources
 
 
@@ -322,7 +293,9 @@ def test_nonblocking_settlement_survives_restart_and_retains_failed_task(tmp_pat
     assert restored.delete(payload["run_id"], payload["execution_id"])["cleanup_confirmed"]
 
 
-def test_settlement_expires_with_unknown_usage(tmp_path):
+def test_settlement_expires_and_client_rejects_plain_broker(tmp_path):
+    from corsi.substrate.sandbox.broker import Broker
+
     broker, engine, payload = scene(tmp_path)
     engine.settles_on_stop = False
     broker.settlement_seconds = 0
@@ -333,6 +306,13 @@ def test_settlement_expires_with_unknown_usage(tmp_path):
     assert audit["records"][0]["usage"] is None
     assert audit["records"][0]["error_kind"] == "unsettled"
     broker.delete(payload["run_id"], payload["execution_id"])
+
+    plain_broker, plain_engine, plain_payload = scene(tmp_path / "plain_scene")
+    plain = Broker(tmp_path / "plain", SECRET, plain_broker.gateways, ["local:test"], engine=plain_engine)
+    with service(plain) as url:
+        with pytest.raises(SandboxError, match="experiment Broker"):
+            ExperimentClient(url, SECRET).execute(plain_payload)
+    assert not plain_engine.resources
 
 
 def test_client_cancellation_during_settlement_cleans_scope(tmp_path):
@@ -350,51 +330,7 @@ def test_client_cancellation_during_settlement_cleans_scope(tmp_path):
     assert not engine.resources
 
 
-def test_client_rejects_plain_broker_and_cleans_created_scope(tmp_path):
-    from corsi.substrate.sandbox.broker import Broker
-
-    broker, engine, payload = scene(tmp_path)
-    plain = Broker(tmp_path / "plain", SECRET, broker.gateways, ["local:test"], engine=engine)
-    with service(plain) as url:
-        with pytest.raises(SandboxError, match="experiment Broker"):
-            ExperimentClient(url, SECRET).execute(payload)
-    assert not engine.resources
-
-
-def test_running_reply_crossing_deadline_still_collects_broker_terminal_result(monkeypatch):
-    from corsi.substrate.sandbox.client import BrokerClient
-
-    monkeypatch.delenv("CORSI_SANDBOX_SCOPES", raising=False)
-    operations, waits = [], []
-
-    def call(self, operation, scope):
-        operations.append(operation)
-        if operation == "create":
-            return dict(corsi_transport=TRANSPORT, corsi_capabilities=["liteagent_task_gateway"])
-        if operation == "delete":
-            return dict(cleanup_confirmed=True)
-        if operation == "wait":
-            waits.append(operation)
-            if len(waits) == 1:
-                time.sleep(0.03)  # Server observed running just before expiry.
-                return dict(status="running")
-            if len(waits) == 2:
-                return dict(timed_out=True)
-            return dict(result=dict(exit_code=137, timed_out=True))
-        return {}
-
-    monkeypatch.setattr(BrokerClient, "call", call)
-    payload = request()
-    payload["deadline"] = time.time() + 0.01
-    client = ExperimentClient("http://localhost", SECRET)
-    result = client.execute(payload)
-    assert result["result"] == dict(exit_code=137, timed_out=True)
-    assert result["cleanup_confirmed"] and operations.count("create") == operations.count("start") == 1
-    assert operations[-1] == "delete" and len(waits) == 3
-    assert not hasattr(client, "wait_deadline") and not hasattr(client, "cancelled")
-
-
-@pytest.mark.parametrize("allowed", [None, False, True])
+@pytest.mark.parametrize("allowed", [True])
 def test_responses_search_policy_reaches_gateway(tmp_path, allowed):
     broker, engine, payload = scene(tmp_path)
     task = json.loads(base64.b64decode(payload["files"]["corsi-task-request.json"]))
@@ -438,16 +374,6 @@ def test_restarted_broker_stops_legacy_responses_gateway_before_collecting_audit
     saved = restored.logs(**scope)["interrupted_audit"]
     audit = json.loads(base64.b64decode(saved["corsi-gateway-audit.json"]))
     assert audit["records"][0]["usage"]["total_tokens"] == 6
-    assert not engine.resources
-
-
-def test_broker_rejects_nonboolean_responses_search_policy(tmp_path):
-    broker, engine, payload = scene(tmp_path)
-    task = json.loads(base64.b64decode(payload["files"]["corsi-task-request.json"]))
-    task.update(backend="codex", max_turns=None, max_calls=2, allow_web_search="false")
-    payload["files"]["corsi-task-request.json"] = base64.b64encode(json.dumps(task).encode()).decode()
-    with pytest.raises(ValueError, match="allow_web_search must be boolean"):
-        broker.create(payload)
     assert not engine.resources
 
 

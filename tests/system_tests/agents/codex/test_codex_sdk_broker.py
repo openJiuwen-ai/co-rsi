@@ -23,6 +23,8 @@ from tests.support.codex_provider import events, provider, wire_events
 from tests.support.paths import PROJECT
 from tests.support.sandbox_broker import SECRET, service
 
+pytestmark = pytest.mark.live_env
+
 
 @pytest.fixture
 def docker_codex(tmp_path, monkeypatch, request):

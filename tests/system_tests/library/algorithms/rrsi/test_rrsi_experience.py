@@ -9,6 +9,8 @@ from corsi.kernel.assembly import create_run
 from corsi.kernel.recipe import normalize_recipe
 from tests.unit_tests.library.algorithms.rrsi.rrsi_recipe import recipe
 
+pytestmark = pytest.mark.replay_e2e
+
 
 @pytest.mark.usefixtures("direct_evaluation")
 def test_expired_run_records_facts_without_starting_experience_model(tmp_path):

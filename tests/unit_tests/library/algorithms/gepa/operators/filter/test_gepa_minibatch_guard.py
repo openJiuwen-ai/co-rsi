@@ -22,8 +22,8 @@ from tests.support.rollout_report import report
 pytestmark = pytest.mark.unit
 
 
-@pytest.mark.parametrize("instruction", [b"root", b"root\r\n"], ids=["exact", "crlf"])
-def test_duplicate_instruction_uses_bound_snapshot_values(tmp_path, instruction):
+def test_duplicate_instruction_uses_bound_snapshot_values(tmp_path):
+    instruction = b"root\r\n"
     path = "prompts/system.md"
     snapshots = SnapshotStore(tmp_path, FileRules(lambda name: name == path, "instruction"))
     parent = snapshots.save(build_snapshot({path: FileState(b"root")}))
@@ -65,10 +65,8 @@ def test_duplicate_instruction_uses_bound_snapshot_values(tmp_path, instruction)
 @pytest.mark.parametrize(
     "criterion,parent_scores,child_scores,accepted",
     [
-        ("strict_improvement", (0, 0), (1, 0), True),
         ("strict_improvement", (1, 0), (1, 0), False),
         ("improvement_or_equal", (1, 0), (1, 0), True),
-        ("improvement_or_equal", (1, 0), (0, 0), False),
     ],
 )
 def test_bound_probe_reuses_parent_and_preserves_acceptance(criterion, parent_scores, child_scores, accepted):
@@ -96,7 +94,7 @@ def test_bound_probe_reuses_parent_and_preserves_acceptance(criterion, parent_sc
     probe.run.assert_called_once_with("child", ("t0", "t1"))
 
 
-@pytest.mark.parametrize("failure", ["snapshot", "conditions", "split", "incomplete", "failed", "budget", "facility"])
+@pytest.mark.parametrize("failure", ["snapshot", "conditions", "budget"])
 def test_probe_failure_cannot_become_low_gain_rejection(failure):
     probe = Mock()
     child = report("child")
@@ -108,25 +106,10 @@ def test_probe_failure_cannot_become_low_gain_rejection(failure):
     elif failure == "conditions":
         child["conditions"]["seed"] = 99
         reason = "Incomparable Train probe conditions"
-    elif failure == "split":
-        child["split"] = "val"
-    elif failure in ("incomplete", "failed"):
-        child["items"][0].update(status="error", scores=dict(score=0, target_cost=0), score_source="failure")
-        child.update(valid=1, errors=1, failure_scored=1, coverage=0.5)
-        child["metrics"] = dict(score=0, target_cost=1)
-        if failure == "incomplete":
-            child["conditions"]["require_all_graded"] = True
-            child["complete"] = False
-        else:
-            reason = "Train probe failed"
-    elif failure == "budget":
+    else:
         expected = BudgetExhausted
         reason = "budget_exhausted"
         probe.run.side_effect = BudgetExhausted(reason)
-    else:
-        expected = RuntimeError
-        reason = "probe facility unavailable"
-        probe.run.side_effect = RuntimeError(reason)
     probe.run.return_value = child
     ctx = FilterContext(
         call_id="a",

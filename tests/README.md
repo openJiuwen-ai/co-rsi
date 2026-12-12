@@ -21,7 +21,7 @@
 | 算子与编排器策略 | [library/common/](unit_tests/library/common) 按阶段和通用编排查找，[library/algorithms/](unit_tests/library/algorithms) 按算法查找 |
 | 运行准备、预检与归档读取 | [run/](unit_tests/run)、[doctor/](unit_tests/doctor) 和 [reports/](unit_tests/reports) |
 | 官方配方、研究对照与 RSI Lab | [examples/](unit_tests/examples)、[experiments/](unit_tests/experiments) 和 [plugins/rsi_lab/](unit_tests/plugins/rsi_lab) |
-| 测试支持 | [跨模块替身](support)、[测试材料](fixtures)、[公共 fixture](conftest.py)（配置校验、主机自检、直接评估） |
+| 测试支持与重放 | [跨模块替身](support)、[HTTP/SSE 重放引擎](support/replay)、[重放盒带](cassettes)、[测试材料](fixtures)、[公共 fixture](conftest.py)（配置校验、主机自检、直接评估） |
 
 ## 按场景查找
 
@@ -73,8 +73,9 @@
 | --- | --- |
 | 只改文档，例如 `docs/testing.md` | 运行基础清单和文档 UT，生成 pytest 报告。 |
 | 只改仓库级 `.agents/skills/` | 运行基础清单。技能自带的脚本和用例按改动单独验证。 |
-| 修改生产代码、运行时交付的技能或产品测试辅助代码 | 逐文件选例，运行基础与关联 UT；缺少关联的路径记入日志。 |
-| 同时或单独新增、修改、重命名 ST 测试文件 | 仅改 ST 时 CI 运行基础 UT；同时改产品代码时按产品差异选 UT。本地运行变更后的 ST。 |
+| 修改生产代码、运行时交付的技能或产品测试辅助代码 | 逐文件选例，运行 `base`、关联 UT 与 `replay_e2e`；缺少关联的路径记入日志。 |
+| 修改已登记 `replay_e2e` 的 ST 文件 | 在 PR CI 中直接执行 `base` 与受影响的 `replay_e2e` 集合。 |
+| 新增、修改或重命名未入 `replay_e2e` 的 ST 文件 | 仅改普通 ST 时 CI 运行 `base`；同时改产品代码时按产品差异选 `unit` 与 `replay_e2e`。本地运行变更后的 ST。 |
 
 CI 仅根据 PR 提交差异选择测试。计划中的 `changed_st` 记录受测提交中仍存在的变更 ST 文件。修改规则清单时验证新旧基础集、变更组中仍存在的目标和选例器自身。旧规则格式无效时，记录原因并按当前规则选测。普通 UT 删除或改名按受影响组和仍存在的测试选测；局部 conftest.py 选择其目录下的 UT。重命名涉及新旧两个路径。仓库级技能目录之外的 Git 文件类型变化会触发 UT。差异为空或无法确认受测提交时，检查报错。
 
@@ -82,6 +83,19 @@ pytest 的失败或收集错误导致 CI 失败。因环境条件跳过的用例
 
 ```bash
 uv run --all-extras pytest -n 2 --dist=worksteal tests/unit_tests/
+uv run --all-extras pytest -m replay_e2e tests/system_tests/
+```
+
+### 运行、校验与重录 `replay_e2e`
+
+`CORSI_REPLAY_MODE` 默认为 `replay`（strict 离线模式，CI 禁止其他模式）。[选例规则](../scripts/ut_selection.json) 中的 `replay_e2e` 仅登记极简 PR CI 核心冒烟（网关重放、CLI 恢复与 `doctor`），完整离线重放集可在本地或 Nightly 通过 `pytest -m replay_e2e tests/system_tests/` 执行；日常 PR 通过 `verify_cassettes.py --check` 离线校验盒带结构与脱敏，Nightly 或手动联调可对接真实上游执行防漂移探测或批量重录：
+
+```bash
+uv run python scripts/verify_cassettes.py --check
+CORSI_REPLAY_MODE=rewrite uv run pytest tests/system_tests/substrate/sandbox/test_gateway_replay_e2e.py
+uv run python scripts/verify_cassettes.py --live-probe tests/cassettes/gateways/chat_tool_roundtrip.jsonl --upstream-url "$OPENAI_BASE_URL"
+uv run python scripts/verify_cassettes.py --rerecord tests/cassettes/gateways/chat_tool_roundtrip.jsonl --upstream-url "$OPENAI_BASE_URL"
+uv run pytest tests/unit_tests/test_replay_engine.py tests/unit_tests/scripts/test_verify_cassettes.py
 ```
 
 ### 预览与执行 PR UT

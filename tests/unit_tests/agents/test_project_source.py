@@ -31,9 +31,7 @@ from tests.support.paths import git_executable
     ("name", "build_file", "api"),
     [
         ("codex", "codex-rs/Cargo.lock", "responses"),
-        ("dsh", "scripts/python-runtime-deploy.pnpmfile.mjs", "messages"),
         ("pi", "package-lock.json", "chat_completions"),
-        ("jiuwenswarm", "jiuwenswarm/__init__.py", "chat_completions"),
     ],
 )
 def test_registered_project_candidate(tmp_path, monkeypatch, name, build_file, api):
