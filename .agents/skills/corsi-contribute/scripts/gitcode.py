@@ -19,18 +19,69 @@ class NoRedirect(HTTPRedirectHandler):
 SKILL_DIR = Path(__file__).resolve().parents[1]
 
 
-def load_token():
-    token = os.environ.get("GITCODE_TOKEN", "").strip()
-    if token:
-        return token
+def _read_env_token(env_path):
     try:
-        lines = (SKILL_DIR / ".env").read_text(encoding="utf-8").splitlines()
+        lines = env_path.read_text(encoding="utf-8").splitlines()
     except FileNotFoundError:
-        lines = []
+        return ""
     for line in lines:
         key, separator, value = line.partition("=")
         if separator and key.strip() == "GITCODE_TOKEN" and value.strip():
             return value.strip()
+    return ""
+
+
+def _main_worktree_skill_dir(skill_dir):
+    if len(skill_dir.parents) < 3:
+        return None
+    repo_root = skill_dir.parents[2]
+    dot_git = repo_root / ".git"
+    if not dot_git.is_file():
+        return None
+    try:
+        line = dot_git.read_text(encoding="utf-8").splitlines()[0].strip()
+    except (OSError, IndexError):
+        return None
+    if not line.startswith("gitdir:"):
+        return None
+    raw_gitdir = line[len("gitdir:") :].strip()
+    if not raw_gitdir:
+        return None
+    gitdir = Path(raw_gitdir)
+    if not gitdir.is_absolute():
+        gitdir = (repo_root / gitdir).resolve()
+    commondir_file = gitdir / "commondir"
+    if not commondir_file.is_file():
+        return None
+    try:
+        raw_common = commondir_file.read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    if not raw_common:
+        return None
+    common_dir = Path(raw_common)
+    if not common_dir.is_absolute():
+        common_dir = (gitdir / common_dir).resolve()
+    if common_dir.name != ".git":
+        return None
+    main_skill_dir = common_dir.parent / skill_dir.relative_to(repo_root)
+    if main_skill_dir.resolve() == skill_dir.resolve():
+        return None
+    return main_skill_dir
+
+
+def load_token():
+    token = os.environ.get("GITCODE_TOKEN", "").strip()
+    if token:
+        return token
+    token = _read_env_token(SKILL_DIR / ".env")
+    if token:
+        return token
+    main_skill_dir = _main_worktree_skill_dir(SKILL_DIR)
+    if main_skill_dir is not None:
+        token = _read_env_token(main_skill_dir / ".env")
+        if token:
+            return token
     raise ValueError(
         f"缺少 GITCODE_TOKEN。请设置环境变量，或将 {SKILL_DIR / '.env.example'} "
         "复制为同目录的 .env，在本地填入 Token 后重试 auth。"
@@ -176,13 +227,17 @@ def prepare(args):
     return payload
 
 
+def _commit_sha(obj):
+    return obj.get("sha") or obj.get("id") if isinstance(obj, dict) else None
+
+
 def publish(args, payload):
     repo = "repos/" + args.repo
     pulls = repo + "/pulls"
     for issue in args.issue:
         api("GET", repo + "/issues/" + issue)
     source = api("GET", "repos/" + args.source + "/branches/" + quote(args.head, safe=""))
-    if source["commit"]["sha"] != args.sha:
+    if _commit_sha(source.get("commit")) != args.sha:
         raise ValueError("源分支已变化，重新核对候选")
     matches = []
     for pr in pages(pulls + "?state=open"):
@@ -224,7 +279,7 @@ def publish(args, payload):
     pending = [key for key, value in expected.items() if actual.get(key) != value]
     if actual.get("squash_merge", actual.get("squash")) is not True:
         pending.append("squash")
-    if actual["head"]["sha"] != args.sha or actual["base"]["ref"] != args.base:
+    if _commit_sha(actual.get("head")) != args.sha or (actual.get("base") or {}).get("ref") != args.base:
         pending.append("head/base")
     if set(args.issue) != issues:
         pending.append("Issue 关联")
