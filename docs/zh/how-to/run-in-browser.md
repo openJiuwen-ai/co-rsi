@@ -20,7 +20,7 @@ uv run corsi-lab --no-agent
 uv run corsi-lab --root /absolute/path/to/co-rsi --no-agent
 ```
 
-Windows 使用对应的 Windows 绝对路径。端口被占用时，可加 `--port 8082`，然后打开相应端口的地址。Web 服务只监听本机，启动终端需要保持运行。
+在 Windows WSL2 中同样填写 WSL2 内的 Linux 绝对路径（避免使用 `/mnt/<盘符>`）。端口被占用时，可加 `--port 8082`，然后打开相应端口的地址。Web 服务只监听本机，启动终端需要保持运行。
 
 首次使用 SearchQA 模板时，在 CO-RSI 源码根目录构建运行镜像：
 

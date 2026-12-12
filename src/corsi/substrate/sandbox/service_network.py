@@ -10,18 +10,24 @@ from socketserver import BaseRequestHandler, ThreadingTCPServer
 from threading import BoundedSemaphore, Thread
 from urllib.parse import urlsplit
 
+from corsi.substrate.sandbox.egress.guard import is_blocked_egress_host, normalize_fqdn
+
 
 def service_routes(urls):
     routes = {}
     for index, (name, address) in enumerate(sorted(urls.items()), start=18080):
         url = urlsplit(address)
-        local = url.hostname in {"localhost", "127.0.0.1", "::1", "host.docker.internal"}
-        valid_origin = url.hostname and url.username is None
+        if not url.hostname or url.username is not None:
+            raise ValueError(f"Invalid configured service endpoint {name}")
+        host = normalize_fqdn(url.hostname)
+        if is_blocked_egress_host(host, allow_loopback=True):
+            raise ValueError(f"Blocked service endpoint host {name}: {host}")
+        local = host in {"localhost", "127.0.0.1", "::1", "host.docker.internal"}
         valid_scheme = url.scheme == "https" or (url.scheme == "http" and local)
         has_query_or_fragment = bool(url.query or url.fragment)
-        if not valid_origin or not valid_scheme or has_query_or_fragment:
+        if not valid_scheme or has_query_or_fragment:
             raise ValueError(f"Invalid configured service endpoint {name}")
-        routes[name] = (index, url.hostname, url.port or (443 if url.scheme == "https" else 80))
+        routes[name] = (index, host, url.port or (443 if url.scheme == "https" else 80))
     return routes
 
 

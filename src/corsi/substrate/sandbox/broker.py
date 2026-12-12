@@ -17,6 +17,8 @@ import time
 from pathlib import Path, PurePosixPath
 from urllib.parse import quote, urlencode
 
+from .backends.docker_backend import build_hardened_host_config, verify_docker_runtime
+from .backends.protocol import cpu_quota_env
 from .docker_api import DockerAPI, DockerError
 from .execution_artifacts import collect, start_log_capture
 from .options import (
@@ -75,6 +77,7 @@ def validate_request(request):
         "max_artifact_bytes",
         "max_calls",
         "sandbox_hook",
+        "runtime",
     }
     if not isinstance(request, dict) or not required <= request.keys() <= required | optional:
         raise ValueError("Invalid sandbox request fields")
@@ -106,6 +109,8 @@ def validate_request(request):
         relative_path(path)
     if "max_calls" in request and (type(request["max_calls"]) is not int or request["max_calls"] < 1):
         raise ValueError("Invalid Task model call limit")
+    if "runtime" in request and request["runtime"] not in ("runc", "runsc"):
+        raise ValueError("Broker only accepts runc or runsc runtime")
     broker_options(request)
     return request
 
@@ -231,7 +236,17 @@ class Broker:
             "image_id",
             "cleanup_confirmed",
         )
-        optional = ("container_resources", "max_artifact_bytes")
+        optional = (
+            "container_resources",
+            "max_artifact_bytes",
+            "runtime",
+            "backend_type",
+            "isolation_level",
+            "handle_id",
+            "remote_instance_id",
+            "idempotency_key",
+            "run_scope",
+        )
         return {key: record[key] for key in fields} | {key: record[key] for key in optional if key in record}
 
     @staticmethod
@@ -266,6 +281,8 @@ class Broker:
                     gateway["max_calls"] = request["max_calls"]
             if time.time() >= request["deadline"]:
                 raise TimeoutError("Sandbox deadline reached before creation")
+            runtime = request.get("runtime", "runc")
+            verify_docker_runtime(self.engine, runtime)
             image_ref = self.images[request["image"]] or request["image"]
             image_path = quote(image_ref, safe="")
             image = self.engine.json("GET", f"/images/{image_path}/json")["Id"]
@@ -300,6 +317,10 @@ class Broker:
                 resources=resources_map,
                 cleanup_confirmed=False,
                 container_resources=resources_config,
+                runtime=runtime,
+                backend_type="docker_runsc" if runtime == "runsc" else "docker_runc",
+                isolation_level=runtime,
+                handle_id=name,
             )
             self._save(key, record)
             resources = record["resources"]
@@ -327,19 +348,19 @@ class Broker:
                     base = dict(
                         Image=image,
                         Cmd=[],
-                        HostConfig=dict(
-                            CapDrop=["ALL"],
-                            SecurityOpt=["no-new-privileges"],
-                            Memory=128 * 1024**2,
-                            PidsLimit=128,
-                            LogConfig={
+                        HostConfig=build_hardened_host_config(
+                            network_mode="bridge",
+                            memory_bytes=128 * 1024**2,
+                            pids_limit=128,
+                            mounts=None,
+                            init=None,
+                            readonly_rootfs=True,
+                            tmpfs={"/tmp": "rw,noexec,nosuid,nodev,size=16m"},
+                            sysctls={"net.ipv4.ip_forward": "0", "net.ipv6.conf.all.forwarding": "0"},
+                            log_config={
                                 "Type": "json-file",
                                 "Config": {"max-size": "16m", "max-file": "1"},
                             },
-                            ReadonlyRootfs=True,
-                            Tmpfs={"/tmp": "rw,noexec,nosuid,nodev,size=16m"},
-                            NetworkMode="bridge",
-                            Sysctls={"net.ipv4.ip_forward": "0", "net.ipv6.conf.all.forwarding": "0"},
                         ),
                     )
                     gateway_query = urlencode({"name": resources["gateway"]})
@@ -396,6 +417,25 @@ class Broker:
                     ),
                     "CORSI_TASK_REQUEST=/tmp/task/corsi-task-request.json",
                 ]
+                if "cpus" in resources_config:
+                    quota_cores = max(1, int(math.ceil(resources_config["cpus"])))
+                    task_env.extend(f"{k}={v}" for k, v in cpu_quota_env(quota_cores).items())
+                task_resources = docker_resources(resources_config)
+                task_host_config = build_hardened_host_config(
+                    network_mode="none" if sandbox_hook else resources["network"],
+                    runtime=runtime,
+                    memory_bytes=task_resources["Memory"],
+                    pids_limit=task_resources["PidsLimit"],
+                    nano_cpus=task_resources.get("NanoCpus"),
+                    mounts=mounts or None,
+                    init=True,
+                    readonly_rootfs=sandbox_hook,
+                    tmpfs={"/tmp": "rw,noexec,nosuid,nodev,size=16m"} if sandbox_hook else None,
+                    log_config={
+                        "Type": "json-file",
+                        "Config": {"max-size": "16m", "max-file": "1"},
+                    },
+                )
                 created(
                     "task",
                     f"/containers/create?{task_query}",
@@ -405,23 +445,7 @@ class Broker:
                         Cmd=[],
                         WorkingDir="/tmp/task",
                         Env=task_env,
-                        HostConfig=dict(
-                            NetworkMode="none" if sandbox_hook else resources["network"],
-                            CapDrop=["ALL"],
-                            SecurityOpt=["no-new-privileges"],
-                            **(
-                                {"ReadonlyRootfs": True, "Tmpfs": {"/tmp": "rw,noexec,nosuid,nodev,size=16m"}}
-                                if sandbox_hook
-                                else {}
-                            ),
-                            **docker_resources(resources_config),
-                            Init=True,
-                            **({"Mounts": mounts} if mounts else {}),
-                            LogConfig={
-                                "Type": "json-file",
-                                "Config": {"max-size": "16m", "max-file": "1"},
-                            },
-                        ),
+                        HostConfig=task_host_config,
                         Labels=dict(labels, **{"corsi.role": "task"}),
                     ),
                 )

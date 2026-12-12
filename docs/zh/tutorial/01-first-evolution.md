@@ -22,7 +22,7 @@ uv run corsi-lab --no-agent
 
 需要自动化脚本或直接使用命令行时，再按下面的步骤操作。
 
-以下命令从源码目录运行，Windows 使用 PowerShell。使用 wheel 时，把 `uv run corsi` 换成 `corsi`。
+以下命令从源码目录运行（Windows 请在 WSL2 终端中执行）。使用 wheel 时，把 `uv run corsi` 换成 `corsi`。
 
 终端在 stderr 显示准备、初始化、实际算子阶段和评测进度。交互终端在同一行更新当前评测，重定向时逐行追加。一题的全部计划采样获得有效评分后计入已评题数，有效零分也计入。有效采样、失败和未完成另列。阶段和评测显示可确认的轮次、版本、划分、成绩及裁决理由。恢复沿用已持久化的数量。`--format json` 的结果仍从 stdout 读取。详细诊断见实验的 `logs/` 或直接 Recipe 的 `logs/runtime.log`。
 
@@ -50,7 +50,7 @@ MODEL_NAME=<答题模型名>
 
 ## 运行基线
 
-启动 Docker（Windows 上打开 Docker Desktop），在源码目录执行下面的命令，让 LiteAgent 回答 SearchQA 测试题。CLI 会准备所需的镜像和容器。
+启动 Docker（Windows 上打开启用了 WSL2 后端的 Docker Desktop），在源码目录执行下面的命令，让 LiteAgent 回答 SearchQA 测试题。CLI 会准备所需的镜像和容器。
 
 ```sh
 uv run corsi evaluate --config builtin:searchqa/searchqa.yaml --output ./runs/searchqa-baseline

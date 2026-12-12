@@ -2,11 +2,13 @@
 """Bounded external commands for adapters and environment probes."""
 
 import asyncio
+import json
 import os
 import signal
 import subprocess
 import sys
-from pathlib import Path, PureWindowsPath
+from collections.abc import Mapping, Sequence
+from pathlib import Path
 
 
 def run(command, *, cwd=None, timeout, env=None):
@@ -21,18 +23,15 @@ def run(command, *, cwd=None, timeout, env=None):
 
 
 def run_binary(command, *, cwd=None, timeout, env=None, data=None):
-    """Preserve archive bytes on both POSIX and Windows."""
+    """Preserve archive bytes and run in a dedicated POSIX session."""
     options = dict(
         cwd=str(cwd) if cwd is not None else None,
         env=env,
         stdin=subprocess.PIPE if data is not None else subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
+        start_new_session=True,
     )
-    if os.name == "nt":
-        options["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
-    else:
-        options["start_new_session"] = True
     process = subprocess.Popen([str(part) for part in command], **options)
     try:
         out, err = process.communicate(input=data, timeout=timeout)
@@ -48,18 +47,7 @@ def terminate(process):
     if process.poll() is not None:
         return
     try:
-        if os.name == "nt":
-            system_root = PureWindowsPath(os.environ.get("SystemRoot", r"C:\Windows"))
-            if not system_root.is_absolute():
-                system_root = PureWindowsPath(r"C:\Windows")
-            taskkill = system_root / "System32" / "taskkill.exe"
-            subprocess.run(
-                [str(taskkill), "/T", "/F", "/PID", str(process.pid)],
-                capture_output=True,
-                check=False,
-            )
-        else:
-            os.killpg(os.getpgid(process.pid), signal.SIGKILL)
+        os.killpg(process.pid, signal.SIGKILL)
     except OSError:
         pass
     try:
@@ -114,3 +102,63 @@ def run_supervised(arguments, *, cancelled=lambda: False, timeout=600):
         return output.decode("utf-8").strip()
 
     return asyncio.run(invoke())
+
+
+_SUBPROCESS_RUNNER = (
+    "import importlib, json, sys\n"
+    "mod_name, fn_name = sys.argv[1], sys.argv[2]\n"
+    "payload = json.loads(sys.stdin.read())\n"
+    "mod = importlib.import_module(mod_name)\n"
+    "fn = getattr(mod, fn_name)\n"
+    "result = fn(payload)\n"
+    "print(json.dumps(result), flush=True)\n"
+)
+
+
+def run_operator_in_subprocess(
+    module_name: str,
+    fn_name: str,
+    payload: dict[str, object],
+    *,
+    timeout_sec: float = 30.0,
+    pythonpath: Sequence[str] = (),
+    extra_env: Mapping[str, str] | None = None,
+    extra_allowlist: Sequence[str] = (),
+) -> dict[str, object]:
+    """Run an operator function in a stripped-env subprocess with process-group kill on timeout."""
+    from corsi.substrate.storage.policy_guard import ExecEnvPolicy
+
+    env = ExecEnvPolicy.sanitize_env(
+        os.environ,
+        extra_allowlist=extra_allowlist,
+        disable_local_hooks=True,
+    )
+    env.setdefault("PATH", "/usr/bin:/bin")
+    env.setdefault("LANG", "C.UTF-8")
+    env.setdefault("LC_ALL", "C.UTF-8")
+    if pythonpath:
+        env["PYTHONPATH"] = os.pathsep.join(str(p) for p in pythonpath)
+    if extra_env:
+        for key, value in extra_env.items():
+            env[str(key)] = str(value)
+
+    cmd = [sys.executable, "-c", _SUBPROCESS_RUNNER, module_name, fn_name]
+    result = run_binary(
+        cmd,
+        timeout=timeout_sec,
+        env=env,
+        data=json.dumps(payload).encode("utf-8"),
+    )
+    if result["timed_out"]:
+        raise TimeoutError(f"Operator {module_name}.{fn_name} timed out after {timeout_sec}s")
+
+    stderr_text = (result["stderr"] or b"").decode("utf-8", "replace")
+    if result["code"] != 0:
+        raise RuntimeError(
+            f"Operator subprocess {module_name}.{fn_name} failed with exit code {result['code']}: {stderr_text.strip()}"
+        )
+
+    parsed = json.loads((result["stdout"] or b"").decode("utf-8"))
+    if not isinstance(parsed, dict):
+        raise ValueError(f"Operator {module_name}.{fn_name} must return a JSON object, got {type(parsed).__name__}")
+    return parsed

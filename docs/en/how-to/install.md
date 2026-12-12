@@ -1,6 +1,6 @@
 # Install
 
-Install Git, uv and Python 3.11–3.13. Docker is required to execute experiments. In the source checkout run `uv sync --locked`, then `uv run corsi --help`. For a released wheel install it with `python -m pip install PATH_TO_WHEEL` and use the matching runtime image. Set OPENAI_BASE_URL, OPENAI_API_KEY and MODEL_NAME in .env. Evolution also uses WORKER_MODEL_NAME. Run `corsi doctor --experiment builtin:searchqa/searchqa.yaml` to check readiness.
+Use Linux, macOS, or Windows WSL2 (keep checkouts on the native WSL2 Linux filesystem such as `~/`; pure native Windows is unsupported) with Git, uv and Python 3.11–3.13. Docker is required to execute experiments. In the source checkout run `uv sync --locked`, then `uv run corsi --help`. For a released wheel install it with `python -m pip install PATH_TO_WHEEL` and use the matching runtime image. Set OPENAI_BASE_URL, OPENAI_API_KEY and MODEL_NAME in .env. Evolution also uses WORKER_MODEL_NAME. Run `corsi doctor --experiment builtin:searchqa/searchqa.yaml` to check readiness.
 
 ## Install from source
 

@@ -16,6 +16,12 @@ examples/paper_refinement/seed/sections/introduction.tex text eol=lf
 src/corsi/agents/jiuwenswarm/sources.json text eol=lf
 src/corsi/agents/jiuwenswarm/requirements-linux-py312.lock text eol=lf
 
+# Enforce LF line endings for shell scripts, configs, and manifests.
+*.sh text eol=lf
+*.yaml text eol=lf
+*.yml text eol=lf
+*.toml text eol=lf
+
 # Preserve pinned Codex vendor bytes across Windows checkouts.
 src/corsi/agents/codex/seed/** -text
 

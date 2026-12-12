@@ -29,6 +29,7 @@ from corsi.contracts.benchmark import (
 )
 from corsi.contracts.evaluation import EvalReport, validate_report
 from corsi.contracts.evaluation import validate_comparable as validate_comparable
+from corsi.substrate.evaluation.outcomes import verdict_summary_from_items
 from corsi.substrate.metering.llm_meter import BudgetExhausted, CallContext
 from corsi.substrate.preparation import execution_artifact_references
 from corsi.substrate.process.supervision import ExecutionUncertain as ExecutionUncertain
@@ -742,6 +743,7 @@ class Evaluator:
             warning=None if graded_count == len(items) and items else "Incomplete scoring coverage",
             missing_policy="failure_score",
         )
+        report.update(verdict_summary_from_items(items, self.primary_metric))
         validate_report(report)
         self.save(dict(kind="report", report=_json(report)))
         return report

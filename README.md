@@ -42,7 +42,7 @@ Four layers implement this design. A programmable Orchestrator coordinates Auto-
 
 Source installation is recommended. Use the standalone RSI Lab web interface to configure experiments and inspect their progress and reports. The CLI and optional WorkSwarm plugin share the same run capabilities.
 
-Prepare Git, uv and Python 3.11–3.13. On Windows, use PowerShell. Opening the interface and browsing local records requires the Python environment; running experiments also requires Docker, model access and the selected case resources.
+Prepare Git, uv and Python 3.11–3.13. On Windows, run inside WSL2 (Ubuntu) with Docker Desktop and keep the repository on the native WSL2 Linux filesystem (such as `~/`); pure native Windows is unsupported. Opening the interface and browsing local records requires the Python environment; running experiments also requires Docker, model access and the selected case resources.
 
 ```sh
 git clone --branch develop https://github.com/openJiuwen-ai/co-rsi.git co-rsi

@@ -18,10 +18,10 @@ import sys
 import time
 import traceback
 import zlib
-from contextlib import nullcontext, redirect_stderr, redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
-from filelock import FileLock, lock_descriptor
+from filelock import lock_descriptor
 
 from corsi.contracts import interfaces, model_rsi, models
 from corsi.contracts.benchmark import Task
@@ -284,106 +284,6 @@ def _supervise(directory, owner_fd, parent_fd):
         os.close(owner_fd)
 
 
-def _supervise_windows(directory):
-    from threading import Event, Thread
-
-    from corsi.substrate.process.supervision import _resume_suspended_process, _Scope
-
-    directory = Path(directory)
-    scheduler_exited = Event()
-
-    def watch_scheduler():
-        try:
-            os.read(sys.stdin.fileno(), 1)
-        finally:
-            scheduler_exited.set()
-
-    Thread(target=watch_scheduler, daemon=True).start()
-    with FileLock(directory / "owner.lock", timeout=0, preserve_lock_file=True):
-        request = read(directory / "request.json")
-        # The supervisor owns this enclosing job until process exit. Even if
-        # it dies before assigning a suspended worker to the inner job, Windows
-        # will clean up that worker when the enclosing handle closes.
-        lifetime = _Scope()
-        try:
-            lifetime.attach(os.getpid())
-        except BaseException:
-            lifetime.close()
-            raise
-        scope = _Scope()
-        worker = capture = None
-        try:
-            worker = subprocess.Popen(
-                [
-                    sys.executable,
-                    "-m",
-                    "corsi.kernel.execution.supervisor",
-                    "worker",
-                    str(directory),
-                ],
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                creationflags=0x00000004,  # CREATE_SUSPENDED
-            )
-            scope.attach(worker.pid)
-            capture = OutputCapture(worker.stdout, directory / "worker.log", secrets_from(request)).start()
-            publish(
-                directory / "owner.json",
-                dict(pid=worker.pid, execution_id=request["execution_id"], started_at=time.time()),
-            )
-            reason = None
-            if scheduler_exited.is_set():
-                reason = "scheduler_exited"
-            elif (directory / "cancel").exists():
-                reason = "cancelled"
-            elif time.time() >= request["deadline"]:
-                reason = "timeout"
-            if reason is None:
-                _resume_suspended_process(worker.pid)
-            while reason is None and worker.poll() is None:
-                if scheduler_exited.wait(0.02):
-                    reason = "scheduler_exited"
-                elif (directory / "cancel").exists():
-                    reason = "cancelled"
-                elif time.time() >= request["deadline"]:
-                    reason = "timeout"
-            returncode = worker.poll()
-            observations, empty = scope.terminate_and_confirm()
-            worker.wait(timeout=5)
-            capture.finish()
-            publish(
-                directory / "finished.json",
-                dict(
-                    execution_id=request["execution_id"],
-                    status=reason or ("completed" if returncode == 0 else "failed"),
-                    returncode=worker.returncode,
-                    ended_at=time.time(),
-                    termination=dict(
-                        schema_version=1,
-                        backend="windows_job",
-                        confirmed=True,
-                        observations=observations,
-                        empty_observations=empty,
-                        last_observation=dict(complete=True, active_processes=0),
-                        residual=[],
-                        error=None,
-                        admission_closed=True,
-                        in_flight=0,
-                        direct_children_reaped=True,
-                        scope_ids=[worker.pid],
-                    ),
-                ),
-            )
-        finally:
-            scope.close()
-            if worker is not None and worker.poll() is None:
-                worker.kill()
-                worker.wait(timeout=5)
-            if capture is not None:
-                capture.finish()
-
-
 def _work(directory):
     directory = Path(directory)
     request = read(directory / "request.json")
@@ -596,72 +496,60 @@ class ProcessExecutor:
             emit("execution_reused", execution_id=execution_id)
             return self.recover(execution_id)
         emit("execution_dispatch", execution_id=execution_id, method=method)
-        windows = os.name == "nt"
-        dispatch = (
-            FileLock(directory / "dispatch.lock", timeout=0, preserve_lock_file=True) if windows else nullcontext()
-        )
-        with dispatch:
-            if windows and request_path.exists():
-                saved = read(request_path)
-                if any(saved[key] != value for key, value in logical.items()):
-                    raise ExecutionUncertain("Execution identity conflict")
-                return self.recover(execution_id)
-            parent_read, parent_write = os.pipe()
-            owner = supervisor = None
-            try:
-                if windows:
-                    arguments = ["supervise-windows", str(directory)]
-                    options = dict(stdin=parent_read, creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
-                else:
-                    owner = os.open(directory / "owner.lock", os.O_CREAT | os.O_RDWR, 0o600)
-                    if not lock_descriptor(owner, blocking=False):
-                        raise ExecutionUncertain("Another launcher owns the execution")
-                    arguments = ["supervise", str(directory), str(owner), str(parent_read)]
-                    options = dict(pass_fds=(owner, parent_read), start_new_session=True)
-                publish(
-                    request_path,
-                    dict(logical, deadline=min(time.time() + timeout, deadline if deadline is not None else math.inf)),
-                )
-                # Dispatch owns the immutable request; release encoded duplicates.
-                del logical, args, kwargs
-                supervisor = subprocess.Popen(
-                    [sys.executable, "-m", "corsi.kernel.execution.supervisor", *arguments],
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                    env=dict(
-                        os.environ,
-                        **(environment or {}),
-                        PYTHONPATH=os.pathsep.join(filter(None, sys.path)),
-                    ),
-                    **options,
-                )
-                if owner is not None:
-                    os.close(owner)
-                    owner = None
+        if os.name == "nt":
+            raise RuntimeError("Pure native Windows is unsupported; run CO-RSI inside WSL2 + Docker")
+        parent_read, parent_write = os.pipe()
+        owner = supervisor = None
+        try:
+            owner = os.open(directory / "owner.lock", os.O_CREAT | os.O_RDWR, 0o600)
+            if not lock_descriptor(owner, blocking=False):
+                raise ExecutionUncertain("Another launcher owns the execution")
+            arguments = ["supervise", str(directory), str(owner), str(parent_read)]
+            options = dict(pass_fds=(owner, parent_read), start_new_session=True)
+            publish(
+                request_path,
+                dict(logical, deadline=min(time.time() + timeout, deadline if deadline is not None else math.inf)),
+            )
+            # Dispatch owns the immutable request; release encoded duplicates.
+            del logical, args, kwargs
+            supervisor = subprocess.Popen(
+                [sys.executable, "-m", "corsi.kernel.execution.supervisor", *arguments],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                env=dict(
+                    os.environ,
+                    **(environment or {}),
+                    PYTHONPATH=os.pathsep.join(filter(None, sys.path)),
+                ),
+                **options,
+            )
+            if owner is not None:
+                os.close(owner)
+                owner = None
+            os.close(parent_read)
+            parent_read = None
+            while supervisor.poll() is None:
+                self._collect_observations(directory)
+                if cancelled():
+                    (directory / "cancel").touch(exist_ok=True)
+                if probe_service is not None and not cancelled():
+                    probe_service(directory)
+                if history_service is not None and not cancelled():
+                    history_service(directory)
+                if session_service is not None and not cancelled():
+                    session_service(directory)
+                yield None
+        finally:
+            os.close(parent_write)
+            if owner is not None:
+                os.close(owner)
+            if parent_read is not None:
                 os.close(parent_read)
-                parent_read = None
-                while supervisor.poll() is None:
+            if supervisor is not None:
+                try:
+                    supervisor.wait(timeout=10)
+                finally:
                     self._collect_observations(directory)
-                    if cancelled():
-                        (directory / "cancel").touch(exist_ok=True)
-                    if probe_service is not None and not cancelled():
-                        probe_service(directory)
-                    if history_service is not None and not cancelled():
-                        history_service(directory)
-                    if session_service is not None and not cancelled():
-                        session_service(directory)
-                    yield None
-            finally:
-                os.close(parent_write)
-                if owner is not None:
-                    os.close(owner)
-                if parent_read is not None:
-                    os.close(parent_read)
-                if supervisor is not None:
-                    try:
-                        supervisor.wait(timeout=10)
-                    finally:
-                        self._collect_observations(directory)
         return self.recover(execution_id)
 
     def _collect_observations(self, directory):
@@ -847,10 +735,7 @@ if __name__ == "__main__":
         try:
             with redirect_stdout(sink), redirect_stderr(sink):
                 try:
-                    if sys.argv[1] == "supervise-windows":
-                        _supervise_windows(sys.argv[2])
-                    else:
-                        _supervise(sys.argv[2], int(sys.argv[3]), int(sys.argv[4]))
+                    _supervise(sys.argv[2], int(sys.argv[3]), int(sys.argv[4]))
                 except BaseException:
                     sink.write(traceback.format_exc())
                     raise

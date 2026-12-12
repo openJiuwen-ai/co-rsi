@@ -27,9 +27,9 @@ def scope_self_check(*, cancelled=lambda: False):
         raise InterruptedError("Preflight cancelled before process launch")
     import sys
 
-    if not (3, 11) <= sys.version_info[:2] < (3, 14):
-        raise RuntimeError("Runtime requires Python >=3.11,<3.14")
-    probe = ProcessProbe() if os.name != "nt" else None
+    if os.name == "nt" or not (3, 11) <= sys.version_info[:2] < (3, 14):
+        raise RuntimeError("Runtime requires Linux/macOS/WSL2 and Python >=3.11,<3.14")
+    probe = ProcessProbe()
     root = Path(tempfile.mkdtemp(prefix="corsi-scope-"))
     executor = ProcessExecutor(root)
     observed = []
@@ -41,13 +41,6 @@ def scope_self_check(*, cancelled=lambda: False):
         owners = list(root.glob("*/owner.json"))
         if owners and started.exists():
             row = read(owners[0])
-            if probe is None:
-                from corsi.substrate.process.supervision import process_alive
-
-                if process_alive(row["pid"]):
-                    observed.append(True)
-                    return True
-                return False
             sample = probe.observe({row["pid"]})
             if sample["complete"] and any(not p["zombie"] for p in sample["members"]):
                 observed.append(sample)
@@ -67,7 +60,7 @@ def scope_self_check(*, cancelled=lambda: False):
         if not observed and not cancelled():
             raise ExecutionUncertain("Self-check did not observe its live process range")
         evidence = dict(
-            backend=probe.backend if probe else "windows_job",
+            backend=probe.backend,
             observed_live=True,
             terminated=True,
             reaped=True,

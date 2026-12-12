@@ -16,7 +16,7 @@ Open <http://127.0.0.1:8080>. The page connects to the checkout where the servic
 uv run corsi-lab --root /absolute/path/to/co-rsi --no-agent
 ```
 
-On Windows, use the corresponding Windows absolute path. Set `--port 8082` if the Web port is occupied. The service listens only on the local machine.
+On Windows WSL2, pass the native WSL2 Linux absolute path (avoid `/mnt/<drive>`). Set `--port 8082` if the Web port is occupied. The service listens only on the local machine.
 
 ## Prepare the runtime
 

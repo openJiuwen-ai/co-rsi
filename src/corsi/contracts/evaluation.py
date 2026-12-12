@@ -55,6 +55,9 @@ class EvalReport(TypedDict):
     failure_scored: int
     aggregator_snapshot_id: NotRequired[str]
     ensemble_members: NotRequired[list[dict]]
+    judged_mean_score: NotRequired[float | None]
+    no_verdict_count: NotRequired[int]
+    guardrail_rejected_count: NotRequired[int]
 
 
 def _is_bool(value):
@@ -181,6 +184,15 @@ def validate_report(report: dict) -> None:
         set(report["metrics"]) != set(conditions["metrics"]) or not all(_finite(v) for v in report["metrics"].values())
     ):
         raise ValueError("Invalid aggregate metrics")
+    if "judged_mean_score" in report:
+        judged_mean = report["judged_mean_score"]
+        if judged_mean is not None and not _finite(judged_mean):
+            raise ValueError("Invalid judged_mean_score")
+    for count_key in ("no_verdict_count", "guardrail_rejected_count"):
+        if count_key in report:
+            count_val = report[count_key]
+            if type(count_val) is not int or count_val < 0:
+                raise ValueError(f"Invalid {count_key}")
 
 
 def validate_comparable(candidate: dict, parent: dict) -> None:

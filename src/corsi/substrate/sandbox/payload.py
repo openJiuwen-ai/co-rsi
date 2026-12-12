@@ -1,10 +1,15 @@
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
-"""Bounded regular-file transport shared by sandbox clients and the Broker."""
+"""Bounded regular-file transport and archive sanitization shared by sandbox clients, backends, and the Broker."""
+
+from __future__ import annotations
 
 import base64
+import hashlib
 import io
+import os
 import tarfile
-from pathlib import PurePosixPath
+from collections.abc import Mapping, Sequence
+from pathlib import Path, PurePosixPath
 
 TRANSPORT = "corsi-stream-settlement-v1"
 MAX_BYTES = 16 * 1024 * 1024
@@ -148,3 +153,210 @@ def validate_call_budget(max_turns, max_calls, cap):
             continue  # Codex exposes a physical limit only.
         if type(requested) is not int or not 0 < requested <= cap:
             raise TaskCallBudgetError(f"Task {field} requested {requested}; Broker allows 1 through {cap}")
+
+
+def _canonical_tar_path(raw_name: str, *, is_dir: bool) -> str:
+    trimmed = raw_name[:-1] if is_dir and raw_name.endswith("/") else raw_name
+    if trimmed.startswith("./") and len(trimmed) > 2:
+        trimmed = trimmed[2:]
+    if not trimmed or PurePosixPath(trimmed).is_absolute():
+        raise ValueError(f"Unsafe copy-out path: {raw_name!r}")
+    if any(ch in trimmed for ch in ("\\", ":", "\x00")):
+        raise ValueError(f"Unsafe copy-out characters: {raw_name!r}")
+    parts = trimmed.split("/")
+    if any(part in ("", ".", "..") for part in parts):
+        raise ValueError(f"Unsafe copy-out traversal segment: {raw_name!r}")
+    return trimmed
+
+
+def _is_nested_git(path: str) -> bool:
+    parts = path.split("/")
+    return ".git" in parts or ".gitmodules" in parts
+
+
+def _matches_prefix(path: str, prefixes: tuple[str, ...]) -> bool:
+    return any(path == prefix or path.startswith(f"{prefix}/") for prefix in prefixes)
+
+
+def _unsafe_member_reason(
+    member: tarfile.TarInfo,
+    *,
+    allow_nested_git: bool,
+    prefixes: tuple[str, ...] | None,
+) -> tuple[str | None, str | None]:
+    if member.issym() or member.islnk():
+        return member.name, "link_forbidden"
+    if member.isdev() or member.isfifo():
+        return member.name, "special_file_forbidden"
+    if not member.isdir() and (not member.isfile() or member.size < 0):
+        return member.name, "non_regular_entry"
+    try:
+        clean_path = _canonical_tar_path(member.name, is_dir=member.isdir())
+    except ValueError:
+        return member.name, "path_escape"
+    if not allow_nested_git and _is_nested_git(clean_path):
+        return clean_path, "nested_git_forbidden"
+    if prefixes is not None and not _matches_prefix(clean_path, prefixes):
+        return clean_path, "outside_allowed_prefix"
+    return clean_path, None
+
+
+def sanitize_copy_out_tar(
+    raw: bytes,
+    *,
+    allowed_prefixes: Sequence[str] | None = None,
+    allow_nested_git: bool = False,
+    collect_rejected: bool = False,
+    max_bytes: int = MAX_BYTES,
+    max_files: int = MAX_FILES,
+) -> tuple[bytes, dict]:
+    """Sanitize a sandbox copy-out tar stream: reject escapes/links/nested .git and strip SUID/SGID."""
+    if len(raw) > max_bytes * 2:
+        raise ValueError("Copy-out tar archive exceeds raw size limit")
+
+    prefixes: tuple[str, ...] | None = None
+    if allowed_prefixes is not None:
+        prefixes = tuple(_canonical_tar_path(p, is_dir=True) for p in allowed_prefixes)
+
+    clean_stream = io.BytesIO()
+    file_records: list[dict[str, object]] = []
+    rejected_records: list[dict[str, str]] = []
+    seen_files: set[str] = set()
+    total_bytes = 0
+
+    with (
+        tarfile.open(fileobj=io.BytesIO(raw), mode="r:*") as src,
+        tarfile.open(fileobj=clean_stream, mode="w") as dst,
+    ):
+        for idx, member in enumerate(src):
+            if idx >= max_files:
+                raise ValueError("Too many entries in copy-out archive")
+            clean_path, reason = _unsafe_member_reason(
+                member,
+                allow_nested_git=allow_nested_git,
+                prefixes=prefixes,
+            )
+            if reason is not None:
+                if not collect_rejected:
+                    raise ValueError(f"Rejected unsafe copy-out entry {clean_path!r}: {reason}")
+                rejected_records.append({"path": str(clean_path), "reason": reason})
+                continue
+            if clean_path is None:
+                raise ValueError("Unexpected empty copy-out path")
+            if member.isdir():
+                dir_info = tarfile.TarInfo(clean_path)
+                dir_info.type = tarfile.DIRTYPE
+                dir_info.mode = (member.mode or 0o755) & 0o777
+                dst.addfile(dir_info)
+                continue
+            if clean_path in seen_files:
+                raise ValueError(f"Duplicate copy-out path: {clean_path!r}")
+            total_bytes += member.size
+            if total_bytes > max_bytes:
+                raise ValueError("Copy-out extracted content exceeds byte limit")
+            extracted = src.extractfile(member)
+            if extracted is None:
+                raise ValueError(f"Missing content for regular tar entry: {clean_path!r}")
+            data = extracted.read(member.size + 1)
+            if len(data) != member.size:
+                raise ValueError(f"Incomplete tar entry content: {clean_path!r}")
+            seen_files.add(clean_path)
+            clean_mode = (member.mode or 0o644) & ~0o6000 & 0o7777
+            out_info = tarfile.TarInfo(clean_path)
+            out_info.size = len(data)
+            out_info.mode = clean_mode
+            dst.addfile(out_info, io.BytesIO(data))
+            file_records.append(
+                {
+                    "path": clean_path,
+                    "sha256": hashlib.sha256(data).hexdigest(),
+                    "size_bytes": len(data),
+                    "mode": clean_mode,
+                }
+            )
+
+    return clean_stream.getvalue(), {"files": file_records, "rejected": rejected_records}
+
+
+def pack_relative_tar(files: Mapping[str, bytes]) -> bytes:
+    """Pack a relative-path -> bytes mapping into a tar stream without a root wrapper directory."""
+    stream = io.BytesIO()
+    with tarfile.open(fileobj=stream, mode="w") as archive:
+        for name, data in files.items():
+            relative_path(name)
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            info.mode = 0o600
+            archive.addfile(info, io.BytesIO(data))
+    return stream.getvalue()
+
+
+def extract_tar_to_bytes_map(raw: bytes) -> dict[str, bytes]:
+    """Extract regular file entries from a tar stream into a {name: bytes} mapping."""
+    if not raw:
+        return {}
+    files: dict[str, bytes] = {}
+    with tarfile.open(fileobj=io.BytesIO(raw), mode="r:*") as archive:
+        for member in archive:
+            if not member.isfile():
+                continue
+            extracted = archive.extractfile(member)
+            if extracted is not None:
+                files[member.name] = extracted.read()
+    return files
+
+
+def pack_directory_paths(root: Path, paths: Sequence[str]) -> bytes:
+    """Pack selected relative paths inside root into a tar stream, rejecting symlinks and escapes."""
+    if not paths:
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w"):
+            pass
+        return buf.getvalue()
+    root_resolved = root.resolve()
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w") as archive:
+        for raw_path in paths:
+            rel = raw_path.lstrip("/")
+            if not rel:
+                raise ValueError(f"Invalid copy_out path: {raw_path!r}")
+            candidate = root / rel
+            if candidate.is_symlink():
+                raise ValueError(f"Symlink copy_out rejected: {raw_path!r}")
+            resolved = candidate.resolve()
+            if resolved != root_resolved and not resolved.is_relative_to(root_resolved):
+                raise ValueError(f"copy_out path escapes workspace: {raw_path!r}")
+            if not candidate.exists():
+                raise FileNotFoundError(f"copy_out path does not exist: {raw_path!r}")
+            if candidate.is_dir():
+                for walk_root, _, filenames in os.walk(candidate, followlinks=False):
+                    walk_path = Path(walk_root)
+                    for fname in sorted(filenames):
+                        fpath = walk_path / fname
+                        if fpath.is_symlink():
+                            raise ValueError(f"Symlink copy_out rejected: {fpath}")
+                        archive.add(fpath, arcname=fpath.relative_to(root).as_posix(), recursive=False)
+            else:
+                archive.add(candidate, arcname=candidate.relative_to(root).as_posix(), recursive=False)
+    return buf.getvalue()
+
+
+def safe_extract_tar(raw: bytes, target_root: Path, *, allow_nested_git: bool = True) -> None:
+    """Sanitize a tar stream and extract regular files and directories safely under target_root."""
+    sanitized, _ = sanitize_copy_out_tar(raw, allow_nested_git=allow_nested_git)
+    target_root_resolved = target_root.resolve()
+    with tarfile.open(fileobj=io.BytesIO(sanitized), mode="r:*") as archive:
+        for member in archive:
+            dest = (target_root_resolved / member.name).resolve()
+            if dest != target_root_resolved and not dest.is_relative_to(target_root_resolved):
+                raise ValueError(f"Archive path escapes workspace: {member.name!r}")
+            if member.isdir():
+                dest.mkdir(parents=True, exist_ok=True)
+                continue
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            extracted = archive.extractfile(member)
+            if extracted is None:
+                continue
+            dest.write_bytes(extracted.read())
+            if member.mode & 0o111:
+                dest.chmod(0o755)

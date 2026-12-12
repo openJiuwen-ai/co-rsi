@@ -82,9 +82,10 @@ class ScopeSpec:
     editable_globs: tuple[str, ...]
     readonly_globs: tuple[str, ...] = ()
     no_access_globs: tuple[str, ...] = ()
+    allow_executable_agent_config: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
-        for name in ("editable_globs", "readonly_globs", "no_access_globs"):
+        for name in ("editable_globs", "readonly_globs", "no_access_globs", "allow_executable_agent_config"):
             rules = getattr(self, name)
             if not isinstance(rules, (tuple, list)):
                 raise TypeError(f"{name} must be a sequence of path rules")

@@ -50,17 +50,15 @@ def docker(*args, optional=False):
 
 
 def engine():
+    if sys.platform == "win32":
+        raise RuntimeError("Pure native Windows is unsupported; run CO-RSI inside WSL2 + Docker")
     endpoint = os.environ.get("DOCKER_HOST")
     if not endpoint or os.environ.get("DOCKER_CONTEXT"):
         endpoint = docker("context", "inspect", "--format", "{{.Endpoints.docker.Host}}")
     unix = endpoint and endpoint.startswith("unix:///")
-    pipe = endpoint and endpoint.lower() in {
-        "npipe:////./pipe/docker_engine",
-        "npipe:////./pipe/dockerdesktoplinuxengine",
-    }
-    if not unix and not (sys.platform == "win32" and pipe):
+    if not unix:
         raise RuntimeError(
-            "Automatic Broker setup requires a local Unix socket or Docker Desktop named pipe. "
+            "Automatic Broker setup requires a local Unix socket. "
             "For a remote Engine, configure an external Broker."
         )
     value = json.loads(docker("info", "--format", "{{json .}}"))
@@ -73,8 +71,6 @@ def engine():
     if arch not in {"amd64", "arm64"} or not value.get("ID"):
         raise RuntimeError("Automatic Broker setup requires an identified Linux amd64 or arm64 Engine")
     desktop = value.get("OperatingSystem") == "Docker Desktop"
-    if sys.platform == "win32" and not (pipe and desktop):
-        raise RuntimeError("Automatic Broker setup on Windows requires Docker Desktop with Linux containers")
     socket_path = "/var/run/docker.sock" if desktop or sys.platform == "darwin" else endpoint.removeprefix("unix://")
     return value["ID"], "linux/" + arch, socket_path
 
@@ -208,12 +204,7 @@ def image(target, platform, root, digest, cancelled, offline, *, probe):
 
 def runtime_dir(*, probe):
     if sys.platform == "win32":
-        from corsi.substrate.sandbox.windows_credentials import private_directory
-
-        default = Path(os.environ["LOCALAPPDATA"]) / "CO-RSI Broker"
-        root = Path(os.environ.get("CORSI_RUNTIME_DIR") or default).absolute()
-        private_directory(root, probe=probe)
-        return root
+        raise RuntimeError("Pure native Windows is unsupported; run CO-RSI inside WSL2 + Docker")
     root = Path(
         os.environ.get("CORSI_RUNTIME_DIR")
         or Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "corsi/broker"
@@ -230,7 +221,7 @@ def runtime_dir(*, probe):
 def check_private(path, *, directory=False):
     """On POSIX, require private, current-user-owned entries without aliases."""
     if sys.platform == "win32":
-        return  # Windows ACLs are checked when selecting the runtime directory.
+        raise RuntimeError("Pure native Windows is unsupported; run CO-RSI inside WSL2 + Docker")
     info = path.lstat()
     valid_type = stat.S_ISDIR(info.st_mode) if directory else (stat.S_ISREG(info.st_mode) and info.st_nlink == 1)
     if not valid_type or info.st_uid != os.getuid() or info.st_mode & 0o077:

@@ -11,11 +11,11 @@
 
 ## 环境要求
 
-Windows、macOS 和 Linux 使用 Python 3.11–3.13。Windows 用户在 PowerShell 中执行下列命令。安装、检查 LiteAgent 和预览实验只需要 Python 和安装工具。运行 SearchQA 时需要 Docker 和模型服务。
+Linux、macOS 和 Windows WSL2（Ubuntu，不支持纯原生 Windows）使用 Python 3.11–3.13。Windows 用户须在 WSL2 终端中执行下列命令，并将仓库放在 WSL2 原生 Linux 文件系统（如 `~/`，避免 `/mnt/<盘符>`）。安装、检查 LiteAgent 和预览实验只需要 Python 和安装工具。运行 SearchQA 时需要 Docker 和模型服务。
 
-Windows 上打开 Docker Desktop。要确认 Docker 已就绪，在 PowerShell 中运行：
+Windows 上启动启用了 WSL2 后端的 Docker Desktop。要确认 Docker 已就绪，在 WSL2 终端运行：
 
-```powershell
+```sh
 docker info --format '{{.OSType}}'
 ```
 
@@ -40,16 +40,7 @@ uv run corsi --help
 
 选择一个独立目录创建 Python 环境，或激活已有环境后从安装命令开始。示例使用 Python 3.12，请换成你安装的受支持版本，并填写 wheel 的实际路径。
 
-**Windows PowerShell**
-
-```powershell
-py -3.12 -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install "C:\packages\corsi-0.0.1-py3-none-any.whl"
-corsi --help
-```
-
-**macOS 和 Linux**
+**Linux、macOS 与 Windows WSL2**
 
 ```sh
 python3.12 -m venv .venv

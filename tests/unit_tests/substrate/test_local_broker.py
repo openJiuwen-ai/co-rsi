@@ -152,8 +152,8 @@ def test_broker_socket_depends_on_daemon_not_host_transport(monkeypatch):
     monkeypatch.setenv("DOCKER_HOST", "ssh://unused")
     monkeypatch.setenv("DOCKER_CONTEXT", "selected")
     for platform, endpoint, operating_system, mount in (
-        ("win32", "npipe:////./pipe/dockerDesktopLinuxEngine", "Docker Desktop", "/var/run/docker.sock"),
         ("darwin", "unix:///Users/person/.docker/run/docker.sock", "Docker Desktop", "/var/run/docker.sock"),
+        ("linux", "unix:///home/person/.docker/desktop/docker.sock", "Docker Desktop", "/var/run/docker.sock"),
         ("linux", "unix:///run/user/1000/docker.sock", "Ubuntu", "/run/user/1000/docker.sock"),
     ):
         monkeypatch.setattr(local_broker.sys, "platform", platform)
@@ -177,8 +177,8 @@ def test_broker_socket_depends_on_daemon_not_host_transport(monkeypatch):
         assert calls == ["context", "info"]
 
 
-def test_remote_and_windows_engine_are_diagnosed_separately(monkeypatch):
-    monkeypatch.setattr(local_broker.sys, "platform", "win32")
+def test_remote_and_non_linux_engine_are_diagnosed_separately(monkeypatch):
+    monkeypatch.setattr(local_broker.sys, "platform", "linux")
     monkeypatch.delenv("DOCKER_CONTEXT", raising=False)
     monkeypatch.setenv("DOCKER_HOST", "ssh://engine")
     monkeypatch.setattr(local_broker, "docker", lambda *_: pytest.fail("must not contact remote Engine"))
@@ -186,6 +186,10 @@ def test_remote_and_windows_engine_are_diagnosed_separately(monkeypatch):
         local_broker.engine()
 
     monkeypatch.setenv("DOCKER_HOST", "npipe:////./pipe/docker_engine")
+    with pytest.raises(RuntimeError, match="local Unix socket"):
+        local_broker.engine()
+
+    monkeypatch.setenv("DOCKER_HOST", "unix:///var/run/docker.sock")
     monkeypatch.setattr(
         local_broker,
         "docker",
@@ -199,6 +203,21 @@ def test_remote_and_windows_engine_are_diagnosed_separately(monkeypatch):
     )
     with pytest.raises(RuntimeError, match="Switch Docker Desktop to Linux containers"):
         local_broker.engine()
+
+
+def test_native_windows_is_rejected_with_wsl2_guidance(tmp_path, monkeypatch):
+    monkeypatch.setattr(local_broker.sys, "platform", "win32")
+    monkeypatch.delenv("DOCKER_CONTEXT", raising=False)
+    monkeypatch.setattr(local_broker, "docker", lambda *_: pytest.fail("must not contact Windows Engine"))
+
+    for endpoint in ("npipe:////./pipe/docker_engine", "npipe:////./pipe/dockerDesktopLinuxEngine"):
+        monkeypatch.setenv("DOCKER_HOST", endpoint)
+        with pytest.raises(RuntimeError, match=r"WSL2 \+ Docker"):
+            local_broker.engine()
+    with pytest.raises(RuntimeError, match=r"WSL2 \+ Docker"):
+        local_broker.runtime_dir(probe=True)
+    with pytest.raises(RuntimeError, match=r"WSL2 \+ Docker"):
+        local_broker.check_private(tmp_path, directory=True)
 
 
 def test_broker_mount_preserves_native_path_and_readonly():
@@ -302,8 +321,6 @@ def test_existing_broker_rejects_unsafe_credentials(tmp_path, monkeypatch, unsaf
 
 
 def test_probe_rejects_dangling_identity_key(tmp_path, monkeypatch):
-    if local_broker.sys.platform == "win32":
-        pytest.skip("POSIX credential links")
     root = tmp_path / "broker"
     root.mkdir(mode=0o700)
     (root / "identity.key").symlink_to(root / "missing")

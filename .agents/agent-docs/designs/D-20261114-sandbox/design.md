@@ -12,6 +12,17 @@ files:
 - src/corsi/substrate/sandbox/client.py
 - src/corsi/substrate/sandbox/experiment_broker.py
 - src/corsi/substrate/sandbox/payload.py
+- src/corsi/substrate/sandbox/backends/__init__.py
+- src/corsi/substrate/sandbox/backends/protocol.py
+- src/corsi/substrate/sandbox/backends/docker_backend.py
+- src/corsi/substrate/sandbox/backends/bwrap_linux.py
+- src/corsi/substrate/sandbox/backends/posix_light.py
+- src/corsi/substrate/sandbox/backends/seatbelt_darwin.py
+- src/corsi/substrate/sandbox/egress/guard.py
+- src/corsi/substrate/sandbox/egress/proxy.py
+- src/corsi/substrate/sandbox/terminal_session.py
+- src/corsi/substrate/sandbox/service_network.py
+- src/corsi/substrate/telemetry/observation_stream.py
 sources:
 - id: D-20261114-1532-corsi-sandbox
   author: zhangzhongteng
@@ -33,121 +44,153 @@ sources:
 
 # 沙箱与 Broker 设计
 
-沙箱接收一个有固定执行身份和截止时间的载荷，选择显式执行档位，交回结果、清理状态与审计。例如 Harness 请求容器执行时，客户端登记所属沙箱范围，Broker 创建任务与网关，结束后清理资源并交付审计。业务是否成功、是否重试和是否晋升仍由调用方决定。
+沙箱接收一个具有固定执行身份与截止时间的载荷，按显式执行档位完成环境准备与受限执行，交回有界结果、清理证明与模型审计；业务是否成功、是否重试及候选是否晋升仍由调用方决定。例如 Harness 或评估器调用 `execute(request)` 时，请求在当前主链按 `process`、`restricted`（基于共享 `PosixLightSandboxBase` 的 Linux `bwrap + seccomp` 或 macOS Seatbelt）或 `container`（`Broker` 与 `DockerSandboxBackend` 共用 `verify_docker_runtime`/`build_hardened_host_config`，支持默认 `runtime="runc"` 与显式 `runtime="runsc"` 防回退）分派；而防 CVE 守卫 `egress/guard.py` 已接入 `service_network.py`，`ObservationStream` 统一承担分段轮转观测记录，`EgressProxyServer` 与 `TerminalSession` 已具备单机能力，正待继续替换旧网关与 Agent 执行循环。
 
-## 1. 职责与代码入口
+## 职责与代码组织
+
+本模块维护执行档位分派、容器与轻量沙箱后端协议、Broker 有限控制生命周期、可信产物挂载、反 CVE 出口代理、持久终端会话与索引事件日志。调用方负责业务语义与恢复资格，执行监督器负责本地进程结束证明，计量模块负责把网关审计折算为正式费用账单。
 
 ```text
 src/corsi/substrate/sandbox/
-├── __init__.py          # process/container/restricted 的显式分派
-├── process.py           # 可信本地执行包装
-├── client.py            # HTTP 调用、范围登记及清理/审计恢复
-├── broker.py            # 执行身份、资源归属与 Docker 生命周期
-├── experiment_broker.py # Harness 策略、受信产物挂载和流结算
-├── payload.py           # 路径、载荷、归档及回执解析
-├── local_broker.py      # 本地 Broker 服务与凭据准备
-├── service.py           # 有限控制协议与到期清理
-├── service_network.py   # 受信服务的网络配置
-└── gateways/            # Chat、Responses、Messages 等模型传输
+├── __init__.py              # process / restricted / container 显式分派入口
+├── backends/
+│   ├── __init__.py          # resolve_backend 按档位与平台无降级分派
+│   ├── protocol.py          # SandboxBackend、ExecutionState、cpu_quota_env（re-export tar 清洗）
+│   ├── posix_light.py       # bwrap/seatbelt 共享工作区、tar 交接、pgid 强杀与事件记录基类
+│   ├── docker_backend.py    # Docker Engine API 异步后端与共享 runsc/HostConfig/404 原语
+│   ├── bwrap_linux.py       # Linux bubblewrap + seccomp 策略与探针（os_light）
+│   └── seatbelt_darwin.py   # macOS /usr/bin/sandbox-exec SBPL 策略与探针（os_light）
+├── egress/
+│   ├── guard.py             # 四元组 SecretBinding、IMDS/私网阻断、30x 剥离与复用 log_redaction
+│   └── proxy.py             # 受控 HTTP(S) 代理服务端（复用 guard 守卫并记录观测索引）
+├── terminal_session.py      # 独立 tmux socket 与硬超时/无输出双看门狗
+├── broker.py                # HMAC 执行身份、Docker 资源归属（复用 docker_backend 原语）、产物回收
+├── experiment_broker.py     # Harness 策略、受信产物挂载、流结算与模型角色网关
+├── client.py                # BrokerClient HTTP 控制面、sandbox-scopes 登记与对账恢复
+├── payload.py               # 全仓唯一权威相对路径、tar 打包与 sanitize_copy_out_tar 清洗原语
+├── process.py               # 可信本地进程包装（无文件/网络隔离）
+├── local_broker.py          # 本机自动 Broker 服务与凭据准备（仅支持 Linux/macOS/WSL2，拒纯原生 Windows）
+├── service.py               # Broker HTTP 控制服务端协议与到期产物清理
+├── service_network.py       # 受信附加服务网络路由（集成 egress/guard IMDS/RFC1918 校验）
+└── gateways/                # Chat / Responses / Messages 容器内模型网关
 ```
 
-| 相邻职责 | 维护方 | 本模块交接 |
-| --- | --- | --- |
-| 业务阶段、重试、正式结果提交 | Kernel/评估层 | 本模块保留执行事实，不推进演进阶段 |
-| 本地进程结束证明 | 执行监督器 | 本地 Worker 结束后仍需核对所属沙箱资源 |
-| 源码产物和调用载荷 | Harness/适配器 | 受信实现产生载荷或产物描述，候选不能选择任意 Docker 参数 |
-| 正式费用和用量 | 计量模块 | 网关审计是输入证据，不等同已正式结算 |
-| Broker 服务准备和配置 | 运行入口与本地 Broker | 提供可信镜像、网关、凭据和 Engine 身份 |
+入口见 [execute](../../../../src/corsi/substrate/sandbox/__init__.py)、[resolve_backend](../../../../src/corsi/substrate/sandbox/backends/__init__.py)、[Broker](../../../../src/corsi/substrate/sandbox/broker.py)、[BrokerClient](../../../../src/corsi/substrate/sandbox/client.py)。本地进程监督的结束判据归 [S-10](../../specs/S-10-managed-execution.md)。
 
-入口见 [execute](../../../../src/corsi/substrate/sandbox/__init__.py)、[Broker](../../../../src/corsi/substrate/sandbox/broker.py)、[客户端](../../../../src/corsi/substrate/sandbox/client.py)。本地进程监督本身不属于容器安全隔离；其结束判据见 [S-10](../../specs/S-10-managed-execution.md)。
+| 组成部分 | 负责的行为 | 交接对象与内容 | 代码入口 |
+| --- | --- | --- | --- |
+| 执行入口分派 | 校验基础请求并按 `profile` 显式路由，禁止隐式降级 | 交给 `process.py`、`resolve_backend("os_light")` 或 `BrokerClient` | [__init__.py](../../../../src/corsi/substrate/sandbox/__init__.py) |
+| 隔离后端与协议 | `SandboxBackend` 异步接口、`ExecutionRecord` 状态机与 `copy_out` 清洗 | 向评估/执行层返回 `ExecResult`、纯净 tar 与 `cleanup_confirmed` | [protocol.py](../../../../src/corsi/substrate/sandbox/backends/protocol.py) |
+| 容器 Broker | 绑定 `(run_id, execution_id)` 与镜像/网关指纹、创建私有网络/网关/Task、分块产物与 `runtime="runsc"` 核验 | 向客户端返回资源视图、日志审计与产物分块；读取容器内网关 stdout 审计 | [broker.py](../../../../src/corsi/substrate/sandbox/broker.py) |
+| 实验策略 Broker | 组装 Harness `task_mounts`、流结算网关与角色上游策略 | 承接 Harness 受信回调并向任务网络提供受信模型代理 | [experiment_broker.py](../../../../src/corsi/substrate/sandbox/experiment_broker.py) |
+| 客户端与对账 | `create` 前写 `sandbox-scopes` 回执、有限重发幂等操作及 Worker 退出后对账 | 向执行监督与计量交回结果、`cleanup_confirmed` 与 `audit_saved` | [client.py](../../../../src/corsi/substrate/sandbox/client.py) |
+| 防 CVE 出口代理与守卫 | 校验四元组 `SecretBinding`、阻断 IMDS/私网、剥离跨源重定向凭据并复用 `log_redaction` 反向脱敏 | 在受控出口代理与 `service_network` 路由装配阶段实施防逃逸检查 | [guard.py](../../../../src/corsi/substrate/sandbox/egress/guard.py) · [proxy.py](../../../../src/corsi/substrate/sandbox/egress/proxy.py) |
+| 持久终端与索引观测 | 独立 tmux 会话跨命令保持 cwd/env、`os.setsid` 进程组强杀；复用 `ObservationStream` SQLite 索引 | 向运行方返回 `ExecResult` 与可重建的 `events.jsonl` | [terminal_session.py](../../../../src/corsi/substrate/sandbox/terminal_session.py) · [observation_stream.py](../../../../src/corsi/substrate/telemetry/observation_stream.py) |
+| 相邻模块 | Kernel/评估层决定业务阶段与重试；计量模块折算正式费用；Harness 仅提供受信回调；运行入口准备本地 Broker | 消费本模块保留的 `cleanup_confirmed`、审计快照与受限结果 | [S-05](../../specs/S-05-evaluation-engine.md) · [S-06](../../specs/S-06-call-metering.md) |
 
-## 2. 当前支持的档位与信任边界
+## 核心模型与事实归属
 
-`process` 是可信本地执行，不提供文件系统或网络安全边界；`container` 通过 Broker 执行；`restricted` 当前入口明确拒绝，不能把旧设计中的目标能力当作已实现保证。档位失败不隐式降级。
+一次沙箱执行的身份、运行期状态、产物和用量分散在多个主体中，必须区分权威账本与可重建视图：
 
-基础 Broker 不接受用户提供的 bind mount 或任意 HostConfig。Experiment Broker 则可以通过 Harness 注册的 `artifact_mounts` 回调生成受信源码产物挂载；例如 [Codex 产物传输](../../../../src/corsi/agents/codex/source/transport.py)校验并以只读挂载交付构建产物。因此当前规则是“调用载荷不得任意指定宿主挂载”，不能笼统声称所有 Task 均零挂载。
+| 对象 | 身份与作用域 | 写入方 | 读取方 | 权威来源或派生依据 |
+| --- | --- | --- | --- | --- |
+| `SandboxSpec` | `(run_id, execution_id, role)` 不可变创建规格 | 调用方或 `_execute_restricted` | `SandboxBackend` | 冻结后的隔离级别、`network_mode`、资源上限与 `denied_paths` |
+| `ExecutionRecord` | `(run_id, execution_id)` 持久账本状态机 | `Broker` / 后端控制器 | `BrokerClient`、恢复对账器 | `PREFLIGHT_CHECKING` 到 `CLEANUP_CONFIRMED` 的单向状态转移 |
+| `runs/<sha256>.json` | `run_id` 级镜像与网关指纹 | `Broker._bind_run_policy` | `Broker.create` | 同 `run_id` 内禁止镜像 ID 或网关公开配置漂移 |
+| `sandbox-scopes` 回执 | `sha256(run_id, execution_id)` 本地文件 | `BrokerClient.execute` | `ProcessExecutor` / `reconcile_scopes` | 记录所属 Broker 地址、`cleanup_confirmed` 与 `audit_saved` |
+| 模型审计快照 | `corsi-gateway-audit.json` | 容器内网关 stdout + `Broker` | `BrokerClient`、计量模块 | 网关物理请求计数、角色拒绝明细与未知用量标记 |
+| `SecretBinding` | `(secret_id, lower_fqdn, (scheme, port), inject_target)` | 受信网关装配层 | `EgressProxyServer` | 精确四元组匹配键，拒绝通配域名与未授权目标 |
+| `ObservationStream` | 分段 `events-*.jsonl` 遥测流 | 沙箱后端、出口代理与运行服务 | `read_after` 流式消费者 | 单轨定长轮转追加与 `status.json` 丢弃计数，独立于正式 `archive.jsonl` |
 
-真实模型凭据由网关持有，任务通过受控网络使用网关；受信配置还可声明专用服务路由。候选不能自己扩大路由范围。Docker、Broker、受信 Harness 实现和宿主内核属于信任基础，不能据此声称虚拟机级隔离。
+`ExecutionRecord` 在 `backends/protocol.py` 中维护严格的状态迁移边界：`PREFLIGHT_CHECKING` 仅可进入 `FAILED_PREFLIGHT` 或 `PENDING_CREATE`；`PENDING_CREATE` 可进入 `CANCELLED_TOMBSTONE`（提前取消墓碑）、`RUNNING` 或 `DESTROYING`；`RUNNING` 经 `COLLECTING_ARTIFACTS`（可选）进入 `DESTROYING`，且只有确认无残留资源后才能迁移至 `CLEANUP_CONFIRMED` 并置位 `cleanup_confirmed=True`。所有隔离等级按 `ISOLATION_RANK` 严格定序：`os_light(1) < runc(2) < runsc(3) < microvm(4)`。
 
-## 3. 身份与一次执行
+## 一次完整运行
 
-| 事实 | 记录位置或主体 | 作用 |
-| --- | --- | --- |
-| 固定请求与摘要 | Broker 的 run/execution 记录 | 相同身份重入校验；冲突请求拒绝 |
-| 创建意图、资源 ID 与标签 | Broker | 部分创建与响应丢失后定位所属资源 |
-| sandbox-scopes 回执 | 客户端经框架指定目录保存 | Worker 退出后核对清理和审计是否完成 |
-| 模型审计 | 网关、Broker 及客户端回执 | 保留已知用量、缺失或待结算状态，交计量模块处理 |
+### 1. 显式档位分派与生命周期交接
+
+调用方在进入 `execute(request)` 时必须显式指定 `profile` 与固定 `deadline`（支持 `process`、`restricted` 与 `container`）。`restricted` 档位经 `resolve_backend("os_light")` 路由至当前平台的轻量后端（Linux 为 `BwrapLinuxBackend`，macOS 为 `SeatbeltDarwinBackend`，纯原生 Windows `win32` 直接抛出 `SandboxUnavailableError`）；`container` 档位经 `BrokerClient` 向服务端发起有限 HTTP 控制操作，并按需校验 `runtime="runc" | "runsc"`。无论哪条路径，都不允许在前置探针失败或运行时缺失时静默回退到更弱档位。
 
 ```mermaid
 sequenceDiagram
-    participant C as 客户端
-    participant B as Broker
-    participant T as Task 与网关
+    participant C as 调用方 / BrokerClient
+    participant B as Broker 或 os_light 后端
+    participant T as 受限工作区 / 容器与网关
     participant K as 执行监督与计量
     C->>C: 保存 sandbox-scopes 身份
-    C->>B: create 固定请求
-    B->>B: 校验并保存创建意图
-    B->>T: 建立受管资源并投送载荷
-    C->>B: start / wait
-    T-->>B: 输出与审计
-    B-->>C: 有界结果
-    C->>B: delete 原执行资源
-    B-->>C: cleanup_confirmed
-    C->>B: logs 原执行审计
-    C->>C: 保存 audit_saved
-    C-->>K: 结果、清理与审计事实
+    alt profile = restricted (os_light)
+        C->>B: resolve_backend("os_light") + preflight("os_light")
+        B->>B: 校验平台/bwrap/AppArmor 或 sandbox-exec 写越界探针
+        C->>B: create(SandboxSpec) + copy_in(tar) + exec(argv)
+        B->>T: cpu_quota_env 注入 + no-network 隔离执行
+        C->>B: copy_out(result_paths) -> sanitize_copy_out_tar
+        C->>B: destroy(handle_id) -> 确认进程组消亡与目录删除
+    else profile = container (Broker)
+        C->>B: create 固定请求（runtime="runc" | "runsc"）
+        B->>B: 校验 runtime 可用性、镜像/网关许可与创建意图落盘
+        B->>T: 创建 internal 网络、只读根网关与受限 Task（注入 cpu_quota_env）
+        C->>B: start / wait
+        T-->>B: 有界结果、执行产物前缀与网关审计
+        C->>B: delete 原执行资源 -> cleanup_confirmed
+        C->>B: logs 原执行审计 -> 保存 audit_saved
+    end
+    C-->>K: 结果、cleanup_confirmed 与审计事实
 ```
 
-`cleanup_confirmed` 与 `audit_saved` 是两个完成点。客户端在异常路径也尝试 delete；Worker 已确认结束后，监督器按原回执对账。只补清理或审计不重新执行业务。不能因容器已删除就推断用量已正式提交。
+`cleanup_confirmed` 与 `audit_saved` 是两个独立完成点：客户端在异常或超时路径同样尝试销毁与回收；Worker 已确认停止后，监督器仅依据原 `sandbox-scopes` 回执补齐未完成的清理或审计读取，而不重新发起业务执行，也不能因为容器已删就推定模型用量已完成正式结算。
 
-### 外部 Target 需求
+### 2. 轻量与容器隔离的具体机制
 
-组件检查进程用已规范化的 Target 配置调用可选 `broker_requirements`，将有效需求放入已有运行身份的组件声明。控制进程从对应身份读取需求，在派发前核对 Broker 协议、适用能力、镜像及网关额度。未声明需求的 Target 保留原有装配路径。
+`BwrapLinuxBackend` 采用两阶段策略并附带网络模板：阶段 1 通过 `build_bwrap_argv` 执行只读根挂载（`--ro-bind / /`）、工作区可写挂载（`--bind`）、祖先目录锁定后用 `/dev/null` 掩膜 `denied_paths`、启用 `--unshare-user --unshare-pid`（离线模式追加 `--unshare-net`）以及 `--die-with-parent --new-session`；阶段 2 生成 `seccomp` 规范（`PR_SET_NO_NEW_PRIVS=1`、`PR_SET_DUMPABLE=0`，阻断 `socket(AF_UNIX)` 以弥补 Landlock 对 Unix 域套接字的盲区，同时阻断 `io_uring_setup/enter/register`、`ptrace`、`mount`、`umount2`）；`render_nftables_rules` 生成默认 `policy drop` 的出口表，阻断 53 端口 DNS 外泄、`AF_NETLINK`、RFC 1918 私网与云 IMDS `169.254.169.254`，仅放行环回代理端口。`preflight` 还会检查 `/proc/sys/kernel/apparmor_restrict_unprivileged_userns` 是否为 `1` 并执行只读挂载探针。
 
-外部 Target 使用 Broker 的原始容器 Task 与 Chat Completions 网关。本机自动 Broker 在启动前组装网关策略，优先采用 Experiment 的 `broker.max_calls`，其次采用宿主环境的 `CORSI_BROKER_MAX_CALLS`。两者均未设置时，Target 默认限额为 11，Recipe 显式声明更高的 `max_calls` 可提高限额，Worker 按操作额度设置。外部 Broker 的镜像白名单和网关上限由服务部署决定。Task 输出、设施错误、产物和用量通过现有逐次评测路径归档。
+`SeatbeltDarwinBackend` 使用 `os.path.realpath` 规范化 `/var` 等 macOS 符号链接路径后，由 `build_sbpl_profile` 生成默认拒绝（`(deny default)`）的 SBPL 策略：仅开放系统目录、Python 解释器前缀与工作区读写，显式 `(deny file-write* ...)` 锁定 `denied_paths`，`no-network` 下全面 `(deny network*)`，`egress-gateway` 下仅允许访问环回代理端口。若宿主已处于外层 Seatbelt 沙箱内导致嵌套 `sandbox_apply` 返回 `Operation not permitted`，`preflight` 立即抛出 `SandboxUnavailableError`，绝不退化执行。
 
-### Task 资源与模型角色
+在容器与协议层，`cpu_quota_env(cpu_quota_cores)` 统一向 Task 环境注入 8 项并发对齐变量（`GOMAXPROCS`、`MAKEFLAGS`、`CMAKE_BUILD_PARALLEL_LEVEL`、`RAYON_NUM_THREADS`、`OMP_NUM_THREADS`、`UV_CONCURRENCY`、`OPENBLAS_NUM_THREADS`、`MKL_NUM_THREADS`），防止容器误按宿主机核数并发编译导致虚假 OOM。`Broker` 除默认 `runtime="runc"` 与显式 `runtime="runsc"` 外，还支持 `ExperimentBroker` 的受信 `task_mounts`（如 [Codex 产物传输](../../../../src/corsi/agents/codex/source/transport.py) 只读挂载校验后的构建产物）、外部 Target 的 `broker_requirements`（`CORSI_BROKER_MAX_CALLS` 默认上限 11）、共享额度与具名角色子额度（`role_budget_rejections` / `budget_exhausted`）、`worker_history_v1` 有界 mailbox（单次请求 ≤ 16 KiB、响应 ≤ 128 KiB）及 `execution_artifacts_v1`（每项默认保留 64 MiB、清理后保留 24 小时、单次分块 1 MiB）。
 
-Recipe 的容器资源请求经适配器传入 Broker。Broker 在创建资源前校验部署上限，并用有效内存、NanoCPUs 和 PIDs 创建 Task 容器。资源回执记录实际应用的配置。网关容器沿用自己的受信部署配置。
+### 3. 防 CVE 出口代理、持久终端与统一观测流
 
-绑定按稳定名称选择信任配置。一个 Task 的模型网关使用同一物理请求计数。各角色在受信配置内选择上游别名、采样和推理参数、输出上限及单请求超时。本地 Broker 由宿主环境解析别名，外部 Broker 由部署绑定解析别名。Task 按名称选择已批准角色，独立网关保存上游地址和凭据。请求派发前在同一锁下核对角色额度与总额度，审计以实际请求模型记录用量和角色。
+`EgressProxyServer` 承担受控 HTTP(S) 出口与凭证注入隔离：所有上游主机名经 `normalize_fqdn` 小写归一化并剔除尾随点号，拒绝空主机、空格、`/`、`*` 及带 `userinfo@` 的 URL；请求到达及每次重定向前均校验 `is_blocked_egress_host` 与 DNS 解析结果（覆盖 IPv4-mapped IPv6 与环回/链路本地/ULA/RFC1918/4 个云 IMDS IP 及域名），防止 DNS 重绑定或 IP 字面量绕过；仅当 `(secret_id, lower_fqdn, (scheme, port), inject_target)` 精确命中 `SecretBinding` 时才注入凭据，否则返回 `403 ErrSecretLeak`；跨源 30x 重定向（最多 5 跳）自动剥离 `Authorization`、`Cookie`、`Proxy-Authorization` 与已注入 Header/Query 参数；响应头与响应体经 `redact_secrets` 对原始密钥及其长度 ≥ 8 的 URL/Base64/JSON 转义变体执行反向脱敏。
 
-共享额度优先核对。若共享额度仍可用，角色子额度用尽只拒绝该角色的请求，审计记下角色、原因和次数。其他角色可继续派发，成功的 Task 输出及编辑工作区按正常回执交付。共享额度用尽后拒绝请求时，审计设置 Task 的 `budget_exhausted` 标记并按请求角色累计拒绝次数。
+`TerminalSession` 在受管会话目录维护独立 tmux socket（超过 95 字节自动缩短至 `/tmp/ct_<sha256[:16]>.sock` 并保留符号链接映射），通过内嵌 `_runner.py` 在每次 `exec` 时先记录 `pgid` 再执行命令，并以 `EXIT` trap 同步 `post_cwd` 与 `post_env.json` 到 `apply.sh`，使跨调用的 `cd` / `export` / `unset` 持续生效；看门狗同时监控硬超时 `timeout_sec` 与输出无变化超时 `no_change_timeout_sec`，超时即向命令进程组发 `SIGKILL` 并轮询 `killpg(pgid, 0)` 确认全员消亡后返回 `exit_code=124`。沙箱执行与出口代理审计事件统一收敛至单轨 `ObservationStream`（`add()` + `flush()`），通过分段 `events-*.jsonl` 轮转存储并支持 `read_after` 游标读取。
 
-启用 NativeOptimize 历史查询并选择 LiteAgent 容器编辑时，运行装配为编辑调用加入 `worker_history_v1`。本地 Broker 准备和外部 Broker 就绪检查使用同一能力集合，实际派发再次检查能力。Worker 工具携带评测及任务标识或快照路径，Broker 转发固定 mailbox 消息。宿主以冻结历史、调用 Scope 和 Benchmark 公布的逐项摘要产生分页响应。候选索引可提供算法裁决状态，供 Worker 发现已淘汰候选。容器只收到授权投影。
+## 失败、资源与恢复
 
-### 执行产物交接
+| 窗口 | 处理机制 | 确认点与阻断条件 |
+| --- | --- | --- |
+| `create` 中断 | 状态仍为 `creating` 时抛 `BrokerUncertain` | 仅按自有标签与资源 ID 清理，禁止同身份重头重建 |
+| 运行时/镜像/网关/载荷校验失败 | 立即中止并拒绝请求 | 不拉取镜像，绝不将 `runsc` 降级为 `runc` 或将 `restricted` 降级为 `process` |
+| 提前取消或 `delete` 先于 `create` 到达 | 写入 `deleted` 清理墓碑（`CANCELLED_TOMBSTONE`） | 随后到达的同身份 `create` 不得启动任务，确认零模型调用 |
+| 业务超时或取消 | 保留原固定 `deadline`，`TerminalSession`/轻量后端 `killpg` 强杀 | 必须确认进程组消亡与资源移除后才置 `cleanup_confirmed=True` |
+| `cleanup` 成功但审计保存失败 | 复用原 `run_id` / `execution_id` 幂等补查 `logs` | 不重复执行业务调用；明确审计缺失则标记未知用量 |
+| `Broker` 地址变化或资源归属不匹配 | 立即抛 `BrokerUncertain` 阻止恢复 | 禁止凭容器/网络名称猜测归属 |
+| `copy_out` 归档越界或含链接 | `sanitize_copy_out_tar` 拒绝符号链接/硬链接/设备/`..`/嵌套 `.git` | 剥离 SUID/SGID 位并校验文件数（≤ 4096）与总字节（≤ 16 MiB） |
 
-Broker 在选用产物采集的 Task 启动前连接 Docker 输出流，运行时持续写入受限前缀。Broker 在创建执行时确定单项留存上限并写入执行回执，日志捕获、停止后的结果文件回收和中断恢复都复用该值。完整产物的上限由部署和 Target 配方声明，内联输出和工作区仍受原有传输限制。Task 确认停止后读取声明的普通文件。既有小型 Task 回执用于业务输出和计量，大产物通过原 Broker 的执行身份分块回收。结果文件路径逐级检查，摘要校验传输完整性。
+客户端仅对幂等操作（`wait`、`delete`、`logs`、`artifact`、`release_artifacts`、`worker_history`）在暂时 HTTP 状态（408/429/500/502/503/504）或连接异常下最多尝试 3 次（每次连接超时 15 秒）；`create`、`start` 与鉴权/载荷冲突绝不自动重发。`ExperimentBroker` 的 `corsi-stream-settlement-v1` 在 Task 结束后最多提供 30 秒有界结算窗口，仅回收已派发请求，不延长原回答 `deadline` 也不接收迟到答案。
 
-受管进程把产物写入 Run Archive，校验长度和摘要后原子发布。清单提交后确认释放 Broker 副本。进程退出时复用已有 sandbox-scope 回执恢复交接，控制端只向相同的受信归档补写。Broker 的容器和网络清理与产物留存分别确认，远端下载可在执行资源释放后继续。
+## 关键选择与适用边界
 
-## 4. 失败与恢复
+当前仓内能力的集成状态必须严格区分**已接入主链**与**已实现待接主链/待目标环境验收**：
 
-| 窗口 | 处理 |
-| --- | --- |
-| create 中断 | 原状态为 creating 时报告不确定；按归属清理，不能用同身份从头再建 |
-| 镜像、网关或载荷校验失败 | 停止，不下载镜像或回退到 process |
-| 业务超时/取消 | 保留原 deadline，清理和审计分别完成或保留待恢复状态 |
-| cleanup 成功但审计保存失败 | 按原 run/execution 补取审计，不重复业务调用 |
-| Broker 地址变化或资源归属无法确认 | 阻止恢复，不凭同名资源猜测身份 |
+- **当前已接入主链**：`execute()` 已接入 `process`、`restricted`（经 `resolve_backend("os_light")` 与共享 `PosixLightSandboxBase` 的 `SeatbeltDarwinBackend` / `BwrapLinuxBackend`）与 `container`（`BrokerClient` + `Broker`）显式路由；`Broker` 与 `DockerSandboxBackend` 已共用 `verify_docker_runtime`、`build_hardened_host_config` 与 `cpu_quota_env`（支持 `runtime="runc" | "runsc"` 且缺失 `runsc` 硬报错），并已全仓库清除纯原生 `win32`（`windows_credentials.py`、Job Object、`taskkill`、`_supervise_windows`）遗留；`payload.py` 收敛为全仓唯一 `tar` 安全原语；`egress/guard.py` 已接入 `service_network.py` 的 `service_routes`（阻断 IMDS 与 RFC 1918）并复用 `log_redaction.py`；`ObservationStream` 单轨分段流已统一承接沙箱执行与出口代理审计事件；`ExperimentBroker` 与网关流结算、具名角色额度、`worker_history_v1` 与 `execution_artifacts_v1` 已在容器主链运行。
+- **已实现待接主链 / 待目标环境验收**：`Broker` 全面委托给 `DockerSandboxBackend` 的完整生命周期收口尚待推进；`EgressProxyServer` 尚待替代 `ExperimentBroker` 及 `gateways/` 模型网关；`TerminalSession` 尚待接入 Agent 执行循环；Linux 实机 `bwrap + seccomp + nftables` 以及 Docker `runsc`（gVisor）实机隔离尚未在独立 Linux 宿主机现场验收，当前 macOS 宿主仅实跑了 `SeatbeltDarwinBackend`（外层无嵌套拦截时）、真实 `tmux`、真实本地代理及 Engine/Runner 替身单测。
 
-客户端仅对有限的幂等读取/删除操作重试；详情见 [S-31](../../specs/S-31-broker-lifecycle.md)。Experiment Broker 的流结算保持原回答 deadline，额外的结算窗口只回收已有请求事实，不接受迟到答案或新增请求。
+| 选择 | 依据 | 代价 | 重新考虑条件 |
+| --- | --- | --- | --- |
+| 显式档位 + 禁止静默降级 | 避免因缺 `runsc`/`bwrap`/嵌套 Seatbelt 而误用宿主机 `process` 造成静默安全降级 | 宿主不满足隔离条件时直接报错中断 | 宿主机稳定提供完整隔离后端或接入受管 `microvm` 插件后仍保留显式选择 |
+| 双后端协议 (`SandboxBackend`) 先独立演进再合并 `Broker` | 先用 `FakeEngine`/替身把 `ExecutionState`、`copy_out` 清洗与多平台接口对齐 | 短期存在 `Broker` 与 `DockerSandboxBackend` 两套 Docker 生命周期代码 | 完成 `Broker` 内部迁移至 `DockerSandboxBackend` 且回归测试全绿后统一入口 |
+| `EgressProxyServer` 精确四元组绑定 + 反向脱敏 | 防止大小写/尾随点/重定向/编码回显导致模型密钥泄露至未授权域名 | 所有受控代理上游必须显式登记 `(secret_id, fqdn, scheme_port, target)` | 上游切换至 mTLS 零信任网关后可缩减应用层 Header 注入逻辑 |
 
-如果连接拒绝后，原 Broker 对该执行返回从未创建资源的清理墓碑，客户端将未准入事实和空模型账单保存在回执。受管评估核对 Worker 退出及全部作用域证据，并保留已准入作用域的完整账单，再按原预算重新派发 Target。
+信任边界说明：Docker Daemon、Broker 服务、受信 Harness 的 `artifact_mounts` 回调及宿主机内核仍属于信任计算基（TCB）；`restricted` 与 `runc` 共享宿主机内核，不声称虚拟机级硬隔离。验证入口见 [载荷测试](../../../../tests/unit_tests/substrate/test_sandbox_payload.py)、[进程与受限档测试](../../../../tests/unit_tests/substrate/test_sandbox_process.py)、[Broker 测试](../../../../tests/unit_tests/substrate/test_sandbox_broker.py)、[Broker V1 扩展测试](../../../../tests/unit_tests/substrate/sandbox/test_broker_v1_extensions.py)、[后端协议测试](../../../../tests/unit_tests/substrate/sandbox/test_backends_protocol.py)、[Docker 后端测试](../../../../tests/unit_tests/substrate/sandbox/test_docker_backend.py)、[轻量后端测试](../../../../tests/unit_tests/substrate/sandbox/test_os_light_backends.py)、[出口护栏单测](../../../../tests/unit_tests/substrate/sandbox/test_egress_guard.py)、[出口代理重放测试](../../../../tests/system_tests/substrate/sandbox/test_egress_proxy_replay_e2e.py)、[轻量后端实机测试](../../../../tests/system_tests/substrate/sandbox/test_os_light_live.py) 与 [Docker 集成测试](../../../../tests/system_tests/substrate/sandbox/test_sandbox_docker.py)。
 
-## 5. 契约、依据与验证
+## 契约划分与关联
 
-- [S-28 执行档位与载荷](../../specs/S-28-profiles-and-payloads.md)：公开入口、信任边界和载荷限制。
-- [S-31 Broker 生命周期](../../specs/S-31-broker-lifecycle.md)：身份、有限操作、资源清理、审计与流结算。
-- [执行收尾窗口 N](../../notes/N-20261118-independent-cleanup-windows.md)：相邻执行监督器的失败经验，归属 managed-execution，不归入沙箱业务。
+| 规约 | 独立约束的行为 | 使用方 |
+| --- | --- | --- |
+| [S-28 沙箱执行档位与载荷规约](../../specs/S-28-profiles-and-payloads.md) | 显式 `process`/`restricted`/`container` 分派、Broker `runtime="runc" \| "runsc"`、载荷清洗与出口代理绑定 | 评估层、Harness 适配器、沙箱后端 |
+| [S-31 Broker 资源与审计生命周期规约](../../specs/S-31-broker-lifecycle.md) | HMAC 身份、`cleanup_confirmed` 与 `audit_saved` 双完成点、有限重试、流结算、角色额度与产物回收 | `BrokerClient`、执行监督、计量模块 |
+| [S-10 受管执行规约](../../specs/S-10-managed-execution.md) | 本地进程范围登记、双空观测结束证明与 `sandbox-scopes` 退出对账 | `ProcessExecutor`、受管评估 |
+| [S-06 调用计量规约](../../specs/S-06-call-metering.md) | 将网关审计账单与未知用量标记折算为正式费用账本 | 计量模块、Gate |
 
-本设计沿用[原沙箱设计](design.md)的作者与职责依据，并以当前源码核对机制。[Broker 测试](../../../../tests/unit_tests/substrate/test_sandbox_broker.py)使用 Engine 替身验证协议和归属，[Docker 集成测试](../../../../tests/system_tests/substrate/sandbox/test_sandbox_docker.py)承担真实隔离检查。前者通过不等于后者已验收。
-
-## 行为契约与经验
-
-- [沙箱执行档位与载荷规约](../../specs/S-28-profiles-and-payloads.md)
-- [Broker 资源与审计生命周期规约](../../specs/S-31-broker-lifecycle.md)
+相邻复盘经验见 [独立收尾窗口 N](../../notes/N-20261118-independent-cleanup-windows.md)。
 
 ## 来源与署名
 

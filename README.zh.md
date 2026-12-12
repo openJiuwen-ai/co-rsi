@@ -44,7 +44,7 @@ Co-RSI 面向工作产物（Artifact）、执行框架（Harness）与模型（M
 
 推荐从源码安装，使用独立网页版 RSI Lab 配置实验、查看进度和读取报告。CLI 与可选的 WorkSwarm 插件使用同一套运行能力。
 
-准备 Git、uv 和 Python 3.11–3.13。在 Windows 上使用 PowerShell。启动页面和浏览已有本地记录只需 Python 环境；运行实验还需 Docker、模型服务及对应案例资源。
+准备 Git、uv 和 Python 3.11–3.13。在 Windows 上通过 WSL2（Ubuntu）配合 Docker Desktop 使用，并将仓库置于 WSL2 原生文件系统（如 `~/`）中，不再支持纯原生 Windows。启动页面和浏览已有本地记录只需 Python 环境；运行实验还需 Docker、模型服务及对应案例资源。
 
 ```sh
 git clone --branch develop https://gitcode.com/openJiuwen/co-rsi.git co-rsi

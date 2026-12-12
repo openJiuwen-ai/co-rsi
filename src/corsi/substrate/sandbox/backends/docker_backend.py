@@ -1,0 +1,546 @@
+# Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
+"""Docker sandbox backend supporting runc and gVisor runsc."""
+
+from __future__ import annotations
+
+import asyncio
+import inspect
+import io
+import json
+import logging
+import re
+import struct
+import tarfile
+import time
+import uuid
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path, PurePosixPath
+from typing import Any, Literal
+from urllib.parse import quote
+
+from corsi.substrate.sandbox.docker_api import DockerAPI, DockerError
+
+from .protocol import (
+    BackendCapabilities,
+    ExecResult,
+    IsolationLevel,
+    SandboxSpec,
+    SandboxUnavailableError,
+    cpu_quota_env,
+    sanitize_copy_out_tar,
+)
+
+_CONTAINER_NAME_RE = re.compile(r"[^a-zA-Z0-9_.-]+")
+_ALLOWED_LEVELS: tuple[str, ...] = ("runc", "runsc")
+
+
+def _has_runsc_runtime(info: Any) -> bool:
+    runtimes = info.get("Runtimes") if isinstance(info, dict) else None
+    return isinstance(runtimes, dict) and "runsc" in runtimes and runtimes["runsc"] is not None
+
+
+def verify_docker_runtime(engine: Any, runtime: Literal["runc", "runsc"]) -> dict[str, Any]:
+    """Verify Docker runtime availability via /info when 'runsc'; fail closed without fallback."""
+    if runtime not in _ALLOWED_LEVELS:
+        raise SandboxUnavailableError(f"Unsupported Docker runtime: {runtime!r}")
+    if runtime != "runsc":
+        return {}
+    try:
+        info = engine.json("GET", "/info")
+    except (DockerError, OSError, ValueError, RuntimeError) as exc:
+        raise SandboxUnavailableError(f"Docker daemon unreachable during runtime check: {exc}") from exc
+    if not _has_runsc_runtime(info):
+        raise SandboxUnavailableError("runsc runtime unavailable; silent fallback to runc is forbidden")
+    return info if isinstance(info, dict) else {}
+
+
+def build_hardened_host_config(
+    *,
+    network_mode: str,
+    runtime: Literal["runc", "runsc"] = "runc",
+    memory_bytes: int,
+    pids_limit: int,
+    nano_cpus: int | None = None,
+    mounts: Sequence[dict[str, Any]] | None = (),
+    init: bool | None = True,
+    log_config: dict[str, Any] | None = None,
+    readonly_rootfs: bool = False,
+    tmpfs: Mapping[str, str] | None = None,
+    sysctls: Mapping[str, str] | None = None,
+) -> dict[str, Any]:
+    """Build hardened Docker HostConfig shared by Broker gateway/task containers and DockerSandboxBackend."""
+    host_config: dict[str, Any] = {
+        "CapDrop": ["ALL"],
+        "SecurityOpt": ["no-new-privileges"],
+        "NetworkMode": network_mode,
+        "Memory": memory_bytes,
+        "PidsLimit": pids_limit,
+    }
+    if init is not None:
+        host_config["Init"] = init
+    if nano_cpus is not None:
+        host_config["NanoCpus"] = nano_cpus
+    if runtime == "runsc":
+        host_config["Runtime"] = "runsc"
+    if readonly_rootfs:
+        host_config["ReadonlyRootfs"] = True
+    if tmpfs is not None:
+        host_config["Tmpfs"] = dict(tmpfs)
+    if sysctls is not None:
+        host_config["Sysctls"] = dict(sysctls)
+    if mounts is not None:
+        host_config["Mounts"] = [dict(mount) for mount in mounts]
+    if log_config is not None:
+        host_config["LogConfig"] = dict(log_config)
+    return host_config
+
+
+def confirm_container_absent(engine: Any, container_ref: str) -> bool:
+    """Confirm a Docker container is absent (HTTP 404) without masking unexpected errors."""
+    cid = quote(container_ref, safe="")
+    try:
+        engine.json("GET", f"/containers/{cid}/json")
+    except DockerError as exc:
+        if exc.status == 404:
+            return True
+        raise
+    return False
+
+
+@dataclass
+class _DockerHandle:
+    handle_id: str
+    container_id: str
+    spec: SandboxSpec
+    image: str
+
+
+def _validate_dest_dir(dest_dir: str) -> str:
+    if not isinstance(dest_dir, str) or not dest_dir or "\x00" in dest_dir:
+        raise ValueError(f"Invalid destination directory: {dest_dir!r}")
+    posix = PurePosixPath(dest_dir)
+    if not posix.is_absolute() or ".." in posix.parts:
+        raise ValueError(f"Destination directory must be canonical absolute POSIX path: {dest_dir!r}")
+    return posix.as_posix()
+
+
+def _decode_docker_exec_output(raw: bytes) -> tuple[str, str]:
+    """Decode Docker multiplexed stream frames into (stdout, stderr), falling back to plain text."""
+    if not raw:
+        return "", ""
+    offset = 0
+    stdout_buf = bytearray()
+    stderr_buf = bytearray()
+    valid_frames = True
+    while offset < len(raw):
+        if offset + 8 > len(raw):
+            valid_frames = False
+            break
+        channel, pad1, pad2, size = struct.unpack_from(">BBHI", raw, offset)
+        if channel not in (0, 1, 2) or pad1 != 0 or pad2 != 0:
+            valid_frames = False
+            break
+        payload_start = offset + 8
+        payload_end = payload_start + size
+        if payload_end > len(raw):
+            valid_frames = False
+            break
+        chunk = raw[payload_start:payload_end]
+        if channel == 2:
+            stderr_buf.extend(chunk)
+        else:
+            stdout_buf.extend(chunk)
+        offset = payload_end
+    if valid_frames and offset == len(raw):
+        return (
+            stdout_buf.decode("utf-8", errors="replace"),
+            stderr_buf.decode("utf-8", errors="replace"),
+        )
+    return raw.decode("utf-8", errors="replace"), ""
+
+
+def _merge_tar_archives(archives: Sequence[bytes]) -> bytes:
+    """Combine multiple tar byte streams into one tar stream for unified sanitization."""
+    if len(archives) == 1:
+        return archives[0]
+    merged = io.BytesIO()
+    with tarfile.open(fileobj=merged, mode="w") as dst:
+        for raw in archives:
+            with tarfile.open(fileobj=io.BytesIO(raw), mode="r:*") as src:
+                for member in src:
+                    fileobj = src.extractfile(member) if member.isfile() else None
+                    dst.addfile(member, fileobj)
+    return merged.getvalue()
+
+
+class DockerSandboxBackend:
+    """SandboxBackend backed by Docker Engine API (runc or gVisor runsc)."""
+
+    def __init__(
+        self,
+        engine: Any = None,
+        *,
+        verify_exec_probe: Callable[..., Any] | None = None,
+        memory_reader: Callable[..., int | None] | None = None,
+        cgroup_base: Path | None = None,
+        default_level: IsolationLevel = "runc",
+        trusted_mounts: Sequence[dict[str, Any]] = (),
+        run_probe: bool = False,
+        image: str = "corsi-sandbox:latest",
+        egress_network: str = "corsi-egress",
+        event_log: Any = None,
+    ) -> None:
+        self.engine = DockerAPI() if engine is None else engine
+        self._verify_exec_probe = verify_exec_probe
+        self._memory_reader = memory_reader
+        self._cgroup_base = Path(cgroup_base) if cgroup_base is not None else None
+        self._default_level: IsolationLevel = default_level
+        self._active_level: IsolationLevel | None = None
+        self._runsc_available = False
+        self._trusted_mounts = [dict(mount) for mount in trusted_mounts]
+        self._run_verify_probe = run_probe
+        self._image = image
+        self._egress_network = egress_network
+        self._event_log = event_log
+        self._handles: dict[str, _DockerHandle] = {}
+
+    async def _engine_json(self, method: str, path: str, body: dict[str, Any] | None = None) -> dict[str, Any]:
+        fn = self.engine.json
+        if inspect.iscoroutinefunction(fn):
+            result = await fn(method, path, body)
+        else:
+            result = await asyncio.to_thread(fn, method, path, body)
+        return result if isinstance(result, dict) else {}
+
+    async def _engine_request(
+        self,
+        method: str,
+        path: str,
+        body: bytes | dict[str, Any] | None = None,
+        *,
+        archive: bool = False,
+    ) -> bytes:
+        fn = self.engine.request
+        if inspect.iscoroutinefunction(fn):
+            result = await fn(method, path, body, archive=archive)
+        else:
+            result = await asyncio.to_thread(fn, method, path, body, archive=archive)
+        if isinstance(result, bytes):
+            return result
+        if isinstance(result, str):
+            return result.encode("utf-8")
+        if result is None:
+            return b""
+        return json.dumps(result).encode("utf-8")
+
+    def _read_memory(self, container_id: str) -> int | None:
+        if self._memory_reader is not None:
+            try:
+                sig = inspect.signature(self._memory_reader)
+                value = self._memory_reader(container_id) if len(sig.parameters) >= 1 else self._memory_reader()
+            except (TypeError, ValueError):
+                value = self._memory_reader(container_id)
+            return int(value) if value is not None else None
+        if self._cgroup_base is None:
+            return None
+        candidates = (
+            self._cgroup_base / container_id / "memory.current",
+            self._cgroup_base / f"docker-{container_id}.scope" / "memory.current",
+            self._cgroup_base / "memory.current",
+        )
+        for path in candidates:
+            if path.is_file():
+                try:
+                    return int(path.read_text(encoding="utf-8").strip())
+                except (OSError, ValueError):
+                    return None
+        return None
+
+    async def _run_probe(self, required_level: IsolationLevel) -> None:
+        if self._verify_exec_probe is not None:
+            try:
+                outcome = self._verify_exec_probe(required_level)
+                if inspect.isawaitable(outcome):
+                    outcome = await outcome
+            except SandboxUnavailableError:
+                raise
+            except Exception as exc:
+                raise SandboxUnavailableError(f"Docker verify_exec probe failed: {exc}") from exc
+            if outcome is False:
+                raise SandboxUnavailableError("Docker verify_exec probe returned False")
+            return
+        if not self._run_verify_probe:
+            return
+        probe_spec = SandboxSpec(
+            run_id="preflight",
+            execution_id=f"probe-{uuid.uuid4().hex[:8]}",
+            role="verifier",
+            isolation_level=required_level,
+            network_mode="no-network",
+            cpu_quota_cores=1,
+            memory_limit_bytes=64 * 1024 * 1024,
+            pids_limit=64,
+        )
+        handle_id: str | None = None
+        try:
+            handle_id = await self.create(probe_spec)
+            res = await self.exec(handle_id, ["/bin/echo", "ok"], command_id="preflight-probe", timeout_sec=5.0)
+            if res.timed_out or res.exit_code != 0:
+                raise SandboxUnavailableError(f"Docker verify_exec probe failed with exit_code={res.exit_code}")
+        except SandboxUnavailableError:
+            raise
+        except Exception as exc:
+            raise SandboxUnavailableError(f"Docker verify_exec probe failed: {exc}") from exc
+        finally:
+            if handle_id is not None:
+                try:
+                    await self.destroy(handle_id)
+                except Exception as exc:
+                    logging.getLogger(__name__).debug(
+                        "Ignoring probe container cleanup error for %s: %s",
+                        handle_id,
+                        exc,
+                    )
+
+    async def preflight(self, required_level: IsolationLevel) -> None:
+        if required_level not in _ALLOWED_LEVELS:
+            raise SandboxUnavailableError(f"DockerSandboxBackend does not support isolation_level={required_level!r}")
+        try:
+            info = await self._engine_json("GET", "/info")
+            version = await self._engine_json("GET", "/version")
+        except (DockerError, OSError, ValueError, RuntimeError) as exc:
+            raise SandboxUnavailableError(f"Docker daemon unreachable during preflight: {exc}") from exc
+
+        has_runsc = _has_runsc_runtime(info)
+        has_version = isinstance(version, dict) and bool(version.get("Version") or version.get("ApiVersion"))
+        if required_level == "runsc" and (not has_runsc or not has_version):
+            raise SandboxUnavailableError("runsc runtime unavailable; silent fallback to runc is forbidden")
+
+        self._runsc_available = has_runsc and has_version
+        self._active_level = required_level
+        await self._run_probe(required_level)
+
+    def resource_capabilities(self) -> BackendCapabilities:
+        level = self._active_level if self._active_level is not None else self._default_level
+        is_runsc = level == "runsc"
+        return BackendCapabilities(
+            backend_type="docker_runsc" if is_runsc else "docker_runc",
+            isolation_level=level,
+            supports_offline_nic_removal=True,
+            supports_cgroup_v2_memory_current=True,
+            supports_snapshot_resume=False,
+        )
+
+    async def create(self, spec: SandboxSpec) -> str:
+        if spec.isolation_level not in _ALLOWED_LEVELS:
+            raise SandboxUnavailableError(
+                f"DockerSandboxBackend only supports 'runc' or 'runsc', got {spec.isolation_level!r}"
+            )
+        if type(spec.cpu_quota_cores) is not int or spec.cpu_quota_cores < 1:
+            raise ValueError(f"cpu_quota_cores must be >= 1, got {spec.cpu_quota_cores!r}")
+        if type(spec.memory_limit_bytes) is not int or spec.memory_limit_bytes < 1:
+            raise ValueError(f"memory_limit_bytes must be >= 1, got {spec.memory_limit_bytes!r}")
+        if type(spec.pids_limit) is not int or spec.pids_limit < 1:
+            raise ValueError(f"pids_limit must be >= 1, got {spec.pids_limit!r}")
+        if spec.network_mode not in ("no-network", "egress-gateway"):
+            raise ValueError(f"Unsupported network_mode: {spec.network_mode!r}")
+
+        merged_env = dict(spec.env_whitelist)
+        merged_env.update(cpu_quota_env(spec.cpu_quota_cores))
+        env_list = [f"{key}={val}" for key, val in merged_env.items()]
+
+        network_mode = "none" if spec.network_mode == "no-network" else self._egress_network
+        host_config = build_hardened_host_config(
+            network_mode=network_mode,
+            runtime=spec.isolation_level,  # type: ignore[arg-type]
+            memory_bytes=spec.memory_limit_bytes,
+            pids_limit=spec.pids_limit,
+            nano_cpus=spec.cpu_quota_cores * 1_000_000_000,
+            mounts=self._trusted_mounts,
+            init=True,
+        )
+
+        container_body: dict[str, Any] = {
+            "Image": self._image,
+            "Cmd": ["sleep", "infinity"],
+            "WorkingDir": "/tmp/workspace",
+            "Tty": False,
+            "OpenStdin": False,
+            "Env": env_list,
+            "Labels": {
+                "corsi.run": spec.run_id,
+                "corsi.execution": spec.execution_id,
+                "corsi.role": spec.role,
+            },
+            "HostConfig": host_config,
+        }
+        raw_name = f"corsi-{spec.run_id}-{spec.execution_id}-{uuid.uuid4().hex[:8]}"
+        safe_name = _CONTAINER_NAME_RE.sub("-", raw_name)[:63].strip("-")
+        created = await self._engine_json("POST", f"/containers/create?name={quote(safe_name)}", container_body)
+        container_id = str(created.get("Id", ""))
+        if not container_id:
+            raise SandboxUnavailableError("Docker container creation did not return an Id")
+        await self._engine_json("POST", f"/containers/{quote(container_id, safe='')}/start")
+
+        handle_id = uuid.uuid4().hex
+        self._handles[handle_id] = _DockerHandle(
+            handle_id=handle_id,
+            container_id=container_id,
+            spec=spec,
+            image=self._image,
+        )
+        return handle_id
+
+    def _get_handle(self, handle_id: str) -> _DockerHandle:
+        handle = self._handles.get(handle_id)
+        if handle is None:
+            raise KeyError(f"Unknown sandbox handle: {handle_id!r}")
+        return handle
+
+    async def copy_in(self, handle_id: str, tar_stream: bytes, dest_dir: str) -> None:
+        handle = self._get_handle(handle_id)
+        clean_dest = _validate_dest_dir(dest_dir)
+        cid = quote(handle.container_id, safe="")
+        await self._engine_request(
+            "PUT",
+            f"/containers/{cid}/archive?path={quote(clean_dest, safe='/')}",
+            tar_stream,
+            archive=True,
+        )
+
+    def _emit_exec_event(self, handle: _DockerHandle, result: ExecResult) -> None:
+        if self._event_log is None:
+            return
+        backend_type = "docker_runsc" if handle.spec.isolation_level == "runsc" else "docker_runc"
+        run_id = getattr(self._event_log, "run_id", None) or handle.spec.run_id
+        self._event_log.add(
+            {
+                "run_id": run_id,
+                "execution_id": handle.spec.execution_id,
+                "command_id": result.command_id,
+                "kind": "sandbox_exec",
+                "ts": time.time(),
+                "payload": {
+                    "backend_type": backend_type,
+                    "exit_code": result.exit_code,
+                    "timed_out": result.timed_out,
+                    "duration_ms": result.duration_ms,
+                },
+            }
+        )
+        self._event_log.flush()
+
+    async def exec(
+        self,
+        handle_id: str,
+        argv: Sequence[str],
+        *,
+        command_id: str,
+        timeout_sec: float,
+        no_change_timeout_sec: float | None = None,
+    ) -> ExecResult:
+        del no_change_timeout_sec  # Docker buffered /exec start waits on command completion.
+        handle = self._get_handle(handle_id)
+        if not argv:
+            raise ValueError("exec argv must not be empty")
+        if timeout_sec <= 0:
+            raise ValueError("timeout_sec must be positive")
+        if any(not isinstance(arg, str) or "\x00" in arg for arg in argv):
+            raise ValueError("exec argv entries must be NUL-free strings")
+
+        cid = quote(handle.container_id, safe="")
+        started = time.monotonic()
+        exec_cfg = {
+            "AttachStdout": True,
+            "AttachStderr": True,
+            "Tty": False,
+            "Cmd": list(argv),
+            "Env": [f"{k}={v}" for k, v in cpu_quota_env(handle.spec.cpu_quota_cores).items()],
+        }
+        exec_created = await self._engine_json("POST", f"/containers/{cid}/exec", exec_cfg)
+        exec_id = str(exec_created.get("Id", ""))
+        if not exec_id:
+            raise RuntimeError("Docker exec creation did not return an Id")
+        eid = quote(exec_id, safe="")
+
+        try:
+            raw_output = await asyncio.wait_for(
+                self._engine_request("POST", f"/exec/{eid}/start", {"Detach": False, "Tty": False}),
+                timeout=timeout_sec,
+            )
+        except TimeoutError:
+            duration_ms = int((time.monotonic() - started) * 1000)
+            result = ExecResult(
+                command_id=command_id,
+                exit_code=124,
+                stdout="",
+                stderr="Execution timed out",
+                duration_ms=duration_ms,
+                peak_memory_bytes=self._read_memory(handle.container_id),
+                timed_out=True,
+            )
+            self._emit_exec_event(handle, result)
+            return result
+
+        stdout, stderr = _decode_docker_exec_output(raw_output)
+        exec_info = await self._engine_json("GET", f"/exec/{eid}/json")
+        exit_code = int(exec_info.get("ExitCode", 0))
+        duration_ms = int((time.monotonic() - started) * 1000)
+        result = ExecResult(
+            command_id=command_id,
+            exit_code=exit_code,
+            stdout=stdout,
+            stderr=stderr,
+            duration_ms=duration_ms,
+            peak_memory_bytes=self._read_memory(handle.container_id),
+            timed_out=False,
+        )
+        self._emit_exec_event(handle, result)
+        return result
+
+    async def copy_out(self, handle_id: str, paths: Sequence[str]) -> tuple[bytes, dict]:
+        handle = self._get_handle(handle_id)
+        if not paths:
+            empty_buf = io.BytesIO()
+            with tarfile.open(fileobj=empty_buf, mode="w"):
+                pass
+            return sanitize_copy_out_tar(empty_buf.getvalue())
+        cid = quote(handle.container_id, safe="")
+        archives: list[bytes] = []
+        for path in paths:
+            if not isinstance(path, str) or not path or "\x00" in path:
+                raise ValueError(f"Invalid copy_out path: {path!r}")
+            raw = await self._engine_request(
+                "GET",
+                f"/containers/{cid}/archive?path={quote(path, safe='/')}",
+            )
+            archives.append(raw)
+        combined = _merge_tar_archives(archives)
+        return sanitize_copy_out_tar(combined)
+
+    async def destroy(self, handle_id: str) -> bool:
+        handle = self._handles.get(handle_id)
+        if handle is None:
+            return False
+        cid = quote(handle.container_id, safe="")
+        try:
+            await self._engine_request("DELETE", f"/containers/{cid}?force=1&v=1")
+        except DockerError as exc:
+            if exc.status != 404:
+                raise
+
+        if inspect.iscoroutinefunction(self.engine.json):
+            try:
+                await self._engine_json("GET", f"/containers/{cid}/json")
+                absent = False
+            except DockerError as exc:
+                if exc.status != 404:
+                    raise
+                absent = True
+        else:
+            absent = await asyncio.to_thread(confirm_container_absent, self.engine, handle.container_id)
+        if absent:
+            self._handles.pop(handle_id, None)
+            return True
+        return False

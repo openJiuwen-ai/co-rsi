@@ -1,0 +1,330 @@
+# Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
+"""Linux OS-light sandbox backend built on bubblewrap (bwrap) + seccomp + nftables."""
+
+from __future__ import annotations
+
+import asyncio
+import inspect
+import os
+import posixpath
+import shutil
+import tempfile
+import time
+import uuid
+from collections.abc import Callable, Sequence
+from pathlib import Path, PurePosixPath
+from typing import Any
+
+from corsi.substrate.sandbox.egress import (
+    render_nftables_egress_rules as render_nftables_rules,
+)
+
+from .posix_light import PosixLightSandboxBase
+from .protocol import (
+    BackendCapabilities,
+    ExecResult,
+    IsolationLevel,
+    SandboxSpec,
+    SandboxUnavailableError,
+)
+
+__all__ = [
+    "BwrapLinuxBackend",
+    "build_bwrap_argv",
+    "build_seccomp_spec",
+    "render_nftables_rules",
+]
+
+_DEFAULT_APPARMOR_USERNS_PATH = Path("/proc/sys/kernel/apparmor_restrict_unprivileged_userns")
+_BLOCKED_SYSCALLS: tuple[str, ...] = (
+    "socket(AF_UNIX)",
+    "io_uring_setup",
+    "io_uring_enter",
+    "io_uring_register",
+    "ptrace",
+    "mount",
+    "umount2",
+)
+
+
+def build_seccomp_spec() -> dict[str, Any]:
+    """Return explicit seccomp Stage-2 hardening metadata (PR_SET_NO_NEW_PRIVS, PR_SET_DUMPABLE=0, denylist)."""
+    return {
+        "prctl": {
+            "PR_SET_NO_NEW_PRIVS": 1,
+            "PR_SET_DUMPABLE": 0,
+        },
+        "default_action": "SCMP_ACT_ALLOW",
+        "blocked_syscalls": list(_BLOCKED_SYSCALLS),
+        "rules": [
+            {
+                "syscall": "socket",
+                "arg0": "AF_UNIX",
+                "action": "SCMP_ACT_ERRNO(EPERM)",
+                "reason": "compensates_landlock_af_unix_blindspot",
+            },
+            {"syscall": "io_uring_setup", "action": "SCMP_ACT_ERRNO(EPERM)"},
+            {"syscall": "io_uring_enter", "action": "SCMP_ACT_ERRNO(EPERM)"},
+            {"syscall": "io_uring_register", "action": "SCMP_ACT_ERRNO(EPERM)"},
+            {"syscall": "ptrace", "action": "SCMP_ACT_ERRNO(EPERM)"},
+            {"syscall": "mount", "action": "SCMP_ACT_ERRNO(EPERM)"},
+            {"syscall": "umount2", "action": "SCMP_ACT_ERRNO(EPERM)"},
+        ],
+    }
+
+
+def _ancestor_dirs_inside_workspace(workspace: PurePosixPath, target: PurePosixPath) -> list[PurePosixPath]:
+    try:
+        rel = target.relative_to(workspace)
+    except ValueError:
+        return []
+    ancestors: list[PurePosixPath] = []
+    cur = workspace
+    for part in rel.parts[:-1]:
+        cur = cur / part
+        ancestors.append(cur)
+    return ancestors
+
+
+def build_bwrap_argv(
+    spec: SandboxSpec,
+    workspace_dir: str | Path,
+    argv: Sequence[str],
+    *,
+    seccomp_fd: int | None = None,
+    bwrap_bin: str = "/usr/bin/bwrap",
+    denied_paths: Sequence[str] = (),
+) -> list[str]:
+    """Build Stage-1 bubblewrap CLI argv with root RO bind, workspace RW bind, denied masks, and namespaces."""
+    if not argv:
+        raise ValueError("argv must not be empty")
+    ws_str = str(workspace_dir)
+    ws_posix = PurePosixPath(ws_str)
+    cmd: list[str] = [
+        bwrap_bin,
+        "--ro-bind",
+        "/",
+        "/",
+        "--bind",
+        ws_str,
+        ws_str,
+    ]
+    combined_denied: list[str] = []
+    for raw_path in (*spec.denied_paths, *denied_paths):
+        p_str = str(raw_path).strip()
+        if not p_str:
+            continue
+        raw_posix = PurePosixPath(p_str)
+        # Anchor relative denied paths inside workspace_dir rather than host CWD.
+        resolved_posix = raw_posix if raw_posix.is_absolute() else ws_posix / raw_posix
+        norm_str = posixpath.normpath(resolved_posix.as_posix())
+        if norm_str not in combined_denied:
+            combined_denied.append(norm_str)
+
+    pinned_ancestors: set[str] = set()
+    for denied in combined_denied:
+        for ancestor in _ancestor_dirs_inside_workspace(ws_posix, PurePosixPath(denied)):
+            anc_str = ancestor.as_posix()
+            if anc_str not in pinned_ancestors and os.path.isdir(anc_str):
+                pinned_ancestors.add(anc_str)
+                cmd.extend(["--ro-bind", anc_str, anc_str])
+        cmd.extend(["--ro-bind", "/dev/null", denied])
+
+    cmd.extend(["--unshare-user", "--unshare-pid"])
+    if spec.network_mode == "no-network":
+        cmd.append("--unshare-net")
+    cmd.extend(["--die-with-parent", "--new-session", "--chdir", ws_str])
+    if seccomp_fd is not None:
+        cmd.extend(["--seccomp", str(seccomp_fd)])
+    cmd.append("--")
+    cmd.extend(argv)
+    return cmd
+
+
+class BwrapLinuxBackend(PosixLightSandboxBase):
+    """SandboxBackend using Linux bubblewrap + seccomp metadata + nftables policy."""
+
+    _backend_type = "bwrap_linux"
+    _workspace_prefix = "corsi-bwrap-"
+    _realpath_workspace = False
+    _default_path = "/usr/local/bin:/usr/bin:/bin"
+
+    def __init__(
+        self,
+        *,
+        bwrap_bin: str | None = None,
+        platform: str | None = None,
+        runner: Callable[..., Any] | None = None,
+        verify_exec_probe: Callable[..., Any] | None = None,
+        memory_reader: Callable[..., int | None] | None = None,
+        cgroup_base: Path | None = None,
+        workspace_root: Path | None = None,
+        apparmor_userns_path: Path | None = None,
+        event_log: Any = None,
+    ) -> None:
+        super().__init__(
+            platform=platform,
+            verify_exec_probe=verify_exec_probe,
+            workspace_root=workspace_root,
+            event_log=event_log,
+        )
+        self._bwrap_bin = bwrap_bin if bwrap_bin is not None else (shutil.which("bwrap") or "/usr/bin/bwrap")
+        self._runner = runner
+        self._memory_reader = memory_reader
+        self._cgroup_base = Path(cgroup_base) if cgroup_base is not None else None
+        self._apparmor_userns_path = (
+            Path(apparmor_userns_path) if apparmor_userns_path is not None else _DEFAULT_APPARMOR_USERNS_PATH
+        )
+
+    def _read_memory(self, handle_id: str) -> int | None:
+        if self._memory_reader is not None:
+            try:
+                sig = inspect.signature(self._memory_reader)
+                value = self._memory_reader(handle_id) if len(sig.parameters) >= 1 else self._memory_reader()
+            except (TypeError, ValueError):
+                value = self._memory_reader(handle_id)
+            return int(value) if value is not None else None
+        if self._cgroup_base is None:
+            return None
+        for candidate in (self._cgroup_base / handle_id / "memory.current", self._cgroup_base / "memory.current"):
+            if candidate.is_file():
+                try:
+                    return int(candidate.read_text(encoding="utf-8").strip())
+                except (OSError, ValueError):
+                    return None
+        return None
+
+    async def preflight(self, required_level: IsolationLevel) -> None:
+        if required_level != "os_light":
+            raise SandboxUnavailableError(f"BwrapLinuxBackend only supports 'os_light', got {required_level!r}")
+        target_platform = self._current_platform()
+        if not target_platform.startswith("linux"):
+            raise SandboxUnavailableError(f"BwrapLinuxBackend requires Linux, got {target_platform!r}")
+
+        bwrap_exists = Path(self._bwrap_bin).is_file() or shutil.which(self._bwrap_bin) is not None
+        if not bwrap_exists:
+            raise SandboxUnavailableError(f"bwrap binary not found at {self._bwrap_bin!r}")
+
+        if self._apparmor_userns_path.is_file():
+            try:
+                restrict_val = self._apparmor_userns_path.read_text(encoding="utf-8").strip()
+            except OSError:
+                restrict_val = ""
+            if restrict_val == "1":
+                raise SandboxUnavailableError(
+                    "AppArmor restricts unprivileged user namespaces (apparmor_restrict_unprivileged_userns=1)"
+                )
+
+        await self._run_verify_probe()
+
+    async def _run_verify_probe(self) -> None:
+        if await self._run_custom_verify_probe("bwrap"):
+            return
+
+        probe_spec = SandboxSpec(
+            run_id="preflight",
+            execution_id=f"probe-{uuid.uuid4().hex[:8]}",
+            role="verifier",
+            isolation_level="os_light",
+            network_mode="no-network",
+            cpu_quota_cores=1,
+            memory_limit_bytes=64 * 1024 * 1024,
+            pids_limit=64,
+        )
+        with tempfile.TemporaryDirectory(prefix="corsi-bwrap-probe-") as tmpdir:
+            probe_cmd = build_bwrap_argv(
+                probe_spec,
+                tmpdir,
+                ["/bin/sh", "-c", "echo ok && (! touch /corsi_ro_probe 2>/dev/null)"],
+                bwrap_bin=self._bwrap_bin,
+            )
+            if self._runner is not None:
+                try:
+                    res = self._runner(probe_cmd, cwd=tmpdir, timeout_sec=5.0)
+                    if inspect.isawaitable(res):
+                        res = await res
+                except SandboxUnavailableError:
+                    raise
+                except Exception as exc:
+                    raise SandboxUnavailableError(f"bwrap verify_exec probe failed: {exc}") from exc
+                exit_code = res.get("exit_code", 1) if isinstance(res, dict) else getattr(res, "exit_code", 1)
+                if exit_code != 0:
+                    raise SandboxUnavailableError(f"bwrap verify_exec probe failed with exit_code={exit_code}")
+                return
+
+            try:
+                proc = await asyncio.create_subprocess_exec(
+                    *probe_cmd,
+                    cwd=tmpdir,
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.PIPE,
+                    start_new_session=True,
+                )
+                stdout_b, stderr_b = await asyncio.wait_for(proc.communicate(), timeout=5.0)
+            except Exception as exc:
+                raise SandboxUnavailableError(f"bwrap verify_exec probe execution failed: {exc}") from exc
+            stdout = stdout_b.decode("utf-8", errors="replace")
+            stderr = stderr_b.decode("utf-8", errors="replace")
+            if proc.returncode != 0 or "ok" not in stdout:
+                raise SandboxUnavailableError(
+                    f"bwrap verify_exec probe failed (rc={proc.returncode}): {stderr.strip()}"
+                )
+
+    def resource_capabilities(self) -> BackendCapabilities:
+        return BackendCapabilities(
+            backend_type="bwrap_linux",
+            isolation_level="os_light",
+            supports_offline_nic_removal=False,
+            supports_cgroup_v2_memory_current=True,
+            supports_snapshot_resume=False,
+        )
+
+    async def exec(
+        self,
+        handle_id: str,
+        argv: Sequence[str],
+        *,
+        command_id: str,
+        timeout_sec: float,
+        no_change_timeout_sec: float | None = None,
+    ) -> ExecResult:
+        del no_change_timeout_sec
+        handle = self._get_handle(handle_id)
+        if not argv:
+            raise ValueError("exec argv must not be empty")
+        if timeout_sec <= 0:
+            raise ValueError("timeout_sec must be positive")
+
+        env = self._build_child_env(handle, command_id)
+        cmd = build_bwrap_argv(
+            handle.spec,
+            handle.workspace_dir,
+            argv,
+            bwrap_bin=self._bwrap_bin,
+        )
+
+        if self._runner is not None:
+            started = time.monotonic()
+            res = self._runner(cmd, cwd=str(handle.workspace_dir), env=env, timeout_sec=timeout_sec)
+            if inspect.isawaitable(res):
+                res = await res
+            duration_ms = int((time.monotonic() - started) * 1000)
+            result = ExecResult(
+                command_id=command_id,
+                exit_code=int(res["exit_code"]),
+                stdout=str(res.get("stdout", "")),
+                stderr=str(res.get("stderr", "")),
+                duration_ms=duration_ms,
+                peak_memory_bytes=self._read_memory(handle_id),
+                timed_out=bool(res.get("timed_out", False)),
+            )
+            self._record_exec_event(handle, result)
+            return result
+
+        return await self._exec_wrapped(
+            handle,
+            cmd,
+            command_id=command_id,
+            timeout_sec=timeout_sec,
+            env=env,
+        )
