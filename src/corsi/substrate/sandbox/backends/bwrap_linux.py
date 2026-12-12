@@ -6,8 +6,11 @@ from __future__ import annotations
 import asyncio
 import inspect
 import os
+import platform as _platform
 import posixpath
 import shutil
+import struct
+import sys
 import tempfile
 import time
 import uuid
@@ -32,10 +35,23 @@ __all__ = [
     "BwrapLinuxBackend",
     "build_bwrap_argv",
     "build_seccomp_spec",
+    "compile_seccomp_bpf",
     "render_nftables_rules",
 ]
 
 _DEFAULT_APPARMOR_USERNS_PATH = Path("/proc/sys/kernel/apparmor_restrict_unprivileged_userns")
+_BPF_LD_W_ABS = 0x20
+_BPF_JMP_JEQ_K = 0x15
+_BPF_RET_K = 0x06
+_SECCOMP_RET_ALLOW = 0x7FFF0000
+_SECCOMP_RET_ERRNO_EPERM = 0x00050001
+_AF_UNIX = 1
+_ARCH_SYSCALL_TABLE: dict[str, tuple[int, tuple[int, ...], int]] = {
+    "x86_64": (0xC000003E, (425, 426, 427, 101, 165, 166), 41),
+    "amd64": (0xC000003E, (425, 426, 427, 101, 165, 166), 41),
+    "aarch64": (0xC00000B7, (425, 426, 427, 117, 40, 39), 198),
+    "arm64": (0xC00000B7, (425, 426, 427, 117, 40, 39), 198),
+}
 _BLOCKED_SYSCALLS: tuple[str, ...] = (
     "socket(AF_UNIX)",
     "io_uring_setup",
@@ -71,6 +87,51 @@ def build_seccomp_spec() -> dict[str, Any]:
             {"syscall": "umount2", "action": "SCMP_ACT_ERRNO(EPERM)"},
         ],
     }
+
+
+def compile_seccomp_bpf(machine: str | None = None) -> bytes:
+    """Compile the Stage-2 seccomp policy into a classic BPF program binary."""
+    arch_name = (_platform.machine() if machine is None else machine).strip().lower()
+    entry = _ARCH_SYSCALL_TABLE.get(arch_name)
+    if entry is None:
+        raise SandboxUnavailableError(f"Unsupported architecture for seccomp BPF: {arch_name!r}")
+    audit_arch, blocked_nrs, socket_nr = entry
+    blocked_count = len(blocked_nrs)
+    instructions: list[tuple[int, int, int, int]] = [
+        (_BPF_LD_W_ABS, 0, 0, 4),
+        (_BPF_JMP_JEQ_K, 0, blocked_count + 5, audit_arch),
+        (_BPF_LD_W_ABS, 0, 0, 0),
+    ]
+    for idx, nr in enumerate(blocked_nrs):
+        instructions.append((_BPF_JMP_JEQ_K, (blocked_count - idx) + 3, 0, nr))
+    instructions.extend(
+        [
+            (_BPF_JMP_JEQ_K, 0, 2, socket_nr),
+            (_BPF_LD_W_ABS, 0, 0, 16),
+            (_BPF_JMP_JEQ_K, 1, 0, _AF_UNIX),
+            (_BPF_RET_K, 0, 0, _SECCOMP_RET_ALLOW),
+            (_BPF_RET_K, 0, 0, _SECCOMP_RET_ERRNO_EPERM),
+        ]
+    )
+    return b"".join(struct.pack("<HBBI", code, jt, jf, k) for code, jt, jf, k in instructions)
+
+
+def _write_seccomp_pipe(bpf_bytes: bytes) -> int:
+    read_fd, write_fd = os.pipe()
+    try:
+        view = memoryview(bpf_bytes)
+        offset = 0
+        while offset < len(view):
+            written = os.write(write_fd, view[offset:])
+            if written <= 0:
+                raise OSError("Short write to seccomp pipe")
+            offset += written
+    except BaseException:
+        os.close(read_fd)
+        raise
+    finally:
+        os.close(write_fd)
+    return read_fd
 
 
 def _ancestor_dirs_inside_workspace(workspace: PurePosixPath, target: PurePosixPath) -> list[PurePosixPath]:
@@ -160,6 +221,7 @@ class BwrapLinuxBackend(PosixLightSandboxBase):
         cgroup_base: Path | None = None,
         workspace_root: Path | None = None,
         apparmor_userns_path: Path | None = None,
+        enable_seccomp: bool = True,
         event_log: Any = None,
     ) -> None:
         super().__init__(
@@ -175,6 +237,7 @@ class BwrapLinuxBackend(PosixLightSandboxBase):
         self._apparmor_userns_path = (
             Path(apparmor_userns_path) if apparmor_userns_path is not None else _DEFAULT_APPARMOR_USERNS_PATH
         )
+        self._enable_seccomp = bool(enable_seccomp)
 
     def _read_memory(self, handle_id: str) -> int | None:
         if self._memory_reader is not None:
@@ -232,10 +295,16 @@ class BwrapLinuxBackend(PosixLightSandboxBase):
             pids_limit=64,
         )
         with tempfile.TemporaryDirectory(prefix="corsi-bwrap-probe-") as tmpdir:
+            seccomp_fd: int | None = None
+            pass_fds: tuple[int, ...] = ()
+            if self._runner is None and self._enable_seccomp and sys.platform.startswith("linux"):
+                seccomp_fd = _write_seccomp_pipe(compile_seccomp_bpf())
+                pass_fds = (seccomp_fd,)
             probe_cmd = build_bwrap_argv(
                 probe_spec,
                 tmpdir,
                 ["/bin/sh", "-c", "echo ok && (! touch /corsi_ro_probe 2>/dev/null)"],
+                seccomp_fd=seccomp_fd,
                 bwrap_bin=self._bwrap_bin,
             )
             if self._runner is not None:
@@ -259,10 +328,14 @@ class BwrapLinuxBackend(PosixLightSandboxBase):
                     stdout=asyncio.subprocess.PIPE,
                     stderr=asyncio.subprocess.PIPE,
                     start_new_session=True,
+                    pass_fds=pass_fds,
                 )
                 stdout_b, stderr_b = await asyncio.wait_for(proc.communicate(), timeout=5.0)
             except Exception as exc:
                 raise SandboxUnavailableError(f"bwrap verify_exec probe execution failed: {exc}") from exc
+            finally:
+                if seccomp_fd is not None:
+                    os.close(seccomp_fd)
             stdout = stdout_b.decode("utf-8", errors="replace")
             stderr = stderr_b.decode("utf-8", errors="replace")
             if proc.returncode != 0 or "ok" not in stdout:
@@ -277,7 +350,16 @@ class BwrapLinuxBackend(PosixLightSandboxBase):
             supports_offline_nic_removal=False,
             supports_cgroup_v2_memory_current=True,
             supports_snapshot_resume=False,
+            supports_enforced_egress_gateway=False,
         )
+
+    async def create(self, spec: SandboxSpec) -> str:
+        if spec.network_mode == "egress-gateway":
+            raise SandboxUnavailableError(
+                "BwrapLinuxBackend cannot kernel-enforce 'egress-gateway' without privileged netns/nftables; "
+                "use network_mode='no-network' or the container profile"
+            )
+        return await super().create(spec)
 
     async def exec(
         self,
@@ -296,35 +378,44 @@ class BwrapLinuxBackend(PosixLightSandboxBase):
             raise ValueError("timeout_sec must be positive")
 
         env = self._build_child_env(handle, command_id)
-        cmd = build_bwrap_argv(
-            handle.spec,
-            handle.workspace_dir,
-            argv,
-            bwrap_bin=self._bwrap_bin,
-        )
-
-        if self._runner is not None:
-            started = time.monotonic()
-            res = self._runner(cmd, cwd=str(handle.workspace_dir), env=env, timeout_sec=timeout_sec)
-            if inspect.isawaitable(res):
-                res = await res
-            duration_ms = int((time.monotonic() - started) * 1000)
-            result = ExecResult(
-                command_id=command_id,
-                exit_code=int(res["exit_code"]),
-                stdout=str(res.get("stdout", "")),
-                stderr=str(res.get("stderr", "")),
-                duration_ms=duration_ms,
-                peak_memory_bytes=self._read_memory(handle_id),
-                timed_out=bool(res.get("timed_out", False)),
+        use_seccomp = self._runner is None and self._enable_seccomp and sys.platform.startswith("linux")
+        seccomp_fd = _write_seccomp_pipe(compile_seccomp_bpf()) if use_seccomp else None
+        pass_fds: tuple[int, ...] = (seccomp_fd,) if seccomp_fd is not None else ()
+        try:
+            cmd = build_bwrap_argv(
+                handle.spec,
+                handle.workspace_dir,
+                argv,
+                seccomp_fd=seccomp_fd,
+                bwrap_bin=self._bwrap_bin,
             )
-            self._record_exec_event(handle, result)
-            return result
 
-        return await self._exec_wrapped(
-            handle,
-            cmd,
-            command_id=command_id,
-            timeout_sec=timeout_sec,
-            env=env,
-        )
+            if self._runner is not None:
+                started = time.monotonic()
+                res = self._runner(cmd, cwd=str(handle.workspace_dir), env=env, timeout_sec=timeout_sec)
+                if inspect.isawaitable(res):
+                    res = await res
+                duration_ms = int((time.monotonic() - started) * 1000)
+                result = ExecResult(
+                    command_id=command_id,
+                    exit_code=int(res["exit_code"]),
+                    stdout=str(res.get("stdout", "")),
+                    stderr=str(res.get("stderr", "")),
+                    duration_ms=duration_ms,
+                    peak_memory_bytes=self._read_memory(handle_id),
+                    timed_out=bool(res.get("timed_out", False)),
+                )
+                self._record_exec_event(handle, result)
+                return result
+
+            return await self._exec_wrapped(
+                handle,
+                cmd,
+                command_id=command_id,
+                timeout_sec=timeout_sec,
+                env=env,
+                pass_fds=pass_fds,
+            )
+        finally:
+            if seccomp_fd is not None:
+                os.close(seccomp_fd)

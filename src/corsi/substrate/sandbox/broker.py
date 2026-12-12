@@ -17,7 +17,13 @@ import time
 from pathlib import Path, PurePosixPath
 from urllib.parse import quote, urlencode
 
-from .backends.docker_backend import build_hardened_host_config, verify_docker_runtime
+from .backends.docker_backend import (
+    build_hardened_host_config,
+    delete_docker_resource_and_confirm,
+    kill_container_and_confirm,
+    upload_container_archive,
+    verify_docker_runtime,
+)
 from .backends.protocol import cpu_quota_env
 from .docker_api import DockerAPI, DockerError
 from .execution_artifacts import collect, start_log_capture
@@ -449,11 +455,11 @@ class Broker:
                         Labels=dict(labels, **{"corsi.role": "task"}),
                     ),
                 )
-                self.engine.request(
-                    "PUT",
-                    f"/containers/{resources['task']}/archive?path=/tmp",
+                upload_container_archive(
+                    self.engine,
+                    resources["task"],
                     pack_files(request["files"]),
-                    archive=True,
+                    dest_dir="/tmp",
                 )
                 record["status"] = "ready"
                 self._save(key, record)
@@ -794,12 +800,13 @@ class Broker:
                 if "execution_artifacts" in record:
                     record["task_interrupted"] = True
                     self._save(key, record)
-                self.engine.json("POST", f"/containers/{record['resources']['task']}/kill")
-                cleanup_deadline = time.monotonic() + 5
-                while self._owned(record, "task")["State"].get("Running"):
-                    if time.monotonic() >= cleanup_deadline:
-                        raise BrokerUncertain("Task termination was not confirmed")
-                    time.sleep(0.05)
+                if not kill_container_and_confirm(
+                    self.engine,
+                    record["resources"]["task"],
+                    timeout_sec=5.0,
+                    inspector=lambda: self._owned(record, "task"),
+                ):
+                    raise BrokerUncertain("Task termination was not confirmed")
             task_started = task is not None and task["State"].get("Status") != "created"
             if (
                 task_started
@@ -825,9 +832,12 @@ class Broker:
                 if self._owned(record, role, absent=True) is None:
                     continue
                 kind = "networks" if role == "network" else "containers"
-                suffix = "" if role == "network" else "?force=1&v=1"
-                self.engine.request("DELETE", f"/{kind}/{record['resources'][role]}{suffix}")
-                if self._owned(record, role, absent=True) is not None:
+                if not delete_docker_resource_and_confirm(
+                    self.engine,
+                    record["resources"][role],
+                    kind=kind,
+                    inspector=lambda r=role: self._owned(record, r, absent=True),
+                ):
                     raise BrokerUncertain("Sandbox deletion was not confirmed")
             record.update(status="deleted", cleanup_confirmed=True)
             self.log_captures.pop(key, None)

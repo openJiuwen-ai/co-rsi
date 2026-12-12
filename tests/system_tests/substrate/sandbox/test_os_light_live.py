@@ -256,3 +256,37 @@ def test_terminal_session_close_terminates_server_and_cleans_socket(tmp_path: Pa
     assert not socket_path.exists()
     assert not _pid_alive(server_pid)
     session.close()
+
+
+def test_liteagent_persistent_shell_preserves_state_without_polluting_workdir(tmp_path: Path) -> None:
+    import json as _json
+    from types import SimpleNamespace
+
+    from corsi.agents.liteagent.resources.tools.shell import PersistentShell, shell
+
+    work = tmp_path / "workspace"
+    subdir = work / "sub"
+    subdir.mkdir(parents=True)
+
+    async def scenario() -> None:
+        with PersistentShell(work) as persistent_shell:
+            ctx = SimpleNamespace(working_dir=work, persistent_shell=persistent_shell)
+            inv1 = SimpleNamespace(id="call-1", context=ctx)
+            out1 = _json.loads(await shell({"command": "cd sub && export CORSI_PERSIST_VAR=ok_42"}, inv1))
+            assert out1["exit_code"] == 0
+
+            inv2 = SimpleNamespace(id="call-2", context=ctx)
+            probe_cmd = 'printf "%s|%s" "$CORSI_PERSIST_VAR" "$(basename "$(pwd)")"'
+            out2 = _json.loads(await shell({"command": probe_cmd}, inv2))
+            assert out2["exit_code"] == 0
+            assert out2["output"] == "ok_42|sub"
+
+            inv3 = SimpleNamespace(id="call-3", context=ctx)
+            out3 = _json.loads(await shell({"command": "pwd", "cwd": "."}, inv3))
+            assert out3["exit_code"] == 0
+            assert Path(out3["output"].strip()).resolve() == work.resolve()
+            assert not (work / ".corsi_terminal_session").exists()
+        assert persistent_shell._session is None
+        assert persistent_shell._tmpdir is None
+
+    asyncio.run(scenario())

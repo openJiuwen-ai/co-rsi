@@ -109,6 +109,7 @@ class BackendCapabilities:
     supports_offline_nic_removal: bool
     supports_cgroup_v2_memory_current: bool
     supports_snapshot_resume: bool
+    supports_enforced_egress_gateway: bool = False
 
 
 @dataclass(frozen=True)

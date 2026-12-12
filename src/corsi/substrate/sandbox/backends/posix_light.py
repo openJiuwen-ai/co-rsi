@@ -206,6 +206,7 @@ class PosixLightSandboxBase:
         timeout_sec: float,
         env: dict[str, str],
         stderr_validator: Callable[[str], None] | None = None,
+        pass_fds: tuple[int, ...] = (),
     ) -> ExecResult:
         started = time.monotonic()
         proc = await asyncio.create_subprocess_exec(
@@ -215,6 +216,7 @@ class PosixLightSandboxBase:
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
             start_new_session=True,
+            pass_fds=pass_fds,
         )
         pgid = proc.pid
         handle.active_pgids.add(pgid)

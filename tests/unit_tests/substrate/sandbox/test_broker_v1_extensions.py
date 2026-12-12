@@ -120,3 +120,34 @@ def test_broker_sandbox_hook_preserves_runtime_and_hardened_host_config(tmp_path
     env = dict(item.split("=", 1) for item in task_cfg["Env"])
     assert "OPENAI_API_KEY" not in env
     assert env["GOMAXPROCS"] == "2"
+
+
+@pytest.mark.unit
+def test_broker_delegates_delete_kill_and_force_cleanup(tmp_path) -> None:
+    broker, engine = _make_broker(tmp_path)
+
+    view = broker.create(_request(sandbox_hook=True, runtime="runc"))
+    task_id = view["resources"]["task"]
+    engine.resources[task_id]["State"] = {"Status": "running", "Running": True}
+
+    calls: list[tuple[str, str]] = []
+    orig_json = engine.json
+    orig_request = engine.request
+
+    def spy_json(method, path, body=None):
+        calls.append((method, path))
+        res = orig_json(method, path, body)
+        if method == "POST" and path.endswith("/kill"):
+            engine.resources[task_id]["State"] = {"Status": "exited", "Running": False}
+        return res
+
+    def spy_request(method, path, body=None, **kwargs):
+        calls.append((method, path))
+        return orig_request(method, path, body, **kwargs)
+
+    engine.json = spy_json
+    engine.request = spy_request
+    deleted = broker.delete("run-v1", "exec-v1")
+    assert deleted["cleanup_confirmed"] is True
+    assert any(m == "POST" and p.endswith(f"/containers/{task_id}/kill") for m, p in calls)
+    assert any(m == "DELETE" and f"/containers/{task_id}?force=1&v=1" == p for m, p in calls)

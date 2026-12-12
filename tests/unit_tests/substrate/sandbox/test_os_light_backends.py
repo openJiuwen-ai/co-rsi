@@ -18,6 +18,7 @@ from corsi.substrate.sandbox.backends.bwrap_linux import (
     BwrapLinuxBackend,
     build_bwrap_argv,
     build_seccomp_spec,
+    compile_seccomp_bpf,
     render_nftables_rules,
 )
 from corsi.substrate.sandbox.backends.protocol import SandboxSpec, SandboxUnavailableError
@@ -366,14 +367,18 @@ def test_os_light_backends_inject_egress_proxy_env_and_log_events(tmp_path: Path
         workspace_root=tmp_path / "bw_egress",
         event_log=event_log,
     )
-    bw_hid = asyncio.run(bw.create(egress_spec))
+    assert bw.resource_capabilities().supports_enforced_egress_gateway is False
+    with pytest.raises(SandboxUnavailableError, match="cannot kernel-enforce"):
+        asyncio.run(bw.create(egress_spec))
+
+    bw_hid = asyncio.run(bw.create(_os_light_spec(network_mode="no-network")))
     try:
         bw_res = asyncio.run(
-            bw.exec(bw_hid, [sys.executable, "-c", env_script], command_id="cmd-bw-egress", timeout_sec=5.0)
+            bw.exec(bw_hid, [sys.executable, "-c", env_script], command_id="cmd-bw-no-net", timeout_sec=5.0)
         )
         assert bw_res.exit_code == 0
-        assert '"http://127.0.0.1:18181"' in bw_res.stdout
-        assert '"CORSI_COMMAND_ID": "cmd-bw-egress"' in bw_res.stdout
+        assert '"HTTP_PROXY": null' in bw_res.stdout
+        assert '"CORSI_EGRESS_PROXY": null' in bw_res.stdout
     finally:
         assert asyncio.run(bw.destroy(bw_hid)) is True
 
@@ -383,7 +388,50 @@ def test_os_light_backends_inject_egress_proxy_env_and_log_events(tmp_path: Path
     assert sb_events[0]["kind"] == "sandbox_exec"
     assert sb_events[0]["payload"]["backend_type"] == "seatbelt_darwin"
 
-    bw_events = [r for r in records if r.get("command_id") == "cmd-bw-egress"]
+    bw_events = [r for r in records if r.get("command_id") == "cmd-bw-no-net"]
     assert len(bw_events) == 1
     assert bw_events[0]["kind"] == "sandbox_exec"
     assert bw_events[0]["payload"]["backend_type"] == "bwrap_linux"
+
+
+@pytest.mark.unit
+def test_compile_seccomp_bpf_architectures_and_bwrap_pipe(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import struct
+
+    from corsi.substrate.sandbox.backends import bwrap_linux as bwrap_mod
+
+    x86_bpf = compile_seccomp_bpf("x86_64")
+    arm_bpf = compile_seccomp_bpf("aarch64")
+    assert len(x86_bpf) == 14 * 8 and len(x86_bpf) % 8 == 0
+    assert len(arm_bpf) == 14 * 8 and len(arm_bpf) % 8 == 0
+    assert x86_bpf != arm_bpf
+
+    with pytest.raises(SandboxUnavailableError, match="Unsupported architecture"):
+        compile_seccomp_bpf("riscv64")
+
+    # Dynamic jump offset check: shorter syscall table still jumps to ALLOW/EPERM accurately.
+    monkeypatch.setitem(bwrap_mod._ARCH_SYSCALL_TABLE, "test_arch", (0xC000003E, (10, 20), 41))
+    custom_bpf = compile_seccomp_bpf("test_arch")
+    insns = [struct.unpack("<HBBI", custom_bpf[i : i + 8]) for i in range(0, len(custom_bpf), 8)]
+    assert len(insns) == 10
+    allow_idx, eperm_idx = len(insns) - 2, len(insns) - 1
+    assert 2 + insns[1][2] == eperm_idx  # arch mismatch -> EPERM
+    assert 4 + insns[3][1] == eperm_idx  # first blocked syscall -> EPERM
+    assert 5 + insns[4][1] == eperm_idx  # second blocked syscall -> EPERM
+    assert 6 + insns[5][2] == allow_idx  # non-socket -> ALLOW
+    assert 8 + insns[7][1] == eperm_idx  # AF_UNIX -> EPERM
+
+    stub_bw = tmp_path / "stub_bw_seccomp.sh"
+    stub_bw.write_text('#!/bin/sh\necho "$@"\n', encoding="utf-8")
+    stub_bw.chmod(0o755)
+    monkeypatch.setattr("corsi.substrate.sandbox.backends.bwrap_linux.sys.platform", "linux")
+    monkeypatch.setattr("corsi.substrate.sandbox.backends.bwrap_linux._platform.machine", lambda: "x86_64")
+
+    backend = BwrapLinuxBackend(bwrap_bin=str(stub_bw), platform="linux", workspace_root=tmp_path / "ws")
+    hid = asyncio.run(backend.create(_os_light_spec()))
+    try:
+        res = asyncio.run(backend.exec(hid, ["/bin/echo", "ok"], command_id="cmd-seccomp", timeout_sec=5.0))
+        assert res.exit_code == 0
+        assert "--seccomp " in res.stdout
+    finally:
+        assert asyncio.run(backend.destroy(hid)) is True

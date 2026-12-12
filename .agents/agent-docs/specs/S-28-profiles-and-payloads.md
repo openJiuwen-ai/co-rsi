@@ -36,7 +36,7 @@ files:
 | 档位 | 行为 | 保证边界 |
 | --- | --- | --- |
 | `process` | 要求显式 `directory` 证据目录，校验身份、`deadline`、`argv`、`files` 与 `result_paths` 后调用本地包装 | 可信执行与生命周期管理，不提供文件或网络安全隔离 |
-| `restricted` | 仅允许 `network_mode="no-network"`；经 `resolve_backend("os_light")` 派发，依次执行 `preflight`、`create`、`copy_in`、`exec`、`copy_out` 清洗与 `destroy` | Linux `bwrap + seccomp` / macOS Seatbelt (`/usr/bin/sandbox-exec`) 轻量隔离；纯原生 Windows (`win32`) 或探针失败抛 `SandboxUnavailableError`（`SandboxError` 子类），绝不回退 `process` |
+| `restricted` | 支持 `network_mode="no-network"`（默认），以及在具备内核级出口强制（`supports_enforced_egress_gateway=True`）的后端上以显式域名白名单/凭据绑定启用 `network_mode="egress-gateway"`（经 `EgressProxyServer` 出口隔离）；经 `resolve_backend("os_light")` 派发，依次执行 `preflight`、`create`、`copy_in`、`exec`、`copy_out` 清洗与 `destroy` | Linux `bwrap + seccomp`（纯 Python cBPF 管道注入，当前仅允许 `no-network`，`egress-gateway` 直接抛 `SandboxUnavailableError` 交由 `container` 档位承载）/ macOS Seatbelt (`/usr/bin/sandbox-exec`，支持内核级 `no-network` 与 `egress-gateway`)；纯原生 Windows (`win32`) 或探针失败抛 `SandboxUnavailableError`（`SandboxError` 子类），绝不回退 `process` |
 | `container` | 使用显式 `BrokerClient` 或环境指定的 Broker 执行；支持默认 `runtime="runc"` 与显式 `runtime="runsc"` | 按受信镜像、网关及有限载荷执行；Docker、Broker 与宿主内核属于信任基础 |
 | 非法档位或缺少 `process` 目录 | 抛出 `ValueError` | 不启动替代档位 |
 

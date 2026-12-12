@@ -6,10 +6,13 @@ import base64
 import math
 import time
 import uuid
+from collections.abc import Mapping
+from contextlib import ExitStack
 
 from .backends import SandboxSpec, SandboxUnavailableError, resolve_backend
 from .client import BrokerClient as BrokerClient
 from .client import SandboxError as SandboxError
+from .egress import EgressProxyServer, SecretBinding
 from .payload import decode_files, extract_tar_to_bytes_map, pack_relative_tar, relative_path
 
 
@@ -50,14 +53,88 @@ def _validate_local_request(request):
     return decoded_files
 
 
+def _require_non_empty_str(mapping, field):
+    value = mapping.get(field)
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"egress_bindings entry missing or invalid {field!r}")
+    return value
+
+
+def _validate_port(value, context):
+    if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= 65535:
+        raise ValueError(f"{context} must be an int in 1..65535")
+    return value
+
+
+def _coerce_egress_binding(entry):
+    if isinstance(entry, SecretBinding):
+        return entry
+    if not isinstance(entry, Mapping):
+        raise ValueError("egress_bindings entries must be SecretBinding or mapping")
+    secret_id = _require_non_empty_str(entry, "secret_id")
+    lower_fqdn = _require_non_empty_str(entry, "lower_fqdn")
+    inject_target = _require_non_empty_str(entry, "inject_target")
+    secret_value = _require_non_empty_str(entry, "secret_value")
+    if "scheme_port" in entry and entry["scheme_port"] is not None:
+        raw_sp = entry["scheme_port"]
+        if not isinstance(raw_sp, (list, tuple)) or len(raw_sp) != 2:
+            raise ValueError("egress_bindings entry 'scheme_port' must be a 2-element (scheme, port) sequence")
+        scheme, raw_port = raw_sp[0], raw_sp[1]
+        if not isinstance(scheme, str) or not scheme.strip():
+            raise ValueError("egress_bindings entry 'scheme_port' scheme must be a non-empty string")
+        scheme_port = (scheme.strip(), _validate_port(raw_port, "egress_bindings entry 'scheme_port' port"))
+    else:
+        scheme = entry.get("scheme", "https")
+        if not isinstance(scheme, str) or not scheme.strip():
+            raise ValueError("egress_bindings entry 'scheme' must be a non-empty string")
+        scheme = scheme.strip()
+        default_port = 443 if scheme == "https" else 80
+        raw_port = entry.get("port", default_port)
+        scheme_port = (scheme, _validate_port(raw_port, "egress_bindings entry 'port'"))
+    return SecretBinding(
+        secret_id=secret_id,
+        lower_fqdn=lower_fqdn,
+        scheme_port=scheme_port,
+        inject_target=inject_target,
+        secret_value=secret_value,
+        header_name=str(entry.get("header_name", "Authorization")),
+        value_prefix=str(entry.get("value_prefix", "Bearer ")),
+        query_param=str(entry.get("query_param", "api_key")),
+    )
+
+
+def _parse_egress_config(request):
+    raw_domains = request.get("egress_allowed_domains")
+    allowed_domains = []
+    if raw_domains is not None:
+        if not isinstance(raw_domains, (list, tuple)):
+            raise ValueError("egress_allowed_domains must be a list or tuple of non-empty strings")
+        for domain in raw_domains:
+            if not isinstance(domain, str) or not domain.strip():
+                raise ValueError("egress_allowed_domains must be a list or tuple of non-empty strings")
+            allowed_domains.append(domain.strip())
+
+    raw_bindings = request.get("egress_bindings")
+    bindings = []
+    if raw_bindings is not None:
+        if not isinstance(raw_bindings, (list, tuple)):
+            raise ValueError("egress_bindings must be a list or tuple of SecretBinding or mapping entries")
+        for item in raw_bindings:
+            bindings.append(_coerce_egress_binding(item))
+
+    return allowed_domains, bindings
+
+
 async def _execute_restricted(request, decoded_files, backend, cancelled):
     await backend.preflight("os_light")
     if cancelled():
         raise TimeoutError("Sandbox execution cancelled before creation")
     timeout_sec = max(0.05, float(request["deadline"]) - time.time())
     network_mode = request.get("network_mode", "no-network")
-    if network_mode != "no-network":
-        raise SandboxUnavailableError("restricted profile only permits no-network offline isolation")
+    if network_mode not in ("no-network", "egress-gateway"):
+        raise SandboxUnavailableError(
+            "restricted profile only permits 'no-network' or 'egress-gateway' isolation"
+        )
     from corsi.substrate.storage.policy_guard import ExecEnvPolicy
 
     raw_env = dict(request.get("env_whitelist") or {})
@@ -65,34 +142,59 @@ async def _execute_restricted(request, decoded_files, backend, cancelled):
         raw_env,
         extra_allowlist=tuple(raw_env.keys()),
     )
-    spec = SandboxSpec(
-        run_id=request["run_id"],
-        execution_id=request["execution_id"],
-        role=request.get("role", "candidate"),
-        isolation_level="os_light",
-        network_mode="no-network",
-        cpu_quota_cores=int(request.get("cpu_quota_cores", 1)),
-        memory_limit_bytes=int(request.get("memory_limit_bytes", 512 * 1024 * 1024)),
-        env_whitelist=sanitized_env,
-        denied_paths=tuple(request.get("denied_paths", ())),
-    )
-    handle_id = await backend.create(spec)
-    cleanup_confirmed = False
-    try:
-        if decoded_files:
-            await backend.copy_in(handle_id, pack_relative_tar(decoded_files), ".")
-        command_id = request.get("command_id") or uuid.uuid4().hex
-        exec_res = await backend.exec(
-            handle_id,
-            request["argv"],
-            command_id=command_id,
-            timeout_sec=timeout_sec,
-        )
-        clean_tar, _ = await backend.copy_out(handle_id, request["result_paths"])
-    finally:
-        cleanup_confirmed = await backend.destroy(handle_id)
+    with ExitStack() as stack:
+        proxy = None
+        proxy_port = None
+        if network_mode == "egress-gateway":
+            caps = backend.resource_capabilities()
+            if not getattr(caps, "supports_enforced_egress_gateway", False):
+                raise SandboxUnavailableError(
+                    f"Backend {caps.backend_type!r} cannot kernel-enforce 'egress-gateway'; "
+                    "use network_mode='no-network' or the container profile"
+                )
+            allowed_domains, bindings = _parse_egress_config(request)
+            if not allowed_domains and not bindings:
+                raise SandboxUnavailableError(
+                    "egress-gateway mode requires explicit egress_allowed_domains or egress_bindings"
+                )
+            proxy = stack.enter_context(
+                EgressProxyServer(
+                    bindings=bindings,
+                    allowed_domains=allowed_domains,
+                    allow_loopback_upstream=bool(request.get("egress_allow_loopback", False)),
+                )
+            )
+            proxy_port = proxy.port
 
-    return {
+        spec = SandboxSpec(
+            run_id=request["run_id"],
+            execution_id=request["execution_id"],
+            role=request.get("role", "candidate"),
+            isolation_level="os_light",
+            network_mode=network_mode,
+            cpu_quota_cores=int(request.get("cpu_quota_cores", 1)),
+            memory_limit_bytes=int(request.get("memory_limit_bytes", 512 * 1024 * 1024)),
+            env_whitelist=sanitized_env,
+            denied_paths=tuple(request.get("denied_paths", ())),
+            proxy_port=proxy_port,
+        )
+        handle_id = await backend.create(spec)
+        cleanup_confirmed = False
+        try:
+            if decoded_files:
+                await backend.copy_in(handle_id, pack_relative_tar(decoded_files), ".")
+            command_id = request.get("command_id") or uuid.uuid4().hex
+            exec_res = await backend.exec(
+                handle_id,
+                request["argv"],
+                command_id=command_id,
+                timeout_sec=timeout_sec,
+            )
+            clean_tar, _ = await backend.copy_out(handle_id, request["result_paths"])
+        finally:
+            cleanup_confirmed = await backend.destroy(handle_id)
+
+    payload = {
         "status": "timeout" if exec_res.timed_out else "completed",
         "cleanup_confirmed": cleanup_confirmed,
         "backend_type": backend.resource_capabilities().backend_type,
@@ -110,6 +212,9 @@ async def _execute_restricted(request, decoded_files, backend, cancelled):
             "duration_ms": exec_res.duration_ms,
         },
     }
+    if proxy is not None:
+        payload["egress_audit"] = list(proxy.audit_records)
+    return payload
 
 
 def execute(request, *, directory=None, client=None, cancelled=lambda: False, policy_guard=None):

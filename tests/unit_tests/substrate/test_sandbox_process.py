@@ -185,3 +185,163 @@ def test_execute_enforces_policy_guard_and_sanitizes_restricted_env(monkeypatch,
     assert "LD_PRELOAD" not in env_passed
     assert env_passed["LANG"] == "C.UTF-8"
     assert env_passed["CUSTOM_SAFE"] == "yes"
+
+
+def test_restricted_egress_gateway_wires_proxy_and_fails_closed_without_allowlist(monkeypatch):
+    import json as _json
+    import urllib.request
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from threading import Thread
+
+    import corsi.substrate.sandbox as sandbox_pkg
+    from corsi.substrate.sandbox.backends import BackendCapabilities, ExecResult, SandboxUnavailableError
+
+    captured_specs = []
+
+    class _ProxyProbeBackend:
+        async def preflight(self, required_level):
+            return None
+
+        def resource_capabilities(self):
+            return BackendCapabilities(
+                backend_type="seatbelt_darwin",
+                isolation_level="os_light",
+                supports_offline_nic_removal=False,
+                supports_cgroup_v2_memory_current=False,
+                supports_snapshot_resume=False,
+                supports_enforced_egress_gateway=True,
+            )
+
+        async def create(self, spec):
+            captured_specs.append(spec)
+            return "h-egress"
+
+        async def copy_in(self, handle_id, tar_stream, dest_dir):
+            return None
+
+        async def exec(self, handle_id, argv, *, command_id, timeout_sec, no_change_timeout_sec=None):
+            spec = captured_specs[-1]
+            req = urllib.request.Request(
+                f"http://127.0.0.1:{spec.proxy_port}/",
+                headers={
+                    "X-Corsi-Target-Url": argv[0],
+                    "X-Corsi-Secret-Id": "openai",
+                    "X-Corsi-Inject-Target": "header",
+                    "X-Corsi-Command-Id": command_id,
+                },
+            )
+            with urllib.request.urlopen(req, timeout=2.0) as resp:
+                body = resp.read().decode("utf-8")
+            return ExecResult(
+                command_id=command_id,
+                exit_code=0,
+                stdout=body,
+                stderr="",
+                duration_ms=2,
+                peak_memory_bytes=None,
+                timed_out=False,
+            )
+
+        async def copy_out(self, handle_id, paths):
+            return b"", {"files": [], "rejected": []}
+
+        async def destroy(self, handle_id):
+            return True
+
+    monkeypatch.setattr(sandbox_pkg, "resolve_backend", lambda *_a, **_kw: _ProxyProbeBackend())
+
+    bad_req = dict(request("echo hi"), profile="restricted", result_paths=[], network_mode="egress-gateway")
+    with pytest.raises(SandboxUnavailableError, match="egress_allowed_domains"):
+        execute(bad_req)
+
+    # Malformed egress fields fail closed with ValueError instead of string splitting or bare KeyError.
+    with pytest.raises(ValueError, match="egress_allowed_domains"):
+        execute(dict(bad_req, egress_allowed_domains="api.openai.com"))
+    with pytest.raises(ValueError, match="egress_bindings"):
+        execute(dict(bad_req, egress_bindings={"secret_id": "openai"}))
+    with pytest.raises(ValueError, match="lower_fqdn"):
+        execute(dict(bad_req, egress_bindings=[{"secret_id": "openai"}]))
+
+    seen_auth = []
+
+    class _UpstreamHandler(BaseHTTPRequestHandler):
+        def log_message(self, *_args):
+            return
+
+        def do_GET(self):  # noqa: N802
+            seen_auth.append(self.headers.get("Authorization"))
+            data = b"secret=sk-restricted-proxy-9999"
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _UpstreamHandler)
+    port = server.server_address[1]
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        good_req = dict(
+            request("ok"),
+            profile="restricted",
+            result_paths=[],
+            network_mode="egress-gateway",
+            egress_allowed_domains=["127.0.0.1"],
+            egress_allow_loopback=True,
+            egress_bindings=[
+                {
+                    "secret_id": "openai",
+                    "lower_fqdn": "127.0.0.1",
+                    "scheme_port": ["http", port],
+                    "inject_target": "header",
+                    "secret_value": "sk-restricted-proxy-9999",
+                }
+            ],
+        )
+        good_req["argv"] = [f"http://127.0.0.1:{port}/v1/test"]
+        res = execute(good_req)
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2.0)
+
+    assert len(captured_specs) == 1
+    assert captured_specs[0].network_mode == "egress-gateway"
+    assert isinstance(captured_specs[0].proxy_port, int)
+    assert seen_auth == ["Bearer sk-restricted-proxy-9999"]
+    assert res["status"] == "completed"
+    decoded_stdout = base64.b64decode(res["result"]["stdout"]).decode("utf-8")
+    assert decoded_stdout == "secret=[REDACTED]"
+    assert len(res["egress_audit"]) == 1
+    assert _json.loads(_json.dumps(res["egress_audit"][0]))["status"] == 200
+
+
+def test_restricted_egress_gateway_rejects_backend_without_kernel_enforcement(monkeypatch):
+    class _UnenforcedBackend:
+        async def preflight(self, required_level):
+            del required_level
+            return None
+
+        def resource_capabilities(self):
+            return BackendCapabilities(
+                backend_type="bwrap_linux",
+                isolation_level="os_light",
+                supports_offline_nic_removal=False,
+                supports_cgroup_v2_memory_current=True,
+                supports_snapshot_resume=False,
+                supports_enforced_egress_gateway=False,
+            )
+
+        async def create(self, _spec):
+            raise AssertionError("create() must not run when backend lacks kernel egress enforcement")
+
+    monkeypatch.setattr(sandbox_pkg, "resolve_backend", lambda *_a, **_kw: _UnenforcedBackend())
+    req = dict(
+        request("echo hi"),
+        profile="restricted",
+        result_paths=[],
+        network_mode="egress-gateway",
+        egress_allowed_domains=["api.openai.com"],
+    )
+    with pytest.raises(SandboxUnavailableError, match="cannot kernel-enforce"):
+        execute(req)

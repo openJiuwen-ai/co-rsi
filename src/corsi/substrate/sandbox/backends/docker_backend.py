@@ -31,6 +31,16 @@ from .protocol import (
     sanitize_copy_out_tar,
 )
 
+__all__ = [
+    "DockerSandboxBackend",
+    "build_hardened_host_config",
+    "confirm_container_absent",
+    "delete_docker_resource_and_confirm",
+    "kill_container_and_confirm",
+    "upload_container_archive",
+    "verify_docker_runtime",
+]
+
 _CONTAINER_NAME_RE = re.compile(r"[^a-zA-Z0-9_.-]+")
 _ALLOWED_LEVELS: tuple[str, ...] = ("runc", "runsc")
 
@@ -101,6 +111,67 @@ def confirm_container_absent(engine: Any, container_ref: str) -> bool:
     cid = quote(container_ref, safe="")
     try:
         engine.json("GET", f"/containers/{cid}/json")
+    except DockerError as exc:
+        if exc.status == 404:
+            return True
+        raise
+    return False
+
+
+def upload_container_archive(
+    engine: Any,
+    container_ref: str,
+    tar_stream: bytes,
+    *,
+    dest_dir: str,
+) -> None:
+    """Upload a tar archive stream into an absolute container destination directory."""
+    clean_dest = _validate_dest_dir(dest_dir)
+    cid = quote(container_ref, safe="")
+    engine.request("PUT", f"/containers/{cid}/archive?path={quote(clean_dest, safe='/')}", tar_stream, archive=True)
+
+
+def kill_container_and_confirm(
+    engine: Any,
+    container_ref: str,
+    *,
+    timeout_sec: float = 5.0,
+    inspector: Callable[[], dict[str, Any] | None] | None = None,
+) -> bool:
+    """Send SIGKILL to a Docker container and wait until it reports non-running."""
+    cid = quote(container_ref, safe="")
+    engine.json("POST", f"/containers/{cid}/kill")
+    deadline = time.monotonic() + timeout_sec
+    while True:
+        state = inspector() if inspector is not None else engine.json("GET", f"/containers/{cid}/json")
+        if state is None or not state.get("State", {}).get("Running"):
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.05)
+
+
+def delete_docker_resource_and_confirm(
+    engine: Any,
+    resource_ref: str,
+    *,
+    kind: Literal["containers", "networks"] = "containers",
+    inspector: Callable[[], dict[str, Any] | None] | None = None,
+) -> bool:
+    """Force-delete a Docker container or network and confirm it is absent."""
+    rid = quote(resource_ref, safe="")
+    suffix = "?force=1&v=1" if kind == "containers" else ""
+    try:
+        engine.request("DELETE", f"/{kind}/{rid}{suffix}")
+    except DockerError as exc:
+        if exc.status != 404:
+            raise
+    if inspector is not None:
+        return inspector() is None
+    if kind == "containers":
+        return confirm_container_absent(engine, resource_ref)
+    try:
+        engine.json("GET", f"/networks/{rid}")
     except DockerError as exc:
         if exc.status == 404:
             return True
@@ -330,6 +401,7 @@ class DockerSandboxBackend:
             supports_offline_nic_removal=True,
             supports_cgroup_v2_memory_current=True,
             supports_snapshot_resume=False,
+            supports_enforced_egress_gateway=True,
         )
 
     async def create(self, spec: SandboxSpec) -> str:
@@ -400,13 +472,22 @@ class DockerSandboxBackend:
 
     async def copy_in(self, handle_id: str, tar_stream: bytes, dest_dir: str) -> None:
         handle = self._get_handle(handle_id)
-        clean_dest = _validate_dest_dir(dest_dir)
-        cid = quote(handle.container_id, safe="")
-        await self._engine_request(
-            "PUT",
-            f"/containers/{cid}/archive?path={quote(clean_dest, safe='/')}",
+        if inspect.iscoroutinefunction(self.engine.request):
+            clean_dest = _validate_dest_dir(dest_dir)
+            cid = quote(handle.container_id, safe="")
+            await self._engine_request(
+                "PUT",
+                f"/containers/{cid}/archive?path={quote(clean_dest, safe='/')}",
+                tar_stream,
+                archive=True,
+            )
+            return
+        await asyncio.to_thread(
+            upload_container_archive,
+            self.engine,
+            handle.container_id,
             tar_stream,
-            archive=True,
+            dest_dir=dest_dir,
         )
 
     def _emit_exec_event(self, handle: _DockerHandle, result: ExecResult) -> None:
@@ -523,14 +604,13 @@ class DockerSandboxBackend:
         handle = self._handles.get(handle_id)
         if handle is None:
             return False
-        cid = quote(handle.container_id, safe="")
-        try:
-            await self._engine_request("DELETE", f"/containers/{cid}?force=1&v=1")
-        except DockerError as exc:
-            if exc.status != 404:
-                raise
-
-        if inspect.iscoroutinefunction(self.engine.json):
+        if inspect.iscoroutinefunction(self.engine.request) or inspect.iscoroutinefunction(self.engine.json):
+            cid = quote(handle.container_id, safe="")
+            try:
+                await self._engine_request("DELETE", f"/containers/{cid}?force=1&v=1")
+            except DockerError as exc:
+                if exc.status != 404:
+                    raise
             try:
                 await self._engine_json("GET", f"/containers/{cid}/json")
                 absent = False
@@ -539,7 +619,12 @@ class DockerSandboxBackend:
                     raise
                 absent = True
         else:
-            absent = await asyncio.to_thread(confirm_container_absent, self.engine, handle.container_id)
+            absent = await asyncio.to_thread(
+                delete_docker_resource_and_confirm,
+                self.engine,
+                handle.container_id,
+                kind="containers",
+            )
         if absent:
             self._handles.pop(handle_id, None)
             return True

@@ -44,7 +44,7 @@ sources:
 
 # 沙箱与 Broker 设计
 
-沙箱接收一个具有固定执行身份与截止时间的载荷，按显式执行档位完成环境准备与受限执行，交回有界结果、清理证明与模型审计；业务是否成功、是否重试及候选是否晋升仍由调用方决定。例如 Harness 或评估器调用 `execute(request)` 时，请求在当前主链按 `process`、`restricted`（基于共享 `PosixLightSandboxBase` 的 Linux `bwrap + seccomp` 或 macOS Seatbelt）或 `container`（`Broker` 与 `DockerSandboxBackend` 共用 `verify_docker_runtime`/`build_hardened_host_config`，支持默认 `runtime="runc"` 与显式 `runtime="runsc"` 防回退）分派；而防 CVE 守卫 `egress/guard.py` 已接入 `service_network.py`，`ObservationStream` 统一承担分段轮转观测记录，`EgressProxyServer` 与 `TerminalSession` 已具备单机能力，正待继续替换旧网关与 Agent 执行循环。
+沙箱接收一个具有固定执行身份与截止时间的载荷，按显式执行档位完成环境准备与受限执行，交回有界结果、清理证明与模型审计；业务是否成功、是否重试及候选是否晋升仍由调用方决定。例如 Harness 或评估器调用 `execute(request)` 时，请求在当前主链按 `process`、`restricted`（基于共享 `PosixLightSandboxBase` 的 Linux `bwrap + seccomp` 或 macOS Seatbelt；其中 `no-network` 跨平台可用，`egress-gateway` 仅在支持内核级出口强制的后端开放，当前为 macOS Seatbelt，Linux `bwrap` 显式拒绝并交由 `container` 档位承担受控出网）或 `container`（`Broker` 与 `DockerSandboxBackend` 共用 `verify_docker_runtime`/`build_hardened_host_config` 与归档上传、强杀及删除确认原语，支持默认 `runtime="runc"` 与显式 `runtime="runsc"` 防回退）分派；同时 `LiteAgent` shell 工具在启用 `persistent_shell=True` 时经 `PersistentShell` 维持持久工作区与双看门狗。
 
 ## 职责与代码组织
 
@@ -140,7 +140,7 @@ sequenceDiagram
 
 ### 2. 轻量与容器隔离的具体机制
 
-`BwrapLinuxBackend` 采用两阶段策略并附带网络模板：阶段 1 通过 `build_bwrap_argv` 执行只读根挂载（`--ro-bind / /`）、工作区可写挂载（`--bind`）、祖先目录锁定后用 `/dev/null` 掩膜 `denied_paths`、启用 `--unshare-user --unshare-pid`（离线模式追加 `--unshare-net`）以及 `--die-with-parent --new-session`；阶段 2 生成 `seccomp` 规范（`PR_SET_NO_NEW_PRIVS=1`、`PR_SET_DUMPABLE=0`，阻断 `socket(AF_UNIX)` 以弥补 Landlock 对 Unix 域套接字的盲区，同时阻断 `io_uring_setup/enter/register`、`ptrace`、`mount`、`umount2`）；`render_nftables_rules` 生成默认 `policy drop` 的出口表，阻断 53 端口 DNS 外泄、`AF_NETLINK`、RFC 1918 私网与云 IMDS `169.254.169.254`，仅放行环回代理端口。`preflight` 还会检查 `/proc/sys/kernel/apparmor_restrict_unprivileged_userns` 是否为 `1` 并执行只读挂载探针。
+`BwrapLinuxBackend` 采用两阶段策略并附带网络模板：阶段 1 通过 `build_bwrap_argv` 执行只读根挂载（`--ro-bind / /`）、工作区可写挂载（`--bind`）、祖先目录锁定后用 `/dev/null` 掩膜 `denied_paths`、启用 `--unshare-user --unshare-pid`（离线模式追加 `--unshare-net`）以及 `--die-with-parent --new-session`；阶段 2 通过纯 Python `compile_seccomp_bpf` 为 `x86_64` / `aarch64` 生成经典 BPF 二进制并通过匿名管道 `--seccomp <fd>` 注入内核（锁定 `PR_SET_NO_NEW_PRIVS=1`、阻断 `socket(AF_UNIX)` 以弥补 Landlock 对 Unix 域套接字的盲区，同时阻断 `io_uring_setup/enter/register`、`ptrace`、`mount`、`umount2`）；`render_nftables_rules` 生成默认 `policy drop` 的出口表，阻断 53 端口 DNS 外泄、`AF_NETLINK`、RFC 1918 私网与云 IMDS `169.254.169.254`，仅放行环回代理端口。`preflight` 还会检查 `/proc/sys/kernel/apparmor_restrict_unprivileged_userns` 是否为 `1` 并执行只读挂载探针。
 
 `SeatbeltDarwinBackend` 使用 `os.path.realpath` 规范化 `/var` 等 macOS 符号链接路径后，由 `build_sbpl_profile` 生成默认拒绝（`(deny default)`）的 SBPL 策略：仅开放系统目录、Python 解释器前缀与工作区读写，显式 `(deny file-write* ...)` 锁定 `denied_paths`，`no-network` 下全面 `(deny network*)`，`egress-gateway` 下仅允许访问环回代理端口。若宿主已处于外层 Seatbelt 沙箱内导致嵌套 `sandbox_apply` 返回 `Operation not permitted`，`preflight` 立即抛出 `SandboxUnavailableError`，绝不退化执行。
 
@@ -170,8 +170,8 @@ sequenceDiagram
 
 当前仓内能力的集成状态必须严格区分**已接入主链**与**已实现待接主链/待目标环境验收**：
 
-- **当前已接入主链**：`execute()` 已接入 `process`、`restricted`（经 `resolve_backend("os_light")` 与共享 `PosixLightSandboxBase` 的 `SeatbeltDarwinBackend` / `BwrapLinuxBackend`）与 `container`（`BrokerClient` + `Broker`）显式路由；`Broker` 与 `DockerSandboxBackend` 已共用 `verify_docker_runtime`、`build_hardened_host_config` 与 `cpu_quota_env`（支持 `runtime="runc" | "runsc"` 且缺失 `runsc` 硬报错），并已全仓库清除纯原生 `win32`（`windows_credentials.py`、Job Object、`taskkill`、`_supervise_windows`）遗留；`payload.py` 收敛为全仓唯一 `tar` 安全原语；`egress/guard.py` 已接入 `service_network.py` 的 `service_routes`（阻断 IMDS 与 RFC 1918）并复用 `log_redaction.py`；`ObservationStream` 单轨分段流已统一承接沙箱执行与出口代理审计事件；`ExperimentBroker` 与网关流结算、具名角色额度、`worker_history_v1` 与 `execution_artifacts_v1` 已在容器主链运行。
-- **已实现待接主链 / 待目标环境验收**：`Broker` 全面委托给 `DockerSandboxBackend` 的完整生命周期收口尚待推进；`EgressProxyServer` 尚待替代 `ExperimentBroker` 及 `gateways/` 模型网关；`TerminalSession` 尚待接入 Agent 执行循环；Linux 实机 `bwrap + seccomp + nftables` 以及 Docker `runsc`（gVisor）实机隔离尚未在独立 Linux 宿主机现场验收，当前 macOS 宿主仅实跑了 `SeatbeltDarwinBackend`（外层无嵌套拦截时）、真实 `tmux`、真实本地代理及 Engine/Runner 替身单测。
+- **当前已接入主链**：`execute()` 已接入 `process`、`restricted`（经 `resolve_backend("os_light")` 与共享 `PosixLightSandboxBase` 的 `SeatbeltDarwinBackend` / `BwrapLinuxBackend`，且 `BwrapLinuxBackend` 支持纯 Python `compile_seccomp_bpf` + `--seccomp` 管道注入；`network_mode="egress-gateway"` 仅在具备内核级出口强制的后端即 macOS `SeatbeltDarwinBackend` 上接入 `EgressProxyServer`，`BwrapLinuxBackend` 对 `egress-gateway` 显式失败关闭并抛 `SandboxUnavailableError`，Linux 受控出网需走 `container` 档位，`render_nftables_rules` 当前作为规则模板生成器保留）与 `container`（`BrokerClient` + `Broker`）显式路由；`Broker` 与 `DockerSandboxBackend` 已共用 `verify_docker_runtime`、`build_hardened_host_config`、`cpu_quota_env` 及归档上传/强杀/删除确认原语（支持 `runtime="runc" | "runsc"` 且缺失 `runsc` 硬报错），并已全仓库清除纯原生 `win32` 遗留；`payload.py` 收敛为全仓唯一 `tar` 安全原语；`egress/guard.py` 已接入 `service_network.py` 的 `service_routes`（阻断 IMDS 与 RFC 1918）并复用 `log_redaction.py`；`LiteAgent` `shell` 工具与运行循环在 `persistent_shell=True` 下已接入 `PersistentShell`（封装 `TerminalSession`）；`ObservationStream` 单轨分段流已统一承接沙箱执行与出口代理审计事件；`ExperimentBroker` 与网关流结算、具名角色额度、`worker_history_v1` 与 `execution_artifacts_v1` 已在容器主链运行。
+- **待目标环境验收 / 后续演进**：预装 gVisor 宿主机上的 Docker `runsc` 真实容器运行验收仍需独立硬件环境验证；Linux `BwrapLinuxBackend` 下特权 netns + `nftables` 真机 `egress-gateway` 强制以及 `ExperimentBroker` 容器内 LLM 网关与 `EgressProxyServer` 的进一步合并待后续按需演进。
 
 | 选择 | 依据 | 代价 | 重新考虑条件 |
 | --- | --- | --- | --- |

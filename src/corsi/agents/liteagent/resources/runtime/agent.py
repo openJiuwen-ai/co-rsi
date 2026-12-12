@@ -50,6 +50,7 @@ class Context:
     state: dict = field(default_factory=dict)
     tool_history: list = field(default_factory=list)
     role_calls: dict = field(default_factory=dict)
+    persistent_shell: object | None = None
 
     @property
     def identity(self):
@@ -318,6 +319,7 @@ async def run(
     conversation_history=None,
     session_id=None,
     worker_history_deadline=None,
+    persistent_shell=False,
 ):
     resources = workspace.load(workspace_dir)
     if enable_file_tools:
@@ -355,8 +357,16 @@ async def run(
     }
     if session_id:
         trace.event("session", session_id=session_id)
+    if persistent_shell:
+        from corsi.agents.liteagent.resources.tools.shell import PersistentShell
+
+        ctx.persistent_shell = PersistentShell(Path(working_dir))
     instance = LiteAgent(AgentCard(id="liteagent", name="liteagent"))
     instance.configure({"context": ctx, "history": history, "text_only": conversation_history is not None})
-    result = await instance.invoke({"user_input": question, "session_id": session_id})
+    try:
+        result = await instance.invoke({"user_input": question, "session_id": session_id})
+    finally:
+        if ctx.persistent_shell is not None:
+            await ctx.persistent_shell.aclose()
     trace.event("run_end", stop_reason=result["stop_reason"], turns=ctx.turn)
     return result

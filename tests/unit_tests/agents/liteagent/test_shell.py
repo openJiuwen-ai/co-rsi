@@ -99,6 +99,14 @@ class ShellTests(unittest.IsolatedAsyncioTestCase):
         pid = json.loads(result["output"])["child"]
         self.assertFalse(process_alive(pid))
 
+    async def test_no_change_timeout_rejected_without_persistent_shell(self):
+        with TemporaryDirectory() as temporary:
+            with self.assertRaisesRegex(ValueError, "persistent_shell"):
+                await shell.shell(
+                    {"command": "echo ok", "no_change_timeout": 1.0},
+                    SimpleNamespace(context=SimpleNamespace(working_dir=Path(temporary))),
+                )
+
 
 if __name__ == "__main__":
     unittest.main()

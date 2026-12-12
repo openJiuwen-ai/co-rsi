@@ -223,6 +223,7 @@ class SeatbeltDarwinBackend(PosixLightSandboxBase):
             supports_offline_nic_removal=False,
             supports_cgroup_v2_memory_current=False,
             supports_snapshot_resume=False,
+            supports_enforced_egress_gateway=True,
         )
 
     async def exec(
