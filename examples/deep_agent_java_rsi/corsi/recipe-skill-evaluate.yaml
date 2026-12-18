@@ -1,0 +1,44 @@
+schema_version: 1
+name: deepagent-java-skill-evaluation
+# 只评测 Skill 基线：中立提示词 + 初始 skills/main/SKILL.md。
+target:
+  source: seed_skill
+  include:
+  - prompts/**
+  - config/**
+  - skills/**
+  adapter:
+    module: deepagent_target
+    name: Target
+    config:
+      jar: ../target/deep-agent-rsi-0.1.0.jar
+scope:
+  editable: []
+  readonly:
+  - prompts/**
+  - config/**
+  - skills/**
+orchestrator:
+  use: evaluation
+  config: {}
+  operators: {}
+loop:
+  max_attempts: 0
+  run_seed: 7
+  stage_timeout: 600
+  max_retries: 0
+  total_timeout: 3600
+  budget:
+    token_limit: null
+    cost_limit: null
+evaluation:
+  benchmark:
+    use: searchqa
+    variant: skillopt-hard-f1
+    config:
+      manifest: datasets/searchqa/manifest.json
+  repetitions: 1
+  execution_timeout: 300
+  grading_timeout: 10
+  recovery:
+    max_retries: 0
