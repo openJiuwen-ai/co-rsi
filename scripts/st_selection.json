@@ -30,7 +30,6 @@
     ".dockerignore",
     ".env.example",
     "uv.lock",
-    "compose.yaml",
     "Makefile"
   ],
   "exempt_patterns": [
@@ -84,7 +83,7 @@
     "substrate-sandbox": {
       "sources": [
         "corsi/substrate/sandbox/",
-        "corsi/substrate/container/runtime/"
+        "containers/"
       ],
       "replay_e2e": [
         "tests/system_tests/substrate/sandbox/test_gateway_replay_e2e.py",

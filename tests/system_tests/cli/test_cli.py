@@ -353,7 +353,6 @@ def test_retired_cli_entries_are_absent_from_help_and_rejected(tmp_path):
         "plan",
         "example",
         "harness",
-        "image",
         "agent",
         "checkpoint",
         "hotfix",

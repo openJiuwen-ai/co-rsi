@@ -59,7 +59,7 @@ include = [
     "/corsi",
     "/examples",
     "/docs",
-    "/compose.yaml",
+    "/containers",
     "/plugins",
     "/tests",
     "/scripts",

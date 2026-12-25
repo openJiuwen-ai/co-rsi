@@ -23,7 +23,7 @@ On Windows WSL2, pass the native WSL2 Linux absolute path (avoid `/mnt/<drive>`)
 Browsing local records does not require a model call. SearchQA runs over zero-image unified ACP by default; if you want containerized LiteAgent isolation, optionally build the `liteagent` image:
 
 ```sh
-uv run corsi image build --target liteagent
+docker build -f containers/liteagent.Dockerfile -t corsi-liteagent:latest .
 ```
 
 Open **Model settings** and save the answering model connection. The planner, Target and Worker share the default connection unless you assign separate ones. During plan review, select an editable Target or Worker on the loop to change it for this experiment only. Review the revised plan before confirming. Keep the same answering model and data splits for both baseline and evolution. The default SearchQA smoke sample ships with the framework. See [SearchQA setup](../../../../examples/searchqa/README.md) for dataset, image, and Worker settings.

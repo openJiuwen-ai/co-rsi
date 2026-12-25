@@ -5849,7 +5849,7 @@ def _uses_managed_experiments(root: Path, run_root: Path) -> bool:
 
 
 def _is_standalone_workspace(root: Path) -> bool:
-    return not (root / "corsi").is_dir() and not (root / "compose.yaml").is_file()
+    return not (root / "corsi").is_dir()
 
 
 def _standalone_pipeline(

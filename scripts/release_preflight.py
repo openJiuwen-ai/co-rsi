@@ -60,24 +60,9 @@ REQUIRED_WHEEL_ENTRIES = (
     "corsi/application/catalog/catalog.yaml",
     "corsi/application/catalog/catalog.py",
     "corsi/application/catalog/fetch.py",
-    # Container self-bootstrap assets & sandbox broker config (Item 7)
-    "corsi/substrate/container/__init__.py",
-    "corsi/substrate/container/registry.py",
-    "corsi/substrate/container/resolver.py",
-    "corsi/substrate/container/builder.py",
-    "corsi/substrate/container/runtime/Dockerfile",
-    "corsi/substrate/container/runtime/uv.lock",
-    "corsi/substrate/container/runtime/README.md",
-    "corsi/substrate/container/runtime/LICENSE",
-    "corsi/substrate/container/runtime/Third_Party_Open_Source_Software_Notice.txt",
-    "corsi/substrate/container/builders/codex/Dockerfile",
-    "corsi/substrate/container/builders/dsh/Dockerfile",
-    "corsi/substrate/container/builders/pi/Dockerfile",
-    "corsi/substrate/sandbox/broker.yaml",
     # RSI Lab frontend assets (Item 8)
     "corsi/lab/static/index.html",
     "corsi/lab/server.py",
-    "corsi/substrate/container/runtime/pyproject.toml",
 )
 FORBIDDEN_TOP_LEVEL = frozenset(
     {
@@ -134,6 +119,9 @@ def audit_wheel(wheel_path: Path) -> None:
     non_dist_tops = sorted(top for top in top_levels if top != "corsi" and not top.endswith(".dist-info"))
     if non_dist_tops:
         raise RuntimeError(f"Wheel contains unexpected top-level entries: {non_dist_tops}")
+    if any("Dockerfile" in Path(name).name for name in names):
+        dockerfiles = sorted(name for name in names if "Dockerfile" in Path(name).name)
+        raise RuntimeError(f"Wheel must not contain Dockerfiles: {dockerfiles[:5]}")
     if any(name.startswith("corsi/config/") for name in names):
         raise RuntimeError("Wheel must not contain legacy corsi/config/ entries")
     if any(name.startswith("corsi/examples/") for name in names):
@@ -280,7 +268,6 @@ finally:
         ["doctor", "--format", "json"],
         ["example", "list", "--format", "json"],
         ["harness", "list", "--format", "json"],
-        ["image", "list", "--format", "json"],
     ):
         done = _run([str(venv_corsi), *argv], cwd=run_cwd, env=clean_env)
         json.loads(done.stdout)
@@ -343,24 +330,6 @@ finally:
     finally:
         httpd.shutdown()
         httpd.server_close()
-
-    container_ctx = scratch_dir / "container-ctx"
-    container_wheel = scratch_dir / "container-wheel"
-    ctx_code = (
-        "from pathlib import Path\n"
-        "from corsi.substrate.container.resolver import materialize_build_context\n"
-        f"materialize_build_context(Path({str(container_ctx)!r}), root=None)\n"
-    )
-    _run([str(venv_python), "-c", ctx_code], cwd=run_cwd, env=clean_env)
-    _run(
-        [uv_bin, "build", "--wheel", "--offline", "--out-dir", str(container_wheel)],
-        cwd=container_ctx,
-        env=clean_env,
-    )
-    rebuilt_in_ctx = sorted(container_wheel.glob("*.whl"))
-    if len(rebuilt_in_ctx) != 1:
-        raise RuntimeError(f"Expected 1 wheel from container bootstrap context, got {rebuilt_in_ctx}")
-    audit_wheel(rebuilt_in_ctx[0])
 
 
 def main() -> int:

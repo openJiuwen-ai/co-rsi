@@ -25,7 +25,7 @@ uv run corsi-lab --root /absolute/path/to/co-rsi
 SearchQA 默认通过零镜像统一 ACP 执行，无需构建容器镜像；如需启用容器化 LiteAgent 隔离，可在 CO-RSI 源码根目录按需构建可选镜像：
 
 ```sh
-uv run corsi image build --target liteagent
+docker build -f containers/liteagent.Dockerfile -t corsi-liteagent:latest .
 ```
 
 打开「模型设置」，填写连接名称、服务地址、密钥和模型名，点击「保存设置」。可为规划助手、Target 和 Worker 选择不同连接，未指定时共用默认连接。两次运行使用同一个答题模型。默认 SearchQA 小样本随框架提供。 [镜像、题库和 Worker 模型配置](../../../../examples/searchqa/README.md#模型与运行环境)

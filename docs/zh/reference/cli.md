@@ -15,7 +15,6 @@
 | `corsi doctor` | 静态检查或按需探测宿主监督、组件、Docker 与模型服务 | `--config` / `--recipe` / `--experiment`、`--active`、`--components`、`--deep`、`--probe-model`、`--strict`、`--offline`、`--image`、`--model-ref`、`--run-dir`、`--dataset-cache` |
 | `corsi example` | 浏览官方案例目录、查看元信息并带 `SHA-256` 校验按需拉取案例归档 | 子动作：`list`、`show`、`fetch` |
 | `corsi harness` | 查询已注册 Harness 能力与成熟度并准备受管后端环境 | 子动作：`list`、`setup` |
-| `corsi image` | 本地自主流式构建、列举或清理 Co-RSI 运行时 Docker 镜像 | 子动作：`list`、`build`、`prune` |
 | `corsi agent` | 检查后端、预览展开后的实验计划或准备受管后端环境 | 子动作：`check`、`plan`、`setup` |
 | `corsi hotfix` | 查询或提交下一轮生效的配置修订 | `--output`、`--patch`、`--reason`、`--expected-revision` |
 | `corsi checkpoint` | 查询历史候选与轮末检查点，或预览并创建独立分支运行 | 子动作：`list`、`preview`、`create` |
@@ -26,13 +25,14 @@
 
 ## 子命令详情
 
-### `corsi init` / `corsi plan` / `corsi example` / `corsi harness` / `corsi image`
+### `corsi init` / `corsi plan` / `corsi example` / `corsi harness`
 
 - `corsi init [DIR] [--dir DIR] [--backend BACKEND] [--preset PRESET] [--force] [--format {text,json}]`：在空白目录生成最小可编辑工作区（`recipe.yaml`、`.env.example`、`README.md`）。
 - `corsi plan --config PATH [--format {text,json}]`：解析 Agent 或 Workspace Recipe 默认值并校验 `scope_limit` 与算子组合，无副作用且不调用模型。
 - `corsi example {list,show,fetch}`：列出官方发布目录、查看案例说明或拉取案例压缩包并校验 `SHA-256`。
 - `corsi harness {list,setup}`：列出各 Harness 的能力边界、成熟度等级（`GA` / `Experimental`）与受管准备入口。
-- `corsi image {list,build,prune}`：管理本机自主流式构建并缓存的 Co-RSI 运行时 Docker 镜像。
+
+可选 OCI 隔离镜像直接通过标准容器命令构建 `containers/liteagent.Dockerfile`（或 `make image-liteagent`）。
 
 ### `corsi agent`
 

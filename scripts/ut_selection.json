@@ -121,12 +121,29 @@
         "tests/unit_tests/harness/codex/test_codex_harness.py"
       ]
     },
-    "compose-searchqa-default": {
+    "source-sandbox-builds": {
       "sources": [
-        "compose.yaml"
+        "corsi/harness/source_sandbox.py",
+        "corsi/harness/node_source.py",
+        "corsi/harness/codex/source/",
+        "corsi/harness/dsh/source/",
+        "corsi/harness/pi/source/"
       ],
       "tests": [
-        "tests/unit_tests/examples/test_example_catalog_and_init.py"
+        "tests/unit_tests/harness/test_source_sandbox.py",
+        "tests/unit_tests/harness/codex/test_source_target.py",
+        "tests/unit_tests/harness/test_node_source_publication.py"
+      ]
+    },
+    "containers-liteagent-dockerfile": {
+      "sources": [
+        "containers/"
+      ],
+      "tests": [
+        "tests/unit_tests/examples/test_example_catalog_and_init.py",
+        "tests/unit_tests/harness/test_zero_openjiuwen_convergence.py",
+        "tests/unit_tests/release/test_v0_1_0_acceptance.py",
+        "tests/unit_tests/test_agent_lint_acp_slimming.py"
       ]
     },
     "continuous-session-worker-profile": {
@@ -1046,7 +1063,7 @@
     },
     "zero-openjiuwen-convergence": {
       "sources": [
-        "corsi/substrate/container/runtime/Dockerfile",
+        "containers/liteagent.Dockerfile",
         "pyproject.toml"
       ],
       "tests": [

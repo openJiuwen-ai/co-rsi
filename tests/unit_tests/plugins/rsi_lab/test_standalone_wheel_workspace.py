@@ -170,3 +170,16 @@ def test_standalone_empty_workspace_passes_model_env_without_docker_or_compose(
     env = captured[0][1].get("env")
     assert isinstance(env, dict)
     assert env["CORSI_MODEL_ENV_FILE"] == str(core.model_env_path(empty_ws))
+
+
+def test_is_standalone_workspace_allows_regular_python_project(tmp_path: Path) -> None:
+    core = rsi_lab_api.load_core()
+    user_project = tmp_path / "user-python-project"
+    user_project.mkdir()
+    (user_project / "pyproject.toml").write_text("[project]\nname = 'demo'\n", encoding="utf-8")
+    assert core._is_standalone_workspace(user_project) is True
+
+    repo_root = tmp_path / "corsi-checkout"
+    (repo_root / "corsi").mkdir(parents=True)
+    (repo_root / "pyproject.toml").write_text("[project]\nname = 'corsi'\n", encoding="utf-8")
+    assert core._is_standalone_workspace(repo_root) is False

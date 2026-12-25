@@ -134,7 +134,7 @@ uv run python scripts/select_st.py --check-rules
 | 检查码 | 函数 | 约束 |
 | --- | --- | --- |
 | `ACP_NO_VENDOR_SDK_IMPORT` | `vendor_sdk_import_diagnostics` | 禁止导入或声明已退役的厂商 SDK（`openai_codex`、`claude_agent_sdk`、`deepseek_harness_sdk`、`codex_cli_bin`） |
-| `CONTAINER_NO_FRAMEWORK_BASE` | `container_no_framework_base_diagnostics` | 禁止运行时 `Dockerfile` 使用 `FROM framework`，并防止运行时目录混入 wheel `force-include` |
+| `CONTAINER_NO_FRAMEWORK_BASE` | `container_no_framework_base_diagnostics` | 约束 `containers/` 仅含框架级 `*.Dockerfile` 与 `README.md`、禁止 `FROM framework`、禁止 `corsi/` 内放置 `Dockerfile` 并防止 wheel `force-include` 混入容器目录 |
 | `ZERO_CORSI_IN_CONTAINER` | `zero_corsi_in_container_diagnostics` | 禁止 `bridges/` 与 `STANDALONE_FIFO_RELAY_SCRIPT` 导入 `corsi`，保证容器侧零框架依赖 |
 | `ACP_UNIFIED_HARNESS_CONTRACT` | `acp_unified_harness_contract_diagnostics` | 强制 `HARNESSES` 仅使用 `acp`/`command` 传输、禁用退役 Broker kwargs，并要求 `build_acp_spawn_spec` 无条件绑定 `env['HOME']` |
 | `RETIRED_BROKER_PATHS` | `retired_directory_diagnostics` | 禁止已退役的旧 Broker / `adapters/target/harness/` / `transport/sdk.py` 等路径回归 |

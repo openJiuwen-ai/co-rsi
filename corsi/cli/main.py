@@ -444,31 +444,6 @@ def _parser():
     hr_setup.add_argument("--offline", action="store_true", help="Use cached sources and dependencies only.")
     hr_setup.add_argument("--format", choices=("text", "json"), default="text", help=format_help)
 
-    image_cmd = commands.add_parser(
-        "image",
-        help="Inspect, locally build, or prune CO-RSI container runtime images.",
-        description="Manage local self-bootstrapped Docker images without external registries.",
-        epilog="Use corsi image ACTION --help for options.",
-    )
-    image_actions = image_cmd.add_subparsers(dest="image_action", required=True, title="actions")
-    img_list = image_actions.add_parser("list", help="List managed image targets and cached local builds.")
-    img_list.add_argument("--format", choices=("text", "json"), default="text", help=format_help)
-
-    img_build = image_actions.add_parser("build", help="Locally build a CO-RSI runtime image on demand.")
-    img_build.add_argument(
-        "target",
-        nargs="?",
-        default="liteagent",
-        help="Image target name or tag (default: liteagent).",
-    )
-    img_build.add_argument("--platform", choices=("linux/amd64", "linux/arm64"), help="Target container platform.")
-    img_build.add_argument("--offline", action="store_true", help="Fail instead of rebuilding when uncached.")
-    img_build.add_argument("--format", choices=("text", "json"), default="text", help=format_help)
-
-    img_prune = image_actions.add_parser("prune", help="Prune stale locally cached CO-RSI runtime images.")
-    img_prune.add_argument("--dry-run", action="store_true", help="Preview removable images without deleting.")
-    img_prune.add_argument("--format", choices=("text", "json"), default="text", help=format_help)
-
     mcp_cmd = commands.add_parser(
         "mcp",
         help="Run the CO-RSI MCP server for external or built-in ACP agents.",
@@ -858,34 +833,6 @@ def _execute(args, cancelled):
             offline=args.offline,
             cancelled=cancelled,
         ), 0
-    if args.command == "image":
-        import platform as _platform
-
-        from corsi.substrate.container import ensure_image, list_local_images, prune_unused_images
-
-        if args.image_action == "list":
-            items = list_local_images()
-            return {"images": items, "count": len(items)}, 0
-        if args.image_action == "build":
-            platform_arg = args.platform
-            if platform_arg is None:
-                arch = {"x86_64": "amd64", "aarch64": "arm64"}.get(_platform.machine().lower(), _platform.machine())
-                platform_arg = f"linux/{arch}"
-            repo_root = Path(__file__).resolve().parents[2]
-            source_root = (
-                repo_root
-                if all((repo_root / name).is_file() for name in ("pyproject.toml", ".dockerignore"))
-                else None
-            )
-            built = ensure_image(
-                args.target,
-                platform=platform_arg,
-                root=source_root,
-                cancelled=cancelled,
-                offline=args.offline,
-            )
-            return built, 0
-        return prune_unused_images(dry_run=args.dry_run), 0
     if args.command == "agent":
         if args.agent_action == "plan":
             from corsi.application.experiment import load_experiment
@@ -1207,28 +1154,6 @@ def main(argv=None):
                     _write_line(json.dumps(_clean(result), ensure_ascii=False))
                 return code
             reason = None
-            from corsi.substrate.container import ContainerBuildError
-
-            if isinstance(exc, ContainerBuildError):
-                _write_line("corsi: " + _redact(str(exc)), stream=sys.stderr)
-                if args.format == "json":
-                    _write_line(
-                        json.dumps(
-                            _clean(
-                                {
-                                    "status": "error",
-                                    "operation": args.command,
-                                    "stage": exc.stage,
-                                    "target": exc.target,
-                                    "platform": exc.platform,
-                                    "recovery_command": exc.recovery_command,
-                                    "error": str(exc),
-                                }
-                            ),
-                            ensure_ascii=False,
-                        )
-                    )
-                return 1
             if (
                 args.command in ("run", "evaluate")
                 and isinstance(exc, RuntimeError)

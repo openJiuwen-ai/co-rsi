@@ -15,7 +15,6 @@ All user-facing commands run through `corsi` (or `uv run corsi` from a source ch
 | `corsi doctor` | Inspect configuration and optionally probe supervision, components, Docker, or models | `--config` / `--recipe` / `--experiment`, `--active`, `--components`, `--deep`, `--probe-model`, `--strict`, `--offline`, `--image`, `--model-ref`, `--run-dir`, `--dataset-cache` |
 | `corsi example` | Browse official examples, inspect metadata, and fetch verified archives | Actions: `list`, `show`, `fetch` |
 | `corsi harness` | Inspect registered Harness capabilities and prepare optional managed environments | Actions: `list`, `setup` |
-| `corsi image` | Locally build, list, or prune cached Co-RSI runtime Docker images | Actions: `list`, `build`, `prune` |
 | `corsi agent` | Check local backends, expand experiment plans, or set up managed environments | Actions: `check`, `plan`, `setup` |
 | `corsi hotfix` | Inspect or queue a configuration patch for the next evolution round | `--output`, `--patch`, `--reason`, `--expected-revision` |
 | `corsi checkpoint` | List history or preview/create an independent branched run | Actions: `list`, `preview`, `create` |
@@ -26,13 +25,14 @@ All user-facing commands run through `corsi` (or `uv run corsi` from a source ch
 
 ## Subcommand details
 
-### `corsi init` / `corsi plan` / `corsi example` / `corsi harness` / `corsi image`
+### `corsi init` / `corsi plan` / `corsi example` / `corsi harness`
 
 - `corsi init [DIR] [--dir DIR] [--backend BACKEND] [--preset PRESET] [--force] [--format {text,json}]`: generate a minimal editable workspace (`recipe.yaml`, `.env.example`, `README.md`).
 - `corsi plan --config PATH [--format {text,json}]`: resolve Agent or Workspace Recipe defaults and validate `scope_limit` compatibility without side effects or model calls.
 - `corsi example {list,show,fetch}`: list official examples in the catalog, inspect metadata, or download verified (`SHA-256`) example archives.
 - `corsi harness {list,setup}`: list registered Harness backends, maturity tiers (`GA` / `Experimental`), and managed setup entry points.
-- `corsi image {list,build,prune}`: manage locally self-bootstrapped Co-RSI Docker runtime images.
+
+Optional OCI sandbox image builds use standard OCI CLIs directly against `containers/liteagent.Dockerfile` (or `make image-liteagent`).
 
 ### `corsi agent`
 

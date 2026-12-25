@@ -73,7 +73,6 @@ CLI_DOCUMENTED_COMMANDS = (
     "report",
     "example",
     "harness",
-    "image",
     "checkpoint",
     "agent",
     "hotfix",

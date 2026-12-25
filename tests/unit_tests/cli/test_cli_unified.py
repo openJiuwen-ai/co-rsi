@@ -1,5 +1,5 @@
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
-"""Verify unified CLI command tree (`init`, `harness`, `image`, help flags, and 4-step flow)."""
+"""Verify unified CLI command tree (`init`, `harness`, help flags, and 4-step flow)."""
 
 from __future__ import annotations
 
@@ -29,10 +29,6 @@ pytestmark = pytest.mark.unit
         ["harness", "--help"],
         ["harness", "list", "--help"],
         ["harness", "setup", "--help"],
-        ["image", "--help"],
-        ["image", "list", "--help"],
-        ["image", "build", "--help"],
-        ["image", "prune", "--help"],
         ["agent", "--help"],
         ["checkpoint", "--help"],
         ["hotfix", "--help"],
@@ -94,7 +90,7 @@ def test_four_step_blank_directory_onboarding_with_init_and_plan(tmp_path, capsy
     assert all(item["distribution"] == "fetch" for item in listed_payload["examples"])
 
 
-def test_harness_and_image_subcommands_return_structured_catalog_and_operations(monkeypatch, capsys):
+def test_harness_subcommands_return_structured_catalog_and_image_cli_is_retired(capsys):
     assert cli_main(["harness", "list", "--format", "json"]) == 0
     harnesses = json.loads(capsys.readouterr().out)
     by_name = {item["name"]: item for item in harnesses["harnesses"]}
@@ -102,36 +98,5 @@ def test_harness_and_image_subcommands_return_structured_catalog_and_operations(
     assert by_name["jiuwenswarm"]["maturity"] == "GA"
     assert by_name["codex"]["maturity"] == "Experimental"
 
-    monkeypatch.setattr(
-        "corsi.substrate.container.list_local_images",
-        lambda: [{"target": "liteagent", "maturity": "Optional", "aliases": ["corsi-liteagent:latest"], "installed": []}],
-    )
-    assert cli_main(["image", "list", "--format", "json"]) == 0
-    listed = json.loads(capsys.readouterr().out)
-    assert listed["count"] == 1
-    assert listed["images"][0]["target"] == "liteagent"
-
-    monkeypatch.setattr(
-        "corsi.substrate.container.ensure_image",
-        lambda target, *, platform, **_kwargs: {
-            "image_id": "sha256:abc",
-            "ref": f"corsi-runtime/{target}:deadbeef-{platform.replace('/', '-')}",
-            "target": target,
-            "platform": platform,
-            "digest": "deadbeef",
-            "cached": True,
-        },
-    )
-    assert cli_main(["image", "build", "liteagent", "--platform", "linux/amd64", "--format", "json"]) == 0
-    built = json.loads(capsys.readouterr().out)
-    assert built["cached"] is True
-    assert built["target"] == "liteagent"
-
-    monkeypatch.setattr(
-        "corsi.substrate.container.prune_unused_images",
-        lambda *, dry_run=False: {"dry_run": dry_run, "candidates": ["corsi-runtime/framework:old"], "removed": []},
-    )
-    assert cli_main(["image", "prune", "--dry-run", "--format", "json"]) == 0
-    pruned = json.loads(capsys.readouterr().out)
-    assert pruned["dry_run"] is True
-    assert pruned["candidates"] == ["corsi-runtime/framework:old"]
+    assert cli_main(["image", "list"]) == 2
+    capsys.readouterr()
