@@ -41,7 +41,7 @@ corsi-lab = "corsi.lab.server:main"
 
 [project.optional-dependencies]
 openjiuwen = ["openjiuwen>=0.1.20.post1,<0.2"]
-cannbench = ["paramiko>=3.5,<5"]
+cannbench = ["paramiko>=5.0.0,<6"]
 spreadsheetbench = ["openpyxl>=3.1,<4"]
 
 [dependency-groups]
