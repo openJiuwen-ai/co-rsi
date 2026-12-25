@@ -139,11 +139,11 @@ def test_every_algorithm_has_one_recipe_and_its_own_orchestrator():
         "harness2",
     ):
         use = "population" if method == "gepa" else method
-        assert load(use).__name__ == f"corsi.algorithm.{method}.orchestrator"
+        assert load(use).module_name == f"corsi.algorithm.{method}.orchestrator"
         if method != "rrsi":
             assert method_recipe(method)["orchestrator"]["use"] == use
-    assert load("hgm").__name__ == "corsi.algorithm.hgm.orchestrator"
-    assert load("skilladam").__name__ == "corsi.algorithm.skilladam.orchestrator"
+    assert load("hgm").module_name == "corsi.algorithm.hgm.orchestrator"
+    assert load("skilladam").module_name == "corsi.algorithm.skilladam.orchestrator"
 
 
 def test_algorithm_recipe_operator_configs_are_valid():

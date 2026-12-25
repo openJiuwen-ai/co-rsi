@@ -1489,8 +1489,10 @@ def _artifact_recipe(
         if overrides["method"] == "artifact_group" and (not isinstance(agents, list) or len(agents) < 2):
             raise LabError("METHOD_INCOMPATIBLE", "群体方法要求任务提供至少两个 Agent 的目标文件和编辑范围")
         previous = _operator_bindings(recipe)
+        from corsi.contracts.recipe import orchestrator_key
+
         flow = deepcopy(method["orchestrator"])
-        same_method = recipe.get("orchestrator", {}).get("use") == flow.get("use")
+        same_method = orchestrator_key(recipe.get("orchestrator")) == orchestrator_key(flow)
         if same_method:
             flow["config"].update(deepcopy(recipe["orchestrator"].get("config", {})))
         for stage, binding in previous.items():
@@ -3924,7 +3926,9 @@ def _build_overview_config(
     primary_metric = declaration.get("primary_metric", primary_metric)
     method = _experiment_method(recorded) or _experiment_method(config) or row.get("method")
     if not method:
-        method = (recorded.get("orchestrator") or {}).get("use")
+        from corsi.contracts.recipe import orchestrator_display_name
+
+        method = orchestrator_display_name(recorded.get("orchestrator") or {}, default=None)
     # The experiment YAML describes inputs to the compiler. The prepared recipe
     # contains the method-specific bindings resolved for this particular run.
     recipe_operators = {}
@@ -4152,7 +4156,9 @@ def round_plan(summary, recipe):
     """Keep a GEPA epoch's batch count separate from the experiment's attempt cap."""
     flow = recipe.get("orchestrator") or {}
     options = flow.get("config") or {}
-    method = summary.get("method") or flow.get("use")
+    from corsi.contracts.recipe import orchestrator_display_name
+
+    method = summary.get("method") or orchestrator_display_name(flow, default=None)
     display = dict(summary, method=method, orchestrator_config=options)
     limit = _round_limit(display)
     if limit is None and method in ("gepa", "population") and isinstance(options, dict):
@@ -5676,7 +5682,10 @@ def create_experiment(root: Path, payload: dict[str, Any]) -> dict[str, Any]:
         for stage, choice in operators.items():
             if choice not in (None, "", "inherit"):
                 configured[stage] = {"use": choice}
-        flow = dict(use=selection["orchestrator_use"], config=algorithm, operators=configured)
+        orchestrator_use = selection["orchestrator_use"]
+        if isinstance(orchestrator_use, str) and ":" in orchestrator_use:
+            raise ValueError(f"Lab 模板生成仅支持内置编排器，不支持外置编排器: {orchestrator_use}")
+        flow = dict(use=orchestrator_use, config=algorithm, operators=configured)
         lines.extend(_yaml_config_lines({"orchestrator": flow, "scope": policy}, 0))
     if not method:
         bindings = {

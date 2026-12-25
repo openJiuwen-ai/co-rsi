@@ -13,6 +13,7 @@ from urllib.parse import urlsplit
 
 from corsi.adapters.worker.continuous_session.driver import DriverCapabilities, SessionDriver
 from corsi.adapters.worker.continuous_session.manager import TURN_IDENTITY, write_json
+from corsi.substrate.process.pythonpath import filtered_pythonpath_value
 
 _DEFAULT_TIMEOUT = 900.0
 _DEFAULT_MAX_TURNS = 30
@@ -122,7 +123,7 @@ class AcpSessionDriver(SessionDriver):
         turn_model = turn.get("model")
         if isinstance(turn_model, str) and turn_model.strip() and "OPENAI_MODEL" not in model_env:
             model_env["OPENAI_MODEL"] = turn_model.strip()
-        pythonpath = os.environ.get("PYTHONPATH")
+        pythonpath = filtered_pythonpath_value()
         if pythonpath:
             model_env.setdefault("PYTHONPATH", pythonpath)
         return model_env

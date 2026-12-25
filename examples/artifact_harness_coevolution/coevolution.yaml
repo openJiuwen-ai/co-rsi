@@ -2,6 +2,7 @@
 # Alternates optimizing the target code (src/**) and the read-only guidance
 # playbook (agent_harness/**) using built-in Co-RSI operators.
 name: artifact-harness-coevolution
+pythonpath: ["."]
 target:
   kind: workspace
   source: seed
@@ -11,7 +12,7 @@ target:
   - context/**
   exclude: []
   adapter:
-    module: examples.artifact_harness_coevolution.src.evaluator
+    module: src.evaluator
     name: PipelineTarget
     config:
       entry: src/pipeline.py
@@ -117,7 +118,7 @@ loop:
     cost_limit: null
 evaluation:
   benchmark:
-    module: examples.artifact_harness_coevolution.src.evaluator
+    module: src.evaluator
     name: PipelineBenchmark
     config:
       ref_kb: 1500.0

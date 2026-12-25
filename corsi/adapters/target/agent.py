@@ -22,6 +22,7 @@ from corsi.contracts.benchmark import AdapterError, execution_spec, validate_exe
 from corsi.harness.harness_options import native_llm, native_options, normalize_native_target
 from corsi.substrate.configuration import number, text
 from corsi.substrate.metering.external_usage import collect_usage, usage_is_complete
+from corsi.substrate.process.pythonpath import filtered_pythonpath_value
 from corsi.substrate.storage.archive import Archive
 from corsi.substrate.storage.snapshot_store import FileRules, SnapshotStore
 from corsi.substrate.telemetry.log_redaction import redact
@@ -211,11 +212,11 @@ class LocalTarget(Target):
             env_val = os.environ.get(env_key) if env_key else None
             if env_val:
                 model_env[dst] = env_val
+        filtered_pp = filtered_pythonpath_value()
+        if filtered_pp:
+            model_env["PYTHONPATH"] = filtered_pp
         api_key = model_env.get("OPENAI_API_KEY")
         extra_secrets = [api_key] if api_key else []
-        pythonpath = os.environ.get("PYTHONPATH")
-        if pythonpath:
-            model_env.setdefault("PYTHONPATH", pythonpath)
 
         def _build_token_usage(reported):
             model_name = model_env.get("OPENAI_MODEL") or self.config.get("model_name") or ""
@@ -253,8 +254,9 @@ class LocalTarget(Target):
             with os.fdopen(fd, "w", encoding="utf-8") as fh:
                 json.dump(payload, fh)
             mcp_env = {}
-            if os.environ.get("PYTHONPATH"):
-                mcp_env["PYTHONPATH"] = os.environ["PYTHONPATH"]
+            filtered_pythonpath = filtered_pythonpath_value()
+            if filtered_pythonpath:
+                mcp_env["PYTHONPATH"] = filtered_pythonpath
             return McpServerSpec(
                 name=server_name,
                 transport="stdio",

@@ -1,6 +1,7 @@
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Detached Recipe loading; no run resources or model clients are created here."""
 
+import ast
 import copy
 import importlib
 import inspect
@@ -28,6 +29,7 @@ from corsi.substrate.configuration import (
     stage_overrides,
     text,
 )
+from corsi.substrate.process.pythonpath import effective_pythonpath_override
 from corsi.substrate.storage.scope_guard import ScopeGuard, ScopeWarning, _compile
 from corsi.substrate.yaml_config import load_configuration
 
@@ -115,6 +117,8 @@ def load_recipe(
     registry: OperatorRegistry | None = None,
     components: bool = True,
     cancelled=lambda: False,
+    frozen: bool = False,
+    pythonpath_override=None,
 ) -> ResolvedRecipe:
     path = Path(path).resolve(strict=content is None)
     try:
@@ -135,6 +139,8 @@ def load_recipe(
             registry=registry,
             components=components,
             cancelled=cancelled,
+            frozen=frozen,
+            pythonpath_override=effective_pythonpath_override(pythonpath_override),
         )
     except RecursionError:
         raise RecipeError([dict(path="recipe", reason="Recursive YAML aliases are unsupported")]) from None
@@ -357,12 +363,101 @@ def _bind_method_signature(cls, name, *args, **keywords):
         inspect.signature(func).bind(None, *args, **keywords)
 
 
+_PRIVATE_INTERNAL_PREFIXES = ("corsi.kernel", "corsi.substrate")
+
+
+def _is_private_internal_module(name: str) -> bool:
+    return any(name == prefix or name.startswith(prefix + ".") for prefix in _PRIVATE_INTERNAL_PREFIXES)
+
+
+def _scan_private_orchestrator_imports(module) -> list[str]:
+    """Scan an external orchestrator source file for direct imports of private kernel/substrate modules."""
+    try:
+        source_path = inspect.getsourcefile(module) or getattr(module, "__file__", None)
+    except TypeError:
+        source_path = getattr(module, "__file__", None)
+    if not isinstance(source_path, str) or not source_path:
+        return []
+    path = Path(source_path)
+    if not path.is_file() or path.suffix != ".py":
+        return []
+    try:
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    except (OSError, SyntaxError, ValueError):
+        return []
+    private: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if _is_private_internal_module(alias.name):
+                    private.add(alias.name)
+        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+            mod = node.module
+            if _is_private_internal_module(mod):
+                private.add(mod)
+            elif mod == "corsi":
+                for alias in node.names:
+                    if alias.name in ("kernel", "substrate"):
+                        private.add(f"corsi.{alias.name}")
+    return sorted(private)
+
+
+def _check_orchestrator(reference):
+    module_name = reference.get("module")
+    class_path = reference.get("name") or "Orchestrator"
+    module = importlib.import_module(module_name)
+    cls = module
+    for part in class_path.split("."):
+        cls = getattr(cls, part)
+    if not isinstance(cls, type):
+        raise ConfigurationError("name", f"Orchestrator {module_name}:{class_path} must be a class")
+    if not callable(getattr(cls, "run", None)):
+        raise ConfigurationError("", "Orchestrator must define a callable run(self, ctx) method")
+    try:
+        _bind_method_signature(cls, "run", None)
+    except TypeError:
+        raise ConfigurationError(
+            "",
+            "Orchestrator run method must accept at least one positional ctx argument",
+        ) from None
+    try:
+        cls()
+    except Exception as exc:
+        raise ConfigurationError(
+            "",
+            f"Orchestrator cannot be instantiated without arguments ({type(exc).__name__})",
+        ) from None
+    from corsi.orchestration.assembly import OrchestratorEntry
+
+    try:
+        entry = OrchestratorEntry.from_class(cls)
+    except ConfigurationError as exc:
+        raise ConfigurationError(exc.path.removeprefix("orchestrator."), exc.reason) from None
+    for slot, binding in entry.fixed_operators.items():
+        try:
+            validate_operator_binding(binding, stage=slot)
+        except ConfigurationError as exc:
+            err_path = ".".join(filter(None, ("fixed_operators", slot, exc.path)))
+            raise ConfigurationError(err_path, exc.reason) from None
+    private_imports = _scan_private_orchestrator_imports(module)
+    warnings = [
+        config_warning(
+            "orchestrator.module",
+            f"External orchestrator imports private internal module '{mod}'; prefer corsi.orchestration.sdk",
+        )
+        for mod in private_imports
+    ]
+    return dict(ok=True, warnings=warnings)
+
+
 class ComponentCheck:
     """Import and validate a selected implementation inside the supervised worker."""
 
     @staticmethod
     def check(reference, kind, base_dir):
         try:
+            if kind == "orchestrator":
+                return _check_orchestrator(reference)
             module = importlib.import_module(reference["module"])
             cls = module
             for part in reference["name"].split("."):
@@ -527,6 +622,14 @@ class ComponentCheck:
             return dict(config=config, implementation=info, input_resources=resources)
         except ConfigurationError as exc:
             return dict(error=dict(path=exc.path, reason=exc.reason))
+        except ModuleNotFoundError as exc:
+            from corsi.substrate.process.pythonpath import suggest_pythonpath_hint
+
+            hint = suggest_pythonpath_hint(reference.get("module", ""), Path(base_dir) if base_dir else None)
+            reason = f"Component check failed ({type(exc).__name__})"
+            if hint:
+                reason = f"{reason}: {hint}"
+            return dict(error=dict(path="", reason=reason))
         except Exception as exc:
             # Arbitrary constructor/import exceptions can contain configuration values.
             return dict(error=dict(path="", reason=f"Component check failed ({type(exc).__name__})"))
@@ -564,6 +667,8 @@ def _normalize_components(
     cancelled=lambda: False,
     required_operators,
     operator_kinds=None,
+    orchestrator_check=None,
+    sub_orchestrator_checks=None,
 ) -> ResolvedRecipe:
     if registry is None:
         registry = builtin_registry()
@@ -936,6 +1041,59 @@ def _normalize_components(
                 errors.append(dict(path=path, reason=f"Requires a {required_backend} Worker"))
             if required - supported and not unused_optimize_model:
                 errors.append(dict(path=path, reason="Required capabilities are unavailable"))
+        if orchestrator_check is not None:
+            result = executor.execute(
+                "orchestrator",
+                dict(module=__name__, name="ComponentCheck"),
+                "check",
+                [orchestrator_check, "orchestrator", str(base)],
+                timeout=validation_timeout,
+                cancelled=cancelled,
+            )
+            if cancelled():
+                raise InterruptedError("Component validation cancelled; execution stopped")
+            if result["status"] != "completed":
+                errors.append(dict(path="orchestrator.module", reason="Orchestrator check failed or timed out"))
+            else:
+                value = decode(result["value"])
+                if "error" in value:
+                    error = value["error"]
+                    err_path = ".".join(filter(None, ("orchestrator", error.get("path", ""))))
+                    errors.append(dict(path=err_path, reason=error.get("reason", "Orchestrator check failed")))
+                else:
+                    collected_warnings.extend(value.get("warnings") or ())
+        for pos, sub_check in enumerate(sub_orchestrator_checks or ()):
+            idx = sub_check.get("index")
+            check_path = (
+                f"orchestrator.config.stages[{idx}].sub_orchestrator"
+                if idx is not None
+                else f"orchestrator.config.stages[{sub_check.get('stage_id', pos)}].sub_orchestrator"
+            )
+            ref = dict(module=sub_check["module"], name=sub_check.get("name") or "Orchestrator")
+            result = executor.execute(
+                f"sub-orchestrator-{pos}",
+                dict(module=__name__, name="ComponentCheck"),
+                "check",
+                [ref, "orchestrator", str(base)],
+                timeout=validation_timeout,
+                cancelled=cancelled,
+            )
+            if cancelled():
+                raise InterruptedError("Component validation cancelled; execution stopped")
+            if result["status"] != "completed":
+                errors.append(dict(path=f"{check_path}.module", reason="Orchestrator check failed or timed out"))
+            else:
+                value = decode(result["value"])
+                if "error" in value:
+                    error = value["error"]
+                    err_path = ".".join(filter(None, (check_path, error.get("path", ""))))
+                    errors.append(dict(path=err_path, reason=error.get("reason", "Orchestrator check failed")))
+                else:
+                    for warning in value.get("warnings") or ():
+                        if isinstance(warning, dict) and warning.get("path") == "orchestrator.module":
+                            collected_warnings.append(dict(warning, path=f"{check_path}.module"))
+                        else:
+                            collected_warnings.append(warning)
     finally:
         try:
             executor.reconcile()
@@ -999,7 +1157,15 @@ def _normalize_components(
 
 
 def normalize_recipe(
-    mapping, *, base_dir, validation_timeout=20, registry=None, components=True, cancelled=lambda: False, frozen=False
+    mapping,
+    *,
+    base_dir,
+    validation_timeout=20,
+    registry=None,
+    components=True,
+    cancelled=lambda: False,
+    frozen=False,
+    pythonpath_override=None,
 ):
     from corsi.orchestration.recipe import normalize_recipe as normalize_builtin_recipe
 
@@ -1012,6 +1178,7 @@ def normalize_recipe(
         cancelled=cancelled,
         normalize_components=_normalize_components,
         frozen=frozen,
+        pythonpath_override=pythonpath_override,
     )
 
 

@@ -181,7 +181,7 @@ def test_legacy_round_limit_rejected_and_rrsi_divisibility_removed(tmp_path):
 
 
 def test_orchestrator_seed_retirement_and_frozen_exception(tmp_path):
-    retired = frozenset(use for use in BUILTINS if getattr(load(use), "RETIRES_ORCHESTRATOR_SEED", False))
+    retired = frozenset(use for use in BUILTINS if load(use).retires_orchestrator_seed)
     assert retired == frozenset(
         {
             "population",

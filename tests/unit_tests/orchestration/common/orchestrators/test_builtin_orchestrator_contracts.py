@@ -47,8 +47,8 @@ def _iter_strings(value):
 @pytest.mark.parametrize("name", sorted(BUILTINS))
 def test_builtin_orchestrator_entry_and_assembly_contract(name: str) -> None:
     entry = assembly.load(name)
-    assert hasattr(entry, "Orchestrator")
-    assert callable(getattr(entry.Orchestrator, "run", None))
+    assert isinstance(entry, assembly.OrchestratorEntry)
+    assert callable(getattr(entry.orchestrator_cls, "run", None))
     assert callable(getattr(entry, "normalize_config", None))
 
     normalized = assembly.reconcile_orchestrator_config(name, entry, _default_orchestrator_config(name))

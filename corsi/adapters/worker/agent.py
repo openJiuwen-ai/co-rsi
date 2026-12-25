@@ -20,6 +20,7 @@ from corsi.harness.registry import harness, resolve
 from corsi.harness.transport import build_acp_spawn_spec, create_transport
 from corsi.substrate.acp import AllowAllPermissionHandler
 from corsi.substrate.metering.external_usage import UsageStats
+from corsi.substrate.process.pythonpath import filtered_pythonpath_value
 
 
 class CandidateWorkerError(RuntimeError):
@@ -183,7 +184,12 @@ class ACPWorker(_SyncAgentBridge):
             active_run_dir = run_dir or self.run_dir
             if active_run_dir is not None:
                 history_mcp = WorkerHistoryMCP(active_run_dir)
-                mcp_env = {k: os.environ[k] for k in ("PATH", "PYTHONPATH") if os.environ.get(k)}
+                mcp_env = {}
+                if os.environ.get("PATH"):
+                    mcp_env["PATH"] = os.environ["PATH"]
+                filtered_pp = filtered_pythonpath_value()
+                if filtered_pp:
+                    mcp_env["PYTHONPATH"] = filtered_pp
                 mcp_specs.append(
                     McpServerSpec(
                         name=history_mcp.server_name,

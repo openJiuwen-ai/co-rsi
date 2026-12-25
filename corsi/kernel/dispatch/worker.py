@@ -147,10 +147,12 @@ def _work(directory):
 
 
 def _normalize_saved_request(saved):
-    # Old execution requests may carry implementation digests. All dispatch
-    # inputs, including workspace and model settings, still have to match.
+    # Old execution requests may carry implementation digests or transient
+    # workspace pythonpath metadata. All dispatch inputs, including workspace
+    # and model settings, still have to match.
     discard_digest(saved.get("operator"))
     discard_digest((saved.get("model") or {}).get("client"))
+    saved.pop("pythonpath", None)
 
 
 class ProcessExecutor(_BaseProcessExecutor):

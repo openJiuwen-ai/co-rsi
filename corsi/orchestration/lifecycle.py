@@ -978,6 +978,29 @@ class RuntimeLifecycleMixin:
                 report = self.evaluate(f"branch:val:{snapshot_id}", snapshot_id, "val")
                 if not report["complete"]:
                     raise InvalidEvaluationResult("Inherited version requires complete Validation")
+            run_state = getattr(self._kernel, "run_state", None)
+            if run_state is not None:
+                from corsi.kernel.evaluation.facts import validation_report
+
+                ordered_ids: list[str] = []
+                state_versions = state.get("versions") if isinstance(state, Mapping) else None
+                if isinstance(state_versions, (list, tuple)):
+                    for sid in state_versions:
+                        if isinstance(sid, str) and sid in allowed and sid not in ordered_ids:
+                            ordered_ids.append(sid)
+                for ref in saved.get("snapshots") or ():
+                    sid = Path(ref["path"]).stem
+                    if sid in allowed and sid not in ordered_ids:
+                        ordered_ids.append(sid)
+                has_metric = self._kernel.config.get("primary_metric") is not None
+                for snapshot_id in ordered_ids:
+                    run_state.register_root(snapshot_id, step_key=f"branch:import:{snapshot_id}")
+                    if has_metric and run_state.val_score(snapshot_id) is None:
+                        try:
+                            report = validation_report(self._kernel, snapshot_id)
+                        except InvalidEvaluationResult:
+                            continue
+                        self._kernel.record_val_score(report)
         return start, state
 
     def inherited_metric_calls(self):

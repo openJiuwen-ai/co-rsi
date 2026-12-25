@@ -38,6 +38,11 @@ from corsi.substrate.process.process_scope import (
     records,
     register,
 )
+from corsi.substrate.process.pythonpath import (
+    active_pythonpath,
+    append_worker_pythonpath,
+    filtered_pythonpath_value,
+)
 from corsi.substrate.storage._archive_storage import durable_publish, encode_json
 from corsi.substrate.telemetry.log_redaction import secrets_from
 from corsi.substrate.telemetry.runtime_logging import (
@@ -225,6 +230,9 @@ def prepare_worker_environment(directory, request):
             os.environ["CORSI_WORKER_PARENT"] = model_context["snapshot_id"]
     if request.get("workspace"):
         os.environ["CORSI_WORKER_PARENT"] = request["workspace"]["parent_id"]
+    workspace_pythonpath = request.get("pythonpath")
+    if isinstance(workspace_pythonpath, (list, tuple)):
+        append_worker_pythonpath(workspace_pythonpath)
 
 
 def _kill_group(pid, identity=None):
@@ -525,9 +533,14 @@ class ProcessExecutor:
                 raise ExecutionUncertain("Another launcher owns the execution")
             arguments = ["supervise", str(directory), str(owner), str(parent_read), self.worker_module]
             options = dict(pass_fds=(owner, parent_read), start_new_session=True)
+            ws_paths = active_pythonpath()
             publish(
                 request_path,
-                dict(logical, deadline=min(time.time() + timeout, deadline if deadline is not None else math.inf)),
+                dict(
+                    logical,
+                    deadline=min(time.time() + timeout, deadline if deadline is not None else math.inf),
+                    **({"pythonpath": list(ws_paths)} if ws_paths else {}),
+                ),
             )
             # Dispatch owns the immutable request; release encoded duplicates.
             del logical, args, kwargs
@@ -539,7 +552,7 @@ class ProcessExecutor:
                     **child_environment(self.environment_bindings),
                     **(environment or {}),
                     OFFLINE_ENV: "1" if self.offline else "0",
-                    "PYTHONPATH": os.pathsep.join(filter(None, sys.path)),
+                    "PYTHONPATH": filtered_pythonpath_value(ws_paths),
                 },
                 **options,
             )

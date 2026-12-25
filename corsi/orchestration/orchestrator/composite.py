@@ -31,7 +31,10 @@ from corsi.contracts.models import (
 from corsi.contracts.validation import InvalidEvaluationResult, InvalidOperatorOutput
 from corsi.kernel.dispatch.worker import ExecutionFailed, encode
 from corsi.kernel.recipe import _patterns, validate_operator_binding
-from corsi.orchestration.assembly import load
+from corsi.orchestration.assembly import (
+    load,
+    validate_orchestrator_ref_mapping,
+)
 from corsi.orchestration.context import OrchestrationContext
 from corsi.orchestration.runtime import ScopedRuntime
 from corsi.substrate.configuration import ConfigurationError, fields, integer, number, text
@@ -53,7 +56,6 @@ _TOOL_ERROR_MARKERS = (
     '"exit_code": 127',
 )
 _STAGE_ID_RE = re.compile(r"^[A-Za-z0-9_]{1,64}$")
-_ALLOWED_SUB_ORCHESTRATORS = ("default", "population", "ace", "ahe", "six_stage")
 _ALLOWED_STAGE_OPS = frozenset(stage.value for stage in Stage)
 ALLOWED_TRANSITION_METRICS = frozenset(
     {
@@ -775,7 +777,7 @@ class CompositeOrchestrator:
         )
 
         sub_entry = load(stage_cfg["sub_orchestrator"])
-        sub_orch = sub_entry.Orchestrator()
+        sub_orch = sub_entry.orchestrator_cls()
         sub_ctx = OrchestrationContext(
             MappingProxyType(copy.deepcopy(stage_cfg["sub_config"])),
             scoped.operators,
@@ -985,7 +987,7 @@ def _normalize_stage_scope(raw_scope, path_prefix: str) -> dict:
     return dict(editable=editable, readonly=readonly, no_access=no_access)
 
 
-def _normalize_stage(raw_stage, idx: int, seen_ids: set[str]) -> dict:
+def _normalize_stage(raw_stage, idx: int, seen_ids: set[str], *, base_dir=None) -> dict:
     prefix = f"stages[{idx}]"
     if not isinstance(raw_stage, Mapping):
         raise ConfigurationError(prefix, "Expected a stage mapping")
@@ -1021,17 +1023,21 @@ def _normalize_stage(raw_stage, idx: int, seen_ids: set[str]) -> dict:
     else:
         phase = text(phase, f"{prefix}.phase")
 
-    sub_orch = text(st["sub_orchestrator"], f"{prefix}.sub_orchestrator")
-    if sub_orch not in _ALLOWED_SUB_ORCHESTRATORS:
+    raw_sub = st["sub_orchestrator"]
+    if isinstance(raw_sub, Mapping):
+        sub_orch = validate_orchestrator_ref_mapping(raw_sub, path=f"{prefix}.sub_orchestrator")
+    else:
+        sub_orch = text(raw_sub, f"{prefix}.sub_orchestrator")
+    if sub_orch in ("composite", "evaluation"):
         raise ConfigurationError(
             f"{prefix}.sub_orchestrator",
-            f"Expected one of {_ALLOWED_SUB_ORCHESTRATORS}",
+            f"Orchestrator {sub_orch!r} cannot be used as a composite sub_orchestrator",
         )
-    sub_entry = load(sub_orch)
+    sub_entry = load(sub_orch, base_dir=base_dir)
     if not isinstance(st["sub_config"], Mapping):
         raise ConfigurationError(f"{prefix}.sub_config", "Expected a mapping")
     try:
-        sub_cfg = sub_entry.normalize_config(dict(st["sub_config"]))
+        sub_cfg = sub_entry.normalize_config(dict(st["sub_config"]), base_dir=base_dir)
     except ConfigurationError as exc:
         sub_path = f"{prefix}.sub_config" + (f".{exc.path}" if exc.path else "")
         raise ConfigurationError(sub_path, exc.reason) from None
@@ -1092,7 +1098,7 @@ def _normalize_stage(raw_stage, idx: int, seen_ids: set[str]) -> dict:
     return normalized_stage
 
 
-def normalize_config(config):
+def normalize_config(config, *, base_dir=None):
     if not isinstance(config, Mapping):
         raise ConfigurationError("", "Expected a mapping")
     if "stages" not in config or config["stages"] is None:
@@ -1144,7 +1150,7 @@ def normalize_config(config):
     if not isinstance(raw_stages, list) or not raw_stages:
         raise ConfigurationError("stages", "Expected a non-empty list of stages")
     seen_ids: set[str] = set()
-    stages = [_normalize_stage(item, i, seen_ids) for i, item in enumerate(raw_stages)]
+    stages = [_normalize_stage(item, i, seen_ids, base_dir=base_dir) for i, item in enumerate(raw_stages)]
     if mode == "agent_router":
         unsupported = [stage["id"] for stage in stages if stage["phase"] not in ("harness", "model")]
         if unsupported:
@@ -1226,12 +1232,25 @@ def validate_scope(config: dict, root_scope: Mapping) -> None:
 def extract_stage_operators(config: dict) -> tuple[dict[str, dict], dict[str, str]]:
     extra_ops: dict[str, dict] = {}
     extra_kinds: dict[str, str] = {}
-    for stage in config.get("stages") or ():
+    for idx, stage in enumerate(config.get("stages") or ()):
         stage_id = stage["id"]
-        for op_stage, spec in (stage.get("operators") or {}).items():
+        stage_ops = stage.get("operators") or {}
+        for op_stage, spec in stage_ops.items():
             role_key = f"stage.{stage_id}.{op_stage}"
             extra_ops[role_key] = copy.deepcopy(spec)
             extra_kinds[role_key] = op_stage
+        sub_orch = stage.get("sub_orchestrator")
+        if isinstance(sub_orch, Mapping) and "module" in sub_orch:
+            sub_entry = load(sub_orch)
+            for op_stage, binding in (getattr(sub_entry, "fixed_operators", None) or {}).items():
+                if op_stage in stage_ops:
+                    raise ConfigurationError(
+                        f"orchestrator.config.stages[{idx}].operators.{op_stage}",
+                        f"Operator slot {op_stage!r} is fixed by external sub_orchestrator",
+                    )
+                role_key = f"stage.{stage_id}.{op_stage}"
+                extra_ops[role_key] = copy.deepcopy(binding)
+                extra_kinds[role_key] = op_stage
     return extra_ops, extra_kinds
 
 

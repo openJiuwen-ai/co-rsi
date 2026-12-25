@@ -21,9 +21,9 @@ from corsi.contracts.models import (
     CachedRollout,
     RolloutPlan,
     ScopeSpec,
-    Stage,
     VersionSummary,
 )
+from corsi.contracts.recipe import orchestrator_ref
 from corsi.contracts.validation import (
     InvalidEvaluationResult,
     InvalidOperatorOutput,
@@ -101,7 +101,7 @@ def _should_record_val_score(split: object, report: object) -> bool:
     return report.get("complete") is True and report.get("metrics") is not None
 
 
-def _validate_operator_specs(operators):
+def _validate_operator_specs(operators, operator_kinds=None):
     legacy_methods = dict(
         select="select",
         rollout="plan_rollout",
@@ -110,9 +110,10 @@ def _validate_operator_specs(operators):
         filter="check",
         gate="decide",
     )
+    kinds = operator_kinds or {}
     validated = {}
     for key, spec in operators.items():
-        base_key = key.rsplit(".", 1)[-1] if key.startswith("stage.") else key
+        base_key = kinds.get(key) or (key.rsplit(".", 1)[-1] if key.startswith("stage.") else key)
         if isinstance(spec, list):
             if base_key != "filter":
                 raise ValueError(f"Only 'filter' accepts a list of operators, got {key!r}")
@@ -204,32 +205,36 @@ class Kernel:
             if orchestrator is not None
             else legacy_flow(multi_candidate=multi_candidate, population=population, ace=ace, ahe=ahe)
         )
-        configurable, fixed = operator_slots(flow["use"])
-        required_roles = (set(configurable) & {stage.value for stage in Stage}) | set(fixed)
+        orch_ref = orchestrator_ref(flow)
+        configurable, fixed = operator_slots(orch_ref)
+        required_roles = set(configurable) | set(fixed)
         from corsi.orchestration.assembly import load as load_orchestrator
 
-        entry = load_orchestrator(flow["use"])
-        allow_extended = bool(getattr(entry, "ALLOW_EXTENDED_READONLY_ROLES", False))
+        entry = load_orchestrator(orch_ref)
+        allow_extended = entry.allow_extended_readonly_roles
         extract_extra = getattr(entry, "extract_stage_operators", None)
-        extra_roles = set(extract_extra(flow.get("config", {}))[0]) if extract_extra else set()
+        extra_ops, extra_kinds = extract_extra(flow.get("config", {})) if extract_extra else ({}, {})
+        extra_roles = set(extra_ops)
+        all_operator_kinds = {**(getattr(entry, "operator_kinds", None) or {}), **extra_kinds}
         expected_roles = required_roles | extra_roles
         if allow_extended:
             if not (expected_roles <= set(operators)):
-                raise ValueError(f"{flow['use']} requires operator bindings {sorted(expected_roles)}")
+                raise ValueError(f"{orch_ref.display_name} requires operator bindings {sorted(expected_roles)}")
         elif set(operators) != expected_roles:
-            raise ValueError(f"{flow['use']} requires operator bindings {sorted(expected_roles)}")
+            raise ValueError(f"{orch_ref.display_name} requires operator bindings {sorted(expected_roles)}")
         if fixed:
             from corsi.orchestration.registry import builtin_registry
 
             for stage, binding in fixed.items():
-                entry = builtin_registry().resolve(stage, binding["use"])
                 stage_op = operators.get(stage)
                 if stage_op is None:
                     raise KeyError(stage)
-                if (stage_op["module"], stage_op["name"]) != (
-                    entry.module,
-                    entry.implementation,
-                ):
+                if "use" in binding:
+                    fixed_entry = builtin_registry().resolve(stage, binding["use"])
+                    expected_pair = (fixed_entry.module, fixed_entry.implementation)
+                else:
+                    expected_pair = (binding.get("module"), binding.get("name") or "Orchestrator")
+                if (stage_op["module"], stage_op["name"]) != expected_pair:
                     raise ValueError(f"orchestrator.operators.{stage} implementation is fixed")
         if not implementation_id or type(max_attempts) is not int or max_attempts < 0:
             raise ValueError("Invalid run identity or attempt limit")
@@ -285,7 +290,7 @@ class Kernel:
             primary_metric=primary_metric,
             run_seed=run_seed,
             model=None if model is None else dict(model, client=implementation(model["client"], "invoke")),
-            operators=_validate_operator_specs(operators),
+            operators=_validate_operator_specs(operators, operator_kinds=all_operator_kinds),
             target=implementation(target, "execute"),
             benchmark=implementation(benchmark, "grade"),
             tasks=encode(tasks),
@@ -582,6 +587,10 @@ class Kernel:
         with self.coordinator.logical_call("evaluation", evaluation_id):
             report = self._drive_evaluations([request], limit)[0]
         return report
+
+    def record_val_score(self, report: dict) -> None:
+        """Record a completed formal validation report in RunState."""
+        self._record_val_score(report)
 
     def _record_val_score(self, report: dict) -> None:
         from corsi.contracts.models import ValScore

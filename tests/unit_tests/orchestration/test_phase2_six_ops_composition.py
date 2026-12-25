@@ -381,8 +381,8 @@ def test_dual_parent_merge_retain(tmp_path: Path):
 def test_six_stage_builtin_assembly_and_extended_bindings():
     from corsi.orchestration import assembly
 
-    module = assembly.load("six_stage")
-    assert module.ALLOW_EXTENDED_READONLY_ROLES is True
+    entry = assembly.load("six_stage")
+    assert entry.allow_extended_readonly_roles is True
     binding = assembly.assemble("six_stage", {"max_steps": 2, "smoke_k": 1})
     assert isinstance(binding.algorithm, OrthogonalSixStageOrchestrator)
     assert binding.config == {"max_steps": 2, "smoke_k": 1}
