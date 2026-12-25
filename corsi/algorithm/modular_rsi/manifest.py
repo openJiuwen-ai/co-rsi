@@ -23,3 +23,13 @@ OPERATORS = (
         "ModularRSIEditor",
     ),
 )
+
+READONLY_ROLES = (
+    (
+        "module_router",
+        "modular_rsi_module_router",
+        "corsi.algorithm.modular_rsi.operators.diagnose.modular_rsi_module_router",
+        "ModularRSIModuleRouter",
+        False,
+    ),
+)

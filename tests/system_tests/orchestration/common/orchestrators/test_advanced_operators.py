@@ -22,7 +22,7 @@ def test_probe_rejection_skips_candidate_val(recipe_config, tmp_path):
     assert result["attempts"][0]["terminal"]["event"]["status"] == "rejected_filter"
     assert "Train minibatch gain=" in result["attempts"][0]["terminal"]["event"]["reason"]
     calls = [json.loads(line) for line in (tmp_path / "run/target-calls.jsonl").read_text().splitlines()]
-    assert len(calls) == 4
+    assert len(calls) == 3
     assert sum(call["task"] == "val" for call in calls) == 1
 
 
@@ -60,7 +60,7 @@ def test_repeated_rejected_candidate_is_deduplicated_without_new_evaluations(rec
             row["event"]["evaluation_id"].startswith("attempt-1:probe:")
             for row in kernel.archive.query(kind="evaluation_recorded")
         )
-    assert len((directory / "target-calls.jsonl").read_text().splitlines()) == 6
+    assert len((directory / "target-calls.jsonl").read_text().splitlines()) == 5
     assert result["usage"]["known_tokens"] == 120
 
 
@@ -92,7 +92,7 @@ def test_failed_probe_is_attempt_failure_not_a_low_score_rejection(recipe_config
     assert event["status"] == "failed"
     assert "Train probe failed" in event["reason"]
     calls = [json.loads(line) for line in (tmp_path / "run/target-calls.jsonl").read_text().splitlines()]
-    assert len(calls) == 4
+    assert len(calls) == 3
     assert sum(call["task"] == "val" for call in calls) == 1
 
 

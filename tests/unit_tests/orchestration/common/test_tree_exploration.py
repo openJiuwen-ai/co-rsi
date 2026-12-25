@@ -13,6 +13,7 @@ from corsi.contracts.models import (
     OperatorContext,
     ParentSelection,
     RolloutPlan,
+    ScopeView,
     VersionSummary,
 )
 from corsi.contracts.validation import InvalidOperatorOutput, validate_selection
@@ -77,10 +78,19 @@ class Runtime:
 
     def __init__(self, fail_stage=None):
         self.records, self.ends, self.calls = {}, {}, []
-        self.operators = SimpleNamespace(
-            **{s: s for s in ("select", "rollout", "diagnose", "optimize", "filter", "gate")}
+        self.state = SimpleNamespace(
+            view=lambda sid: ScopeView(sid, {}),
+            diff=lambda cand, against=None: SimpleNamespace(files=()),
         )
         self.fail_stage = fail_stage
+
+    @staticmethod
+    def operator_spec(slot):
+        return slot
+
+    @staticmethod
+    def view(snapshot_id):
+        return snapshot_id
 
     def load_record(self, key):
         return self.records.get(key)
@@ -114,13 +124,13 @@ class Runtime:
     def versions(ids):
         return tuple(VersionSummary(p, 2 if p.startswith("c-") else 1) for p in ids)
 
-    def call(self, stage, *, key, stage_input):
+    def compute(self, key, stage, *, request, **kw):
         self.calls.append(stage)
         if stage == "select":
             return ParentSelection(tuple("abcd"), ("potential",) * 4)
         if stage == "diagnose":
-            assert len(stage_input["joint_branches"]) == 4
-            assert [b["parent"] for b in stage_input["joint_branches"]] == list("abcd")
+            assert len(request.extra["joint_branches"]) == 4
+            assert [b["parent"] for b in request.extra["joint_branches"]] == list("abcd")
             if self.fail_stage == "diagnose":
                 raise InvalidOperatorOutput("invalid joint delivery")
             plan = dict(
@@ -160,24 +170,36 @@ class Runtime:
 
     @staticmethod
     def rollout_input(attempt, parent, ctx):
-        return dict(attempt=attempt, parent=parent, ctx=ctx)
+        return dict(tasks=(), cached=())
 
-    def map(self, stage, *, inputs, keys, batch_key, max_concurrency):
+    def map_ops(self, batch_key, specs, *, max_concurrency):
+        stage = batch_key.rsplit(":", 1)[-1]
         self.calls.append(stage)
         assert max_concurrency == 4
         result = []
-        for i, row in enumerate(inputs):
-            assert row["ctx"].inputs["branch_slot"] == int(row["attempt"].rsplit("-", 1)[-1])
+        for i, spec in enumerate(specs):
+            attempt = spec.key.split(":", 1)[0]
+            slot_idx = int(attempt.rsplit("-", 1)[-1])
+            extra = spec.extra_inputs if stage == "optimize" else (spec.request.extra or {})
+            assert extra["branch_slot"] == slot_idx
             failed = stage == self.fail_stage and i == 0
             if stage == "optimize":
-                assert "direction-" + row["parent"] in row["diagnosis"].summary
-                assert len(row["ctx"].inputs["joint_directions"]) == 4
-            value = {
-                "rollout": RolloutPlan(("t0", "t1")),
-                "diagnose": DiagnosisReport(row["parent"], "direction"),
-                "optimize": {"snapshot_id": "c-" + row["parent"]},
-                "filter": Decision(True, "valid"),
-            }[stage]
+                assert "direction-" + spec.base_snapshot_id in spec.request.summary
+                assert len(extra["joint_directions"]) == 4
+            parent_id = spec.base_snapshot_id if stage == "optimize" else getattr(spec.request, "parent_id", None)
+            if parent_id is None and hasattr(spec.request, "parent"):
+                parent_id = spec.request.parent
+            if stage == "rollout":
+                value = RolloutPlan(("t0", "t1"))
+            elif stage == "diagnose":
+                value = DiagnosisReport(parent_id, "direction")
+            elif stage == "optimize":
+                value = (
+                    SimpleNamespace(snapshot_id="c-" + spec.base_snapshot_id),
+                    SimpleNamespace(tool_artifacts=()),
+                )
+            else:
+                value = Decision(True, "valid")
             result.append(
                 SimpleNamespace(failed=failed, error=ValueError("branch failure") if failed else None, value=value)
             )
@@ -235,28 +257,28 @@ def test_missing_parent_feedback_prevents_partial_joint_diagnosis():
 
 def test_joint_round_recovery_keeps_original_selection_scores(monkeypatch):
     runtime = Runtime()
-    original_map = runtime.map
+    original_map = runtime.map_ops
 
-    def interrupt(stage, **kw):
-        if stage == "optimize":
+    def interrupt(batch_key, specs, **kw):
+        if batch_key.endswith(":optimize"):
             raise OSError("interrupted after joint diagnosis")
-        return original_map(stage, **kw)
+        return original_map(batch_key, specs, **kw)
 
-    monkeypatch.setattr(runtime, "map", interrupt)
+    monkeypatch.setattr(runtime, "map_ops", interrupt)
     with pytest.raises(OSError):
         Orchestrator().round(runtime, 0, [], normalize_config({}))
-    original_call = runtime.call
+    original_compute = runtime.compute
 
-    def call(stage, **kw):
+    def compute(key, stage, **kw):
         if stage == "select":
-            assert all(v.val_score == 1 for v in kw["stage_input"]["versions"])
-        return original_call(stage, **kw)
+            assert all(v.val_score == 1 for v in kw["request"].versions)
+        return original_compute(key, stage, **kw)
 
-    monkeypatch.setattr(runtime, "call", call)
+    monkeypatch.setattr(runtime, "compute", compute)
     monkeypatch.setattr(
         runtime, "versions", lambda ids: tuple(VersionSummary(p, 100 if p.startswith("c-") else 99) for p in ids)
     )
-    monkeypatch.setattr(runtime, "map", original_map)
+    monkeypatch.setattr(runtime, "map_ops", original_map)
     Orchestrator().round(runtime, 0, [], normalize_config({}))
 
 

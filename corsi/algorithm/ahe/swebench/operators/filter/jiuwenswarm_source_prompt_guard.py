@@ -4,9 +4,11 @@
 import ast
 import keyword
 import re
+from dataclasses import replace
+from typing import ClassVar
 
 from corsi.algorithm.ahe.operators.filter.ahe_manifest_filter import check_manifest_paths
-from corsi.contracts.interfaces import FilterOperator
+from corsi.contracts.interfaces import FilterContext, FilterOperator
 from corsi.contracts.models import Decision, validate_relative_path
 from corsi.contracts.trace_evidence import scored_execution
 from corsi.contracts.validation import InvalidEvaluationResult
@@ -61,7 +63,8 @@ class JiuwenSourcePromptGuard(FilterOperator):
         _system_digest,
         scored_execution,
     )
-    required_capabilities = ("probe",)
+    execution_mode = "in_process"
+    requires_candidate_report: ClassVar[bool] = True
 
     @classmethod
     def normalize_config(cls, config, *, base_dir):
@@ -73,6 +76,25 @@ class JiuwenSourcePromptGuard(FilterOperator):
         self.prompt_source = _prompt_source(prompt_source)
         self.required_entries = required_entries or {}
         validate_syntax_options(self.required_entries, python_version)
+
+    def probe_task_ids(self, parent, candidate, rollout) -> tuple[str, ...]:
+        """Return the single Train task ID needed to probe a changed shared identity prompt."""
+        path, symbols = self.prompt_source["path"], self.prompt_source["symbols"]
+        before = _identity_functions(parent.files.get(path), symbols)
+        after = _identity_functions(candidate.files.get(path), symbols)
+        if before == after:
+            return ()
+        if not isinstance(rollout, dict):
+            return ()
+        original = next(
+            (
+                item
+                for item in rollout.get("items") or ()
+                if item.get("status") == "graded" and item.get("repetition") == 0 and _system_digest(item)
+            ),
+            None,
+        )
+        return (original["task_id"],) if original is not None else ()
 
     def check(self, parent, candidate, diff, rollout, ctx):
         syntax = check_syntax(parent, candidate, diff, required_entries=self.required_entries)
@@ -88,7 +110,12 @@ class JiuwenSourcePromptGuard(FilterOperator):
         if before == after:
             return syntax
 
-        if ctx.probe is None or rollout["snapshot_id"] != parent.snapshot_id or rollout["split"] != "train":
+        probe = ctx.inputs.get("candidate_report") if getattr(ctx, "inputs", None) else None
+        if probe is None:
+            raise InvalidEvaluationResult(
+                "Shared identity prompt screening requires candidate_report probe evaluation"
+            )
+        if rollout["snapshot_id"] != parent.snapshot_id or rollout["split"] != "train":
             raise InvalidEvaluationResult("Shared identity prompt screening requires the current Train rollout")
         original = next(
             (
@@ -102,7 +129,6 @@ class JiuwenSourcePromptGuard(FilterOperator):
             raise InvalidEvaluationResult("Parent Train has no trusted system request observation")
 
         task_id = original["task_id"]
-        probe = ctx.probe.run(candidate.snapshot_id, (task_id,))
         expected = dict(
             rollout["conditions"], tasks=[row for row in rollout["conditions"]["tasks"] if row[0] == task_id]
         )
@@ -112,7 +138,7 @@ class JiuwenSourcePromptGuard(FilterOperator):
             or probe["conditions"] != expected
         ):
             raise InvalidEvaluationResult("Candidate system request probe conditions differ from Train")
-        if probe["complete"] is not True:
+        if probe.get("complete") is not True:
             raise InvalidEvaluationResult(
                 f"Candidate system request probe did not complete Train evaluation for {task_id}"
             )
@@ -127,3 +153,33 @@ class JiuwenSourcePromptGuard(FilterOperator):
         if digest == _system_digest(original):
             return Decision(False, f"Shared identity prompt left the first model system message unchanged on {task_id}")
         return Decision(True, f"Shared identity prompt changed the first model system message on {task_id}")
+
+    def run(self, request, ctx) -> Decision:
+        """Orthogonal prompt-source guard delegating to strict ``check()`` validation."""
+        parent = request.parent
+        candidate = request.candidate
+        diff_obj = getattr(request, "diff", ())
+        diff_files = getattr(diff_obj, "files", diff_obj)
+        rollout = getattr(request, "rollout", None)
+        report = getattr(rollout, "report", rollout)
+        extra = getattr(request, "extra", None) or {}
+        merged_inputs = {**dict(ctx.inputs or {}), **dict(extra)} if extra else dict(ctx.inputs or {})
+        if isinstance(ctx, FilterContext):
+            merged_ctx = replace(ctx, inputs=merged_inputs) if extra else ctx
+        else:
+            merged_ctx = FilterContext(
+                call_id=ctx.call_id,
+                config=ctx.config,
+                inputs=merged_inputs,
+                state=ctx.state,
+                slot_state=ctx.slot_state,
+                llm=ctx.llm,
+                agent=ctx.agent,
+                trainer=ctx.trainer,
+                model_catalog=ctx.model_catalog,
+                record=ctx.record,
+                scope=getattr(getattr(ctx, "state", None), "scope_spec", None),
+                model=ctx.llm,
+            )
+        decision = self.check(parent, candidate, diff_files, report, merged_ctx)
+        return Decision(decision.accepted, decision.reason, action="accept" if decision.accepted else "reject")

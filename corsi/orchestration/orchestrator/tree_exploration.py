@@ -3,16 +3,38 @@
 
 from dataclasses import asdict, replace
 
-from corsi.contracts.models import AttemptStatus, AttemptSummary, DiagnosisReport, VersionSummary
+from corsi.contracts.models import (
+    AttemptStatus,
+    AttemptSummary,
+    DiagnoseInput,
+    DiagnosisReport,
+    FilterInput,
+    GateInput,
+    OpSpec,
+    RolloutInput,
+    SelectInput,
+    VersionSummary,
+)
 from corsi.contracts.validation import (
     InvalidOperatorOutput,
     validate_joint_diagnosis,
     validate_train_feedback,
 )
 from corsi.kernel.batching import FAILURES
+from corsi.kernel.dispatch.worker import encode
+from corsi.kernel.evaluation.evaluator import operator_feedback
 from corsi.orchestration.operator.select.greedy_best import best_version
+from corsi.orchestration.search.queries import compact_joint_branch_views
 from corsi.substrate.configuration import fields, integer
 from corsi.substrate.metering.llm_meter import BudgetExhausted
+
+
+def _unpack_edit_result(value, parent: str):
+    snap_or_id, receipt = value
+    snap_id = snap_or_id.snapshot_id if hasattr(snap_or_id, "snapshot_id") else snap_or_id
+    candidate = snap_id if snap_id != parent else None
+    tool_artifacts = tuple(getattr(receipt, "tool_artifacts", ()) or ())
+    return candidate, tool_artifacts
 
 
 def normalize_config(config):
@@ -128,17 +150,17 @@ class Orchestrator:
         selection_attempt = f"attempt-{index}-selection"
         runtime.start(selection_attempt, control=True)
         context = runtime.context(selection_attempt)
-        choice = runtime.call(
-            runtime.operators.select,
-            key=f"{selection_attempt}:select",
-            stage_input=dict(
-                attempt=selection_attempt,
+        choice = runtime.compute(
+            f"{selection_attempt}:select",
+            runtime.operator_spec("select"),
+            request=SelectInput(
                 versions=tuple(VersionSummary(**v) for v in plan["version_summaries"]),
                 history=tuple(history),
                 parent_count=plan["count"],
-                ctx=context,
-                inputs=dict(evolution_tree=plan["tree"]),
+                extra={"evolution_tree": plan["tree"]},
             ),
+            slot="select",
+            role="select",
         )
         runtime.finish_attempt(
             selection_attempt,
@@ -165,12 +187,10 @@ class Orchestrator:
             )
             rows.append(dict(attempt=attempt, parent=parent, ctx=ctx))
 
-        def phase(stage, inputs):
-            results = runtime.map(
-                getattr(runtime.operators, stage),
-                inputs=inputs,
-                keys=[f"{row['attempt']}:{stage}" for row in rows],
-                batch_key=f"{key}:{stage}",
+        def phase(stage, specs):
+            results = runtime.map_ops(
+                f"{key}:{stage}",
+                specs,
                 max_concurrency=config["optimization_workers"],
             )
             kept = []
@@ -183,10 +203,25 @@ class Orchestrator:
                     kept.append(row)
             return kept
 
-        rows = phase(
-            "rollout",
-            [dict(runtime.rollout_input(r["attempt"], r["parent"], r["ctx"]), defer_evaluation=True) for r in rows],
-        )
+        rollout_spec = runtime.operator_spec("rollout")
+        rollout_specs = []
+        for r in rows:
+            rollout_in = runtime.rollout_input(r["attempt"], r["parent"], r["ctx"])
+            rollout_specs.append(
+                OpSpec(
+                    key=f"{r['attempt']}:rollout",
+                    operator=rollout_spec,
+                    request=RolloutInput(
+                        parent_id=r["parent"],
+                        tasks=rollout_in["tasks"],
+                        cached_results=rollout_in["cached"],
+                        extra=dict(r["ctx"].inputs),
+                    ),
+                    slot="rollout",
+                    role="rollout",
+                )
+            )
+        rows = phase("rollout", rollout_specs)
         ready = rows if len(rows) == plan["count"] else []
         pending = [r for r in ready if r["rollout"].reuse_result_id is None]
         train_requests = [
@@ -269,22 +304,64 @@ class Orchestrator:
                 for row in rows:
                     runtime.fail(row["attempt"], "Joint diagnosis failed: " + str(exc))
                 rows = []
-        rows = phase("optimize", [dict(r, diagnosis=r["diagnose"], history=tuple(history)) for r in rows])
+        opt_spec = runtime.operator_spec("optimize")
+        rows = phase(
+            "optimize",
+            [
+                OpSpec(
+                    key=f"{r['attempt']}:optimize",
+                    operator=opt_spec,
+                    request=r["diagnose"],
+                    base_snapshot_id=r["parent"],
+                    origin_parent_id=r["parent"],
+                    slot="optimize",
+                    extra_inputs={**dict(r["ctx"].inputs), "history": tuple(history)},
+                )
+                for r in rows
+            ],
+        )
         changed = []
         for row in rows:
-            candidate = row["optimize"]["snapshot_id"]
-            if candidate is None and "benchmark_tool_artifacts" not in row["optimize"]:
+            candidate, tool_artifacts = _unpack_edit_result(row["optimize"], row["parent"])
+            if candidate is None and not tool_artifacts:
                 runtime.finish_attempt(row["attempt"], "no_change", "No actual diff", parent=row["parent"])
                 continue
             if candidate is not None:
-                runtime.record_candidate(row["attempt"], row["parent"], row["optimize"], row["rollout"])
+                diff = runtime.state.diff(candidate, against=row["parent"])
+                mutation = {"snapshot_id": candidate, "diff": encode(diff.files)}
+                runtime.record_candidate(row["attempt"], row["parent"], mutation, row["rollout"])
+                row["filter_diff"] = diff
+            else:
+                row["filter_diff"] = ()
             row["candidate"] = candidate
+            row["tool_artifacts"] = tool_artifacts
             changed.append(row)
         rows = changed
-        rows = phase(
-            "filter",
-            [dict(r, mutation=r["optimize"], report=r["rollout"], history=tuple(history)) for r in rows],
-        )
+        flt_spec = runtime.operator_spec("filter")
+        flt_specs = []
+        for r in rows:
+            parent_view = runtime.view(r["parent"])
+            cand_view = runtime.view(r["candidate"]) if r["candidate"] is not None else parent_view
+            flt_extra = {**dict(r["ctx"].inputs), "history": tuple(history)}
+            if r["tool_artifacts"]:
+                flt_extra["tool_artifacts"] = r["tool_artifacts"]
+            flt_specs.append(
+                OpSpec(
+                    key=f"{r['attempt']}:filter",
+                    operator=flt_spec,
+                    request=FilterInput(
+                        parent=parent_view,
+                        candidate=cand_view,
+                        diff=r["filter_diff"],
+                        rollout=r["rollout"],
+                        extra=flt_extra,
+                    ),
+                    target_snapshot_id=r["candidate"],
+                    slot="filter",
+                    role="filter",
+                )
+            )
+        rows = phase("filter", flt_specs)
         valid = []
         for row in rows:
             if row["filter"].accepted:
@@ -336,10 +413,17 @@ class Orchestrator:
                     parent_id=row["parent"],
                     conditions=baseline_conditions(runtime),
                 )
-                decision = runtime.call(
-                    runtime.operators.gate,
-                    key=f"{row['attempt']}:gate",
-                    stage_input=dict(row, parent_report=parent, child_report=child),
+                decision = runtime.compute(
+                    f"{row['attempt']}:gate",
+                    runtime.operator_spec("gate"),
+                    request=GateInput(
+                        candidate_val=child,
+                        parent_val=parent,
+                        extra=dict(row["ctx"].inputs),
+                    ),
+                    target_snapshot_id=row["candidate"],
+                    slot="gate",
+                    role="gate",
                 )
                 entries.append(
                     dict(
@@ -368,16 +452,36 @@ class Orchestrator:
             if feedback is not None:
                 inputs["diagnosis_repair"] = feedback
             try:
-                joint = runtime.call(
-                    runtime.operators.diagnose,
-                    key=call_key,
-                    stage_input=dict(
-                        attempt=attempt,
-                        parent=anchor["parent"],
-                        report=anchor["rollout"],
-                        ctx=replace(runtime.context(attempt), inputs=inputs),
-                        joint_branches=branches,
+                branch_rows = [
+                    dict(
+                        branch_slot=row["branch_slot"],
+                        parent=row["parent"],
+                        selection_reason=row["selection_reason"],
+                        feedback=operator_feedback(row["report"]),
+                    )
+                    for row in branches
+                ]
+                compact_branches, compact_views = compact_joint_branch_views(
+                    runtime.state,
+                    anchor["parent"],
+                    branch_rows,
+                )
+                joint_extra = dict(
+                    inputs,
+                    joint_branches=compact_branches,
+                    joint_parent_views=compact_views,
+                    joint_shared_context=True,
+                )
+                joint = runtime.compute(
+                    call_key,
+                    runtime.operator_spec("diagnose"),
+                    request=DiagnoseInput(
+                        parent=runtime.view(anchor["parent"]),
+                        rollout=anchor["rollout"],
+                        extra=joint_extra,
                     ),
+                    slot="diagnose",
+                    role="diagnose",
                 )
                 result = validate_joint_diagnosis(joint, branches)
                 runtime.finish_attempt(attempt, "no_change", "Joint diagnosis completed", parent=anchor["parent"])

@@ -63,9 +63,12 @@ def operator_slots(use):
 
 
 def configurable_bindings(use, operators):
+    import re
+
     from corsi.contracts.models import Stage
 
     required, fixed = operator_slots(use)
+    allow_extended = bool(getattr(load(use), "ALLOW_EXTENDED_READONLY_ROLES", False))
     stages = {stage.value for stage in Stage}
     if not isinstance(operators, dict):
         raise ConfigurationError("orchestrator.operators", "Expected a mapping")
@@ -74,6 +77,8 @@ def configurable_bindings(use, operators):
         if stage in fixed:
             raise ConfigurationError(path, "Implementation is fixed by this orchestrator")
         if stage not in required:
+            if allow_extended and isinstance(stage, str) and re.fullmatch(r"[a-z][a-z0-9_]*", stage):
+                continue
             raise ConfigurationError(
                 path,
                 "Stage is not called by this orchestrator" if stage in stages else "Unknown field",

@@ -794,7 +794,8 @@
     },
     "arbor-recipe-and-experiment": {
       "sources": [
-        "corsi/algorithm/arbor/recipe.yaml"
+        "corsi/algorithm/arbor/recipe.yaml",
+        "corsi/algorithm/arbor/manifest.py"
       ],
       "tests": [
         "tests/unit_tests/algorithm/arbor/test_arbor.py"
@@ -1051,6 +1052,34 @@
       "tests": [
         "tests/unit_tests/harness/test_acp_acceptance_matrix.py",
         "tests/unit_tests/adapters/worker/test_agent_worker.py"
+      ]
+    },
+    "orthogonal-runstate": {
+      "sources": [
+        "corsi/kernel/state/run_state.py",
+        "corsi/kernel/state/state_service.py",
+        "corsi/kernel/scheduling/stream.py",
+        "corsi/kernel/hooks.py",
+        "corsi/orchestration/capabilities.py",
+        "corsi/orchestration/lifecycle.py",
+        "corsi/orchestration/primitives.py",
+        "corsi/orchestration/subprocess_exec.py",
+        "corsi/orchestration/orchestrator/six_stage.py",
+        "corsi/orchestration/search/",
+        "corsi/application/recipe/validation.py",
+        "corsi/algorithm/arbor/operators/diagnose/arbor_distiller.py",
+        "corsi/algorithm/darwinx/operators/diagnose/darwinx_merge_planner.py",
+        "corsi/algorithm/darwinx/operators/select/darwinx_complementary_selector.py",
+        "corsi/algorithm/modular_rsi/operators/diagnose/modular_rsi_module_router.py"
+      ],
+      "tests": [
+        "tests/unit_tests/kernel/test_run_state.py",
+        "tests/unit_tests/kernel/test_orthogonal_primitives.py",
+        "tests/unit_tests/kernel/scheduling/test_pipeline_primitives.py",
+        "tests/unit_tests/orchestration/test_phase2_six_ops_composition.py",
+        "tests/unit_tests/orchestration/test_phase3_algorithm_migration.py",
+        "tests/unit_tests/orchestration/test_six_stage_create_run_e2e.py",
+        "tests/unit_tests/orchestration/test_pr3_stream_and_cleanup.py"
       ]
     }
   }

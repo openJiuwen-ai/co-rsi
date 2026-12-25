@@ -339,6 +339,10 @@ def read_report(directory):
         event = row["event"]
         if event["kind"] == "call_result" and len(event["artifacts"]) > 1:
             call_artifacts[event["call_id"]] = event["artifacts"][1:]
+        elif event["kind"] == "runtime_recorded" and event.get("artifacts"):
+            cid = event.get("metadata", {}).get("call_id")
+            if isinstance(cid, str) and cid:
+                call_artifacts.setdefault(cid, list(event["artifacts"]))
     from corsi.kernel.state.candidates import CandidateTree
     from corsi.kernel.state.versions import version_state
 

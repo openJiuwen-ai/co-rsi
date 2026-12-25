@@ -101,6 +101,7 @@ def test_builtin_discovery_without_imports(monkeypatch):
             ("select", "agent_tree_selector"),
             ("select", "ahe_current_selector"),
             ("select", "batch_function_selector"),
+            ("select", "darwinx_complementary_selector"),
             ("select", "dgm_archive_selector"),
             ("select", "gepa_pareto_selector"),
             ("select", "greedy_best"),
@@ -112,7 +113,7 @@ def test_builtin_discovery_without_imports(monkeypatch):
     assert selected.module == "corsi.orchestration.operator.select.greedy_best"
     assert selected.implementation == "GreedyBest"
     assert selected in registry.list("select")
-    assert len(registry.list("select")) == 10
+    assert len(registry.list("select")) == 11
     with pytest.raises(FrozenInstanceError):
         selected.name = "changed"
 

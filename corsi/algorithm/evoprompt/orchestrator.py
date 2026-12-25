@@ -23,12 +23,13 @@ from __future__ import annotations
 
 import copy
 import random
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 
 from corsi.algorithm.evoprompt.config import normalize_config, prepare, validate_loop
-from corsi.contracts.models import DiagnosisReport
+from corsi.contracts.models import DiagnosisReport, FilterInput
 from corsi.contracts.validation import InvalidEvaluationResult, InvalidOperatorOutput
 from corsi.kernel.batching import FAILURES
+from corsi.kernel.dispatch.worker import encode
 from corsi.orchestration.context import runtime_seed
 from corsi.substrate.metering.llm_meter import BudgetExhausted
 
@@ -267,34 +268,27 @@ def _register_entry(
     return entry
 
 
-def _make_optimize_input(runtime, baseline_val: dict, job: dict) -> dict:
-    context = replace(
-        runtime.context(job["attempt"], baseline=baseline_val),
-        inputs={"evoprompt": job["payload"]},
-    )
-    diagnosis = DiagnosisReport(parent_snapshot_id=job["edit_base"], summary=job["summary"], findings=())
-    return dict(
-        attempt=job["attempt"],
-        parent=job["edit_base"],
-        diagnosis=diagnosis,
-        history=(),
-        ctx=context,
-    )
+def _make_optimize_request(job: dict) -> DiagnosisReport:
+    return DiagnosisReport(parent_snapshot_id=job["edit_base"], summary=job["summary"], findings=())
 
 
 def _execute_optimize_phase(runtime, baseline_val: dict, pending_jobs: list[dict], max_workers: int):
+    del baseline_val
     workers = min(max_workers, max(1, len(pending_jobs)))
     if workers <= 1:
         results = {}
         errors = {}
         for job in pending_jobs:
             attempt = job["attempt"]
-            stage_input = _make_optimize_input(runtime, baseline_val, job)
             try:
-                results[attempt] = runtime.call(
-                    runtime.operators.optimize,
-                    key=f"{attempt}:optimize",
-                    stage_input=stage_input,
+                results[attempt] = runtime.edit(
+                    f"{attempt}:optimize",
+                    job["edit_base"],
+                    runtime.operator_spec("optimize"),
+                    request=_make_optimize_request(job),
+                    origin_parent_id=job["edit_base"],
+                    slot="optimize",
+                    extra_inputs={"evoprompt": job["payload"]},
                 )
             except FAILURES as exc:
                 errors[attempt] = exc
@@ -303,10 +297,14 @@ def _execute_optimize_phase(runtime, baseline_val: dict, pending_jobs: list[dict
         runtime,
         [(job["attempt"], job) for job in pending_jobs],
         workers,
-        lambda attempt, job: runtime.submit_call(
-            runtime.operators.optimize,
-            key=f"{attempt}:optimize",
-            stage_input=_make_optimize_input(runtime, baseline_val, job),
+        lambda attempt, job: runtime.submit_edit(
+            f"{attempt}:optimize",
+            job["edit_base"],
+            runtime.operator_spec("optimize"),
+            request=_make_optimize_request(job),
+            origin_parent_id=job["edit_base"],
+            slot="optimize",
+            extra_inputs={"evoprompt": job["payload"]},
         ),
     )
 
@@ -462,8 +460,12 @@ def _screen_mutations(
             runtime.fail(attempt, str(opt_errors.get(attempt)))
             outcomes[attempt] = dict(status="failed", snapshot_id=None, attempt=attempt, edit_base=edit_base)
             continue
-        mutation = opt_results.get(attempt)
-        snapshot_id = None if mutation is None else mutation.get("snapshot_id")
+        edit_result = opt_results.get(attempt)
+        if edit_result is None:
+            snapshot_id = None
+        else:
+            new_snap, _receipt = edit_result
+            snapshot_id = new_snap.snapshot_id if new_snap.snapshot_id != edit_base else None
         if snapshot_id is None:
             runtime.finish_attempt(attempt, "no_change", "No prompt change produced", parent=edit_base)
             outcomes[attempt] = dict(status="no_change", snapshot_id=None, attempt=attempt, edit_base=edit_base)
@@ -474,6 +476,8 @@ def _screen_mutations(
             additional_sources, ref_evals = _filter_provenance(
                 runtime, state["registry"], edit_base, job["source_ids"]
             )
+            diff_obj = runtime.state.diff(snapshot_id, against=edit_base)
+            mutation = dict(snapshot_id=snapshot_id, diff=encode(diff_obj.files))
             runtime.record_candidate(
                 attempt,
                 edit_base,
@@ -483,18 +487,19 @@ def _screen_mutations(
                 reference_evaluations=ref_evals,
             )
             refs = tuple(comparison_sids) if config["deduplicate_population"] else ()
-            check = runtime.call(
-                runtime.operators.filter,
-                key=f"{attempt}:filter",
-                stage_input=dict(
-                    attempt=attempt,
-                    parent=edit_base,
-                    mutation=mutation,
-                    report=baseline_train,
-                    history=(),
-                    ctx=runtime.context(attempt, baseline=baseline_val),
-                    comparison_versions=refs,
+            check = runtime.compute(
+                f"{attempt}:filter",
+                runtime.operator_spec("filter"),
+                request=FilterInput(
+                    parent=runtime.view(edit_base),
+                    candidate=runtime.view(snapshot_id),
+                    diff=diff_obj,
+                    rollout=baseline_train,
+                    extra={"comparison_versions": refs},
                 ),
+                target_snapshot_id=snapshot_id,
+                slot="filter",
+                role="filter",
             )
         except FAILURES as exc:
             runtime.fail(attempt, str(exc))

@@ -18,7 +18,6 @@ class SkillOptOptimize(OptimizeOperator):
     retry_safe = False
     required_capabilities = ("model",)
     train_only_context = True
-    required_plan_format = PLAN
 
     @classmethod
     def normalize_config(cls, config, *, base_dir):

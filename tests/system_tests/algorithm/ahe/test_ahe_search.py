@@ -130,7 +130,7 @@ print("<MANIFEST>" + json.dumps(manifest) + "</MANIFEST>")
         assert rejected["event"]["reason"] == "AHE manifest paths differ from actual diff"
         assert not archive.evaluation("attempt-0:candidate-train")
 
-        edit = decode(journal.get("attempt-1:optimize")["value"])["snapshot_id"]
+        edit = decode(journal.get("attempt-1:optimize")["value"])[0]
         inputs = decode(journal.get("call:attempt-1:optimize:identity")["input"])
         assert inputs["ctx"].config["run_id"] == run_id
         assert inputs["parent"] == root
@@ -142,10 +142,11 @@ print("<MANIFEST>" + json.dumps(manifest) + "</MANIFEST>")
         }
         filter_input = decode(journal.get("call:attempt-1:filter:identity")["input"])
         assert filter_input["artifacts"]["manifest"] == ArtifactRef("attempt-1:optimize", "ahe-manifest")
-        parent_view, candidate_view, _, _, filter_context = decode(journal.get("attempt-1:filter:start:0")["args"])
-        assert filter_context.inputs["declared_paths"] == ["solver.py"]
-        assert filter_context.inputs["candidate_values"] == dict(candidate_view.files)
-        assert dict(parent_view.files) in filter_context.inputs["reference_values"]
+        assert journal.get("attempt-1:filter:start:0") is None
+        assert filter_input["declared_paths"] == ["solver.py"]
+        parent_snap = kernel.snapshots.load(root)
+        assert filter_input["candidate_values"] == {p: f.content for p, f in candidate.files.items()}
+        assert {p: f.content for p, f in parent_snap.files.items()} in filter_input["reference_values"]
         assert run.version_state()["current_version"] == edit
         assert run.version_state()["selected_version"] is None
         activation = archive.get("attempt-1:activate")

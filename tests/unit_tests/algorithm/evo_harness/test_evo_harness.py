@@ -291,11 +291,18 @@ class _FakeRuntime:
         from corsi.algorithm.evo_harness.operators.optimize.evo_harness_curator import EvoHarnessCurator
 
         self.model = model
-        self.operators = SimpleNamespace(
-            diagnose=EvoHarnessReflector(),
-            optimize=EvoHarnessCurator(),
-            filter=SimpleNamespace(check=lambda **kw: SimpleNamespace(accepted=True, reason="ok")),
-        )
+        self._operators = {
+            "diagnose": EvoHarnessReflector(),
+            "optimize": EvoHarnessCurator(),
+            "filter": SimpleNamespace(check=lambda **kw: SimpleNamespace(accepted=True, reason="ok")),
+        }
+        self.state = SimpleNamespace(diff=lambda cand, *, against: SimpleNamespace(files=()))
+
+    def operator_spec(self, slot):
+        return self._operators[slot]
+
+    def view(self, snapshot_id):
+        return SimpleNamespace(snapshot_id=snapshot_id, files=self.snapshots[snapshot_id])
 
     def stop_reason(self):
         return None
@@ -397,29 +404,62 @@ class _FakeRuntime:
             record=lambda name, value: artifacts.__setitem__(name, value),
         )
 
-    def call(self, operator, *, key, stage_input):
+    def compute(self, key, operator, *, request, target_snapshot_id=None, slot=None, role=None, config_override=None):
+        del target_snapshot_id, slot
         if key in self.records:
             return self.records[key]
-        if key.endswith(":diagnose"):
-            parent = SimpleNamespace(snapshot_id=stage_input["parent"], files=self.snapshots[stage_input["parent"]])
-            res = operator.diagnose(parent, stage_input["report"], stage_input["ctx"])
-        elif key.endswith(":optimize"):
-            ws = _FakeWorkspace(self.snapshots[stage_input["parent"]])
-            before = dict(ws._files)
-            operator.optimize(ws, stage_input["diagnosis"], stage_input["ctx"])
-            if ws._files == before:
-                res = {"snapshot_id": None}
-            else:
-                self._counter += 1
-                sid = f"snap-{self._counter}"
-                self.snapshots[sid] = dict(ws._files)
-                res = {"snapshot_id": sid}
-        elif key.endswith(":filter"):
-            res = operator.check(**stage_input)
+        ctx = self.context(key.split(":", 1)[0])
+        ctx.inputs = dict(getattr(request, "extra", None) or {})
+        if config_override:
+            ctx.config.update(config_override)
+        if role == "diagnose":
+            res = operator.diagnose(request.parent, request.rollout, ctx)
+        elif role == "filter":
+            res = operator.check(
+                parent=request.parent,
+                candidate=request.candidate,
+                diff=request.diff,
+                rollout=request.rollout,
+                ctx=ctx,
+            )
         else:
-            raise AssertionError(f"Unexpected call key: {key}")
+            raise AssertionError(f"Unexpected compute call: {key} ({role})")
         self.records[key] = res
         return res
+
+    def edit(
+        self,
+        key,
+        base_snapshot,
+        editor,
+        *,
+        request,
+        origin_parent_id=None,
+        slot="optimize",
+        config_override=None,
+        extra_inputs=None,
+    ):
+        del origin_parent_id, slot
+        from corsi.contracts.models import EditReceipt
+
+        if key in self.records:
+            sid = self.records[key]
+            return SimpleNamespace(snapshot_id=sid), EditReceipt(summary="")
+        ctx = self.context(key.split(":", 1)[0])
+        ctx.inputs = dict(extra_inputs or {})
+        if config_override:
+            ctx.config.update(config_override)
+        ws = _FakeWorkspace(self.snapshots[base_snapshot])
+        before = dict(ws._files)
+        editor.optimize(ws, request, ctx)
+        if ws._files == before:
+            sid = base_snapshot
+        else:
+            self._counter += 1
+            sid = f"snap-{self._counter}"
+            self.snapshots[sid] = dict(ws._files)
+        self.records[key] = sid
+        return SimpleNamespace(snapshot_id=sid), EditReceipt(summary="")
 
     def record_candidate(self, attempt, parent, mutation, rollout):
         self.attempts[attempt]["candidate"] = mutation["snapshot_id"]

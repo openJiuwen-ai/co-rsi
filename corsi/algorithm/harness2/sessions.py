@@ -6,7 +6,6 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping, Sequence
 from concurrent.futures import CancelledError
-from dataclasses import replace
 from typing import Any
 
 from corsi.algorithm.harness2.library_store import (
@@ -23,8 +22,10 @@ from corsi.algorithm.harness2.surface import (
     find_grader_verdict_violation,
     validate_candidate_tree,
 )
+from corsi.contracts.models import DiagnoseInput, FilterInput
 from corsi.contracts.validation import InvalidEvaluationResult
 from corsi.kernel.batching import FAILURES
+from corsi.kernel.dispatch.worker import encode
 from corsi.substrate.metering.llm_meter import BudgetExhausted
 
 
@@ -364,16 +365,18 @@ def _dispatch_diagnose_batch(
     if width == 1:
         for entry in active_entries:
             att = str(entry.get("attempt") or "")
+            parent_snap = str(entry.get("parent_snap") or "")
             try:
-                diagnosis = runtime.call(
-                    runtime.operators.diagnose,
-                    key=f"{att}:diagnose",
-                    stage_input=dict(
-                        attempt=att,
-                        parent=entry.get("parent_snap"),
-                        report=base_report,
-                        ctx=entry.get("ctx"),
+                diagnosis = runtime.compute(
+                    f"{att}:diagnose",
+                    runtime.operator_spec("diagnose"),
+                    request=DiagnoseInput(
+                        parent=runtime.view(parent_snap),
+                        rollout=base_report,
+                        extra=dict(entry.get("extra_inputs") or {}),
                     ),
+                    slot="diagnose",
+                    role="diagnose",
                 )
                 results[att] = (diagnosis, None)
             except FAILURES as exc:
@@ -388,15 +391,17 @@ def _dispatch_diagnose_batch(
             while queue and len(pending) < width:
                 entry = queue.pop(0)
                 att = str(entry.get("attempt") or "")
-                handle = runtime.submit_call(
-                    runtime.operators.diagnose,
-                    key=f"{att}:diagnose",
-                    stage_input=dict(
-                        attempt=att,
-                        parent=entry.get("parent_snap"),
-                        report=base_report,
-                        ctx=entry.get("ctx"),
+                parent_snap = str(entry.get("parent_snap") or "")
+                handle = runtime.submit_compute(
+                    f"{att}:diagnose",
+                    runtime.operator_spec("diagnose"),
+                    request=DiagnoseInput(
+                        parent=runtime.view(parent_snap),
+                        rollout=base_report,
+                        extra=dict(entry.get("extra_inputs") or {}),
                     ),
+                    slot="diagnose",
+                    role="diagnose",
                 )
                 pending.add(handle)
                 handle_to_att[handle] = att
@@ -473,7 +478,6 @@ def _materialize_and_validate(
     label = str(entry.get("label") or "")
     dim = str(entry.get("dim") or "")
     parent_snap = str(entry.get("parent_snap") or "")
-    ctx = entry.get("ctx")
     before_files: Mapping[str, str] = entry.get("before_files") or {}
     plan = decode_json_dict(getattr(diagnosis, "plan", None))
     notes = str(plan.get("notes") or getattr(diagnosis, "summary", "") or "").strip()
@@ -529,10 +533,14 @@ def _materialize_and_validate(
         )
 
     try:
-        mutation = runtime.call(
-            runtime.operators.optimize,
-            key=f"{att}:optimize",
-            stage_input=dict(attempt=att, parent=parent_snap, diagnosis=diagnosis, history=(), ctx=ctx),
+        new_snap, _receipt = runtime.edit(
+            f"{att}:optimize",
+            parent_snap,
+            runtime.operator_spec("optimize"),
+            request=diagnosis,
+            origin_parent_id=parent_snap,
+            slot="optimize",
+            extra_inputs=dict(entry.get("editor_inputs") or {}),
         )
     except FAILURES as exc:
         err = f"editor failed: {exc}"
@@ -558,7 +566,7 @@ def _materialize_and_validate(
             None,
         )
 
-    cand_snap = mutation.get("snapshot_id")
+    cand_snap = new_snap.snapshot_id if new_snap.snapshot_id != parent_snap else None
     if cand_snap is None:
         finish_no_change(runtime, att, parent_snap, f"Harness2 {label} unchanged", parent_train_evaluation=base_eval_id)
         return (
@@ -579,6 +587,8 @@ def _materialize_and_validate(
             None,
         )
 
+    diff_obj = runtime.state.diff(cand_snap, against=parent_snap)
+    mutation = dict(snapshot_id=cand_snap, diff=encode(diff_obj.files))
     after_files = snapshot_text_files(runtime, cand_snap)
     diff_budget = int(config.get("max_diff_chars", 4000))
     rejected_diff = build_unified_diff(
@@ -639,12 +649,18 @@ def _materialize_and_validate(
     )
 
     try:
-        check = runtime.call(
-            runtime.operators.filter,
-            key=f"{att}:filter",
-            stage_input=dict(
-                attempt=att, parent=parent_snap, mutation=mutation, report=base_report, history=(), ctx=ctx
+        check = runtime.compute(
+            f"{att}:filter",
+            runtime.operator_spec("filter"),
+            request=FilterInput(
+                parent=runtime.view(parent_snap),
+                candidate=runtime.view(cand_snap),
+                diff=diff_obj,
+                rollout=base_report,
             ),
+            target_snapshot_id=cand_snap,
+            slot="filter",
+            role="filter",
         )
     except FAILURES as exc:
         err = f"filter failed: {exc}"
@@ -792,20 +808,14 @@ def run_edit_stage_batch(
 
                 runtime.start(att, parent=parent_snap)
                 started_pairs.append((att, parent_snap))
-                ctx = replace(
-                    runtime.context(att, baseline=base_report),
-                    inputs={
-                        "harness2_session": session_payload,
-                        "harness2_editor": {
-                            "autotrigger_skills": bool(config.get("autotrigger_skills", True)),
-                            "editable_paths": ed_paths,
-                            "editable_patterns": ed_patterns,
-                            "readonly_patterns": ro_patterns,
-                            "no_access_patterns": na_patterns,
-                            "always_on_max_chars": int(config.get("always_on_max_chars", 24000)),
-                        },
-                    },
-                )
+                editor_opts = {
+                    "autotrigger_skills": bool(config.get("autotrigger_skills", True)),
+                    "editable_paths": ed_paths,
+                    "editable_patterns": ed_patterns,
+                    "readonly_patterns": ro_patterns,
+                    "no_access_patterns": na_patterns,
+                    "always_on_max_chars": int(config.get("always_on_max_chars", 24000)),
+                }
                 active_entries.append(
                     {
                         "spec": spec,
@@ -819,7 +829,13 @@ def run_edit_stage_batch(
                         "editable_patterns": ed_patterns,
                         "readonly_patterns": ro_patterns,
                         "no_access_patterns": na_patterns,
-                        "ctx": ctx,
+                        "extra_inputs": {
+                            "harness2_session": session_payload,
+                            "harness2_editor": editor_opts,
+                        },
+                        "editor_inputs": {
+                            "harness2_editor": editor_opts,
+                        },
                     }
                 )
 
@@ -968,25 +984,27 @@ def run_blind_selection(
     att = f"attempt-{step}-select{suffix}"
     runtime.start(att, parent=anchor_snapshot, control=True)
     try:
-        ctx = replace(
-            runtime.context(att, baseline=anchor_report),
-            inputs={
-                "harness2_session": {
-                    "mode": "select",
-                    "task_id": task_id,
-                    "task_prompt": task_prompt,
-                    "candidates": anon_candidates,
-                    "deliverable_word": config.get("deliverable_word", "deliverable"),
-                    "work_description": config.get("work_description", ""),
-                    "call_tag": f"{att}-selector",
-                    "forbid_grader_verdicts": bool(config.get("forbid_grader_verdicts", True)),
-                }
-            },
-        )
-        diagnosis = runtime.call(
-            runtime.operators.diagnose,
-            key=f"{att}:diagnose",
-            stage_input=dict(attempt=att, parent=anchor_snapshot, report=anchor_report, ctx=ctx),
+        diagnosis = runtime.compute(
+            f"{att}:diagnose",
+            runtime.operator_spec("diagnose"),
+            request=DiagnoseInput(
+                parent=runtime.view(anchor_snapshot),
+                rollout=anchor_report,
+                extra={
+                    "harness2_session": {
+                        "mode": "select",
+                        "task_id": task_id,
+                        "task_prompt": task_prompt,
+                        "candidates": anon_candidates,
+                        "deliverable_word": config.get("deliverable_word", "deliverable"),
+                        "work_description": config.get("work_description", ""),
+                        "call_tag": f"{att}-selector",
+                        "forbid_grader_verdicts": bool(config.get("forbid_grader_verdicts", True)),
+                    }
+                },
+            ),
+            slot="diagnose",
+            role="diagnose",
         )
         finish_no_change(
             runtime,
@@ -1083,32 +1101,34 @@ def run_experience_reflection(
     att = f"attempt-{step}-reflect"
     runtime.start(att, parent=anchor_snapshot, control=True)
     try:
-        ctx = replace(
-            runtime.context(att, baseline=anchor_report),
-            inputs={
-                "harness2_session": {
-                    "mode": "reflect",
-                    "task_id": task_id,
-                    "task_prompt": task_prompt,
-                    "chosen_label": str(selection_result.get("chosen_label") or ""),
-                    "chosen_why": str(selection_result.get("why") or ""),
-                    "id_map": dict(selection_result.get("id_map") or {}),
-                    "base_harness_files": dict(base_harness_files or {}),
-                    "adopted_harness_files": dict(adopted_harness_files or {}),
-                    "editable_paths": list(editable_file_paths),
-                    "base_rollouts": list(base_rollout_views),
-                    "pool": list(pool_entries),
-                    "work_description": config.get("work_description", ""),
-                    "max_evidence_chars": int(config.get("max_evidence_chars", 24000)),
-                    "call_tag": f"{att}-reflector",
-                    "forbid_grader_verdicts": bool(config.get("forbid_grader_verdicts", True)),
-                }
-            },
-        )
-        diagnosis = runtime.call(
-            runtime.operators.diagnose,
-            key=f"{att}:diagnose",
-            stage_input=dict(attempt=att, parent=anchor_snapshot, report=anchor_report, ctx=ctx),
+        diagnosis = runtime.compute(
+            f"{att}:diagnose",
+            runtime.operator_spec("diagnose"),
+            request=DiagnoseInput(
+                parent=runtime.view(anchor_snapshot),
+                rollout=anchor_report,
+                extra={
+                    "harness2_session": {
+                        "mode": "reflect",
+                        "task_id": task_id,
+                        "task_prompt": task_prompt,
+                        "chosen_label": str(selection_result.get("chosen_label") or ""),
+                        "chosen_why": str(selection_result.get("why") or ""),
+                        "id_map": dict(selection_result.get("id_map") or {}),
+                        "base_harness_files": dict(base_harness_files or {}),
+                        "adopted_harness_files": dict(adopted_harness_files or {}),
+                        "editable_paths": list(editable_file_paths),
+                        "base_rollouts": list(base_rollout_views),
+                        "pool": list(pool_entries),
+                        "work_description": config.get("work_description", ""),
+                        "max_evidence_chars": int(config.get("max_evidence_chars", 24000)),
+                        "call_tag": f"{att}-reflector",
+                        "forbid_grader_verdicts": bool(config.get("forbid_grader_verdicts", True)),
+                    }
+                },
+            ),
+            slot="diagnose",
+            role="diagnose",
         )
         finish_no_change(
             runtime,

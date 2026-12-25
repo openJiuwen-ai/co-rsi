@@ -12,7 +12,7 @@ from types import SimpleNamespace
 import pytest
 
 from corsi.contracts.interfaces import OptimizeContext
-from corsi.contracts.models import DiagnosisReport, FileState, OperatorContext, ScopeSpec
+from corsi.contracts.models import FileState, ScopeSpec
 from corsi.kernel.dispatch.worker import ProcessExecutor, decode, encode
 from corsi.kernel.state.history import HistoryService, WorkerHistory
 from corsi.orchestration.runtime import OrchestrationRuntime
@@ -322,6 +322,12 @@ class BoundHistoryOptimize:
         assert "error" in query(dict(kind="evaluation", evaluation_id="other-val"))
         candidate.write_bytes("main.py", b"# used non-parent Train\n")
 
+    def edit(self, workspace, request, ctx):
+        from corsi.contracts.models import EditReceipt
+
+        self.optimize(workspace, request, ctx)
+        return EditReceipt(changed_paths=("main.py",))
+
 
 def test_bound_optimize_can_use_non_parent_train_feedback(tmp_path):
     kernel, root = make_kernel(tmp_path)
@@ -344,19 +350,17 @@ def test_bound_optimize_can_use_non_parent_train_feedback(tmp_path):
         runtime.evaluate(f"other-{split}", other.snapshot.snapshot_id, split, "attempt-other")
     binding = dict(module=__name__, name="BoundHistoryOptimize", config=dict(history_enabled=True))
     kernel.operators["optimize"] = kernel.config["operators"]["optimize"] = binding
+    from corsi.contracts.models import EditTask
+
     runtime.start("attempt-edit", parent=root.snapshot_id)
-    result = runtime.call(
-        runtime.operators.optimize,
-        key="edit-with-history",
-        stage_input=dict(
-            attempt="attempt-edit",
-            parent=root.snapshot_id,
-            ctx=OperatorContext(call_id="attempt-edit"),
-            diagnosis=DiagnosisReport(root.snapshot_id, "Improve"),
-            history=(),
-        ),
+    cand_snap, _receipt = runtime.edit(
+        "edit-with-history",
+        root.snapshot_id,
+        runtime.resolve_operators()["optimize"],
+        slot="optimize",
+        request=EditTask(instruction="Improve"),
     )
-    assert kernel.snapshots.load(result["snapshot_id"]).files["main.py"].content == b"# used non-parent Train\n"
+    assert kernel.snapshots.load(cand_snap.snapshot_id).files["main.py"].content == b"# used non-parent Train\n"
     assert kernel.journal.get("edit-with-history:history-boundary")["sequence"] > 0
 
 

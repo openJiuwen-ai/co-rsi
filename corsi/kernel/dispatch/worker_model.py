@@ -423,3 +423,55 @@ def build_trainer_capabilities(directory, configuration):
         receipt_root=Path(configuration["receipt_root"]),
     )
     return catalog_view, bound
+
+
+class AgentClientAdapter:
+    """Adapt an async ``invoke(**kwargs)`` client to the sync ``AgentWorker`` protocol."""
+
+    def __init__(self, client):
+        self._client = client
+
+    @staticmethod
+    def _run_sync(coro):
+        import asyncio
+        from concurrent.futures import ThreadPoolExecutor
+
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            return asyncio.run(coro)
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            return pool.submit(asyncio.run, coro).result()
+
+    def ask(self, prompt: str, **kwargs):
+        if callable(getattr(self._client, "ask", None)):
+            return self._client.ask(prompt, **kwargs)
+        return self._run_sync(
+            self._client.invoke(
+                operation="ask",
+                messages=[{"role": "user", "content": str(prompt)}],
+                **kwargs,
+            )
+        )
+
+    def edit(self, workspace, instruction: str, *, scope=None, **kwargs):
+        ws_dir = getattr(workspace, "path", workspace)
+        if scope is None:
+            ws_scope = getattr(workspace, "scope", None)
+            scope = getattr(ws_scope, "spec", ws_scope)
+        if callable(getattr(self._client, "edit", None)):
+            return self._client.edit(ws_dir, instruction, scope=scope, **kwargs)
+        return self._run_sync(
+            self._client.invoke(
+                operation="edit",
+                workspace=str(ws_dir),
+                instruction=str(instruction),
+                scope=scope,
+                **kwargs,
+            )
+        )
+
+    def run(self, task: str, *, workspace=None, scope=None, **kwargs):
+        if workspace is None:
+            return self.ask(task, **kwargs)
+        return self.edit(workspace, task, scope=scope, **kwargs)

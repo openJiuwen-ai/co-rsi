@@ -301,7 +301,6 @@ class ModelRecipeOptimizer(OptimizeOperator):
     """Mutates training recipe files inside Scope and invokes managed `ctx.trainer`."""
 
     retry_safe = True
-    required_plan_format = "model_rsi_plan.v1"
     required_capabilities = ("trainer",)
 
     @classmethod
@@ -351,8 +350,8 @@ class ModelRecipeOptimizer(OptimizeOperator):
             plan = json.loads(diagnosis.plan)
         except json.JSONDecodeError as exc:
             raise InvalidOperatorOutput(f"Invalid diagnosis plan JSON: {exc}") from exc
-        if not isinstance(plan, dict) or plan.get("format") != self.required_plan_format:
-            raise InvalidOperatorOutput(f"Expected diagnosis plan format {self.required_plan_format!r}")
+        if not isinstance(plan, dict) or plan.get("format") != "model_rsi_plan.v1":
+            raise InvalidOperatorOutput("Expected diagnosis plan format 'model_rsi_plan.v1'")
 
         visible = set(candidate.list_paths())
         if "model/checkpoint_ref.json" not in visible:

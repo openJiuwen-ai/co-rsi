@@ -72,6 +72,7 @@ class DGMArchiveSelector(SelectOperator):
     """Select one parent from the DGM archive using score and child-count weighting."""
 
     retry_safe = True
+    execution_mode = "in_process"
 
     @classmethod
     def normalize_config(cls, config, *, base_dir):
@@ -84,6 +85,44 @@ class DGMArchiveSelector(SelectOperator):
     def __init__(self, method="score_child_prop", seed=42):
         self.method = method
         self.seed = seed
+
+    def run(self, request, ctx):
+        """Orthogonal parent selection backed by RunState (zero ``ctx.inputs``)."""
+        if ctx.state is None:
+            return super().run(request, ctx)
+        from corsi.orchestration.search.queries import lineage_tree
+
+        all_records = ctx.state.records()
+        retained = [rec for rec in all_records if rec.tier == "retained"]
+        if not retained:
+            raise ValueError("DGMArchiveSelector requires at least one retained record")
+        tree = lineage_tree(retained)
+        primary_metric = ctx.config.get("primary_metric")
+        direction = str(ctx.config.get("direction", "maximize"))
+        sign = -1.0 if direction == "minimize" else 1.0
+        entries = []
+        for rec in retained:
+            val = ctx.state.val_score(rec.snapshot_id)
+            score = None
+            if val is not None and val.metrics:
+                score = (
+                    val.metrics.get(primary_metric)
+                    if isinstance(primary_metric, str) and primary_metric in val.metrics
+                    else next(iter(val.metrics.values()))
+                )
+            if score is None and rec.train_task_scores:
+                score = sum(rec.train_task_scores.values()) / len(rec.train_task_scores)
+            entries.append(
+                dict(
+                    snapshot_id=rec.snapshot_id,
+                    score=sign * float(score or 0.0),
+                    children_count=len(tree.get(rec.snapshot_id, ())),
+                )
+            )
+        step = int(getattr(request, "step", 0) or 0)
+        rng = random.Random(self.seed + len(all_records) + step)
+        parent_id = choose_parents(entries, 1, method=self.method, rng=rng)[0]
+        return Selection(parent_id=parent_id)
 
     def select(self, versions, history, ctx):
         if not versions:

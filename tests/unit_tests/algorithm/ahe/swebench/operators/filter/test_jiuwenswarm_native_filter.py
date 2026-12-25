@@ -90,11 +90,23 @@ def test_history_and_manifest():
 
 
 def test_rejection_skips_candidate_evaluation_and_keeps_parent():
+    from corsi.contracts.models import EditReceipt
+
     runtime = Mock(run_id="test", config=dict(primary_metric="score", run_seed=1))
     runtime.load_record.return_value = None
     runtime.tasks = [SimpleNamespace(split="train", task_id="sympy__sympy-123", public_input={})]
+    runtime.resolve_operators.return_value = {
+        "rollout": "rollout",
+        "diagnose": "diagnose",
+        "optimize": "optimize",
+        "filter": "filter",
+    }
+    runtime.state.view.side_effect = lambda sid: sid
+    runtime.state.diff.return_value = SimpleNamespace(files=())
     rejection = check(ROOT.replace(b"abcdefghij", b"SWE-bench"))
-    runtime.call.side_effect = [TRAIN, {}, dict(snapshot_id="candidate"), rejection]
+    runtime.compute.side_effect = [TRAIN, {}, rejection]
+    runtime.rollout.return_value = SimpleNamespace(report=TRAIN)
+    runtime.edit.return_value = (SimpleNamespace(snapshot_id="candidate"), EditReceipt(changed_paths=("p.py",)))
     current, _, _, declined = _step(runtime, {}, 1, "parent", TRAIN, None, [], ["parent"])
     assert current == "parent"
     assert declined[-1]["problem"] == rejection.reason

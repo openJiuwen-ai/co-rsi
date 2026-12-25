@@ -7,13 +7,13 @@ See skilladam/core/{feedback_loop,edit_budget,momentum}.py.
 """
 
 import json
-from dataclasses import replace
 from pathlib import PurePosixPath
 
 from corsi.algorithm.skilladam.config import normalize_config, prepare, validate_scope
 from corsi.algorithm.skilladam.policy import budget, validate_metrics, verdict
-from corsi.contracts.models import FileAccess
+from corsi.contracts.models import DiagnoseInput, EditTask, FileAccess
 from corsi.contracts.validation import InvalidEvaluationResult
+from corsi.kernel.dispatch.worker import encode
 from corsi.kernel.evaluation.evaluator import operator_feedback
 from corsi.orchestration.operator.shared.evidence import latest_public_task_evidence
 from corsi.substrate.metering.llm_meter import BudgetExhausted
@@ -30,22 +30,28 @@ def _attempt(runtime, config, state, step, tasks):
     before = runtime.evaluate(f"{attempt}:parent-train", parent, "train", attempt, tasks)
     if not before.get("complete"):
         raise InvalidEvaluationResult("Incomplete SkillAdam parent batch")
-    context = runtime.context(attempt)
     public = {task.task_id: task.public_input for task in runtime.tasks if task.task_id in tasks}
     inputs = dict(path=state.get("path"), memory=state.get("memory"),
                   budget=budget(state.get("ema"), config), patch_attempts=config.get("patch_attempts"),
                   train=latest_public_task_evidence(operator_feedback(before)["items"], public))
-    proposal_context = replace(context, inputs=inputs)
-    mutation = runtime.call(runtime.operators.optimize, key=f"{attempt}:optimize", stage_input=dict(
-        attempt=attempt, parent=parent, ctx=proposal_context, diagnosis=None, history=(),
-    ))
+    new_snap, receipt = runtime.edit(
+        f"{attempt}:optimize",
+        parent,
+        runtime.operator_spec("optimize"),
+        request=EditTask(focus_paths=(state.get("path"),)),
+        origin_parent_id=parent,
+        slot="optimize",
+        extra_inputs=inputs,
+    )
     patch = runtime.artifact(f"{attempt}:optimize", "skilladam-patch", required=True)
-    candidate = mutation.get("snapshot_id")
+    candidate = new_snap.snapshot_id
     accepted, ema, gains = False, state.get("ema"), {}
     selection = state.get("selection")
-    if candidate is None:
+    if candidate == parent and not receipt.tool_artifacts:
         runtime.finish_attempt(attempt, "failed", patch["reason"])
     else:
+        diff_obj = runtime.state.diff(candidate, against=parent)
+        mutation = dict(snapshot_id=candidate, diff=encode(diff_obj.files))
         runtime.record_candidate(attempt, parent, mutation, before, reference_evaluations=[before["evaluation_id"]])
         after = runtime.evaluate(f"{attempt}:candidate-train", candidate, "train", attempt, tasks)
         if not after.get("complete"):
@@ -62,10 +68,17 @@ def _attempt(runtime, config, state, step, tasks):
     state.update(current=candidate if accepted else parent, selection=selection,
                  ema=ema, failures=0 if accepted else state.get("failures") + 1)
     runtime.checkpoint("skilladam:decision")
-    memory_context = replace(context, inputs=dict(inputs, step=step, accepted=accepted, gains=gains, patch=patch))
-    memory = runtime.call(runtime.operators.diagnose, key=f"{attempt}:memory", stage_input=dict(
-        attempt=attempt, parent=parent, ctx=memory_context, report=before,
-    ))
+    memory = runtime.compute(
+        f"{attempt}:memory",
+        runtime.operator_spec("diagnose"),
+        request=DiagnoseInput(
+            parent=runtime.view(parent),
+            rollout=before,
+            extra=dict(inputs, step=step, accepted=accepted, gains=gains, patch=patch),
+        ),
+        slot="diagnose",
+        role="diagnose",
+    )
     return dict(state, memory=json.loads(memory.summary))
 
 

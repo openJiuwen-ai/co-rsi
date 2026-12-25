@@ -4,8 +4,10 @@
 import json
 from pathlib import Path
 
+from corsi.contracts.interfaces import OptimizeOperator
 
-class HistoryMutator:
+
+class HistoryMutator(OptimizeOperator):
     def __init__(self, log):
         self.log = log
 
@@ -14,12 +16,21 @@ class HistoryMutator:
             stream.write(json.dumps(list(ctx.experiences)) + "\n")
         candidate.write_bytes("new.py", f"# {ctx.call_id}\n".encode())
 
+    def edit(self, workspace, request, ctx):
+        from corsi.contracts.models import EditReceipt
+
+        self.optimize(workspace, request, ctx)
+        return EditReceipt(changed_paths=("new.py",))
+
 
 class RejectGate:
     def decide(self, child, parent, ctx):
         from corsi.contracts.models import Decision
 
         return Decision(False, "Controlled rejection; private diagnostics must not be exposed")
+
+    def run(self, request, ctx):
+        return self.decide(request.candidate_val, request.parent_val, ctx)
 
 
 def make(

@@ -18,9 +18,18 @@ from collections.abc import Mapping
 from dataclasses import replace
 from types import MappingProxyType
 
-from corsi.contracts.models import AttemptStatus, AttemptSummary, Stage
+from corsi.contracts.models import (
+    AttemptStatus,
+    AttemptSummary,
+    DiagnoseInput,
+    FilterInput,
+    GateInput,
+    RolloutInput,
+    SelectInput,
+    Stage,
+)
 from corsi.contracts.validation import InvalidEvaluationResult, InvalidOperatorOutput
-from corsi.kernel.dispatch.worker import ExecutionFailed
+from corsi.kernel.dispatch.worker import ExecutionFailed, encode
 from corsi.kernel.recipe import _patterns, validate_operator_binding
 from corsi.orchestration.assembly import load
 from corsi.orchestration.context import OrchestrationContext
@@ -44,7 +53,7 @@ _TOOL_ERROR_MARKERS = (
     '"exit_code": 127',
 )
 _STAGE_ID_RE = re.compile(r"^[A-Za-z0-9_]{1,64}$")
-_ALLOWED_SUB_ORCHESTRATORS = ("default", "population", "ace", "ahe")
+_ALLOWED_SUB_ORCHESTRATORS = ("default", "population", "ace", "ahe", "six_stage")
 _ALLOWED_STAGE_OPS = frozenset(stage.value for stage in Stage)
 ALLOWED_TRANSITION_METRICS = frozenset(
     {
@@ -505,6 +514,7 @@ class CompositeOrchestrator:
                     InvalidOperatorOutput,
                     InvalidEvaluationResult,
                     ScopeViolation,
+                    TimeoutError,
                 ) as exc:
                     runtime.fail(attempt, str(exc))
                 event = runtime.terminal(attempt)
@@ -853,48 +863,102 @@ class CompositeOrchestrator:
             base_ctx,
             inputs=dict(base_ctx.inputs, composite_phase=phase),
         )
-        ops = runtime.operators
-        choice = runtime.call(
-            ops.select,
-            key=f"{attempt}:select",
-            stage_input=dict(
-                attempt=attempt,
-                versions=runtime.versions(versions),
+        phase_extra = {"composite_phase": phase}
+        choice = runtime.compute(
+            f"{attempt}:select",
+            runtime.operator_spec("select"),
+            request=SelectInput(
+                versions=tuple(runtime.versions(versions)),
                 history=tuple(history),
-                ctx=ctx,
+                extra=dict(phase_extra),
             ),
+            slot="select",
+            role="select",
+            config_override=phase_extra,
         )
         parent = choice.parent_id
-        report = runtime.call(
-            ops.rollout,
-            key=f"{attempt}:rollout",
-            stage_input=runtime.rollout_input(attempt, parent, ctx),
+        rollout_in = runtime.rollout_input(attempt, parent, ctx)
+        plan = runtime.compute(
+            f"{attempt}:rollout",
+            runtime.operator_spec("rollout"),
+            request=RolloutInput(
+                parent_id=parent,
+                tasks=rollout_in["tasks"],
+                cached_results=rollout_in["cached"],
+                extra=dict(phase_extra),
+            ),
+            slot="rollout",
+            role="rollout",
+            config_override=phase_extra,
         )
-        common = dict(attempt=attempt, parent=parent, ctx=ctx)
-        diagnosis = runtime.call(ops.diagnose, key=f"{attempt}:diagnose", stage_input=dict(common, report=report))
-        mutation = runtime.call(
-            ops.optimize,
-            key=f"{attempt}:optimize",
-            stage_input=dict(common, diagnosis=diagnosis, history=tuple(history)),
+        report = runtime.rollout(f"{attempt}:train", parent, plan=plan, attempt=attempt).report
+        parent_view = runtime.view(parent)
+        diagnosis = runtime.compute(
+            f"{attempt}:diagnose",
+            runtime.operator_spec("diagnose"),
+            request=DiagnoseInput(parent=parent_view, rollout=report, extra=dict(phase_extra)),
+            slot="diagnose",
+            role="diagnose",
+            config_override=phase_extra,
         )
-        candidate = mutation["snapshot_id"]
-        if candidate is None:
+        cand_snap, receipt = runtime.edit(
+            f"{attempt}:optimize",
+            parent,
+            runtime.operator_spec("optimize"),
+            request=diagnosis,
+            origin_parent_id=parent,
+            slot="optimize",
+            config_override=phase_extra,
+            extra_inputs={**phase_extra, "history": tuple(history)},
+        )
+        candidate = cand_snap.snapshot_id if cand_snap.snapshot_id != parent else None
+        tool_artifacts = tuple(getattr(receipt, "tool_artifacts", ()) or ())
+        if candidate is None and not tool_artifacts:
             runtime.finish_attempt(attempt, "no_change", "No actual diff", parent=parent)
             return
-        runtime.record_candidate(attempt, parent, mutation, report)
-        check = runtime.call(
-            ops.filter,
-            key=f"{attempt}:filter",
-            stage_input=dict(common, mutation=mutation, report=report, history=tuple(history)),
+        if candidate is not None:
+            diff = runtime.state.diff(candidate, against=parent)
+            mutation = {"snapshot_id": candidate, "diff": encode(diff.files)}
+            runtime.record_candidate(attempt, parent, mutation, report)
+            cand_view = runtime.view(candidate)
+            filter_diff = diff
+        else:
+            cand_view = parent_view
+            filter_diff = ()
+        filter_extra = {**phase_extra, "history": tuple(history)}
+        if tool_artifacts:
+            filter_extra["tool_artifacts"] = tool_artifacts
+        check = runtime.compute(
+            f"{attempt}:filter",
+            runtime.operator_spec("filter"),
+            request=FilterInput(
+                parent=parent_view,
+                candidate=cand_view,
+                diff=filter_diff,
+                rollout=report,
+                extra=filter_extra,
+            ),
+            target_snapshot_id=candidate,
+            slot="filter",
+            role="filter",
+            config_override=phase_extra,
         )
         if not check.accepted:
             runtime.finish_attempt(attempt, "rejected_filter", check.reason, parent=parent, candidate=candidate)
             return
         child_report, parent_report = runtime.gate_reports(attempt, parent, candidate)
-        decision = runtime.call(
-            ops.gate,
-            key=f"{attempt}:gate",
-            stage_input=dict(common, child_report=child_report, parent_report=parent_report),
+        decision = runtime.compute(
+            f"{attempt}:gate",
+            runtime.operator_spec("gate"),
+            request=GateInput(
+                candidate_val=child_report,
+                parent_val=parent_report,
+                extra=dict(phase_extra),
+            ),
+            target_snapshot_id=candidate,
+            slot="gate",
+            role="gate",
+            config_override=phase_extra,
         )
         runtime.conclude_gate(
             attempt,

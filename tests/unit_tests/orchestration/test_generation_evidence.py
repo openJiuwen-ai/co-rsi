@@ -5,7 +5,7 @@ from dataclasses import replace
 
 import pytest
 
-from corsi.contracts.models import DiagnosisReport, OperatorContext
+from corsi.contracts.models import DiagnosisReport
 from corsi.contracts.validation import InvalidEvaluationResult, InvalidOperatorOutput
 from corsi.kernel.dispatch.worker import encode
 from corsi.kernel.evaluation.evaluation_records import EvaluationRecorder
@@ -45,17 +45,16 @@ def test_generation_separates_base_sources_and_evidence_for_identical_candidates
     generations = {}
     for attempt, source in (("C1", "B"), ("C2", "D")):
         runtime.start(attempt, parent=a.snapshot_id)
-        mutation = runtime.call(
-            runtime.operators.optimize,
-            key=f"{attempt}:optimize",
-            stage_input=dict(
-                attempt=attempt,
-                parent=a.snapshot_id,
-                ctx=OperatorContext(call_id=attempt),
-                diagnosis=DiagnosisReport(a.snapshot_id, "Improve"),
-                history=(),
-            ),
+        cand_snap, _receipt = runtime.edit(
+            f"{attempt}:optimize",
+            a.snapshot_id,
+            runtime.operator_spec("optimize"),
+            request=DiagnosisReport(a.snapshot_id, "Improve"),
+            origin_parent_id=a.snapshot_id,
+            slot="optimize",
+            extra_inputs={"history": ()},
         )
+        mutation = {"snapshot_id": cand_snap.snapshot_id, "diff": ()}
         # Rejected evidence must leave this attempt available for a valid record.
         with pytest.raises(EventValidationError, match="non-manual Train"):
             runtime.record_candidate(
@@ -129,16 +128,18 @@ def test_gate_does_not_authorize_two_mutually_comparable_subset_reports(tmp_path
         runtime.evaluate(f"subset-{index}", snapshot.snapshot_id, "val", tasks_override=(val_task,))
         for index, snapshot in enumerate((root, child))
     ]
-    decision = runtime.call(
-        runtime.operators.gate,
-        key="A:gate",
-        stage_input=dict(
-            attempt="A",
-            parent=root.snapshot_id,
-            parent_report=pair[0],
-            child_report=pair[1],
-            ctx=OperatorContext(call_id="A"),
+    from corsi.contracts.models import GateInput
+
+    decision = runtime.compute(
+        "A:gate",
+        runtime.operator_spec("gate"),
+        request=GateInput(
+            candidate_val=pair[1],
+            parent_val=pair[0],
         ),
+        target_snapshot_id=child.snapshot_id,
+        slot="gate",
+        role="gate",
     )
     assert decision.accepted
     with pytest.raises(InvalidEvaluationResult, match="Incomparable conditions"):
@@ -197,17 +198,16 @@ def test_search_decision_rejects_unbound_sealed_and_forged_evidence(tmp_path):
     parent = root.snapshot_id
     attempt = "attempt-0"
     runtime.start(attempt, parent=parent)
-    mutation = runtime.call(
-        runtime.operators.optimize,
-        key=f"{attempt}:optimize",
-        stage_input=dict(
-            attempt=attempt,
-            parent=parent,
-            ctx=OperatorContext(call_id=attempt),
-            diagnosis=DiagnosisReport(parent, "Improve"),
-            history=(),
-        ),
+    cand_snap, _receipt = runtime.edit(
+        f"{attempt}:optimize",
+        parent,
+        runtime.operator_spec("optimize"),
+        request=DiagnosisReport(parent, "Improve"),
+        origin_parent_id=parent,
+        slot="optimize",
+        extra_inputs={"history": ()},
     )
+    mutation = {"snapshot_id": cand_snap.snapshot_id, "diff": ()}
     candidate = mutation["snapshot_id"]
     base = runtime.evaluate("base-train", parent, "train")
     runtime.record_candidate(attempt, parent, mutation, base)
@@ -249,7 +249,7 @@ def test_search_decision_rejects_unbound_sealed_and_forged_evidence(tmp_path):
     with pytest.raises(InvalidEvaluationResult, match="Test is sealed"):
         runtime.evaluation_report("sealed-record")
     with pytest.raises(InvalidEvaluationResult, match="Test is sealed"):
-        runtime.search("sealed", [dict(kind="evaluation", key="forbidden", snapshot_id=parent, split="test")])
+        runtime.work_stream("sealed", [dict(kind="evaluate", key="forbidden", snapshot_id=parent, split="test")])
 
     result = runtime.commit_candidate_decision(attempt, **arguments, reference_evaluations=["base-train"])
     assert result["status"] == "search_decided"

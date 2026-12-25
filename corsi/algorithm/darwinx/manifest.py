@@ -16,4 +16,20 @@ OPERATORS = (
         "corsi.algorithm.darwinx.operators.diagnose.darwinx_proposer",
         "DarwinXProposer",
     ),
+    (
+        "select",
+        "darwinx_complementary_selector",
+        "corsi.algorithm.darwinx.operators.select.darwinx_complementary_selector",
+        "DarwinXComplementarySelector",
+    ),
+)
+
+READONLY_ROLES = (
+    (
+        "merge_planner",
+        "darwinx_merge_planner",
+        "corsi.algorithm.darwinx.operators.diagnose.darwinx_merge_planner",
+        "DarwinXMergePlanner",
+        False,
+    ),
 )

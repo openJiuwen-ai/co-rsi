@@ -346,7 +346,7 @@ def test_rrsi_with_observable_binary_keeps_resource_and_delivers_text_proposals(
         with pytest.raises(InterruptedError, match="filter:committed"):
             run.run()
         assert decode(kernel.journal.get("attempt-0:filter")["value"]).accepted
-        candidate_id = decode(kernel.journal.get("attempt-0:optimize")["value"])["snapshot_id"]
+        candidate_id = decode(kernel.journal.get("attempt-0:optimize")["value"])[0]
         root = kernel.snapshots.load(run.root_id)
         candidate = kernel.snapshots.load(candidate_id)
         assert candidate.parent_id == root.snapshot_id

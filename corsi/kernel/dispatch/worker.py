@@ -77,19 +77,35 @@ def _work(directory):
         if request.get("model") is not None:
             from corsi.kernel.dispatch.worker_model import build_model
 
-            args[-1] = dataclasses.replace(
-                args[-1],
-                model=build_model(directory, request["model"]),
-            )
-        if request.get("probe"):
-            from corsi.kernel.evaluation.probe import WorkerProbe
+            client = build_model(directory, request["model"])
+            updates = {}
+            if hasattr(args[-1], "model"):
+                updates["model"] = client
+            if hasattr(args[-1], "llm"):
+                updates["llm"] = client
+            if hasattr(args[-1], "agent"):
+                from corsi.kernel.dispatch.worker_model import AgentClientAdapter
 
-            args[-1] = dataclasses.replace(args[-1], probe=WorkerProbe(directory, request["deadline"]))
+                if callable(getattr(client, "run", None)) and callable(getattr(client, "edit", None)):
+                    updates["agent"] = client
+                elif callable(getattr(client, "invoke", None)):
+                    updates["agent"] = AgentClientAdapter(client)
+            if updates:
+                args[-1] = dataclasses.replace(args[-1], **updates)
         if request.get("history"):
             from corsi.kernel.state.history import WorkerHistory
 
             field = "history_query" if isinstance(args[-1], interfaces.OptimizeContext) else "history"
-            args[-1] = dataclasses.replace(args[-1], **{field: WorkerHistory(directory, request["deadline"])})
+            if hasattr(args[-1], field):
+                args[-1] = dataclasses.replace(args[-1], **{field: WorkerHistory(directory, request["deadline"])})
+            elif hasattr(args[-1], "inputs"):
+                merged = {**dict(args[-1].inputs or {}), "history_query": WorkerHistory(directory, request["deadline"])}
+                args[-1] = dataclasses.replace(args[-1], inputs=merged)
+        has_state_field = bool(args) and dataclasses.is_dataclass(args[-1]) and hasattr(args[-1], "state")
+        if request.get("run_state") and has_state_field:
+            from corsi.kernel.state.state_service import WorkerStateView
+
+            args[-1] = dataclasses.replace(args[-1], state=WorkerStateView(directory, request["deadline"]))
         if request.get("trainer") is not None:
             from corsi.kernel.dispatch.worker_model import build_trainer_capabilities
 
@@ -98,7 +114,12 @@ def _work(directory):
                 args[-1] = dataclasses.replace(args[-1], model_catalog=catalog_view)
             if bound_trainer is not None and hasattr(args[-1], "trainer"):
                 args[-1] = dataclasses.replace(args[-1], trainer=bound_trainer)
-        method = getattr(operator, request["method"])
+        method_name = request["method"]
+        from corsi.contracts.interfaces import resolve_operator_method
+
+        method = resolve_operator_method(operator, method_name)
+        if method is None:
+            raise AttributeError(f"{type(operator).__name__} has no callable {method_name!r}")
         initialized = True
         value = method(*args, **kwargs)
         encoded = encode(value)

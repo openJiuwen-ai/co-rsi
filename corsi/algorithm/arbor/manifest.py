@@ -13,3 +13,13 @@ OPERATORS = (
     ("diagnose", "arbor_coordinator", "corsi.algorithm.arbor.operators.diagnose.arbor_coordinator", "ArborCoordinator"),
     ("optimize", "arbor_executor", "corsi.algorithm.arbor.operators.optimize.arbor_executor", "ArborAgenticExecutor"),
 )
+
+READONLY_ROLES = (
+    (
+        "distiller",
+        "arbor_distiller",
+        "corsi.algorithm.arbor.operators.diagnose.arbor_distiller",
+        "ArborDistiller",
+        True,
+    ),
+)

@@ -48,6 +48,7 @@ class _Replay:
 
 class RRSICritic(FilterOperator):
     retry_safe = False
+    execution_mode = "subprocess"
     required_capabilities = ("model",)
     rrsi_evidence = "corsi.rrsi.screen.v1"
 

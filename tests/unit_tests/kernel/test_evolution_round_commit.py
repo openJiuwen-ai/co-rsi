@@ -56,6 +56,7 @@ def runtime():
     kernel = SimpleNamespace(
         journal=SimpleNamespace(get=facts.get, put=put),
         archive=SimpleNamespace(run_id="run", get=starts.get),
+        operators={},
         formal_evaluation_conditions=lambda split, **_: report("root", split=split)["conditions"],
         record_terminal=terminal,
         checkpoint=lambda _: None,
@@ -148,6 +149,7 @@ def test_multi_parent_selection_has_no_implicit_single_parent():
     kernel = SimpleNamespace(
         archive=SimpleNamespace(get=lambda _: None),
         journal=SimpleNamespace(get=lambda key: selection if key.endswith(":select") else None),
+        operators={},
     )
     rt = OrchestrationRuntime(kernel)
     assert rt.parent("attempt-0-selection") is None

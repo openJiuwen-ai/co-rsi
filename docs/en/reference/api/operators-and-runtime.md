@@ -64,13 +64,11 @@ Edits candidate files through the Scope-enforced `CandidateWorkspace`.
 
 ```python
 class OptimizeOperator(ABC):
-    required_plan_format: str | None
     def optimize(self, candidate: CandidateWorkspace, diagnosis: DiagnosisReport, ctx: OptimizeContext) -> None: ...
 ```
 
 | Name | Type | Default / Required | Description |
 | --- | --- | --- | --- |
-| `required_plan_format` | `str \| None` | `None` | Plan format required from the paired `DiagnoseOperator` |
 | `candidate` | `CandidateWorkspace` | Required | Permission-checked candidate workspace |
 | `diagnosis` | `DiagnosisReport` | Required | Upstream diagnosis report |
 | `ctx` | `OptimizeContext` | Required | History, model, trainer, and history-query ports |
@@ -92,7 +90,7 @@ class FilterOperator(ABC):
 | `candidate` | `ScopeView` | Required | Visible candidate files |
 | `diff` | `tuple[FileChange, ...]` | Required | Substrate-verified file changes |
 | `rollout` | `EvalReport` | Required | Parent Train feedback |
-| `ctx` | `FilterContext` | Required | Scope spec, change history, and `TrainProbe` |
+| `ctx` | `FilterContext` | Required | Scope spec, change history, and read-only `RunState` view |
 
 Returns: `Decision(accepted, reason)`.
 
@@ -216,22 +214,6 @@ class ModelCalls(Protocol):
 | `invoke(**kwargs)` | Invokes the bound model and attributes usage to this call |
 | `stream(**kwargs)` | Streams output from the bound model with usage attribution |
 
-### TrainProbe
-
-Lets `FilterOperator` probe allowed snapshots on permitted Train tasks.
-
-```python
-class TrainProbe(Protocol):
-    def run(self, snapshot_id: str, task_ids: tuple[str, ...]) -> EvalReport: ...
-```
-
-| Name | Type | Default / Required | Description |
-| --- | --- | --- | --- |
-| `snapshot_id` | `str` | Required | Permitted parent or candidate snapshot ID |
-| `task_ids` | `tuple[str, ...]` | Required | Permitted Train task IDs only |
-
-Returns: Probe `EvalReport` (Validation and Test access is rejected).
-
 ### HistoryQuery
 
 Reads existing run evidence within Scope and feedback rules.
@@ -299,7 +281,6 @@ Capability context passed to `FilterOperator.check`.
 class FilterContext(OperatorContext):
     scope: ScopeSpec | None = None
     history: tuple[ChangeSummary, ...] = ()
-    probe: TrainProbe | None = None
     record: Callable[[str, object], None] | None = None
     model: ModelCalls | None = None
 ```
@@ -476,10 +457,14 @@ Primary runtime used by custom orchestrators for managed calls, evaluations, dec
 
 ```python
 class OrchestrationRuntime:
-    def call(self, operator, *, stage_input, key, adapt_inputs=None): ...
-    def map(self, operator, *, inputs, keys, batch_key=None, max_concurrency=None): ...
-    def submit_call(self, operator, *, stage_input, key, adapt_inputs=None): ...
-    def evaluate(self, key, snapshot_id, split, attempt=None, task_ids=None, **options): ...
+    def compute(self, key, operator, *, request, target_snapshot_id=None, slot=None, role=None, label=None, config_override=None): ...
+    def edit(self, key, base_snapshot, editor, *, request, origin_parent_id=None, scope_override=None, slot="optimize", label=None, config_override=None, extra_inputs=None): ...
+    def rollout(self, key, snapshot_id, *, plan=None, task_ids=None, task_pool=None, repetitions=1, seed=None, temperature=None, grade=True, capture_rl_tokens=False, label=None, attempt=None): ...
+    def retain(self, key, snapshot_id, *, parents, kind="promoted", evidence_ids=(), reason=""): ...
+    def map_ops(self, key, specs, *, max_concurrency=None): ...
+    def submit_compute(self, key, operator, *, request, target_snapshot_id=None, slot=None, role=None, label=None, config_override=None, settle_cancelled=False): ...
+    def submit_edit(self, key, base_snapshot, editor, *, request, origin_parent_id=None, scope_override=None, slot="optimize", label=None, config_override=None, extra_inputs=None, settle_cancelled=False): ...
+    def evaluate(self, key, snapshot_id, split, attempt=None, task_ids=None, *, repetitions=None, seed=None, label=None, raise_on_stop=None, **options): ...
     def evaluate_many(self, requests, *, parallelism): ...
     def gate_reports(self, attempt, parent, candidate, *, parent_report=None, score_train=True): ...
     def record_candidate(self, attempt, parent, mutation, report, *, additional_sources=(), reference_evaluations=()): ...
@@ -487,7 +472,7 @@ class OrchestrationRuntime:
     def promote(self, snapshot_id, *, key): ...
     def finish(self, reason, versions): ...
     def finish_selected(self, reason, versions, selected, *, selected_evaluation=None, **fields): ...
-    def search(self, name, initial, *, window_size=None, max_staleness=None): ...
+    def work_stream(self, name, initial=(), *, window_size=None, max_staleness=None): ...
     def save_state(self, *, key, value): ...
     def load_state(self, key): ...
     def commit_candidate_decision(self, attempt, *, candidate_id, status, reason, candidate_evaluations, reference_evaluations=(), attachments=None, optimize_key=None): ...
@@ -496,17 +481,17 @@ class OrchestrationRuntime:
 
 | Group | Methods | Description |
 | --- | --- | --- |
-| Managed calls | `call`, `map`, `submit_call` | Dispatch and commit stage calls by stable logical `key` for crash recovery |
+| Managed calls | `compute`, `edit`, `map_ops`, `submit_compute`, `submit_edit` | Dispatch and commit orthogonal primitive calls by stable logical `key` for crash recovery |
 | Formal evaluation | `evaluate`, `evaluate_many`, `gate_reports` | Run Train/Validation evaluations (Test is sealed during orchestration) |
 | Candidates and promotion | `record_candidate`, `conclude_gate`, `promote` | Record candidate provenance, Gate verdicts, and promotions |
-| Streams and state | `search`, `save_state`, `load_state` | Open completion-ordered recoverable decision streams and persist state |
+| Streams and state | `work_stream`, `save_state`, `load_state` | Open completion-ordered recoverable work streams and persist state |
 | Search terminal events | `commit_candidate_decision`, `finish_candidate_search`, `finish`, `finish_selected` | Publish custom verdicts and the final `selected_version` |
 
 Minimal example:
 
 ```python
 def run_round(runtime, ops, attempt, parent_id):
-    sel = runtime.call(ops.select, stage_input=..., key=f"{attempt}:select")
+    sel = runtime.compute(f"{attempt}:select", ops["select"], role="select", slot="select", request=...)
     res = runtime.evaluate(f"{attempt}:val", parent_id, "val", attempt=attempt)
     return runtime.finish_selected("done", [sel.parent_id], sel.parent_id, selected_evaluation=res["evaluation_id"])
 ```

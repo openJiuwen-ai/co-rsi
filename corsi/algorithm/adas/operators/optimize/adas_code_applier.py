@@ -21,7 +21,6 @@ class ADASCodeApplier(OptimizeOperator):
 
     retry_safe = True
     required_capabilities = ()
-    required_plan_format = PLAN
 
     @classmethod
     def normalize_config(cls, config, *, base_dir):

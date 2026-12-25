@@ -738,10 +738,18 @@ def _assemble(
     if experience:
         experience = dict(experience, operator=bound(experience["operator"], "experience.operator"))
     flow = config["orchestrator"]
+    bound_operators = {
+        k: (
+            [bound(item, f"orchestrator.operators.{k}[{idx}]") for idx, item in enumerate(v)]
+            if isinstance(v, list)
+            else bound(v, f"orchestrator.operators.{k}")
+        )
+        for k, v in flow["operators"].items()
+    }
     kernel = Kernel(
         archive,
         store,
-        {k: bound(v, f"orchestrator.operators.{k}") for k, v in flow["operators"].items()},
+        bound_operators,
         target,
         grader,
         tasks,

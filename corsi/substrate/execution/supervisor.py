@@ -24,7 +24,7 @@ from pathlib import Path
 
 from filelock import lock_descriptor
 
-from corsi.contracts import interfaces, model_rsi, models
+from corsi.contracts import evaluation, interfaces, model_rsi, models
 from corsi.contracts.benchmark import Task
 from corsi.contracts.evaluation import ExecutionUncertain as ExecutionUncertain
 from corsi.contracts.evaluation import Recovery
@@ -150,6 +150,7 @@ def _decode(value, buffers, cache):
             getattr(models, value["$type"], None)
             or getattr(interfaces, value["$type"], None)
             or getattr(model_rsi, value["$type"], None)
+            or getattr(evaluation, value["$type"], None)
         )
         if value["$type"] in ("Task", "Recovery"):
             cls = {"Task": Task, "Recovery": Recovery}[value["$type"]]
@@ -454,9 +455,9 @@ class ProcessExecutor:
         model=None,
         trainer=None,
         kwargs=None,
-        probe_service=None,
         history_service=None,
         session_service=None,
+        state_service=None,
         cancelled=lambda: False,
         event_context=None,
         environment=None,
@@ -475,7 +476,6 @@ class ProcessExecutor:
             kwargs=encode(kwargs or {}),
             workspace=workspace,
             model=model,
-            probe=probe_service is not None,
         )
         if trainer is not None:
             logical["trainer"] = trainer
@@ -498,6 +498,8 @@ class ProcessExecutor:
         logical = json.loads(json.dumps(logical, allow_nan=False))
         if history_service is not None:
             logical["history"] = True
+        if state_service is not None:
+            logical["run_state"] = True
         if environment:
             logical["environment"] = environment
         if request_path.exists():
@@ -550,12 +552,12 @@ class ProcessExecutor:
                 self._collect_observations(directory)
                 if cancelled():
                     (directory / "cancel").touch(exist_ok=True)
-                if probe_service is not None and not cancelled():
-                    probe_service(directory)
                 if history_service is not None and not cancelled():
                     history_service(directory)
                 if session_service is not None and not cancelled():
                     session_service(directory)
+                if state_service is not None and not cancelled():
+                    state_service(directory)
                 yield None
         finally:
             os.close(parent_write)

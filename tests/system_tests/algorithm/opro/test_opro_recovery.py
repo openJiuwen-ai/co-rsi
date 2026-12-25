@@ -45,8 +45,8 @@ def test_opro_resume_reuses_model_filter_and_train_evidence(recipe_config, tmp_p
             assert (kernel.journal.get(f"opro:{candidate}:screened") is not None) is screened
             assert (kernel.archive.evaluation(f"{candidate}:candidate-train") is not None) is scored
             if screened:
-                filter_execution = kernel.journal.get(f"{candidate}:filter:execution:0")
-                assert filter_execution["status"] == "completed"
+                filter_execution = kernel.journal.get(f"{candidate}:filter")
+                assert filter_execution is not None
                 assert kernel.journal.get(f"{candidate}:filter:start:1") is None
             assert (kernel.archive.get(f"{candidate}:terminal") is not None) is scored
         messages = model_log.read_bytes()

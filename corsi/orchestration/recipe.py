@@ -113,6 +113,9 @@ def normalize_recipe(
         return "orchestrator." + path if path.startswith("operators.") else path
 
     try:
+        extra_readonly = tuple(
+            k for k in operators if k not in required and k not in fixed and k not in extra_ops
+        )
         resolved = normalize_components(
             value,
             base_dir=base_dir,
@@ -121,7 +124,7 @@ def normalize_recipe(
             components=components,
             cancelled=cancelled,
             operator_kinds={**getattr(entry, "operator_kinds", {}), **extra_kinds},
-            required_operators=(*required, *fixed, *extra_ops),
+            required_operators=(*required, *fixed, *extra_ops, *extra_readonly),
         )
     except RecipeError as exc:
         raise RecipeError([dict(row, path=location(row["path"])) for row in exc.errors]) from None

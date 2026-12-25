@@ -420,7 +420,9 @@ def test_review_regressions_library_new_files_scope_rules_fallback_and_no_change
     finished: list[tuple[str, str]] = []
 
     class _FakeRuntime:
-        operators = SimpleNamespace(optimize="opt_op", filter="flt_op")
+        @staticmethod
+        def operator_spec(slot):
+            return {"optimize": "opt_op", "filter": "flt_op"}.get(slot)
 
         @staticmethod
         def record_candidate(*_args, **_kwargs):
@@ -451,9 +453,9 @@ def test_review_regressions_library_new_files_scope_rules_fallback_and_no_change
             finished.append((att, "failed"))
 
         @staticmethod
-        def call(op, **_kw):
-            called.append(f"call:{op}")
-            return {"snapshot_id": None}
+        def edit(_key, base_snapshot, op, **_kw):
+            called.append(f"edit:{op}")
+            return SimpleNamespace(snapshot_id=base_snapshot), SimpleNamespace(summary="")
 
     rt = _FakeRuntime()
     nl_plan = _parse_edit_response("Improve prompts/system.md to check arithmetic totals before answering.")
@@ -497,7 +499,7 @@ def test_review_regressions_library_new_files_scope_rules_fallback_and_no_change
         max_attempts=2,
     )
     assert err2 is None and out2 is not None
-    assert "call:opt_op" in called
+    assert "edit:opt_op" in called
 
     # 4. Control attempt closes cleanly with no_change when parent has validation report
     finish_no_change(rt, "attempt-0-reflect", "s0", "Harness2 experience reflection")
@@ -808,13 +810,15 @@ def test_harness2_review_regressions_interrupt_drain_and_prompt_budget():
                 return _Ctx(attempt=att, baseline=baseline, inputs={})
 
             @staticmethod
-            def call(_op, *, key, stage_input):
-                del key, stage_input
+            def operator_spec(slot):
+                return {"diagnose": "diag_op", "optimize": "opt_op", "filter": "flt_op"}.get(slot)
+
+            @staticmethod
+            def compute(_key, _op, **_kw):
                 raise exc_to_raise
 
             @staticmethod
-            def submit_call(_op, *, key, stage_input):
-                del key, stage_input
+            def submit_compute(_key, _op, **_kw):
                 return _FakeHandle(exc_to_raise)
 
             @staticmethod
@@ -882,12 +886,11 @@ def test_harness2_review_regressions_interrupt_drain_and_prompt_budget():
 
     # _materialize_and_validate refuses to return an unretained snapshot if attempt already closed as non-retained
     class _StaleTerminalRuntime:
-        operators = SimpleNamespace(optimize="opt", filter="flt")
+        state = SimpleNamespace(diff=lambda _cand, *, against: SimpleNamespace(files=()))
 
         @staticmethod
-        def optimize(_att, _parent, _diag, *, ctx):
-            del ctx
-            return "s_cand"
+        def operator_spec(slot):
+            return {"optimize": "opt", "filter": "flt"}.get(slot)
 
         @staticmethod
         def view(snap):
@@ -895,10 +898,11 @@ def test_harness2_review_regressions_interrupt_drain_and_prompt_budget():
             return SimpleNamespace(files={"prompts/system.md": content})
 
         @staticmethod
-        def call(op, *, key, stage_input):
-            del key, stage_input
-            if op == "opt":
-                return {"snapshot_id": "s_cand"}
+        def edit(_key, _base, _op, **_kw):
+            return SimpleNamespace(snapshot_id="s_cand"), SimpleNamespace(summary="")
+
+        @staticmethod
+        def compute(_key, _op, **_kw):
             return SimpleNamespace(accepted=True, reason="ok")
 
         @staticmethod

@@ -12,7 +12,7 @@ import pytest
 
 from corsi.contracts.benchmark import AdapterError, Task
 from corsi.kernel.assembly import PreparedRun
-from corsi.kernel.dispatch.worker import ExecutionUncertain, decode
+from corsi.kernel.dispatch.worker import ExecutionUncertain
 from corsi.kernel.evaluation.evaluation_records import EvaluationRecorder
 from tests.unit_tests.kernel.runtime_scenarios import Target, make_kernel
 
@@ -56,7 +56,7 @@ def test_crash_boundaries_resume_without_repeating_results(tmp_path, point):
         assert calls.count(stage) == 1
     starts = [r for r in kernel.archive.history() if r["event"]["kind"] == "attempt_started"]
     assert len(starts) == 1
-    assert len(kernel.archive.query(attempt_id="attempt-0", kind="stage_result")) == 6
+    assert len(kernel.archive.query(attempt_id="attempt-0", kind="call_result")) == 6
     if point == "diagnose:started":
         assert kernel.journal.get("attempt-0:diagnose:start:1") is not None
 
@@ -89,7 +89,7 @@ def test_scheduler_death_resumes_stage_publication_then_promotion(tmp_path):
         key = f"attempt-0:{stage}"
         execution = f"{key}:execution:0"
         assert journal.get(execution)["status"] == "completed"
-        assert archive.get(f"{key}:stage-result") is None
+        assert archive.get(f"{key}:call-result") is None
         if boundary == "result":
             assert journal.get(key) is None
         else:
@@ -103,7 +103,7 @@ def test_scheduler_death_resumes_stage_publication_then_promotion(tmp_path):
     assert result["versions"] == [root.snapshot_id, terminal["event"]["candidate"]["snapshot_id"]]
     assert kernel.archive.get("attempt-0:terminal") == terminal
     assert len(kernel.archive.query(kind="attempt_started")) == 1
-    assert len(kernel.archive.query(attempt_id="attempt-0", kind="stage_result")) == 6
+    assert len(kernel.archive.query(attempt_id="attempt-0", kind="call_result")) == 6
     assert calls.read_bytes() == before
 
 
@@ -214,7 +214,7 @@ def test_stage_index_write_failure_resumes_without_reexecution(tmp_path, monkeyp
         append = kernel.archive.append
 
         def fail(event, *, committed=committed, append=append):
-            if event["kind"] == "stage_result" and event["stage"] == "optimize":
+            if event["kind"] == "call_result" and (event.get("metadata") or {}).get("stage") == "optimize":
                 if committed:
                     append(event)
                 raise OSError("stage index unavailable")
@@ -229,14 +229,36 @@ def test_stage_index_write_failure_resumes_without_reexecution(tmp_path, monkeyp
         if committed:
             assert result == saved
         saved = result
-        assert kernel.archive.query(stage="filter") == []
-        assert len(kernel.archive.query(attempt_id="attempt-0", stage="optimize")) == int(committed)
+        assert [
+            r
+            for r in kernel.archive.query(attempt_id="attempt-0", kind="call_result")
+            if (r["event"].get("metadata") or {}).get("stage") == "filter"
+        ] == []
+        assert (
+            len(
+                [
+                    r
+                    for r in kernel.archive.query(attempt_id="attempt-0", kind="call_result")
+                    if (r["event"].get("metadata") or {}).get("stage") == "optimize"
+                ]
+            )
+            == int(committed)
+        )
         assert (tmp_path / "ops.log").read_text().splitlines().count("optimize") == 1
 
     kernel, root = make_kernel(tmp_path)
     assert len(kernel.run(root)["versions"]) == 2
     assert kernel.journal.get("attempt-0:optimize") == saved
-    assert len(kernel.archive.query(attempt_id="attempt-0", stage="optimize")) == 1
+    assert (
+        len(
+            [
+                r
+                for r in kernel.archive.query(attempt_id="attempt-0", kind="call_result")
+                if (r["event"].get("metadata") or {}).get("stage") == "optimize"
+            ]
+        )
+        == 1
+    )
     assert (tmp_path / "ops.log").read_text().splitlines().count("optimize") == 1
 
 
@@ -371,7 +393,8 @@ def test_recover_managed_train_preserves_rollout_and_resumes_after_binding(tmp_p
     baseline = kernel.archive.evaluation("baseline")
     rollout_plan = kernel.journal.get("attempt-0:rollout")
     assert [item["status"] for item in train["items"]] == ["graded", "error", "not_started"]
-    assert kernel.journal.get("call:attempt-0:rollout:terminal") is None
+    assert not train["complete"]
+    assert kernel.journal.get("call:attempt-0:diagnose:identity") is None
     assert _train_batches(kernel.archive, kernel.archive.history(), []) == []
     assert ops_log.read_text().splitlines() == ["select", "rollout"]
     with pytest.raises(ValueError, match="distinct recovery ID"):
@@ -440,7 +463,8 @@ def test_recover_managed_train_preserves_rollout_and_resumes_after_binding(tmp_p
     assert EvaluationRecorder(kernel.archive).load(source_id) == original_facts
     terminal = kernel.journal.get("call:attempt-0:rollout:terminal")
     assert terminal["status"] == "completed"
-    assert decode(terminal["value"])["evaluation_id"] == destination
+    assert kernel.archive.evaluation(destination) is not None
+    assert kernel.journal.get(recovery_key)["destination"] == destination
     fields = dict(recovered, invocation="kernel")
     assert _train_batches(kernel.archive, kernel.archive.history(), [fields]) == [
         dict(attempt_id="attempt-0", evaluation_id=destination, source_run_id=kernel.archive.run_id, valid=3)

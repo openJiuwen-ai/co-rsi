@@ -63,25 +63,19 @@ def test_first_request_probe_ignores_runtime_paths_but_detects_real_prompt_chang
     )
     diff = [SimpleNamespace(path=PROMPT_BUILDER, kind="modified")]
     rollout = report("p", observation("12345678", "abcdefgh", runtime_directory=runtime_directory))
-    calls = []
-
-    def run(snapshot, tasks):
-        calls.append((snapshot, tasks))
-        digest = (
-            observation("abcdef12", "87654321", guidance, runtime_directory=runtime_directory)
-            if guidance is not None
-            else None
-        )
-        return report(snapshot, digest)
-
-    ctx = SimpleNamespace(inputs={"declared_paths": [PROMPT_BUILDER]}, probe=SimpleNamespace(run=run))
+    digest = (
+        observation("abcdef12", "87654321", guidance, runtime_directory=runtime_directory)
+        if guidance is not None
+        else None
+    )
+    probe = report("c", digest)
+    ctx = FilterContext(call_id="filter", inputs={"declared_paths": [PROMPT_BUILDER], "candidate_report": probe})
     guard = JiuwenSourcePromptGuard(PROMPT_SOURCE)
     if guidance is None:
         with pytest.raises(InvalidEvaluationResult, match="no trusted system request"):
             guard.check(parent, candidate, diff, rollout, ctx)
     else:
         assert guard.check(parent, candidate, diff, rollout, ctx).accepted is bool(guidance)
-    assert calls == [("c", ("train-task",))]
 
 
 def test_incomplete_probe_distinguishes_failed_grading_from_changed_conditions():
@@ -96,7 +90,7 @@ def test_incomplete_probe_distinguishes_failed_grading_from_changed_conditions()
     item = probe["items"][0]
     item.update(status="error", score_source="failure", failed_stage="grade")
     item["calls"].pop()
-    ctx = FilterContext(call_id="filter", probe=SimpleNamespace(run=lambda *_: probe))
+    ctx = FilterContext(call_id="filter", inputs={"candidate_report": probe})
 
     with pytest.raises(InvalidEvaluationResult, match=message):
         JiuwenSourcePromptGuard(PROMPT_SOURCE).check(parent, candidate, diff, rollout, ctx)
@@ -119,3 +113,30 @@ def test_invalid_manifest_is_rejected_before_identity_prompt_probe():
     verdict = JiuwenSourcePromptGuard(PROMPT_SOURCE).check(parent, candidate, diff, None, ctx)
     assert not verdict.accepted
     assert "AHE manifest" in verdict.reason
+
+
+def test_missing_candidate_report_on_ast_change_raises_instead_of_passing():
+    from corsi.contracts.models import FilterInput, ScopeView
+
+    parent = ScopeView("p", {PROMPT_BUILDER: b"def _task_execution_prompt():\n return 'a'\n"})
+    candidate = ScopeView("c", {PROMPT_BUILDER: b"def _task_execution_prompt():\n return 'b'\n"})
+    diff = [SimpleNamespace(path=PROMPT_BUILDER, kind="modified")]
+    rollout = report("p", observation("12345678", "abcdefgh"))
+    guard = JiuwenSourcePromptGuard(PROMPT_SOURCE)
+    assert guard.requires_candidate_report is True
+    assert guard.probe_task_ids(parent, candidate, rollout) == ("train-task",)
+    assert guard.probe_task_ids(parent, parent, rollout) == ()
+
+    ctx = FilterContext(call_id="filter", inputs={"declared_paths": [PROMPT_BUILDER]})
+    with pytest.raises(InvalidEvaluationResult, match="requires candidate_report probe evaluation"):
+        guard.check(parent, candidate, diff, rollout, ctx)
+
+    request = FilterInput(
+        parent=parent,
+        candidate=candidate,
+        diff=tuple(diff),
+        rollout=rollout,
+        extra={"declared_paths": [PROMPT_BUILDER]},
+    )
+    with pytest.raises(InvalidEvaluationResult, match="requires candidate_report probe evaluation"):
+        guard.run(request, FilterContext(call_id="filter"))

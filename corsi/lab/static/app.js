@@ -3153,7 +3153,7 @@ function renderEvaluations(evaluations) {
           const quantity = evaluationQuantity(item.progress);
           return `<tr>
             <td title="${escapeHtml(item.evaluation_id || "")}">${escapeHtml((item.evaluation_id || "").slice(0, 16))}</td>
-            <td>${escapeHtml(item.is_probe ? "TrainProbe（Train 子集）" : item.split || "-")}</td>
+            <td>${escapeHtml(item.is_probe ? "Train 子集探针" : item.split || "-")}</td>
             <td>${escapeHtml(fmtMetrics(item.metrics, item.conditions?.metrics))}</td>
             <td>${item.complete === true && (item.coverage == null || item.coverage === 1) ? "✓" : '<span class="chip warn small">不完整或未知</span>' }${quantity ? ` · ${quantity}` : ""}</td>
             <td>${escapeHtml(fmtTime(item.at))}</td>

@@ -107,14 +107,15 @@ class PromptLengthLimit(FilterOperator):
 下面摘录 GEPA 的父本选择调用。编排使用 Recipe 绑定的阶段对象，并把本轮输入交给 runtime：
 
 ```python
-choice = runtime.call(
-    runtime.operators.select,
-    key=f"{attempt}:select",
-    stage_input=dict(
-        attempt=attempt,
+ops = runtime.resolve_operators()
+choice = runtime.compute(
+    f"{attempt}:select",
+    ops["select"],
+    role="select",
+    slot="select",
+    request=SelectInput(
         versions=runtime.versions(versions),
         history=tuple(history),
-        ctx=ctx,
     ),
 )
 parent = choice.parent_id
@@ -127,7 +128,7 @@ runtime.register_parent(attempt, parent)
 
 ```python
 pending = {
-    runtime.submit_call(runtime.operators.select, key=key, stage_input=item)
+    runtime.submit_compute(key, ops["select"], role="select", slot="select", request=item)
     for key, item in jobs.items()
 }
 while pending:
@@ -135,7 +136,7 @@ while pending:
     pending.remove(handle)
     outcome = handle.result()
     if not outcome.failed:
-        # 可在这里根据 outcome.value 调用 submit_call 或 submit_evaluation，
+        # 可在这里根据 outcome.value 调用 submit_compute、submit_edit 或 submit_evaluation，
         # 并把新的句柄加到 pending。
         use_selection(outcome.value)
 ```

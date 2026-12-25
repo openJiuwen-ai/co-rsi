@@ -106,14 +106,15 @@ Setting `retry_safe = True` declares that the operator reads only fixed inputs a
 The excerpt below shows GEPA's parent selection call dispatching a Recipe-bound operator through `runtime`:
 
 ```python
-choice = runtime.call(
-    runtime.operators.select,
-    key=f"{attempt}:select",
-    stage_input=dict(
-        attempt=attempt,
+ops = runtime.resolve_operators()
+choice = runtime.compute(
+    f"{attempt}:select",
+    ops["select"],
+    role="select",
+    slot="select",
+    request=SelectInput(
         versions=runtime.versions(versions),
         history=tuple(history),
-        ctx=ctx,
     ),
 )
 parent = choice.parent_id
@@ -126,7 +127,7 @@ When successors depend only on whichever branch completes first, use async handl
 
 ```python
 pending = {
-    runtime.submit_call(runtime.operators.select, key=key, stage_input=item)
+    runtime.submit_compute(key, ops["select"], role="select", slot="select", request=item)
     for key, item in jobs.items()
 }
 while pending:
@@ -134,7 +135,7 @@ while pending:
     pending.remove(handle)
     outcome = handle.result()
     if not outcome.failed:
-        # Dispatch follow-up submit_call or submit_evaluation calls here
+        # Dispatch follow-up submit_compute, submit_edit, or submit_evaluation calls here
         # and add new handles to pending.
         use_selection(outcome.value)
 ```

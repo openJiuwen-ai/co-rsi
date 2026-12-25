@@ -3,9 +3,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 import sys
 from collections.abc import Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -24,6 +26,39 @@ class CandidateWorkerError(RuntimeError):
     """Raised when an isolated candidate Worker run fails."""
 
     recoverable = True
+
+
+def _run_sync(coro):
+    """Run an async coroutine synchronously, tolerating an active event loop."""
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(coro)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        return pool.submit(asyncio.run, coro).result()
+
+
+class _SyncAgentBridge:
+    """Synchronous ``ask``/``edit``/``run`` bridge for ``ctx.agent`` consumers."""
+
+    def ask(self, prompt: str, **kwargs):
+        """Synchronous bridge to ``aask()`` for ``ctx.agent`` consumers."""
+        del kwargs
+        return _run_sync(self.aask(prompt))
+
+    def edit(self, workspace_dir, instruction: str, *, scope=None, **kwargs):
+        """Synchronous bridge to ``aedit()`` for ``ctx.agent`` consumers."""
+        ws_dir = getattr(workspace_dir, "path", workspace_dir)
+        if scope is None:
+            ws_scope = getattr(workspace_dir, "scope", None)
+            scope = getattr(ws_scope, "spec", ws_scope)
+        return _run_sync(self.aedit(ws_dir, instruction, scope, **kwargs))
+
+    def run(self, task: str, *, workspace=None, scope=None, **kwargs):
+        """Conform to ``contracts.interfaces.AgentWorker``."""
+        if workspace is None:
+            return self.ask(task, **kwargs)
+        return self.edit(workspace, task, scope=scope, **kwargs)
 
 
 def _build_acp_worker_kwargs(llm_config, options):
@@ -46,7 +81,7 @@ def _build_acp_worker_kwargs(llm_config, options):
     return llm, kwargs
 
 
-class ACPWorker:
+class ACPWorker(_SyncAgentBridge):
     """ACP-backed Worker exposing ask/edit contracts with ScopeGuard staging and WorkerHistoryMCP."""
 
     def __init__(
@@ -237,8 +272,8 @@ class ACPWorker:
         )
 
 
-class AgentWorker:
-    """Wrap a registered Harness task adapter for ask/edit operations."""
+class AgentWorker(_SyncAgentBridge):
+    """Wrap a registered Harness task adapter for ask/edit/run operations."""
 
     def __init__(self, harness_adapter, *, worker_label="ACP", validator=None):
         self.harness = harness_adapter

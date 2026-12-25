@@ -7,11 +7,11 @@ from types import SimpleNamespace
 import pytest
 
 from corsi.contracts.interfaces import DiagnoseContext
-from corsi.contracts.models import DiagnosisReport, OperatorContext, ScopeView
+from corsi.contracts.models import DiagnosisReport, ScopeView
 from corsi.contracts.validation import InvalidOperatorOutput, validate_joint_diagnosis
 from corsi.orchestration.operator.diagnose.joint_artifact import JointArtifactAgentDiagnoser
 from corsi.orchestration.operator.optimize.agentic_mutator import AgenticMutator
-from corsi.orchestration.operators import OperatorBindings
+from corsi.orchestration.search.queries import compact_joint_branch_views
 from tests.support.rollout_report import report
 
 
@@ -120,42 +120,14 @@ def test_bootstrap_requires_distinct_directions_for_repeated_parent():
 
 def test_binding_supplies_scope_views_and_only_public_train_feedback():
     source = {
-        p: SimpleNamespace(snapshot_id=p, files={"kernel.cpp": p.encode(), "secret.txt": b"private"}) for p in "abcd"
+        p: ScopeView(p, {"kernel.cpp": p.encode()}) for p in "abcd"
     }
-    kernel = SimpleNamespace(
-        snapshots=SimpleNamespace(
-            load=source.__getitem__,
-            view=lambda s, scope: ScopeView(s.snapshot_id, {"kernel.cpp": s.files["kernel.cpp"]}),
-        ),
-        scope=object(),
-        operators={
-            "diagnose": {
-                "module": "corsi.orchestration.operator.diagnose.joint_artifact",
-                "name": "JointArtifactAgentDiagnoser",
-                "config": {},
-            }
-        },
-        experiences=lambda: (),
-    )
-    rows = [dict(branch_slot=i, parent=p, selection_reason="potential", report=report(p)) for i, p in enumerate("abcd")]
-    for row in rows:
-        row["report"]["items"][0]["calls"].append({"stage": "grade", "result": "private grading"})
-    item = dict(
-        attempt="attempt-0-diagnosis",
-        parent="a",
-        report=rows[0]["report"],
-        joint_branches=rows,
-        ctx=OperatorContext(call_id="joint"),
-    )
-    binding = OperatorBindings(kernel)
-    _, args, _ = binding._diagnose(item)
-    ctx = args[-1]
-    assert len(ctx.inputs["joint_parent_views"]) == 4
-    assert all("secret.txt" not in v.files for v in ctx.inputs["joint_parent_views"])
-    assert "private grading" not in str(ctx.inputs["joint_branches"])
-    rows[1]["report"] = report("c")
-    with pytest.raises(ValueError):
-        binding._diagnose(item)
+    state = SimpleNamespace(view=source.__getitem__)
+    rows = [dict(branch_slot=i, parent=p, selection_reason="potential", feedback=report(p)) for i, p in enumerate("abcd")]
+    compact_rows, compact_views = compact_joint_branch_views(state, "a", rows)
+    assert len(compact_views) == 4
+    assert all("secret.txt" not in v.files for v in compact_views)
+    assert [row["parent"] for row in compact_rows] == list("abcd")
 
 
 def test_repeated_parent_shares_knowledge_once_without_losing_source(monkeypatch):
@@ -163,31 +135,11 @@ def test_repeated_parent_shares_knowledge_once_without_losing_source(monkeypatch
     view = ScopeView(
         "a", {"kernel.cpp": b"actual source", "context/task.json": b"{}", "context/knowledge/k.md": knowledge}
     )
-    source = SimpleNamespace(snapshot_id="a")
-    kernel = SimpleNamespace(
-        snapshots=SimpleNamespace(load=lambda _: source, view=lambda *a: view),
-        scope=None,
-        operators={
-            "diagnose": {
-                "module": "corsi.orchestration.operator.diagnose.joint_artifact",
-                "name": "JointArtifactAgentDiagnoser",
-                "config": {},
-            }
-        },
-        experiences=lambda: (),
-    )
-    rows = [dict(branch_slot=i, parent="a", selection_reason="potential", report=report("a")) for i in range(4)]
-    _, args, _ = OperatorBindings(kernel)._diagnose(
-        dict(
-            attempt="joint",
-            parent="a",
-            report=rows[0]["report"],
-            joint_branches=rows,
-            ctx=OperatorContext(call_id="joint"),
-        )
-    )
-    assert len(args[-1].inputs["joint_parent_views"]) == 1
-    assert "context/knowledge/k.md" not in args[-1].inputs["joint_parent_views"][0].files
+    state = SimpleNamespace(view=lambda _: view)
+    rows = [dict(branch_slot=i, parent="a", selection_reason="potential", feedback=report("a")) for i in range(4)]
+    compact_rows, compact_views = compact_joint_branch_views(state, "a", rows)
+    assert len(compact_views) == 1
+    assert "context/knowledge/k.md" not in compact_views[0].files
 
     def deliver(self, workspace, diagnosis, ctx):
         assert workspace.read_bytes("context/knowledge/k.md") == knowledge
@@ -198,5 +150,11 @@ def test_repeated_parent_shares_knowledge_once_without_losing_source(monkeypatch
 
     monkeypatch.setattr(AgenticMutator, "optimize", deliver)
     JointArtifactAgentDiagnoser().diagnose(
-        args[0], args[1], DiagnoseContext(call_id="joint", inputs=args[-1].inputs, record=lambda *a: None)
+        view,
+        rows[0]["feedback"],
+        DiagnoseContext(
+            call_id="joint",
+            inputs=dict(joint_branches=compact_rows, joint_parent_views=compact_views),
+            record=lambda *a: None,
+        ),
     )

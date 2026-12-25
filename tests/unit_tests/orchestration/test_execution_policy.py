@@ -148,4 +148,4 @@ def test_own_diagnosis_publication_visible_to_optimize_without_changing_candidat
     live = dict(nodes={"attempt-0": {}}, jobs={"attempt-0": dict(phase="diagnose", parent="validated", history=())})
     scheduler._advance(rt, live, "attempt-0", SimpleNamespace(summary="Direction: A", plan=""))
     assert rt.prepare_shared_workspace.call_args.args[-1] == {"attempt-0/diagnose": {"note": "eA=="}}
-    assert live["jobs"]["attempt-0"]["inputs"]["inputs"]["workspace"]["path"] == "frozen"
+    assert live["jobs"]["attempt-0"]["extra"]["workspace"]["path"] == "frozen"

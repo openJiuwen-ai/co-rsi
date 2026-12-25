@@ -3,10 +3,11 @@
 
 import json
 import random
-from dataclasses import replace
 
 from corsi.algorithm.skillopt.config import edit_budget, normalize_config, prepare, validate_scope
 from corsi.algorithm.skillopt.shared import evidence, texts
+from corsi.contracts.models import DiagnoseInput, FilterInput, GateInput
+from corsi.kernel.dispatch.worker import encode
 from corsi.kernel.evaluation.evaluator import operator_feedback
 from corsi.orchestration.context import runtime_max_attempts, runtime_seed
 from corsi.substrate.metering.llm_meter import BudgetExhausted
@@ -24,35 +25,56 @@ def _update(runtime, config, attempt, state, report, phase, **extra):
         return saved
     parent = state["current"]
     runtime.start(attempt, parent=parent)
-    context = replace(
-        runtime.context(attempt),
-        inputs=dict(
-            skillopt=config,
-            phase=phase,
-            step_buffer=state.get("step_buffer", []),
-            meta_skill=state["meta_skill"],
-            **extra,
-        ),
+    extra_inputs = dict(
+        skillopt=config,
+        phase=phase,
+        step_buffer=state.get("step_buffer", []),
+        meta_skill=state["meta_skill"],
+        **extra,
     )
-    common = dict(attempt=attempt, parent=parent, ctx=context)
-    diagnosis = runtime.call(
-        runtime.operators.diagnose, key=f"{attempt}:diagnose", stage_input=dict(common, report=report)
+    diagnosis = runtime.compute(
+        f"{attempt}:diagnose",
+        runtime.operator_spec("diagnose"),
+        request=DiagnoseInput(
+            parent=runtime.view(parent),
+            rollout=report,
+            extra=extra_inputs,
+        ),
+        slot="diagnose",
+        role="diagnose",
     )
     plan = json.loads(diagnosis.summary)
     result = dict(state, meta_skill=plan["meta_skill"])
     action, scores, patch = "no_change", {}, None
-    mutation = runtime.call(
-        runtime.operators.optimize, key=f"{attempt}:optimize", stage_input=dict(common, diagnosis=diagnosis, history=())
+    new_snap, receipt = runtime.edit(
+        f"{attempt}:optimize",
+        parent,
+        runtime.operator_spec("optimize"),
+        request=diagnosis,
+        origin_parent_id=parent,
+        slot="optimize",
+        extra_inputs=extra_inputs,
     )
-    candidate = mutation["snapshot_id"]
-    if candidate is None:
+    candidate = new_snap.snapshot_id
+    if candidate == parent and not receipt.tool_artifacts:
         runtime.finish_attempt(attempt, "no_change", "Empty, invalid or unchanged SkillOpt proposal", parent=parent)
     else:
+        diff_obj = runtime.state.diff(candidate, against=parent)
+        mutation = dict(snapshot_id=candidate, diff=encode(diff_obj.files))
         runtime.record_candidate(attempt, parent, mutation, report)
-        check = runtime.call(
-            runtime.operators.filter,
-            key=f"{attempt}:filter",
-            stage_input=dict(common, mutation=mutation, report=report, history=()),
+        check = runtime.compute(
+            f"{attempt}:filter",
+            runtime.operator_spec("filter"),
+            request=FilterInput(
+                parent=runtime.view(parent),
+                candidate=runtime.view(candidate),
+                diff=diff_obj,
+                rollout=report,
+                extra=extra_inputs,
+            ),
+            target_snapshot_id=candidate,
+            slot="filter",
+            role="filter",
         )
         if not check.accepted:
             runtime.finish_attempt(attempt, "rejected_filter", check.reason, parent=parent, candidate=candidate)
@@ -69,10 +91,13 @@ def _update(runtime, config, attempt, state, report, phase, **extra):
                 parent_report=runtime.evaluation_report(state["validation"]) if state["validation"] else None,
                 score_train=False,
             )
-            decision = runtime.call(
-                runtime.operators.gate,
-                key=f"{attempt}:gate",
-                stage_input=dict(common, child_report=child, parent_report=incumbent),
+            decision = runtime.compute(
+                f"{attempt}:gate",
+                runtime.operator_spec("gate"),
+                request=GateInput(candidate_val=child, parent_val=incumbent),
+                target_snapshot_id=candidate,
+                slot="gate",
+                role="gate",
             )
             scores = dict(score_before=incumbent["metrics"][runtime.config["primary_metric"]],
                           score_after=child["metrics"][runtime.config["primary_metric"]])

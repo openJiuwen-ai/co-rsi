@@ -86,6 +86,7 @@ class ResourceGuard(FilterOperator):
 
     retry_safe = True
     comparison_inputs = True
+    execution_mode = "in_process"
 
     @classmethod
     def normalize_config(cls, config, *, base_dir):
@@ -127,3 +128,38 @@ class ResourceGuard(FilterOperator):
         if not comparison.accepted:
             return comparison
         return Decision(True, f"{verdict.reason}; resources valid; {comparison.reason}")
+
+    def run(self, request, ctx):
+        """Run syntax and resource checks against FilterInput without val_scores."""
+        if type(self).check is not ResourceGuard.check:
+            return super().run(request, ctx)
+        diff_obj = getattr(request, "diff", ())
+        diff = getattr(diff_obj, "files", diff_obj)
+        scope_spec = getattr(getattr(ctx, "state", None), "scope_spec", None) or getattr(ctx, "scope", None)
+        scope = ScopeGuard(scope_spec) if scope_spec is not None else None
+        if scope is not None:
+            for violation in scope.violations(diff):
+                return Decision(False, f"Scope forbids {violation.kind} of {violation.path}: {violation.access}")
+        verdict = check_syntax(request.parent, request.candidate, diff, required_entries=self.required_entries)
+        if not verdict.accepted:
+            return verdict
+        if self.backend is not None:
+            try:
+                validate_scoped_resources(
+                    self.backend,
+                    request.candidate.files,
+                    {row.path for row in diff},
+                    parent=request.parent.files,
+                    editable=scope.resolve if scope is not None else (lambda _p: "editable"),
+                )
+            except (KeyError, ValueError, TypeError, yaml.YAMLError) as error:
+                return Decision(False, str(error))
+        extra = getattr(request, "extra", None) or {}
+        merged = {**dict(getattr(ctx, "inputs", None) or {}), **dict(extra)}
+        if "candidate_values" in merged and "reference_values" in merged:
+            values = merged["candidate_values"]
+            references = merged["reference_values"]
+            if any(values == reference for reference in references):
+                return Decision(False, "duplicate_instruction")
+            return Decision(True, f"{verdict.reason}; resources valid; Unique candidate values")
+        return Decision(True, f"{verdict.reason}; resources valid")

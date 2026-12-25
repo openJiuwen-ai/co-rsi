@@ -133,6 +133,7 @@ class HyperAgentsParentSelector(SelectOperator):
     """Select one parent from the HyperAgents archive using dynamic top-k midpoint weighting."""
 
     retry_safe = True
+    execution_mode = "in_process"
 
     @classmethod
     def normalize_config(cls, config, *, base_dir):
@@ -168,6 +169,63 @@ class HyperAgentsParentSelector(SelectOperator):
         self.top_k_midpoint = top_k_midpoint
         self.sigmoid_scale = sigmoid_scale
         self.seed = seed
+
+    def run(self, request, ctx):
+        """Orthogonal parent selection backed by RunState (zero ``ctx.inputs``)."""
+        if ctx.state is None:
+            return super().run(request, ctx)
+        from corsi.orchestration.search.queries import lineage_tree
+
+        all_records = ctx.state.records()
+        retained = [rec for rec in all_records if rec.tier == "retained"]
+        if not retained:
+            raise ValueError("HyperAgentsParentSelector requires at least one retained record")
+        tree = lineage_tree(retained)
+        primary_metric = ctx.config.get("primary_metric")
+        direction = str(ctx.config.get("direction", "maximize"))
+        sign = -1.0 if direction == "minimize" else 1.0
+        entries = []
+        for rec in retained:
+            val = ctx.state.val_score(rec.snapshot_id)
+            val_num = None
+            if val is not None and val.metrics:
+                val_num = (
+                    val.metrics.get(primary_metric)
+                    if isinstance(primary_metric, str) and primary_metric in val.metrics
+                    else next(iter(val.metrics.values()))
+                )
+            train_num = None
+            if rec.train_task_scores:
+                train_num = sum(rec.train_task_scores.values()) / len(rec.train_task_scores)
+            elif rec.train_metrics:
+                train_num = (
+                    rec.train_metrics.get(primary_metric)
+                    if isinstance(primary_metric, str) and primary_metric in rec.train_metrics
+                    else next(iter(rec.train_metrics.values()))
+                )
+            score = sign * float(val_num if val_num is not None else (train_num or 0.0))
+            entries.append(
+                dict(
+                    snapshot_id=rec.snapshot_id,
+                    score=score,
+                    val_score=sign * float(val_num) if val_num is not None else None,
+                    children_count=len(tree.get(rec.snapshot_id, ())),
+                    valid_parent=True,
+                    run_full_eval=True,
+                    val_full_eval=True,
+                )
+            )
+        step = int(getattr(request, "step", 0) or 0)
+        parent_id = choose_parent(
+            entries,
+            method=self.method,
+            rng=random.Random(self.seed + len(all_records) + step),
+            top_k_midpoint=self.top_k_midpoint,
+            sigmoid_scale=self.sigmoid_scale,
+            child_penalty_mode=self.child_penalty_mode,
+            score_split="val" if any(item["val_score"] is not None for item in entries) else "train",
+        )
+        return Selection(parent_id=parent_id)
 
     def select(self, versions, history, ctx):
         if not versions:

@@ -5,7 +5,6 @@ import json
 
 import pytest
 
-from corsi.contracts.models import DiagnosisReport, OperatorContext
 from corsi.kernel.dispatch.worker import ExecutionFailed
 from corsi.orchestration.runtime import OrchestrationRuntime
 from tests.support.operator_pipeline import make_kernel
@@ -96,17 +95,16 @@ def test_managed_workspace_counts_each_write_and_commits_only_complete_batch(rec
 
 
 def call_optimize(kernel, parent):
+    from corsi.contracts.models import EditTask
+
     runtime = OrchestrationRuntime(kernel)
     attempt = "attempt-0"
     runtime.start(attempt, parent=parent)
-    return runtime.call(
-        runtime.operators.optimize,
-        key=f"{attempt}:optimize",
-        stage_input=dict(
-            attempt=attempt,
-            parent=parent,
-            diagnosis=DiagnosisReport(parent, "Improve the solver"),
-            ctx=OperatorContext(call_id=attempt),
-            history=(),
-        ),
+    cand_snap, _receipt = runtime.edit(
+        f"{attempt}:optimize",
+        parent,
+        runtime.resolve_operators()["optimize"],
+        slot="optimize",
+        request=EditTask(instruction="Improve the solver"),
     )
+    return {"snapshot_id": cand_snap.snapshot_id}

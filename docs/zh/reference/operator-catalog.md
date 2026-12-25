@@ -83,6 +83,7 @@
 | select | `agent_tree_selector` | [AgentTreeSelector](../../../corsi/orchestration/operator/select/agent_tree_selector.py) | Optional UID-isolated Worker protocol, independent of the task domain. |
 | select | `ahe_current_selector` | [AHECurrentSelector](../../../corsi/algorithm/ahe/operators/select/ahe_current_selector.py) | Helper class that provides a standard way to create an ABC using |
 | select | `batch_function_selector` | [BatchFunctionSelector](../../../corsi/orchestration/operator/select/batch_function.py) | Call function(versions, history, *, count, ctx, **parameters). |
+| select | `darwinx_complementary_selector` | [DarwinXComplementarySelector](../../../corsi/algorithm/darwinx/operators/select/darwinx_complementary_selector.py) | Select single or complementary parent pair from RunState retained records. |
 | select | `dgm_archive_selector` | [DGMArchiveSelector](../../../corsi/algorithm/dgm/operators/select/dgm_archive_selector.py) | Select one parent from the DGM archive using score and child-count we... |
 | select | `gepa_pareto_selector` | [GEPAParetoSelector](../../../corsi/algorithm/gepa/operators/select/gepa_pareto_selector.py) | Helper class that provides a standard way to create an ABC using |
 | select | `greedy_best` | [GreedyBest](../../../corsi/orchestration/operator/select/greedy_best.py) | Helper class that provides a standard way to create an ABC using |
