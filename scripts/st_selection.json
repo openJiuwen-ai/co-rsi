@@ -614,6 +614,16 @@
       ],
       "live_env": []
     },
+    "example-mind2web": {
+      "sources": [
+        "corsi/adapters/benchmark/mind2web/",
+        "examples/mind2web/"
+      ],
+      "replay_e2e": [
+        "tests/system_tests/examples/mind2web/test_mind2web.py"
+      ],
+      "live_env": []
+    },
     "example-workspace-quickstart": {
       "sources": [
         "examples/workspace_quickstart/",

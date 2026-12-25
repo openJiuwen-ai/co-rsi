@@ -185,6 +185,14 @@
         "tests/unit_tests/plugins/rsi_lab/test_catalog_portability.py"
       ]
     },
+    "example-mind2web": {
+      "sources": [
+        "examples/mind2web/recipe.yaml"
+      ],
+      "tests": [
+        "tests/unit_tests/adapters/benchmark/test_mind2web.py"
+      ]
+    },
     "example-fetch-and-workspace-quickstart": {
       "sources": [
         "corsi/application/catalog/fetch.py",
