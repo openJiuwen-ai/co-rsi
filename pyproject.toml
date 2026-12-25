@@ -145,6 +145,7 @@ max-bool-expr = 3
 constraint-dependencies = [
     "coverage!=7.17.1",
     "lxml-html-clean>=0.4.7,<1",
+    "transformers>=5.25.0,<6",
 ]
 
 [tool.hatch.version]
