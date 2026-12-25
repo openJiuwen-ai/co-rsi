@@ -142,7 +142,10 @@ max-bool-expr = 3
 
 [tool.uv]
 # coverage 7.17.1 fails to combine worker data with SQLite < 3.34.
-constraint-dependencies = ["coverage!=7.17.1"]
+constraint-dependencies = [
+    "coverage!=7.17.1",
+    "lxml-html-clean>=0.4.7,<1",
+]
 
 [tool.hatch.version]
 path = "corsi/__init__.py"
