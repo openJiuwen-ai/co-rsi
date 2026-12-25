@@ -371,7 +371,12 @@ class TreeJointDiagnosis:
     def normalize_config(cls, config, *, base_dir):
         return fields(config, {})
 
-    def diagnose(self, parent, rollout, ctx):
+    def run(self, request, ctx):
+        del ctx
+        return self.diagnose(request.parent, request.rollout, joint_branches=request.joint_branches)
+
+    def diagnose(self, parent, rollout, ctx=None, *, joint_branches=()):
+        del rollout, ctx
         from corsi.contracts.models import DiagnosisReport
 
         comparison = "Compare each parent's public Train report"
@@ -383,7 +388,7 @@ class TreeJointDiagnosis:
                 rationale="Different solver alternatives",
                 verification_plan="Score solver",
             )
-            for row in ctx.inputs["joint_branches"]
+            for row in joint_branches
         ]
         return DiagnosisReport(
             parent.snapshot_id,
@@ -403,7 +408,7 @@ class EditSelectedSlot:
         return fields(config, {}, ("attempt",))
 
     def optimize(self, candidate, diagnosis, ctx):
-        if ctx.call_id == self.attempt:
+        if ctx.call_id.split(":", 1)[0] == self.attempt:
             candidate.write_bytes("solver.py", b"def solve():\n    return 2\n")
 
 

@@ -138,7 +138,7 @@ def test_resumed_filter_receives_only_siblings_with_saved_acceptance():
         if operator is cmp_flt:
             assert key == f"{second}:filter"
             assert request.candidate == second_snapshot
-            assert request.extra["screened_siblings"] == ((first_snapshot,) if accepted else ())
+            assert request.screened_siblings == ((first_snapshot,) if accepted else ())
             return SimpleNamespace(accepted=False, reason="fixture rejection")
         assert operator in {"rollout", "diagnose"}
 

@@ -114,7 +114,7 @@ def test_base_operator_run_preserves_subclass_overrides_and_pairwise_delegation(
     assert CustomSampler().run(rollout_req, ctx).task_ids == ("custom-task",)
 
     snap = ScopeView("s0", {"a.py": b"x = 1\n"})
-    filter_req = FilterInput(parent=snap, candidate=snap, diff=(), rollout=None, extra={})
+    filter_req = FilterInput(parent=snap, candidate=snap, diff=(), rollout=None)
 
     class CustomResourceGuard(ResourceGuard):
         def check(self, parent, candidate, diff, rollout, ctx):
@@ -207,24 +207,33 @@ def test_scoped_runtime_qualifies_rollout_and_injects_phase_and_handoff():
     assert r_kw["attempt"] == "attempt-3-c2-stage_harness"
 
     snap = ScopeView("snap-0", {})
-    from corsi.contracts.models import DiagnoseInput
+    from corsi.contracts.models import DiagnoseInput, EditTask
 
     scoped.compute(
         "attempt-0:diagnose",
         kernel.operators["diagnose"],
-        request=DiagnoseInput(parent=snap, rollout={}, extra={"orig": 1}),
+        request=DiagnoseInput(parent=snap, rollout={}),
     )
     _, c_kw = captured["compute"]
-    assert c_kw["request"].extra["composite_phase"] == "harness"
-    assert c_kw["request"].extra["composite_stage"] == "stage_harness"
-    assert c_kw["request"].extra["composite_cycle"] == 2
-    assert c_kw["request"].extra["coevolution_handoff"] == {"a_to_h_guidance_active": True}
-    assert c_kw["request"].extra["orig"] == 1
+    assert c_kw["config_override"]["composite_phase"] == "harness"
+    assert c_kw["config_override"]["composite_stage"] == "stage_harness"
+    assert c_kw["config_override"]["composite_cycle"] == 2
+    assert c_kw["request"].coevolution_handoff == {"a_to_h_guidance_active": True}
 
-    scoped.edit("attempt-0:optimize", "snap-0", kernel.operators["diagnose"], request=DiagnosisReport("snap-0", "d"))
+    scoped.compute(
+        "attempt-0:gate",
+        kernel.operators["diagnose"],
+        request=GateInput(candidate_val={"metrics": {"score": 1.0}}, parent_val={"metrics": {"score": 0.0}}),
+    )
+    _, g_kw = captured["compute"]
+    assert g_kw["config_override"]["composite_phase"] == "harness"
+    assert g_kw["request"].coevolution_handoff == {"a_to_h_guidance_active": True}
+
+    scoped.edit("attempt-0:optimize", "snap-0", kernel.operators["diagnose"], request=EditTask(instruction="d"))
     _, e_kw = captured["edit"]
-    assert e_kw["extra_inputs"]["composite_phase"] == "harness"
-    assert e_kw["extra_inputs"]["coevolution_handoff"] == {"a_to_h_guidance_active": True}
+    assert e_kw["config_override"]["composite_phase"] == "harness"
+    assert e_kw["request"].coevolution_handoff == {"a_to_h_guidance_active": True}
+    assert "extra_inputs" not in e_kw
 
 
 def test_duck_typed_custom_operators_in_process_and_subprocess_method_selection():
@@ -349,7 +358,7 @@ def test_stream_managed_key_terminal_and_identity_artifacts_implementation():
     assert decoded["artifacts"]["reflection"] == ref
 
 
-def test_resource_guard_deduplicates_from_ctx_inputs():
+def test_resource_guard_deduplicates_from_filter_input():
     from corsi.contracts.models import ScopeSpec
 
     parent = ScopeView("p0", {"a.py": b"x = 1\n"})
@@ -357,12 +366,16 @@ def test_resource_guard_deduplicates_from_ctx_inputs():
     ctx = OperatorContext(
         call_id="f1",
         state=SimpleNamespace(scope_spec=ScopeSpec(editable_globs=("*.py",))),
-        inputs={
-            "candidate_values": {"a.py": b"x = 2\n"},
-            "reference_values": [{"a.py": b"x = 2\n"}],
-        },
     )
-    decision = ResourceGuard().run(FilterInput(parent=parent, candidate=cand, diff=(), rollout=None, extra={}), ctx)
+    req = FilterInput(
+        parent=parent,
+        candidate=cand,
+        diff=(),
+        rollout=None,
+        candidate_values={"a.py": b"x = 2\n"},
+        reference_values=({"a.py": b"x = 2\n"},),
+    )
+    decision = ResourceGuard().run(req, ctx)
     assert decision.accepted is False
     assert "duplicate_instruction" in decision.reason
 
@@ -383,7 +396,7 @@ def test_build_call_input_payload_includes_diagnose_and_filter_artifacts():
     flt_payload = _build_call_input_payload(
         "attempt-1:filter",
         "filter",
-        FilterInput(parent=snap, candidate=snap, diff=(), rollout=None, extra={}),
+        FilterInput(parent=snap, candidate=snap, diff=(), rollout=None),
         raw_artifacts={"manifest": ref},
     )
     assert flt_payload["artifacts"]["manifest"] == ref

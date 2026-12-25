@@ -1,5 +1,5 @@
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
-"""Harness^2 Improver DiagnoseOperator: Propose, Compose, Blind Select, Reflect, and Consolidate."""
+"""Shared parsing, prompt-invocation, and DiagnosisReport helpers for Harness^2 operators."""
 
 from __future__ import annotations
 
@@ -8,10 +8,8 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
-from corsi.algorithm.harness2 import prompt_templates
 from corsi.algorithm.harness2.library_store import extract_label_free_rollout
 from corsi.algorithm.harness2.surface import check_text_for_grader_verdicts, normalize_rel_path
-from corsi.contracts.interfaces import DiagnoseOperator
 from corsi.contracts.models import DiagnosisReport, DiagnosticFinding
 from corsi.orchestration.worker_capability import invoke_worker
 from corsi.substrate.configuration import fields, integer
@@ -28,18 +26,25 @@ _EXPLICIT_KEEP_BASE_LINE_RE = re.compile(
     r"^\s*(?:[-*•]\s*)?(?:decision\s*:\s*)?(?:`|\*\*|__)?keep_base(?:`|\*\*|__)?(?:\s*[:.\-—]|$)",
     re.IGNORECASE,
 )
-_VALID_MODES = frozenset({"propose", "compose", "select", "reflect", "consolidate"})
 
 
-def _invoke_text(ctx: Any, name: str, system_prompt: str, user_message: str) -> str:
-    if ctx.record is None or (ctx.model is None and ctx.ask is None):
-        raise ValueError("Harness2Improver requires managed model and artifact capabilities")
+def normalize_evidence_config(config: dict[str, Any] | None) -> dict[str, Any]:
+    """Normalize shared ``max_evidence_chars`` scalar config for Harness^2 operators."""
+    normalized = fields(config, {"max_evidence_chars": 24000})
+    integer(normalized.get("max_evidence_chars"), "max_evidence_chars", 1000)
+    return normalized
+
+
+def invoke_text(ctx: Any, name: str, system_prompt: str, user_message: str, *, caller: str) -> str:
+    """Invoke managed worker/LLM with system+user messages and record input/response artifacts."""
+    if ctx.record is None or ctx.llm is None:
+        raise ValueError(f"{caller} requires managed model and artifact capabilities")
     messages = [
         {"role": "system", "content": system_prompt},
         {"role": "user", "content": user_message},
     ]
     ctx.record(f"{name}-input", {"messages": messages})
-    if ctx.model is not None:
+    if callable(getattr(ctx.llm, "invoke", None)):
         output, _ = invoke_worker(
             ctx,
             f"{name}-response",
@@ -47,7 +52,7 @@ def _invoke_text(ctx: Any, name: str, system_prompt: str, user_message: str) -> 
             error_artifact=f"{name}-error",
         )
         return str(output)
-    raw = ctx.ask(f"{system_prompt}\n\n{user_message}")
+    raw = ctx.llm.ask(f"{system_prompt}\n\n{user_message}")
     text = raw if isinstance(raw, str) else json.dumps(raw, ensure_ascii=False)
     ctx.record(f"{name}-response", {"content": text})
     return text
@@ -126,7 +131,8 @@ def _extract_json_object(text: str) -> dict[str, Any] | None:
     return None
 
 
-def _parse_edit_response(raw_text: str) -> dict[str, Any]:
+def parse_edit_response(raw_text: str) -> dict[str, Any]:
+    """Parse Harness^2 propose/compose/consolidate edit JSON (or KEEP_BASE) reply."""
     notes_match = _NOTES_RE.search(raw_text)
     notes = notes_match.group(1).strip() if notes_match else ""
     parsed = _extract_json_object(raw_text)
@@ -175,7 +181,8 @@ def _parse_edit_response(raw_text: str) -> dict[str, Any]:
     }
 
 
-def _parse_select_response(raw_text: str, valid_ids: set[str]) -> dict[str, Any]:
+def parse_select_response(raw_text: str, valid_ids: set[str]) -> dict[str, Any]:
+    """Parse Harness^2 blind selector ``<why>`` and ```choice block."""
     why_match = _WHY_RE.search(raw_text)
     why = (why_match.group(1).strip() if why_match else "")[:2000]
     choice_match = _CHOICE_RE.search(raw_text)
@@ -192,7 +199,8 @@ def _parse_select_response(raw_text: str, valid_ids: set[str]) -> dict[str, Any]
     return {"ok": True, "chosen_id": chosen_id, "why": why, "error": ""}
 
 
-def _parse_reflect_response(raw_text: str) -> dict[str, Any]:
+def parse_reflect_response(raw_text: str) -> dict[str, Any]:
+    """Parse Harness^2 reflector ``<edits>`` and ``<experience>`` blocks."""
     edits_blocks = [block.strip() for block in _EDITS_RE.findall(raw_text) if block.strip()]
     edits_text = "\n\n".join(edits_blocks)
     exp_match = _EXP_RE.search(raw_text)
@@ -220,7 +228,8 @@ def _parse_reflect_response(raw_text: str) -> dict[str, Any]:
     return {"edits": edits_text, "no_entry": False, "experience": fields_map}
 
 
-def _decode_parent_files(parent: Any) -> dict[str, str]:
+def decode_parent_files(parent: Any) -> dict[str, str]:
+    """Decode UTF-8 text files visible on a ScopeView parent."""
     files = getattr(parent, "files", None) or {}
     out: dict[str, str] = {}
     for path, entry in sorted(files.items()):
@@ -232,141 +241,100 @@ def _decode_parent_files(parent: Any) -> dict[str, str]:
     return out
 
 
-class Harness2Improver(DiagnoseOperator):
-    """Managed DiagnoseOperator serving all Harness^2 LLM roles without grader scores."""
-
-    implementation_dependencies = (
-        prompt_templates,
-        extract_label_free_rollout,
-        check_text_for_grader_verdicts,
-        normalize_rel_path,
-    )
-    retry_safe = False
-    required_capabilities = ("model",)
-    train_only_context = True
-
-    @classmethod
-    def normalize_config(cls, config: dict[str, Any] | None, *, base_dir: Any) -> dict[str, Any]:
-        del base_dir
-        normalized = fields(config, {"max_evidence_chars": 24000})
-        integer(normalized.get("max_evidence_chars"), "max_evidence_chars", 1000)
-        return normalized
-
-    def __init__(self, *, max_evidence_chars: int = 24000):
-        self.max_evidence_chars = int(max_evidence_chars)
-
-    def diagnose(self, parent: Any, rollout: Any, ctx: Any) -> DiagnosisReport:
-        inputs = getattr(ctx, "inputs", None) or {}
-        raw_session = inputs.get("harness2_session")
-        session = dict(raw_session) if isinstance(raw_session, Mapping) else {}
-        mode = str(session.get("mode") or "propose").strip().lower()
-        if mode not in _VALID_MODES:
-            raise ValueError(f"Unknown Harness2 session mode: {mode!r}")
-
-        session.setdefault("max_evidence_chars", self.max_evidence_chars)
-        if not session.get("harness_files"):
-            session["harness_files"] = _decode_parent_files(parent)
-        if not session.get("base_rollouts") and isinstance(rollout, Mapping) and rollout.get("items"):
-            task_id = str(session.get("task_id") or "")
-            session["base_rollouts"] = [
-                extract_label_free_rollout(
-                    rollout,
-                    label="base1",
-                    task_id=task_id,
-                    max_trace_chars=int(session.get("max_trace_chars", 4000)),
-                    max_deliverable_chars=int(session.get("max_deliverable_chars", 4000)),
-                )
-            ]
-
-        if mode == "propose":
-            sys_prompt, user_prompt = prompt_templates.build_propose_prompt(session)
-        elif mode == "compose":
-            sys_prompt, user_prompt = prompt_templates.build_compose_prompt(session)
-        elif mode == "select":
-            sys_prompt, user_prompt = prompt_templates.build_select_prompt(session)
-        elif mode == "reflect":
-            sys_prompt, user_prompt = prompt_templates.build_reflect_prompt(session)
-        else:
-            sys_prompt, user_prompt = prompt_templates.build_consolidate_prompt(session)
-
-        if bool(session.get("forbid_grader_verdicts", True)):
-            check_text_for_grader_verdicts(user_prompt, label=f"harness2-{mode}-context")
-
-        call_tag = str(session.get("call_tag") or f"harness2-{mode}")
-        reply = _invoke_text(ctx, call_tag, sys_prompt, user_prompt)
-        parent_id = str(getattr(parent, "snapshot_id", None) or session.get("parent_snapshot_id") or "")
-        existing_paths = set((getattr(parent, "files", None) or {}).keys())
-        rollout_task_ids = {
-            str(item.get("task_id") or "")
-            for item in (rollout.get("items") or () if isinstance(rollout, Mapping) else ())
-            if isinstance(item, Mapping) and item.get("task_id")
-        }
-        task_id_val = str(session.get("task_id") or "")
-        task_ids = (task_id_val,) if (task_id_val and task_id_val in rollout_task_ids) else ()
-
-        if mode in ("propose", "compose", "consolidate"):
-            parsed = _parse_edit_response(reply)
-            summary = f"[{mode}] {parsed.get('summary', '')}".strip() or f"[{mode}] harness revision"
-            raw_touched = set(parsed.get("writes") or ()) | set(parsed.get("deletes") or ())
-            touched = tuple(sorted(path for path in raw_touched if path in existing_paths))
-            hypothesis = str(parsed.get("notes") or "").strip()[:600] or summary
-            findings = (
-                DiagnosticFinding(
-                    observation=summary[:300],
-                    hypothesis=hypothesis,
-                    task_ids=task_ids,
-                    paths=touched,
-                    components=(mode,),
-                    insufficient_evidence="",
-                ),
+def prepare_session_payload(
+    parent: Any,
+    rollout: Any,
+    session: Mapping[str, Any],
+    *,
+    default_max_evidence_chars: int,
+) -> dict[str, Any]:
+    """Build mutable session dict with default evidence budget, parent files, and label-free base rollout."""
+    payload = {key: value for key, value in session.items() if value is not None}
+    payload.setdefault("max_evidence_chars", default_max_evidence_chars)
+    if not payload.get("harness_files"):
+        payload["harness_files"] = decode_parent_files(parent)
+    if not payload.get("base_rollouts") and isinstance(rollout, Mapping) and rollout.get("items"):
+        task_id = str(payload.get("task_id") or "")
+        payload["base_rollouts"] = [
+            extract_label_free_rollout(
+                rollout,
+                label="base1",
+                task_id=task_id,
+                max_trace_chars=int(payload.get("max_trace_chars", 4000)),
+                max_deliverable_chars=int(payload.get("max_deliverable_chars", 4000)),
             )
-            return DiagnosisReport(
-                parent_snapshot_id=parent_id,
-                summary=summary,
-                findings=findings,
-                plan=json.dumps(parsed, ensure_ascii=False),
-            )
+        ]
+    return payload
 
-        if mode == "select":
-            valid_ids = set((session.get("candidates") or {}).keys())
-            parsed_sel = _parse_select_response(reply, valid_ids)
-            summary = (
-                f"[select] chosen={parsed_sel.get('chosen_id')}"
-                if parsed_sel.get("ok")
-                else f"[select] failed: {parsed_sel.get('error')}"
-            )
-            finding = DiagnosticFinding(
-                observation=summary,
-                hypothesis=str(parsed_sel.get("why") or "").strip() or summary,
-                task_ids=task_ids,
-                paths=(),
-                components=("select",),
-                insufficient_evidence="",
-            )
-            return DiagnosisReport(
-                parent_snapshot_id=parent_id,
-                summary=summary,
-                findings=(finding,),
-                plan=json.dumps(parsed_sel, ensure_ascii=False),
-            )
 
-        parsed_ref = _parse_reflect_response(reply)
-        summary = (
-            "[reflect] NO_ENTRY"
-            if parsed_ref.get("no_entry")
-            else f"[reflect] lesson={str((parsed_ref.get('experience') or {}).get('cue', ''))[:200]}"
-        )
-        finding = DiagnosticFinding(
-            observation=summary,
-            hypothesis=str(parsed_ref.get("edits") or "").strip()[:600] or summary,
+def extract_rollout_task_ids(rollout: Any) -> set[str]:
+    """Collect task IDs referenced by rollout report (conditions.tasks or items) for DiagnosisReport checks."""
+    if not isinstance(rollout, Mapping):
+        return set()
+    ids: set[str] = set()
+    conditions = rollout.get("conditions")
+    if isinstance(conditions, Mapping):
+        for entry in conditions.get("tasks") or ():
+            if isinstance(entry, (list, tuple)) and entry and entry[0]:
+                ids.add(str(entry[0]))
+    for item in rollout.get("items") or ():
+        if isinstance(item, Mapping) and item.get("task_id"):
+            ids.add(str(item["task_id"]))
+    return ids
+
+
+def resolve_task_ids(session: Mapping[str, Any], rollout: Any) -> tuple[str, ...]:
+    task_id_val = str(session.get("task_id") or "")
+    if not task_id_val:
+        return ()
+    return (task_id_val,) if task_id_val in extract_rollout_task_ids(rollout) else ()
+
+
+def invoke_checked_prompt(
+    mode: str,
+    sys_prompt: str,
+    user_prompt: str,
+    session: Mapping[str, Any],
+    ctx: Any,
+    *,
+    caller: str,
+) -> str:
+    """Enforce grader-verdict guard when enabled and invoke managed LLM."""
+    if bool(session.get("forbid_grader_verdicts", True)):
+        check_text_for_grader_verdicts(user_prompt, label=f"harness2-{mode}-context")
+    call_tag = str(session.get("call_tag") or f"harness2-{mode}")
+    return invoke_text(ctx, call_tag, sys_prompt, user_prompt, caller=caller)
+
+
+def build_edit_report(
+    mode: str,
+    parent: Any,
+    rollout: Any,
+    session: Mapping[str, Any],
+    reply: str,
+) -> DiagnosisReport:
+    """Parse an edit reply and wrap it in a validated DiagnosisReport."""
+    parent_id = str(getattr(parent, "snapshot_id", None) or session.get("parent_snapshot_id") or "")
+    existing_paths = set((getattr(parent, "files", None) or {}).keys())
+    task_ids = resolve_task_ids(session, rollout)
+    parsed = parse_edit_response(reply)
+    summary = f"[{mode}] {parsed.get('summary', '')}".strip() or f"[{mode}] harness revision"
+    raw_touched = set(parsed.get("writes") or ()) | set(parsed.get("deletes") or ())
+    touched = tuple(sorted(path for path in raw_touched if path in existing_paths))
+    hypothesis = str(parsed.get("notes") or "").strip()[:600] or summary
+    findings = (
+        DiagnosticFinding(
+            observation=summary[:300],
+            hypothesis=hypothesis,
             task_ids=task_ids,
-            paths=(),
-            components=("reflect",),
-            insufficient_evidence="NO_ENTRY" if parsed_ref.get("no_entry") else "",
-        )
-        return DiagnosisReport(
-            parent_snapshot_id=parent_id,
-            summary=summary,
-            findings=(finding,),
-            plan=json.dumps(parsed_ref, ensure_ascii=False),
-        )
+            paths=touched,
+            components=(mode,),
+            insufficient_evidence="",
+        ),
+    )
+    return DiagnosisReport(
+        parent_snapshot_id=parent_id,
+        summary=summary,
+        findings=findings,
+        plan=json.dumps(parsed, ensure_ascii=False),
+    )

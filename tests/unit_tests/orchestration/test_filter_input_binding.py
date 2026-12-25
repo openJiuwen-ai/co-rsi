@@ -6,12 +6,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from corsi.contracts.interfaces import FilterContext
 from corsi.contracts.models import (
     ArtifactRef,
-    AttemptStatus,
-    AttemptSummary,
     FileChange,
+    OperatorContext,
     ScopeSpec,
     ScopeView,
 )
@@ -91,13 +89,12 @@ def test_final_values_use_all_selected_parameters_and_scope(tool_value, duplicat
         "filter",
         candidate_id="candidate",
         parent_id="parent",
-        extras={"comparison_versions": ("parent", "other-parent-edit")},
+        comparison_snapshot_ids=("parent", "other-parent-edit"),
     )
     assert tuple(comp["candidate_values"]) == ("prompt", "tool")
-    ctx = FilterContext(
+    ctx = OperatorContext(
         call_id="check",
-        inputs=comp,
-        scope=kernel.scope.spec,
+        state=SimpleNamespace(scope_spec=kernel.scope.spec),
     )
     decision = ResourceGuard().check(
         snapshots["parent"],
@@ -105,6 +102,8 @@ def test_final_values_use_all_selected_parameters_and_scope(tool_value, duplicat
         (),
         dict(split="train", items=[]),
         ctx,
+        candidate_values=comp["candidate_values"],
+        reference_values=comp["reference_values"],
     )
     assert decision.accepted is not duplicate
     if duplicate:
@@ -149,26 +148,21 @@ def test_generic_comparison_uses_prior_screened_contents_without_self(match):
             "optimize": {"config": {}},
         },
     )
-    history = (
-        AttemptSummary("prior", "root", "earlier", AttemptStatus.REJECTED_GATE, "low score"),
-        AttemptSummary("failure", "root", "failed", AttemptStatus.FAILED, "execution failed"),
-    )
     comp = build_comparison_inputs(
         kernel,
         "filter",
         "filter",
         candidate_id="current",
         parent_id="parent",
-        extras={"screened_siblings": ("sibling",), "history": history},
+        screened_siblings=("sibling",),
     )
     assert loaded == ["current", "root", "parent", "earlier", "sibling"]
     assert comp["reference_values"] == [
         dict(snapshots[name].files) for name in ("root", "parent", "earlier", "sibling")
     ]
-    ctx = FilterContext(
+    ctx = OperatorContext(
         call_id="current-attempt",
-        inputs=comp,
-        scope=kernel.scope.spec,
+        state=SimpleNamespace(scope_spec=kernel.scope.spec),
     )
     decision = ResourceGuard().check(
         snapshots["parent"],
@@ -176,6 +170,8 @@ def test_generic_comparison_uses_prior_screened_contents_without_self(match):
         (FileChange("prompt.txt", "modified"),),
         dict(split="train", items=[]),
         ctx,
+        candidate_values=comp["candidate_values"],
+        reference_values=comp["reference_values"],
     )
     assert decision.accepted is (match == "failed_or_self")
     if match != "failed_or_self":

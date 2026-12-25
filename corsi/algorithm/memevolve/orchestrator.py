@@ -42,10 +42,9 @@ def _round(runtime, config, index, state, batch, final_batch):
             f"{attempt}:optimize",
             parent,
             runtime.operator_spec("optimize"),
-            request=EditTask(focus_paths=(MEMORY, POLICY)),
+            request=EditTask(focus_paths=(MEMORY, POLICY), stage_notes=dict(slot=slot, train=train)),
             origin_parent_id=parent,
             slot="optimize",
-            extra_inputs=dict(slot=slot, train=train),
         )
         candidate = new_snap.snapshot_id
         if (candidate == parent and not receipt.tool_artifacts) or candidate in snapshots.values():

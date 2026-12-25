@@ -75,6 +75,7 @@ from corsi.substrate.storage.scope_guard import ScopeGuard, narrow_scope_spec
 
 __all__ = ["ModularRSIOrchestrator", "Orchestrator", "normalize_config", "prepare", "validate_loop"]
 configurable_operators = ("diagnose", "optimize", "filter")
+ALLOW_EXTENDED_READONLY_ROLES = True
 RETIRES_ORCHESTRATOR_SEED = True
 
 
@@ -648,30 +649,28 @@ class _ModularRSIRunner:
         size = self.config["batch_size"]
         return [tuple(ordered[i:i + size]) for i in range(0, len(ordered), size)]
 
-    def _call_analyzer(
+    def _call_role(
         self,
         *,
+        slot: str,
         attempt: str,
         call_key: str,
         parent: str,
         report: dict[str, Any],
-        inputs: dict[str, Any],
+        request: dict[str, Any],
     ) -> DiagnosisReport:
         report_parent = str(report.get("snapshot_id") or parent)
         if self.runtime.parent(attempt) != report_parent:
             diag_attempt = self._next_attempt("diag")
             _start_control(self.runtime, diag_attempt, parent=report_parent)
+        bound_request = {**request, "parent": self.runtime.state.view(report_parent), "rollout": report}
         return self.runtime.compute(
             call_key,
-            self.runtime.operator_spec("diagnose"),
-            request=DiagnoseInput(
-                parent=self.runtime.state.view(report_parent),
-                rollout=report,
-                extra=inputs,
-            ),
+            self.runtime.operator_spec(slot),
+            request=bound_request,
             target_snapshot_id=report_parent,
-            slot="diagnose",
-            role="diagnose",
+            slot=slot,
+            role=slot,
         )
 
     def _run_batch_diagnoses(
@@ -701,6 +700,7 @@ class _ModularRSIRunner:
         direction = self.direction or "maximize"
         pass_threshold = self.config["pass_threshold"]
         diagnose_spec = self.runtime.operator_spec("diagnose")
+        efficiency_spec = self.runtime.operator_spec("efficiency_analyzer")
 
         def submit_diag(job_id: str, payload: dict[str, Any], *, sync: bool):
             item: DiagnosisTask = payload["item"]
@@ -723,18 +723,24 @@ class _ModularRSIRunner:
                     pass_threshold=pass_threshold,
                     direction=direction,
                 )
-                inputs = {
-                    "modular_rsi_mode": "contrast",
-                    "module": module,
-                    "task_id": item.task_id,
-                    "bucket": item.bucket,
-                    "contrast_source": item.contrast_source,
-                    "pass_block": pass_block,
-                    "fail_block": fail_block,
-                    "module_files": mod_files,
-                    "max_evidence_chars": self.config["max_evidence_chars"],
-                    "analyzer_max_attempts": self.config["analyzer_max_attempts"],
-                }
+                slot = "diagnose"
+                spec = diagnose_spec
+                req: Any = DiagnoseInput(
+                    parent=self.runtime.state.view(parent),
+                    rollout=rollout_report,
+                    focus_paths=tuple(mod_files),
+                    stage_notes={
+                        "module": module,
+                        "task_id": item.task_id,
+                        "bucket": item.bucket,
+                        "contrast_source": item.contrast_source,
+                        "pass_block": pass_block,
+                        "fail_block": fail_block,
+                        "module_files": list(mod_files),
+                        "max_evidence_chars": self.config["max_evidence_chars"],
+                        "analyzer_max_attempts": self.config["analyzer_max_attempts"],
+                    },
+                )
             else:
                 roll_block = item.fail_obs.render_markdown(
                     include_reward=True,
@@ -742,40 +748,38 @@ class _ModularRSIRunner:
                     pass_threshold=pass_threshold,
                     direction=direction,
                 )
-                inputs = {
-                    "modular_rsi_mode": "efficiency",
+                slot = "efficiency_analyzer"
+                spec = efficiency_spec
+                req = {
+                    "parent": self.runtime.state.view(parent),
+                    "rollout": rollout_report,
                     "module": module,
                     "task_id": item.task_id,
                     "roll_block": roll_block,
-                    "module_files": mod_files,
+                    "module_files": tuple(mod_files),
                     "max_evidence_chars": self.config["max_evidence_chars"],
                     "analyzer_max_attempts": self.config["analyzer_max_attempts"],
                 }
-            req = DiagnoseInput(
-                parent=self.runtime.state.view(parent),
-                rollout=rollout_report,
-                extra=inputs,
-            )
             if sync:
                 try:
                     val = self.runtime.compute(
                         call_key,
-                        diagnose_spec,
+                        spec,
                         request=req,
                         target_snapshot_id=parent,
-                        slot="diagnose",
-                        role="diagnose",
+                        slot=slot,
+                        role=slot,
                     )
                     return CallResult(call_key, value=val)
                 except FAILURES as exc:
                     return CallResult(call_key, error=exc)
             return self.runtime.submit_compute(
                 call_key,
-                diagnose_spec,
+                spec,
                 request=req,
                 target_snapshot_id=parent,
-                slot="diagnose",
-                role="diagnose",
+                slot=slot,
+                role=slot,
             )
 
         def collect_records(jobs: list[tuple[str, dict[str, Any]]]) -> list[FindingRecord]:
@@ -868,16 +872,16 @@ class _ModularRSIRunner:
                 active_files = list(routed_files)
 
         for idx, rec in enumerate(culprits):
-            route_diag = self._call_analyzer(
+            route_diag = self._call_role(
+                slot="module_router",
                 attempt=route_attempt,
                 call_key=f"{route_attempt}:route-{idx}",
                 parent=parent,
                 report=rollout_report,
-                inputs={
-                    "modular_rsi_mode": "route",
+                request={
                     "module": module,
                     "finding": rec.raw_finding,
-                    "active_files": active_files,
+                    "active_files": tuple(active_files),
                     "analyzer_max_attempts": self.config["analyzer_max_attempts"],
                 },
             )
@@ -909,13 +913,13 @@ class _ModularRSIRunner:
             linked = False
             unresolved = False
             for c_idx, existing in enumerate(pool):
-                cmp_diag = self._call_analyzer(
+                cmp_diag = self._call_role(
+                    slot="proposal_clusterer",
                     attempt=route_attempt,
                     call_key=f"{route_attempt}:cmp-{idx}-{c_idx}",
                     parent=parent,
                     report=rollout_report,
-                    inputs={
-                        "modular_rsi_mode": "cluster_same",
+                    request={
                         "module": module,
                         "delta": decision.behavioral_delta,
                         "hypothesis": decision.causal_hypothesis,
@@ -1091,13 +1095,13 @@ class _ModularRSIRunner:
                         for obs in batch_obs[:6]
                     )
                     try:
-                        review_diag = self._call_analyzer(
+                        review_diag = self._call_role(
+                            slot="diff_reviewer",
                             attempt=cur_attempt,
                             call_key=f"{cur_attempt}:diff-review",
                             parent=cur_parent,
                             report=rollout_report,
-                            inputs={
-                                "modular_rsi_mode": "diff_review",
+                            request={
                                 "module": module,
                                 "intent": intent,
                                 "diff_text": diff_text,
@@ -1635,36 +1639,32 @@ class _ModularRSIRunner:
             )
             review_jobs = [(pid, candidates[pid]) for pid in g1_clean_pids]
             report_parent = str(rollout_report.get("snapshot_id") or parent)
-            diagnose_spec = self.runtime.operator_spec("diagnose")
+            reviewer_spec = self.runtime.operator_spec("diff_reviewer")
 
             def submit_review(pid: str, payload, *, sync: bool):
                 att, prop, _, _, diff_text = payload
                 if self.runtime.parent(att) != report_parent:
                     diag_att = self._next_attempt("diag")
                     _start_control(self.runtime, diag_att, parent=report_parent)
-                inputs = {
-                    "modular_rsi_mode": "diff_review",
+                req = {
+                    "parent": self.runtime.state.view(report_parent),
+                    "rollout": rollout_report,
                     "module": module,
                     "intent": f"{prop.behavioral_delta} | {prop.causal_hypothesis}",
                     "diff_text": diff_text,
                     "reward_blind_trajectories": blind_summaries,
                     "analyzer_max_attempts": self.config["analyzer_max_attempts"],
                 }
-                req = DiagnoseInput(
-                    parent=self.runtime.state.view(report_parent),
-                    rollout=rollout_report,
-                    extra=inputs,
-                )
                 key = f"{att}:diff-review"
                 if sync:
                     try:
                         val = self.runtime.compute(
                             key,
-                            diagnose_spec,
+                            reviewer_spec,
                             request=req,
                             target_snapshot_id=report_parent,
-                            slot="diagnose",
-                            role="diagnose",
+                            slot="diff_reviewer",
+                            role="diff_reviewer",
                         )
                         return CallResult(key, value=val)
                     except BudgetExhausted:
@@ -1674,11 +1674,11 @@ class _ModularRSIRunner:
                         return CallResult(key, error=exc)
                 return self.runtime.submit_compute(
                     key,
-                    diagnose_spec,
+                    reviewer_spec,
                     request=req,
                     target_snapshot_id=report_parent,
-                    slot="diagnose",
-                    role="diagnose",
+                    slot="diff_reviewer",
+                    role="diff_reviewer",
                 )
 
             rev_results = _run_parallel_calls(self.runtime, review_jobs, self.config["max_lanes"], submit_review)
@@ -2125,15 +2125,15 @@ class _ModularRSIRunner:
                 current_module_files[path] = raw_bytes.decode("utf-8")
             except UnicodeDecodeError:
                 continue
-        merge_diag = self._call_analyzer(
+        merge_diag = self._call_role(
+            slot="merge_analyzer",
             attempt=audit_attempt,
             call_key=f"{audit_attempt}:merge-analyze",
             parent=current_snapshot,
             report=rollout_report,
-            inputs={
-                "modular_rsi_mode": "merge_analyze",
+            request={
                 "module": module,
-                "module_files": mod_files,
+                "module_files": tuple(mod_files),
                 "current_module_files": current_module_files,
                 "max_evidence_chars": self.config["max_evidence_chars"],
                 "diff_text": diff_text,
@@ -2597,13 +2597,13 @@ class _ModularRSIRunner:
                     )
                     for obs in observations[:8]
                 )
-                int_diag = self._call_analyzer(
+                int_diag = self._call_role(
+                    slot="integration_analyzer",
                     attempt=int_roll_att,
                     call_key=f"{int_roll_att}:integration-analyze",
                     parent=current_snap,
                     report=rollout_report,
-                    inputs={
-                        "modular_rsi_mode": "integration_analyze",
+                    request={
                         "module_diffs": module_diffs,
                         "trajectories": trajectories_md,
                         "analyzer_max_attempts": self.config["analyzer_max_attempts"],

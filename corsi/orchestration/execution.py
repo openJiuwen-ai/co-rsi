@@ -255,20 +255,33 @@ class IndependentExecution:
                     request=DiagnoseInput(
                         parent=rt.view(job["parent"]),
                         rollout=job["report"],
-                        extra=extra,
+                        shared_workspace=extra.get("workspace"),
+                        evolution_tree=extra.get("evolution_tree"),
                     ),
                     slot="diagnose",
                     role="diagnose",
                 )
             elif phase == "optimize":
+                from corsi.contracts.models import EditTask
+
+                diag = job["diagnosis"]
+                opt_request = (
+                    EditTask(
+                        instruction=diag.summary,
+                        shared_workspace=extra.get("workspace"),
+                        evolution_tree=extra.get("evolution_tree"),
+                    )
+                    if (extra.get("workspace") is not None or extra.get("evolution_tree") is not None)
+                    and hasattr(diag, "summary")
+                    else diag
+                )
                 handles[attempt] = rt.submit_edit(
                     f"{attempt}:optimize",
                     job["parent"],
                     rt.operator_spec("optimize"),
-                    request=job["diagnosis"],
+                    request=opt_request,
                     origin_parent_id=job["parent"],
                     slot="optimize",
-                    extra_inputs={**extra, "history": tuple(job["history"])},
                 )
             elif phase == "filter":
                 cand_id = job["candidate"]
@@ -279,10 +292,7 @@ class IndependentExecution:
                 else:
                     cand_view = parent_view
                     filter_diff = ()
-                filter_extra = {**extra, "history": tuple(job["history"])}
-                tool_artifacts = job.get("tool_artifacts")
-                if tool_artifacts:
-                    filter_extra["tool_artifacts"] = tuple(tool_artifacts)
+                tool_artifacts = tuple(job.get("tool_artifacts") or ())
                 handles[attempt] = rt.submit_compute(
                     f"{attempt}:filter",
                     rt.operator_spec("filter"),
@@ -291,7 +301,7 @@ class IndependentExecution:
                         candidate=cand_view,
                         diff=filter_diff,
                         rollout=job["report"],
-                        extra=filter_extra,
+                        tool_artifacts=tool_artifacts,
                     ),
                     target_snapshot_id=cand_id,
                     slot="filter",

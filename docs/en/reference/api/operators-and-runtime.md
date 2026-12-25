@@ -46,7 +46,7 @@ Reads visible parent files and public Train feedback to produce a structured dia
 ```python
 class DiagnoseOperator(ABC):
     provided_plan_formats: tuple[str, ...]
-    def diagnose(self, parent: ScopeView, rollout: EvalReport, ctx: DiagnoseContext) -> DiagnosisReport: ...
+    def diagnose(self, parent: ScopeView, rollout: EvalReport, ctx: OperatorContext) -> DiagnosisReport: ...
 ```
 
 | Name | Type | Default / Required | Description |
@@ -54,7 +54,7 @@ class DiagnoseOperator(ABC):
 | `provided_plan_formats` | `tuple[str, ...]` | `()` | Format tags guaranteed for `DiagnosisReport.plan` |
 | `parent` | `ScopeView` | Required | Scope-filtered read-only view of parent files |
 | `rollout` | `EvalReport` | Required | Public Train feedback report |
-| `ctx` | `DiagnoseContext` | Required | Model calls, history query, and recording hooks |
+| `ctx` | `OperatorContext` | Required | Unified context with read-only `StateView`, model/Agent ports, and `record` callback |
 
 Returns: `DiagnosisReport`.
 
@@ -64,14 +64,14 @@ Edits candidate files through the Scope-enforced `CandidateWorkspace`.
 
 ```python
 class OptimizeOperator(ABC):
-    def optimize(self, candidate: CandidateWorkspace, diagnosis: DiagnosisReport, ctx: OptimizeContext) -> None: ...
+    def optimize(self, candidate: CandidateWorkspace, diagnosis: DiagnosisReport, ctx: OperatorContext) -> None: ...
 ```
 
 | Name | Type | Default / Required | Description |
 | --- | --- | --- | --- |
 | `candidate` | `CandidateWorkspace` | Required | Permission-checked candidate workspace |
 | `diagnosis` | `DiagnosisReport` | Required | Upstream diagnosis report |
-| `ctx` | `OptimizeContext` | Required | History, model, trainer, and history-query ports |
+| `ctx` | `OperatorContext` | Required | Unified context with `StateView`, model, Agent, and trainer ports |
 
 Returns: `None`; the substrate computes and verifies the real diff before sealing a snapshot.
 
@@ -81,7 +81,7 @@ Screens candidates after the substrate enforces hard `Scope` rules.
 
 ```python
 class FilterOperator(ABC):
-    def check(self, parent: ScopeView, candidate: ScopeView, diff: tuple[FileChange, ...], rollout: EvalReport, ctx: FilterContext) -> Decision: ...
+    def check(self, parent: ScopeView, candidate: ScopeView, diff: tuple[FileChange, ...], rollout: EvalReport, ctx: OperatorContext) -> Decision: ...
 ```
 
 | Name | Type | Default / Required | Description |
@@ -90,7 +90,7 @@ class FilterOperator(ABC):
 | `candidate` | `ScopeView` | Required | Visible candidate files |
 | `diff` | `tuple[FileChange, ...]` | Required | Substrate-verified file changes |
 | `rollout` | `EvalReport` | Required | Parent Train feedback |
-| `ctx` | `FilterContext` | Required | Scope spec, change history, and read-only `RunState` view |
+| `ctx` | `OperatorContext` | Required | Unified context with read-only `StateView` and `record` callback |
 
 Returns: `Decision(accepted, reason)`.
 
@@ -131,13 +131,13 @@ Summarizes public attempt evidence for cross-round reuse.
 
 ```python
 class ExperienceOperator(ABC):
-    def summarize(self, evidence: ExperienceInput, ctx: ExperienceContext) -> ExperienceSummary: ...
+    def summarize(self, evidence: ExperienceInput, ctx: OperatorContext) -> ExperienceSummary: ...
 ```
 
 | Name | Type | Default / Required | Description |
 | --- | --- | --- | --- |
 | `evidence` | `ExperienceInput` | Required | Public attempt evidence |
-| `ctx` | `ExperienceContext` | Required | Model calls and recording callback |
+| `ctx` | `OperatorContext` | Required | Unified context with model calls and recording callback |
 
 Returns: `ExperienceSummary`.
 
@@ -214,99 +214,24 @@ class ModelCalls(Protocol):
 | `invoke(**kwargs)` | Invokes the bound model and attributes usage to this call |
 | `stream(**kwargs)` | Streams output from the bound model with usage attribution |
 
-### HistoryQuery
-
-Reads existing run evidence within Scope and feedback rules.
-
-```python
-class HistoryQuery(Protocol):
-    def query(self, request: dict) -> dict: ...
-```
-
-| Name | Type | Default / Required | Description |
-| --- | --- | --- | --- |
-| `request` | `dict` | Required | Query type (`candidates`, `evaluation`, `snapshot_view`, `execution_artifacts`) and parameters |
-
-Returns: Redacted public evidence dict; Test and private grading data are rejected.
-
-### DiagnoseContext
-
-Read-only capability context passed to `DiagnoseOperator.diagnose`.
-
-```python
-@dataclass(frozen=True, kw_only=True)
-class DiagnoseContext(OperatorContext):
-    experiences: tuple[dict, ...] = ()
-    record: Callable[[str, object], None] | None = None
-    model: ModelCalls | None = None
-    ask: Callable[[str], str] | None = None
-    history: HistoryQuery | None = None
-    model_catalog: ModelCatalogReadPort | None = None
-```
-
-### OptimizeContext
-
-Capability context passed to `OptimizeOperator.optimize`.
-
-```python
-@dataclass(frozen=True, kw_only=True)
-class OptimizeContext(OperatorContext):
-    experiences: tuple[dict, ...] = ()
-    history: tuple[AttemptSummary, ...] = ()
-    record: Callable[[str, object], None] | None = None
-    model: ModelCalls | None = None
-    ask: Callable[[str], str] | None = None
-    model_catalog: ModelCatalogReadPort | None = None
-    trainer: TrainerPort | None = None
-    history_query: HistoryQuery | None = None
-```
-
-### ExperienceContext
-
-Capability context passed to `ExperienceOperator.summarize`.
-
-```python
-@dataclass(frozen=True, kw_only=True)
-class ExperienceContext(OperatorContext):
-    record: Callable[[str, object], None] | None = None
-    model: ModelCalls | None = None
-```
-
-### FilterContext
-
-Capability context passed to `FilterOperator.check`.
-
-```python
-@dataclass(frozen=True, kw_only=True)
-class FilterContext(OperatorContext):
-    scope: ScopeSpec | None = None
-    history: tuple[ChangeSummary, ...] = ()
-    record: Callable[[str, object], None] | None = None
-    model: ModelCalls | None = None
-```
-
-### GateContext
-
-Capability context passed to `GateOperator.decide`, adding an optional `record` callback to `OperatorContext`.
-
-```python
-@dataclass(frozen=True, kw_only=True)
-class GateContext(OperatorContext):
-    record: Callable[[str, object], None] | None = None
-```
-
 ## [corsi/contracts/models.py](../../../../corsi/contracts/models.py)
 
 ### OperatorContext
 
-Immutable base class for all stage operator contexts.
+Immutable unified context shared across all operator roles. The legacy per-stage subclasses (`DiagnoseContext`, `OptimizeContext`, `FilterContext`, `GateContext`, `ExperienceContext`) and the untyped `inputs` mapping have been removed: custom per-call payloads travel via typed request dataclasses (`SelectInput`, `DiagnoseInput`, `EditTask`, `FilterInput`, `GateInput`, or `@wire_dataclass` types), and history/insights/public Train reports are read from `ctx.state` (`StateView`).
 
 ```python
 @dataclass(frozen=True, kw_only=True)
 class OperatorContext:
     call_id: str
-    config: Mapping[str, str | int | float | bool | None]
-    inputs: Mapping[str, object]
+    config: Mapping[str, str | int | float | bool | None] = field(default_factory=dict)
+    state: Any = None
+    slot_state: Any = None
+    llm: Any = None
+    agent: Any = None
+    trainer: Any = None
+    model_catalog: Any = None
+    record: Callable[[str, object], None] | None = None
 ```
 
 ### Selection
@@ -458,12 +383,12 @@ Primary runtime used by custom orchestrators for managed calls, evaluations, dec
 ```python
 class OrchestrationRuntime:
     def compute(self, key, operator, *, request, target_snapshot_id=None, slot=None, role=None, label=None, config_override=None): ...
-    def edit(self, key, base_snapshot, editor, *, request, origin_parent_id=None, scope_override=None, slot="optimize", label=None, config_override=None, extra_inputs=None): ...
+    def edit(self, key, base_snapshot, editor, *, request, origin_parent_id=None, scope_override=None, slot="optimize", label=None, config_override=None): ...
     def rollout(self, key, snapshot_id, *, plan=None, task_ids=None, task_pool=None, repetitions=1, seed=None, temperature=None, grade=True, capture_rl_tokens=False, label=None, attempt=None): ...
     def retain(self, key, snapshot_id, *, parents, kind="promoted", evidence_ids=(), reason=""): ...
     def map_ops(self, key, specs, *, max_concurrency=None): ...
     def submit_compute(self, key, operator, *, request, target_snapshot_id=None, slot=None, role=None, label=None, config_override=None, settle_cancelled=False): ...
-    def submit_edit(self, key, base_snapshot, editor, *, request, origin_parent_id=None, scope_override=None, slot="optimize", label=None, config_override=None, extra_inputs=None, settle_cancelled=False): ...
+    def submit_edit(self, key, base_snapshot, editor, *, request, origin_parent_id=None, scope_override=None, slot="optimize", label=None, config_override=None, settle_cancelled=False): ...
     def evaluate(self, key, snapshot_id, split, attempt=None, task_ids=None, *, repetitions=None, seed=None, label=None, raise_on_stop=None, **options): ...
     def evaluate_many(self, requests, *, parallelism): ...
     def gate_reports(self, attempt, parent, candidate, *, parent_report=None, score_train=True): ...

@@ -548,3 +548,31 @@ def test_override_pythonpath_and_clean_child_environment(tmp_path: Path, monkeyp
             assert str(ws1.resolve()) not in preserved["PYTHONPATH"].split(os.pathsep)
         else:
             assert "PYTHONPATH" not in preserved
+
+
+def test_workspace_import_scope_prunes_deactivated_roots_and_skips_empty_scope(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import corsi.substrate.process.pythonpath as pythonpath_mod
+
+    ws1 = tmp_path / "prune_1"
+    ws2 = tmp_path / "prune_2"
+    ws1.mkdir()
+    ws2.mkdir()
+    resolved_1 = ws1.resolve()
+    resolved_2 = ws2.resolve()
+
+    with WorkspaceImportScope([ws1]):
+        assert resolved_1 in pythonpath_mod._known_workspace_roots
+    assert resolved_1 not in pythonpath_mod._known_workspace_roots
+
+    with WorkspaceImportScope([ws2]):
+        assert resolved_2 in pythonpath_mod._known_workspace_roots
+    assert resolved_2 not in pythonpath_mod._known_workspace_roots
+
+    calls: list[str] = []
+    monkeypatch.setattr(importlib, "invalidate_caches", lambda: calls.append("called"))
+    with WorkspaceImportScope(()):
+        assert active_pythonpath() == ()
+    assert calls == []

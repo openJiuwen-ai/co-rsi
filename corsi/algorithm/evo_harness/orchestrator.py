@@ -20,7 +20,7 @@ import random
 from statistics import mean
 
 from corsi.algorithm.evo_harness.config import normalize_config, prepare, validate_scope
-from corsi.contracts.models import DiagnoseInput, FilterInput
+from corsi.contracts.models import DiagnoseInput, EditTask, FilterInput
 from corsi.kernel.batching import FAILURES
 from corsi.kernel.dispatch.worker import encode
 from corsi.orchestration.context import runtime_max_attempts, runtime_seed
@@ -63,9 +63,8 @@ def _batch_step(runtime, config: dict, step: int, current: str, batch_ids: tuple
         if item.get("status") == "graded" and isinstance((item.get("scores") or {}).get(metric), (int, float))
     ]
 
-    extra_inputs = {
+    stage_notes = {
         "evo_harness": config,
-        "train_inputs": train_inputs,
         "step": step,
     }
 
@@ -76,7 +75,8 @@ def _batch_step(runtime, config: dict, step: int, current: str, batch_ids: tuple
             request=DiagnoseInput(
                 parent=runtime.view(current),
                 rollout=rollout,
-                extra=extra_inputs,
+                train_inputs=train_inputs,
+                stage_notes=stage_notes,
             ),
             slot="diagnose",
             role="diagnose",
@@ -85,10 +85,12 @@ def _batch_step(runtime, config: dict, step: int, current: str, batch_ids: tuple
             f"{attempt}:optimize",
             current,
             runtime.operator_spec("optimize"),
-            request=diagnosis,
+            request=EditTask(
+                instruction=diagnosis.summary,
+                stage_notes=stage_notes,
+            ),
             origin_parent_id=current,
             slot="optimize",
-            extra_inputs=extra_inputs,
         )
         candidate = new_snap.snapshot_id
         if candidate == current and not receipt.tool_artifacts:
@@ -107,7 +109,6 @@ def _batch_step(runtime, config: dict, step: int, current: str, batch_ids: tuple
                 candidate=runtime.view(candidate),
                 diff=diff_obj,
                 rollout=rollout,
-                extra=extra_inputs,
             ),
             target_snapshot_id=candidate,
             slot="filter",
@@ -218,17 +219,17 @@ class EvoHarnessOrchestrator:
         selected = state["best"] if offline else state["current"]
         selected_eval = state["best_validation"] if offline else None
         runtime.promote(selected, key="evo_harness:promotion")
-        extra = {"evo_harness_mode": config["mode"]}
+        finish_kwargs = {"evo_harness_mode": config["mode"]}
         if not offline:
             streamed = state["streamed"]
-            extra["online_score"] = mean(streamed) if streamed else None
-            extra["online_tasks"] = len(streamed)
+            finish_kwargs["online_score"] = mean(streamed) if streamed else None
+            finish_kwargs["online_tasks"] = len(streamed)
         return runtime.finish_selected(
             reason,
             [selected],
             selected,
             selected_evaluation=selected_eval,
-            **extra,
+            **finish_kwargs,
         )
 
 

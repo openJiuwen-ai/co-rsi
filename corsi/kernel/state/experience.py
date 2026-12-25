@@ -6,8 +6,7 @@ import difflib
 import hashlib
 import json
 
-from corsi.contracts.interfaces import ExperienceContext
-from corsi.contracts.models import ExperienceInput, ExperienceSummary
+from corsi.contracts.models import ExperienceInput, ExperienceSummary, OperatorContext
 from corsi.kernel.dispatch.worker import decode
 from corsi.kernel.dispatch.worker_model import collect_usage
 from corsi.kernel.evaluation.evaluation_records import EvaluationRecorder
@@ -148,7 +147,7 @@ def record_terminal(kernel, event, *, parent_val_evaluation=None, respect_run_st
                 execution_id,
                 spec,
                 "summarize",
-                [evidence, ExperienceContext(call_id=execution_id)],
+                [evidence, OperatorContext(call_id=execution_id)],
                 timeout=kernel.experience["timeout"],
                 model=model,
                 **stop_options,

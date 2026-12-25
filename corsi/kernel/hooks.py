@@ -24,9 +24,11 @@ class GovernanceHooks:
         *,
         default_timeout: float | None = None,
     ) -> float:
-        """Look up timeout override by slot name before falling back to op_kind/default."""
+        """Look up timeout override by slot name before falling back to role/op_kind/default."""
         if slot and slot in self.slot_timeouts:
             return float(self.slot_timeouts.get(slot, self.default_timeout))
+        if slot and slot.startswith("filter_") and "filter" in self.slot_timeouts:
+            return float(self.slot_timeouts.get("filter", self.default_timeout))
         if op_kind in self.slot_timeouts:
             return float(self.slot_timeouts.get(op_kind, self.default_timeout))
         if default_timeout is not None:

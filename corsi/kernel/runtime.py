@@ -807,6 +807,7 @@ class Kernel:
         raise_on_stop=None,
         _cooperative=False,
     ):
+        # Reserved exploration parameters: Evaluator.iterate does not yet consume these.
         del temperature, grade, capture_rl_tokens
         from corsi.kernel.checkpoint.restore import report_for
 
@@ -1586,7 +1587,7 @@ class Kernel:
                     required_caps.update(getattr(operator_class(item), "required_capabilities", ()))
         elif isinstance(binding, dict):
             required_caps.update(getattr(operator_class(binding), "required_capabilities", ()))
-        wants_model = bool({"model", "llm"} & required_caps)
+        wants_model = bool({"model", "llm", "agent"} & required_caps)
         if stage not in ("optimize", "diagnose") and not wants_model:
             return None
         self.meter.check_budget()

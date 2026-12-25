@@ -45,15 +45,14 @@ def _step(runtime, step, parent, task, baseline):
         runtime.finish_attempt(attempt, "failed", "No usable Train output", parent=parent)
         return parent
     output = {key: evidence[key] for key in ("task_prompt", "answer", "trace", "error") if evidence[key]}
-    extra_inputs = dict(question=task.public_input, output=output)
+    stage_notes = dict(question=task.public_input, output=output)
     new_snap, receipt = runtime.edit(
         f"{attempt}:optimize",
         parent,
         runtime.operator_spec("optimize"),
-        request=EditTask(focus_paths=(SHEET,)),
+        request=EditTask(focus_paths=(SHEET,), stage_notes=stage_notes),
         origin_parent_id=parent,
         slot="optimize",
-        extra_inputs=extra_inputs,
     )
     candidate = new_snap.snapshot_id
     if candidate == parent and not receipt.tool_artifacts:
@@ -70,7 +69,6 @@ def _step(runtime, step, parent, task, baseline):
             candidate=runtime.view(candidate),
             diff=diff_obj,
             rollout=report,
-            extra=extra_inputs,
         ),
         target_snapshot_id=candidate,
         slot="filter",

@@ -1,19 +1,19 @@
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Six-stage multi-parent exploration with a durable, atomic round frontier."""
 
-from dataclasses import asdict, replace
-
 from corsi.contracts.models import (
     AttemptStatus,
     AttemptSummary,
     DiagnoseInput,
     DiagnosisReport,
+    EditTask,
     FilterInput,
     GateInput,
     OpSpec,
     RolloutInput,
     SelectInput,
     VersionSummary,
+    to_plain_data,
 )
 from corsi.contracts.validation import (
     InvalidOperatorOutput,
@@ -142,7 +142,7 @@ class Orchestrator:
                 f"{key}:plan",
                 dict(
                     versions=eligible,
-                    version_summaries=[asdict(v) for v in runtime.versions(eligible)],
+                    version_summaries=[to_plain_data(v) for v in runtime.versions(eligible)],
                     tree=runtime.evolution_tree(),
                     count=config["parents_per_round"],
                 ),
@@ -157,7 +157,7 @@ class Orchestrator:
                 versions=tuple(VersionSummary(**v) for v in plan["version_summaries"]),
                 history=tuple(history),
                 parent_count=plan["count"],
-                extra={"evolution_tree": plan["tree"]},
+                evolution_tree=plan["tree"],
             ),
             slot="select",
             role="select",
@@ -176,16 +176,17 @@ class Orchestrator:
                 f"{attempt}:batch",
                 dict(batch_id=key, slot=slot, selection_reason=choice.reasons[slot], parent_snapshot_id=parent),
             )
-            ctx = replace(
-                runtime.context(attempt),
-                inputs=dict(
+            rows.append(
+                dict(
+                    attempt=attempt,
+                    parent=parent,
+                    ctx=runtime.context(attempt),
                     evolution_tree=plan["tree"],
                     branch_slot=slot,
                     parent_reason=choice.reasons[slot],
-                    selected_parents=list(choice.parent_ids),
-                ),
+                    selected_parents=tuple(choice.parent_ids),
+                )
             )
-            rows.append(dict(attempt=attempt, parent=parent, ctx=ctx))
 
         def phase(stage, specs):
             results = runtime.map_ops(
@@ -215,7 +216,6 @@ class Orchestrator:
                         parent_id=r["parent"],
                         tasks=rollout_in["tasks"],
                         cached_results=rollout_in["cached"],
-                        extra=dict(r["ctx"].inputs),
                     ),
                     slot="rollout",
                     role="rollout",
@@ -256,9 +256,9 @@ class Orchestrator:
             anchor = rows[0]
             branches = [
                 dict(
-                    branch_slot=r["ctx"].inputs["branch_slot"],
+                    branch_slot=r["branch_slot"],
                     parent=r["parent"],
-                    selection_reason=r["ctx"].inputs["parent_reason"],
+                    selection_reason=r["parent_reason"],
                     report=r["rollout"],
                 )
                 for r in rows
@@ -269,9 +269,9 @@ class Orchestrator:
                 )
                 by_slot = {r["branch_slot"]: r for r in joint_plan["directions"]}
                 for row in rows:
-                    direction = by_slot.get(row["ctx"].inputs["branch_slot"])
+                    direction = by_slot.get(row["branch_slot"])
                     if direction is None:
-                        raise KeyError(row["ctx"].inputs["branch_slot"])
+                        raise KeyError(row["branch_slot"])
                     text = (
                         joint_plan["comparison"]
                         + "\n\nDirection: "
@@ -292,14 +292,8 @@ class Orchestrator:
                             plan_format=joint_plan["format"],
                         ),
                     )
-                    row["ctx"] = replace(
-                        row["ctx"],
-                        inputs=dict(
-                            row["ctx"].inputs,
-                            joint_comparison=joint_plan["comparison"],
-                            joint_directions=joint_plan["directions"],
-                        ),
-                    )
+                    row["joint_comparison"] = joint_plan["comparison"]
+                    row["joint_directions"] = joint_plan["directions"]
             except FAILURES as exc:
                 for row in rows:
                     runtime.fail(row["attempt"], "Joint diagnosis failed: " + str(exc))
@@ -311,11 +305,20 @@ class Orchestrator:
                 OpSpec(
                     key=f"{r['attempt']}:optimize",
                     operator=opt_spec,
-                    request=r["diagnose"],
+                    request=EditTask(
+                        instruction=r["diagnose"].summary,
+                        evolution_tree=r["evolution_tree"],
+                        stage_notes=dict(
+                            branch_slot=r["branch_slot"],
+                            parent_reason=r["parent_reason"],
+                            selected_parents=list(r["selected_parents"]),
+                            joint_comparison=r.get("joint_comparison"),
+                            joint_directions=r.get("joint_directions"),
+                        ),
+                    ),
                     base_snapshot_id=r["parent"],
                     origin_parent_id=r["parent"],
                     slot="optimize",
-                    extra_inputs={**dict(r["ctx"].inputs), "history": tuple(history)},
                 )
                 for r in rows
             ],
@@ -342,9 +345,6 @@ class Orchestrator:
         for r in rows:
             parent_view = runtime.view(r["parent"])
             cand_view = runtime.view(r["candidate"]) if r["candidate"] is not None else parent_view
-            flt_extra = {**dict(r["ctx"].inputs), "history": tuple(history)}
-            if r["tool_artifacts"]:
-                flt_extra["tool_artifacts"] = r["tool_artifacts"]
             flt_specs.append(
                 OpSpec(
                     key=f"{r['attempt']}:filter",
@@ -354,7 +354,7 @@ class Orchestrator:
                         candidate=cand_view,
                         diff=r["filter_diff"],
                         rollout=r["rollout"],
-                        extra=flt_extra,
+                        tool_artifacts=tuple(r["tool_artifacts"] or ()),
                     ),
                     target_snapshot_id=r["candidate"],
                     slot="filter",
@@ -419,7 +419,6 @@ class Orchestrator:
                     request=GateInput(
                         candidate_val=child,
                         parent_val=parent,
-                        extra=dict(row["ctx"].inputs),
                     ),
                     target_snapshot_id=row["candidate"],
                     slot="gate",
@@ -448,9 +447,6 @@ class Orchestrator:
             attempt = base if revision == 0 else base + "-repair-1"
             call_key = attempt + ":diagnose"
             runtime.start(attempt, parent=anchor["parent"], control=True, evolution_round=round_id)
-            inputs = dict(evolution_tree=plan["tree"], selected_parents=list(choice.parent_ids))
-            if feedback is not None:
-                inputs["diagnosis_repair"] = feedback
             try:
                 branch_rows = [
                     dict(
@@ -466,19 +462,18 @@ class Orchestrator:
                     anchor["parent"],
                     branch_rows,
                 )
-                joint_extra = dict(
-                    inputs,
-                    joint_branches=compact_branches,
-                    joint_parent_views=compact_views,
-                    joint_shared_context=True,
-                )
                 joint = runtime.compute(
                     call_key,
                     runtime.operator_spec("diagnose"),
                     request=DiagnoseInput(
                         parent=runtime.view(anchor["parent"]),
                         rollout=anchor["rollout"],
-                        extra=joint_extra,
+                        evolution_tree=plan["tree"],
+                        selected_parents=tuple(choice.parent_ids),
+                        joint_branches=tuple(compact_branches),
+                        joint_parent_views=tuple(compact_views),
+                        diagnosis_repair=feedback,
+                        stage_notes={"joint_shared_context": True},
                     ),
                     slot="diagnose",
                     role="diagnose",

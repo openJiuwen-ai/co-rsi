@@ -246,8 +246,13 @@ def _validate_single_orthogonal_binding(
     if permission not in ("readonly", "workspace_write"):
         errors.append(dict(path=path, reason=f"Unsupported permission declaration: {permission!r}"))
         return
-    if slot not in _STANDARD_ORTHOGONAL_SLOTS and permission == "workspace_write":
-        errors.append(dict(path=path, reason="Extended operator slots must be readonly (permission='readonly')"))
+    if slot != "optimize" and permission == "workspace_write":
+        errors.append(
+            dict(
+                path=path,
+                reason="Only the optimize slot may declare workspace_write permission",
+            )
+        )
     writes_insights = binding.get("writes_insights", False)
     if not isinstance(writes_insights, bool):
         errors.append(dict(path=path, reason="writes_insights must be a boolean"))
@@ -260,7 +265,9 @@ def _validate_single_orthogonal_binding(
     if not check_capabilities:
         return
     required_set = set(required)
-    unused_optimize_model = slot == "optimize" and required_set == {"model"} and allow_unused_optimize_model
+    unused_optimize_model = (
+        slot == "optimize" and required_set and required_set <= {"model", "llm"} and allow_unused_optimize_model
+    )
     missing = sorted(required_set - available_caps)
     if missing and not unused_optimize_model:
         errors.append(dict(path=path, reason=f"Unsatisfied capabilities: {', '.join(missing)}"))
@@ -275,8 +282,8 @@ def _available_capabilities(
     has_experience_model: bool = False,
 ) -> set[str]:
     if slot == "experience":
-        return {"history_query", "model"} if has_experience_model else {"history_query"}
-    supported = {"history_query"}
+        return {"model"} if has_experience_model else set()
+    supported: set[str] = set()
     if worker_present:
         supported.update({"model", "llm"})
         if worker_operations is None or "edit" in worker_operations:
@@ -487,6 +494,14 @@ class ComponentCheck:
                     raise ConfigurationError("", "Missing required method")
                 arity = 2
             else:
+                if (
+                    kind in ("select", "rollout", "diagnose", "filter", "gate")
+                    and getattr(cls, "permission", "readonly") == "workspace_write"
+                ):
+                    raise ConfigurationError(
+                        "",
+                        f"Readonly stage {kind!r} cannot declare workspace_write permission",
+                    )
                 method = METHODS[kind]
                 arity = arity_map[kind]
                 if kind != "benchmark" and not callable(getattr(cls, method, None)):
@@ -1031,7 +1046,11 @@ def _normalize_components(
                 has_experience_model=bool(experience and experience["model"]),
             )
             unused_optimize_model = (
-                kind == "optimize" and required == {"model"} and worker is None and loop["max_attempts"] == 0
+                kind == "optimize"
+                and bool(required)
+                and required <= {"model", "llm"}
+                and worker is None
+                and loop["max_attempts"] == 0
             )
             required_backend = value["implementation"].get("required_worker_backend")
             if (

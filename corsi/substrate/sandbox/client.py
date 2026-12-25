@@ -62,7 +62,6 @@ class BrokerClient:
                 "logs",
                 "artifact",
                 "release_artifacts",
-                "worker_history",
             }
             else 1
         )
@@ -93,7 +92,6 @@ class BrokerClient:
             "health",
             "artifact",
             "release_artifacts",
-            "worker_history",
         }:
             raise ValueError("Unsupported Broker operation")
         token = hmac.new(

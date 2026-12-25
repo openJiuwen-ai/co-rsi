@@ -12,8 +12,7 @@ from corsi.algorithm.ahe.swebench.operators.filter.jiuwenswarm_native_filter imp
     JiuwenAutoSaddlerFilter,
     JiuwenNativePromptFilter,
 )
-from corsi.contracts.interfaces import FilterContext
-from corsi.contracts.models import FileChange, ScopeSpec, ScopeView
+from corsi.contracts.models import FileChange, OperatorContext, ScopeSpec, ScopeView
 
 pytestmark = pytest.mark.unit
 ROOT = b"""SYSTEM_PROMPT = ("abcdefghij")
@@ -28,17 +27,21 @@ TRAIN = dict(conditions=dict(tasks=[("sympy__sympy-123",)]), evaluation_id="pare
 def check(content, *, parent=ROOT, declared=PROMPT_PATH, autosaddler=False):
     before = ScopeView("parent", {PROMPT_PATH: parent})
     after = ScopeView("candidate", {PROMPT_PATH: content})
-    ctx = FilterContext(
+    ctx = OperatorContext(
         call_id="filter",
-        scope=ScopeSpec((PROMPT_PATH,)),
-        inputs=dict(
-            candidate_values=dict(after.files),
-            reference_values=[{PROMPT_PATH: ROOT}, dict(before.files)],
-            declared_paths=[declared],
-        ),
+        state=SimpleNamespace(scope_spec=ScopeSpec((PROMPT_PATH,))),
     )
     operator = JiuwenAutoSaddlerFilter() if autosaddler else JiuwenNativePromptFilter()
-    return operator.check(before, after, (FileChange(PROMPT_PATH, "modified"),), TRAIN, ctx)
+    return operator.check(
+        before,
+        after,
+        (FileChange(PROMPT_PATH, "modified"),),
+        TRAIN,
+        ctx,
+        candidate_values=dict(after.files),
+        reference_values=({PROMPT_PATH: ROOT}, dict(before.files)),
+        declared_paths=[declared],
+    )
 
 
 def test_autosaddler_needs_no_ahe_manifest_but_keeps_source_checks():

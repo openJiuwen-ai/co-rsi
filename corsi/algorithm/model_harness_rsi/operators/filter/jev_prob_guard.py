@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import math
 
-from corsi.contracts.interfaces import FilterContext, FilterOperator
+from corsi.contracts.interfaces import FilterOperator
 from corsi.contracts.model_rsi import ModelRef
-from corsi.contracts.models import Decision, FileChange, ScopeView
+from corsi.contracts.models import Decision, FileChange, OperatorContext, ScopeView
 from corsi.substrate.configuration import fields, integer, number
 
 
@@ -52,7 +52,9 @@ class JevProbAndLatencyGuard(FilterOperator):
         candidate: ScopeView,
         diff: tuple[FileChange, ...],
         rollout: dict,
-        ctx: FilterContext,
+        ctx: OperatorContext,
+        *,
+        candidate_report: dict | None = None,
     ) -> Decision:
         if "model/checkpoint_ref.json" not in candidate.files:
             return Decision(False, "Missing model/checkpoint_ref.json in candidate workspace")
@@ -64,7 +66,6 @@ class JevProbAndLatencyGuard(FilterOperator):
         if cand_ref.blob_sha256 is None and cand_ref.lineage_op != "seed":
             return Decision(False, "Non-seed candidate ModelRef lacks blob_sha256")
 
-        candidate_report = ctx.inputs.get("candidate_report") if getattr(ctx, "inputs", None) else None
         if candidate_report is None:
             if isinstance(rollout, dict) and rollout.get("snapshot_id") == candidate.snapshot_id:
                 candidate_report = rollout
@@ -127,10 +128,11 @@ class JevProbAndLatencyGuard(FilterOperator):
             return Decision(False, f"Invalid ModelRef JSON: {exc}", action="reject")
         if cand_ref.blob_sha256 is None and cand_ref.lineage_op != "seed":
             return Decision(False, "Non-seed candidate ModelRef lacks blob_sha256", action="reject")
+        candidate_report = getattr(request, "candidate_report", None)
         rollout = getattr(request, "rollout", None)
-        report = getattr(rollout, "report", rollout)
+        report = candidate_report if candidate_report is not None else getattr(rollout, "report", rollout)
         items = list(report.get("items") or ()) if isinstance(report, dict) else []
-        if items and report.get("snapshot_id") == candidate.snapshot_id:
+        if items and (candidate_report is not None or report.get("snapshot_id") == candidate.snapshot_id):
             return self._check_items(cand_ref.model_id, items)
         if ctx.state is not None:
             try:

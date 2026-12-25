@@ -8,6 +8,7 @@ from statistics import mean
 from corsi.contracts.models import (
     ArtifactRef,
     DiagnoseInput,
+    EditTask,
     FilterInput,
     RolloutInput,
     RolloutPlan,
@@ -48,11 +49,17 @@ def _update(runtime, attempt, parent, diagnosis, reflection, rollout, op_cfg, ph
             f"{attempt}:optimize",
             parent,
             runtime.operator_spec("optimize"),
-            request=diagnosis,
+            request=EditTask(
+                instruction=diagnosis.summary,
+                stage_notes={
+                    "operation": phase,
+                    "reflection": reflection,
+                    "source_snapshot_id": diagnosis.parent_snapshot_id,
+                },
+            ),
             origin_parent_id=parent,
             slot="optimize",
             config_override=op_cfg,
-            extra_inputs=dict(operation=phase, reflection=reflection),
         )
         candidate = cand_snap.snapshot_id if cand_snap.snapshot_id != parent else None
         if candidate is None:
@@ -165,7 +172,7 @@ def _step(runtime, config, step, current):
                 request=DiagnoseInput(
                     parent=runtime.view(current),
                     rollout=report,
-                    extra=dict(train_inputs=train_inputs),
+                    train_inputs=train_inputs,
                 ),
                 target_snapshot_id=current,
                 slot="diagnose",

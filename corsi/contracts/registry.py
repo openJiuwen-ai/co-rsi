@@ -148,7 +148,13 @@ class OperatorRegistry:
         except KeyError:
             raise RegistryError(f"Unknown operator: {stage}/{name}") from None
 
-    def list(self, stage: str | None = None, *, scope: str | None = None) -> tuple[OperatorEntry, ...]:
+    def list(
+        self,
+        stage: str | None = None,
+        *,
+        scope: str | None = None,
+        include_roles: bool = False,
+    ) -> tuple[OperatorEntry, ...]:
         """Return immutable entries sorted by stage and name, without importing code."""
         if stage is not None:
             _check_stage(stage)
@@ -159,6 +165,24 @@ class OperatorRegistry:
             if stage is not None and key[0] != stage:
                 continue
             entry = self._entries[key]
+            if scope is None or entry.scope == scope:
+                entries.append(entry)
+        if include_roles and stage is None:
+            for key in sorted(self._role_entries):
+                entry = self._role_entries[key]
+                if scope is None or entry.scope == scope:
+                    entries.append(entry)
+        return tuple(entries)
+
+    def list_roles(self, role: str | None = None, *, scope: str | None = None) -> tuple[OperatorEntry, ...]:
+        """Return registered extended readonly role entries sorted by role and name."""
+        if scope not in (None, "generic", "specialized"):
+            raise RegistryError("scope must be generic or specialized")
+        entries = []
+        for key in sorted(self._role_entries):
+            if role is not None and key[0] != role:
+                continue
+            entry = self._role_entries[key]
             if scope is None or entry.scope == scope:
                 entries.append(entry)
         return tuple(entries)

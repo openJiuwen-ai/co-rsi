@@ -379,6 +379,7 @@ def run_rrsi(runtime, root, baseline, config):
                     parent_measurement=current,
                     best_score=best,
                     feedback=feedback,
+                    experiences=(),
                 ),
             )
             outcomes = []

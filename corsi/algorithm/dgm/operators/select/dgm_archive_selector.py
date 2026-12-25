@@ -87,16 +87,25 @@ class DGMArchiveSelector(SelectOperator):
         self.seed = seed
 
     def run(self, request, ctx):
-        """Orthogonal parent selection backed by RunState (zero ``ctx.inputs``)."""
+        """Orthogonal parent selection backed by RunState."""
         if ctx.state is None:
             return super().run(request, ctx)
         from corsi.orchestration.search.queries import lineage_tree
 
         all_records = ctx.state.records()
-        retained = [rec for rec in all_records if rec.tier == "retained"]
+        all_retained = [rec for rec in all_records if rec.tier == "retained"]
+        explicit_versions = getattr(request, "versions", None)
+        if explicit_versions is not None:
+            allowed_ids = {
+                v.snapshot_id if hasattr(v, "snapshot_id") else str(v)
+                for v in explicit_versions
+            }
+            retained = [rec for rec in all_retained if rec.snapshot_id in allowed_ids]
+        else:
+            retained = all_retained
         if not retained:
             raise ValueError("DGMArchiveSelector requires at least one retained record")
-        tree = lineage_tree(retained)
+        tree = lineage_tree(all_retained)
         primary_metric = ctx.config.get("primary_metric")
         direction = str(ctx.config.get("direction", "maximize"))
         sign = -1.0 if direction == "minimize" else 1.0
@@ -116,7 +125,8 @@ class DGMArchiveSelector(SelectOperator):
                 dict(
                     snapshot_id=rec.snapshot_id,
                     score=sign * float(score or 0.0),
-                    children_count=len(tree.get(rec.snapshot_id, ())),
+                    children_count=len(tree.get(rec.snapshot_id, ()))
+                    + int(getattr(rec, "child_scratch_count", 0) or 0),
                 )
             )
         step = int(getattr(request, "step", 0) or 0)
@@ -124,14 +134,21 @@ class DGMArchiveSelector(SelectOperator):
         parent_id = choose_parents(entries, 1, method=self.method, rng=rng)[0]
         return Selection(parent_id=parent_id)
 
-    def select(self, versions, history, ctx):
-        if not versions:
-            raise ValueError("DGMArchiveSelector requires at least one version")
-        dgm = ctx.inputs.get("dgm", {})
-        archive = dgm.get("archive")
+    def select(
+        self,
+        versions,
+        history,
+        ctx,
+        *,
+        archive=None,
+        choose_method=None,
+        selection_seed=None,
+    ):
         if archive:
             entries = list(archive)
         else:
+            if not versions:
+                raise ValueError("DGMArchiveSelector requires at least one version")
             children = {}
             for item in history:
                 if item.parent_id is not None:
@@ -144,8 +161,8 @@ class DGMArchiveSelector(SelectOperator):
                 )
                 for version in versions
             ]
-        method = dgm.get("choose_method", self.method)
-        seed = dgm.get("selection_seed", self.seed + len(history))
+        method = self.method if choose_method is None else choose_method
+        seed = self.seed + len(history) if selection_seed is None else selection_seed
         rng = random.Random(seed)
         parent_id = choose_parents(entries, 1, method=method, rng=rng)[0]
         return Selection(parent_id=parent_id)

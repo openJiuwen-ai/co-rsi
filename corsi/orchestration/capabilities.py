@@ -10,17 +10,36 @@ import random
 import re
 import threading
 import weakref
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from dataclasses import fields as dataclass_fields
+from dataclasses import is_dataclass, replace
 from pathlib import Path
 from typing import Any
 
-from corsi.contracts.interfaces import DiagnoseContext, FilterContext, GateContext, OptimizeContext
 from corsi.contracts.models import ArtifactRef, Insight, OperatorContext
 from corsi.contracts.validation import InvalidOperatorOutput
 
 _STANDARD_ROLES = ("select", "rollout", "diagnose", "optimize", "filter", "gate")
 _IN_PROCESS_LLM_CLIENTS: weakref.WeakKeyDictionary[Any, Any] = weakref.WeakKeyDictionary()
 _IN_PROCESS_LLM_LOCK = threading.Lock()
+_PARALLEL_BATCH_STATE = threading.local()
+
+
+@contextmanager
+def parallel_batch_context() -> Iterator[None]:
+    """Mark the current worker thread as executing inside a concurrent batch pool."""
+    prev = getattr(_PARALLEL_BATCH_STATE, "active", False)
+    _PARALLEL_BATCH_STATE.active = True
+    try:
+        yield
+    finally:
+        _PARALLEL_BATCH_STATE.active = prev
+
+
+def in_parallel_batch() -> bool:
+    """Return True when executing on a thread inside ``parallel_batch_context``."""
+    return bool(getattr(_PARALLEL_BATCH_STATE, "active", False))
 
 
 def deterministic_rng(run_seed: int, step_key: str) -> random.Random:
@@ -31,16 +50,39 @@ def deterministic_rng(run_seed: int, step_key: str) -> random.Random:
 def infer_role(operator: object, *, role: str | None = None, slot: str | None = None) -> str:
     if role:
         return role.strip().lower()
+    if isinstance(operator, Sequence) and not isinstance(operator, (str, bytes)):
+        return "filter"
     if slot:
         if "." in slot:
             tail = slot.rsplit(".", 1)[-1].strip().lower()
             if tail in _STANDARD_ROLES:
                 return tail
         return slot.strip().lower()
+    from corsi.contracts.interfaces import (
+        DiagnoseOperator,
+        FilterOperator,
+        GateOperator,
+        OptimizeOperator,
+        RolloutOperator,
+        SelectOperator,
+    )
+
+    for abc_cls, std_role in (
+        (SelectOperator, "select"),
+        (RolloutOperator, "rollout"),
+        (DiagnoseOperator, "diagnose"),
+        (OptimizeOperator, "optimize"),
+        (FilterOperator, "filter"),
+        (GateOperator, "gate"),
+    ):
+        if isinstance(operator, abc_cls):
+            return std_role
     for base in type(operator).__mro__:
         name = base.__name__.lower()
+        if name in _STANDARD_ROLES:
+            return name
         for std in _STANDARD_ROLES:
-            if name.startswith(std):
+            if name == f"{std}operator":
                 return std
     return "readonly"
 
@@ -292,17 +334,13 @@ def _build_operator_context(
     config_override: Mapping[str, Any] | None = None,
     snapshot_id: str | None = None,
     include_capabilities: bool = True,
-    extra_inputs: Mapping[str, Any] | None = None,
-    experiences: tuple[dict, ...] = (),
-    history: tuple[Any, ...] = (),
     scope_spec: Any = None,
-    change_history: tuple[Any, ...] = (),
-    as_stage_context: bool = False,
     artifact_collector: list[dict[str, str]] | None = None,
+    operator: Any = None,
 ) -> OperatorContext:
     cfg: dict[str, Any] = _scalar_config(config) if config is not None else {}
     op_cfg = (getattr(kernel, "operators", None) or {}).get(slot)
-    if not isinstance(op_cfg, Mapping) and role != slot:
+    if op_cfg is None and role != slot:
         op_cfg = (getattr(kernel, "operators", None) or {}).get(role)
     if config is None and isinstance(op_cfg, Mapping):
         raw_cfg = op_cfg.get("config")
@@ -311,7 +349,7 @@ def _build_operator_context(
     raw_op_cfg = (
         op_cfg.get("config")
         if isinstance(op_cfg, Mapping) and isinstance(op_cfg.get("config"), Mapping)
-        else {}
+        else (config if isinstance(config, Mapping) else {})
     )
     if (raw_op_cfg.get("benchmark_measurement", False) or raw_op_cfg.get("benchmark_tools")) and hasattr(
         kernel, "benchmark"
@@ -322,7 +360,7 @@ def _build_operator_context(
             scope_spec if scope_spec is not None else getattr(getattr(kernel, "scope", None), "spec", None)
         )
         if effective_scope is not None:
-            from dataclasses import asdict, is_dataclass
+            from dataclasses import asdict
 
             raw_scope = asdict(effective_scope) if is_dataclass(effective_scope) else effective_scope
             cfg.setdefault("scope", json.dumps(raw_scope))
@@ -331,16 +369,19 @@ def _build_operator_context(
     archive = getattr(kernel, "archive", None)
     round_cfg = getattr(kernel, "round_configuration", None)
     revision = 0
-    if archive is not None and round_cfg is not None and isinstance(op_cfg, Mapping):
+    has_op_entry = isinstance(op_cfg, Mapping) or (isinstance(op_cfg, list) and role == "filter")
+    if archive is not None and round_cfg is not None and has_op_entry:
         for field_key, field_val in round_cfg.context_fields(role, slot=slot, include_baseline=True).items():
             cfg.setdefault(field_key, field_val)
-        revision = int(cfg.get("component_revision", 0))
+        revision = int(cfg.get("component_revision", _slot_revision(kernel, slot, role=role)))
         session = raw_op_cfg.get("session")
         if isinstance(session, Mapping) and session.get("enabled") is True:
             cfg.setdefault("run_id", archive.run_id)
             cfg.setdefault("worker_session", json.dumps([archive.run_id, role, slot, revision]))
             cfg.setdefault("worker_session_call", key)
             cfg.setdefault("worker_session_attempt", key.split(":", 1)[0])
+    elif round_cfg is not None and role == "filter":
+        revision = _slot_revision(kernel, slot, role=role)
     if config_override:
         cfg.update(_scalar_config(config_override))
     kernel_cfg = getattr(kernel, "config", None) or {}
@@ -357,9 +398,31 @@ def _build_operator_context(
         if step_match is not None:
             cfg["step"] = int(step_match.group(1))
     if include_capabilities:
-        llm = _resolve_llm_client(kernel, role=role, key=key, snapshot_id=snapshot_id)
-        agent = _resolve_agent_client(kernel, llm)
-        model_catalog, trainer = _resolve_trainer_capabilities(kernel, role=role, key=key)
+        raw_req_caps: Any = ()
+        if operator is not None:
+            raw_req_caps = getattr(operator, "required_capabilities", ()) or ()
+        elif isinstance(op_cfg, Mapping) and op_cfg.get("required_capabilities"):
+            raw_req_caps = op_cfg.get("required_capabilities") or ()
+        req_caps = frozenset(str(c).strip().lower() for c in raw_req_caps if c)
+        if req_caps:
+            wants_llm = bool({"model", "llm", "agent", "worker_edit"} & req_caps)
+            wants_trainer = "trainer" in req_caps
+            wants_catalog = "model_catalog" in req_caps or wants_trainer
+        else:
+            # Respect legacy operators with empty required_capabilities on optimize/diagnose.
+            wants_llm = role in ("optimize", "diagnose")
+            wants_trainer = role == "optimize"
+            wants_catalog = role in ("optimize", "diagnose")
+        llm = _resolve_llm_client(kernel, role=role, key=key, snapshot_id=snapshot_id) if wants_llm else None
+        agent = _resolve_agent_client(kernel, llm) if wants_llm else None
+        if wants_catalog or wants_trainer:
+            model_catalog, raw_trainer = _resolve_trainer_capabilities(kernel, role=role, key=key)
+            trainer = raw_trainer if wants_trainer else None
+            if not wants_catalog:
+                model_catalog = None
+        else:
+            model_catalog = None
+            trainer = None
         record = _make_record_callback(kernel, key, artifact_collector)
     else:
         llm = None
@@ -367,10 +430,9 @@ def _build_operator_context(
         model_catalog = None
         trainer = None
         record = None
-    common = dict(
+    ctx = OperatorContext(
         call_id=key,
         config=cfg,
-        inputs=dict(extra_inputs or {}),
         state=kernel.run_state.view_for(role),
         slot_state=kernel.run_state.load_slot_state(slot, revision=revision),
         llm=llm,
@@ -379,32 +441,6 @@ def _build_operator_context(
         model_catalog=model_catalog,
         record=record,
     )
-    if as_stage_context and role == "diagnose":
-        ctx: OperatorContext = DiagnoseContext(
-            **common,
-            experiences=tuple(experiences),
-            model=llm,
-            ask=getattr(llm, "ask", None),
-        )
-    elif as_stage_context and role == "optimize":
-        ctx = OptimizeContext(
-            **common,
-            experiences=tuple(experiences),
-            history=tuple(history),
-            model=llm,
-            ask=getattr(llm, "ask", None),
-        )
-    elif as_stage_context and role == "filter":
-        ctx = FilterContext(
-            **common,
-            scope=scope_spec if scope_spec is not None else getattr(getattr(kernel, "scope", None), "spec", None),
-            history=tuple(change_history),
-            model=llm,
-        )
-    elif as_stage_context and role == "gate":
-        ctx = GateContext(**common)
-    else:
-        ctx = OperatorContext(**common)
     if round_cfg is not None and callable(getattr(round_cfg, "context", None)):
         ctx = round_cfg.context(slot, ctx)
     return ctx
@@ -510,19 +546,46 @@ def _load_artifact_from_archive(kernel: Any, call_key: str, name: str) -> Any:
     raise InvalidOperatorOutput(f"Required artifact missing: {call_key}/{name}")
 
 
+def resolve_artifact_value(kernel: Any, key: str, value: Any, *, name: str = "value") -> Any:
+    """Recursively resolve ArtifactRef entries inside mappings, sequences, and frozen dataclasses."""
+    if isinstance(value, ArtifactRef):
+        if value.call_key == key:
+            raise InvalidOperatorOutput(f"Invalid artifact source for {name}")
+        return _load_artifact_from_archive(kernel, value.call_key, value.name)
+    if isinstance(value, tuple):
+        resolved_items = tuple(
+            resolve_artifact_value(kernel, key, item, name=f"{name}[{idx}]") for idx, item in enumerate(value)
+        )
+        return resolved_items if resolved_items != value else value
+    if isinstance(value, list):
+        return [resolve_artifact_value(kernel, key, item, name=f"{name}[{idx}]") for idx, item in enumerate(value)]
+    if isinstance(value, Mapping):
+        from types import MappingProxyType
+
+        resolved_map = {k: resolve_artifact_value(kernel, key, v, name=str(k)) for k, v in value.items()}
+        if isinstance(value, dict):
+            return resolved_map
+        if any(resolved_map.get(k) is not v for k, v in value.items()):
+            return MappingProxyType(resolved_map) if isinstance(value, MappingProxyType) else resolved_map
+        return value
+    if is_dataclass(value) and not isinstance(value, type):
+        updates: dict[str, Any] = {}
+        for field_info in dataclass_fields(value):
+            if field_info.name in ("parent", "candidate", "rollout"):
+                continue
+            current = getattr(value, field_info.name)
+            resolved = resolve_artifact_value(kernel, key, current, name=f"{name}.{field_info.name}")
+            if resolved is not current:
+                updates[field_info.name] = resolved
+        return replace(value, **updates) if updates else value
+    return value
+
+
 def resolve_artifact_refs(kernel: Any, key: str, extras: Mapping[str, Any] | None) -> dict[str, Any]:
     """Resolve any ArtifactRef entries in request extras to verified JSON payloads."""
     if not extras:
         return {}
-    resolved: dict[str, Any] = {}
-    for name, value in extras.items():
-        if isinstance(value, ArtifactRef):
-            if value.call_key == key:
-                raise InvalidOperatorOutput(f"Invalid artifact source for {name}")
-            resolved[name] = _load_artifact_from_archive(kernel, value.call_key, value.name)
-        else:
-            resolved[name] = value
-    return resolved
+    return {name: resolve_artifact_value(kernel, key, value, name=name) for name, value in extras.items()}
 
 
 def verify_benchmark_tool_artifacts(kernel: Any, refs: Any) -> list[dict[str, Any]]:
@@ -540,62 +603,6 @@ def verify_benchmark_tool_artifacts(kernel: Any, refs: Any) -> list[dict[str, An
     return receipts
 
 
-def build_history_service(
-    kernel: Any,
-    key: str,
-    *,
-    role: str,
-    slot: str,
-    operator: Any,
-    parent_id: str | None,
-    effective_scope: Any,
-    experiences: tuple[dict, ...] = (),
-) -> Any | None:
-    """Construct HistoryService when operator config enables history_enabled."""
-    if parent_id is None or getattr(kernel, "archive", None) is None:
-        return None
-    op_spec = (getattr(kernel, "operators", None) or {}).get(slot) or (
-        (getattr(kernel, "operators", None) or {}).get(role) if role != slot else None
-    )
-    cfg = op_spec.get("config") if isinstance(op_spec, Mapping) else None
-    if not isinstance(cfg, Mapping) or not cfg.get("history_enabled", False):
-        return None
-    from corsi.kernel.state.history import HistoryService
-
-    op_cls = operator if isinstance(operator, type) else type(operator)
-    if role == "diagnose":
-        proposal_only = getattr(op_cls, "comparable_train_history", False)
-        if not proposal_only and getattr(op_cls, "train_only_context", False):
-            return None
-        paths = cfg["optimization_object"]["paths"] if proposal_only else None
-        return HistoryService(
-            kernel,
-            parent_id=parent_id,
-            proposal_paths=paths,
-            experiences=experiences,
-            config=dict(cfg),
-        )
-    if role == "optimize":
-        journal = getattr(kernel, "journal", None)
-        boundary_key = f"{key}:history-boundary"
-        seq = None
-        if journal is not None:
-            boundary = journal.get(boundary_key)
-            if boundary is None:
-                records = kernel.archive.history()
-                boundary = journal.put(boundary_key, {"sequence": records[-1]["sequence"] if records else 0})
-            seq = boundary["sequence"]
-        return HistoryService(
-            kernel,
-            parent_id=parent_id,
-            config=dict(cfg),
-            train_feedback_only=True,
-            snapshot_scope=effective_scope,
-            through_sequence=seq,
-        )
-    return None
-
-
 def build_comparison_inputs(
     kernel: Any,
     slot: str,
@@ -603,12 +610,14 @@ def build_comparison_inputs(
     *,
     candidate_id: str,
     parent_id: str | None,
-    extras: Mapping[str, Any],
+    comparison_snapshot_ids: Sequence[str] | None = None,
+    screened_siblings: Sequence[str] = (),
+    comparison_paths: Sequence[str] | None = None,
 ) -> dict[str, Any]:
     """Build comparison_inputs payload from RunState views for Filter operators."""
     from corsi.orchestration.search.queries import editable_value_comparison
 
-    refs = extras.get("comparison_versions")
+    refs = comparison_snapshot_ids
     if refs is None:
         journal = getattr(kernel, "journal", None)
         run_rec = journal.get("run") if journal is not None else None
@@ -616,9 +625,9 @@ def build_comparison_inputs(
         retained = [rec.snapshot_id for rec in kernel.run_state.records(tiers=("retained",))]
         base_refs = [r for r in (root_id, parent_id, *retained) if r]
         refs = tuple(base_refs)
-    siblings = tuple(extras.get("screened_siblings") or ())
+    siblings = tuple(screened_siblings)
     ref_ids = tuple(dict.fromkeys((*refs, *siblings)))
-    paths = extras.get("comparison_paths")
+    paths = comparison_paths
     opt_spec = (getattr(kernel, "operators", None) or {}).get("optimize")
     obj = (
         opt_spec.get("config", {}).get("optimization_object", {})
@@ -637,6 +646,30 @@ def build_comparison_inputs(
         paths=paths,
         kind=kind,
     )
+
+
+def _json_safe_copy(value: Any) -> tuple[bool, Any]:
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return True, value
+    if isinstance(value, (list, tuple)):
+        items: list[Any] = []
+        for item in value:
+            ok, converted = _json_safe_copy(item)
+            if not ok:
+                return False, None
+            items.append(converted)
+        return True, items
+    if isinstance(value, dict):
+        out: dict[str, Any] = {}
+        for k, v in value.items():
+            if not isinstance(k, str):
+                return False, None
+            ok, converted = _json_safe_copy(v)
+            if not ok:
+                return False, None
+            out[k] = converted
+        return True, out
+    return False, None
 
 
 def _derive_operator_spec(operator: Any, kernel: Any, slot: str | None) -> dict[str, Any] | None:
@@ -669,8 +702,12 @@ def _derive_operator_spec(operator: Any, kernel: Any, slot: str | None) -> dict[
             continue
         if param.kind in (inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD):
             continue
-        if param_name in attrs and _is_json_safe(attrs[param_name]):
-            extracted[param_name] = attrs[param_name]
+        if param_name in attrs:
+            ok, converted = _json_safe_copy(attrs[param_name])
+            if ok:
+                extracted[param_name] = converted
+            elif param.default is inspect.Parameter.empty or attrs[param_name] != param.default:
+                return None
         elif param.default is inspect.Parameter.empty:
             return None
     return {"module": cls.__module__, "name": cls.__qualname__, "config": extracted}
@@ -684,6 +721,7 @@ def _build_subprocess_model_config(
     snapshot_id: str | None,
     spec_override: Mapping[str, Any] | None = None,
     execution_id: str | None = None,
+    slot: str | None = None,
 ) -> dict[str, Any] | None:
     model_fn = getattr(kernel, "_model_configuration", None)
     eff_exec_id = (
@@ -697,15 +735,17 @@ def _build_subprocess_model_config(
                 parent_obj = kernel.snapshots.load(snapshot_id)
             except Exception:
                 parent_obj = None
+        worker_role = role
+        if slot and slot != role:
+            round_cfg = getattr(kernel, "round_configuration", None)
+            workers = getattr(round_cfg, "workers", None)
+            if isinstance(workers, Mapping) and slot in workers:
+                worker_role = slot
         try:
-            configured = model_fn(key, role, parent_obj, eff_exec_id, role=role, spec_override=spec_override)
-            if configured is not None:
-                return configured
+            return model_fn(key, role, parent_obj, eff_exec_id, role=worker_role, spec_override=spec_override)
         except TypeError:
             try:
-                configured = model_fn(key, role, parent_obj, eff_exec_id, role=role)
-                if configured is not None:
-                    return configured
+                return model_fn(key, role, parent_obj, eff_exec_id, role=worker_role)
             except (KeyError, TypeError):
                 pass
         except KeyError:
@@ -772,59 +812,82 @@ def prepare_filter_probe(
     extra: Mapping[str, Any] | None = None,
     config_override: Mapping[str, Any] | None = None,
     probe_key: str | None = None,
+    comparison_snapshot_ids: Sequence[str] | None = None,
 ) -> dict[str, Any]:
     """Run declarative Filter probe evaluation from the orchestrator layer (zero ``ctx.probe``)."""
     out = dict(extra or {})
-    if not isinstance(filter_spec, Mapping) or "candidate_report" in out:
+    if "candidate_report" in out:
+        return out
+    if isinstance(filter_spec, Mapping):
+        specs: list[Mapping[str, Any]] = [filter_spec]
+    elif isinstance(filter_spec, (list, tuple)):
+        specs = [item for item in filter_spec if isinstance(item, Mapping)]
+    else:
+        return out
+    if not specs:
         return out
     from corsi.kernel.evaluation.managed import construct
     from corsi.kernel.runtime import operator_class
 
-    try:
-        op_cls = operator_class(dict(filter_spec))
-    except (ImportError, KeyError, ValueError, TypeError, AttributeError):
-        return out
-    if not getattr(op_cls, "requires_candidate_report", False):
-        return out
-    if getattr(op_cls, "execution_mode", "subprocess") != "in_process":
-        return out
-    op = construct(dict(filter_spec))
-    probe_fn = getattr(op, "probe_task_ids", None)
-    if not callable(probe_fn):
-        return out
-    merged_inputs = dict(getattr(ctx, "inputs", None) or {})
-    merged_inputs.update(out)
     kernel = getattr(runtime, "_kernel", None)
-    if getattr(op_cls, "comparison_inputs", False) and kernel is not None:
-        merged_inputs.update(
-            build_comparison_inputs(
-                kernel,
-                "filter",
-                "filter",
-                candidate_id=candidate,
-                parent_id=getattr(parent_view, "snapshot_id", None),
-                extras=merged_inputs,
-            )
-        )
+    kernel_cfg = getattr(kernel, "config", None) or {}
     cfg = dict(getattr(ctx, "config", None) or {})
     if config_override:
         cfg.update(dict(config_override))
+    if not (config_override and "seed" in config_override):
+        cfg["seed"] = deterministic_rng(int(kernel_cfg.get("run_seed", 0)), f"{attempt}:filter").randrange(0, 2**31)
     state = getattr(runtime, "state", None)
-    filter_ctx = FilterContext(
+    filter_ctx = OperatorContext(
         call_id=f"{attempt}:filter",
         config=cfg,
-        inputs=merged_inputs,
         state=state.view_for("filter") if hasattr(state, "view_for") else state,
     )
-    sig = inspect.signature(probe_fn)
-    kw: dict[str, Any] = {}
-    if "ctx" in sig.parameters:
-        kw["ctx"] = filter_ctx
-    if "diff_files" in sig.parameters:
-        kw["diff_files"] = diff_files
-    probe_ids = tuple(probe_fn(parent_view, cand_view, report, **kw) or ())
+    comparison_cache: dict[str, Any] | None = None
+    probe_ids: list[str] = []
+    seen_ids: set[str] = set()
+    for spec in specs:
+        try:
+            op_cls = operator_class(dict(spec))
+        except (ImportError, KeyError, ValueError, TypeError, AttributeError):
+            continue
+        if not getattr(op_cls, "requires_candidate_report", False):
+            continue
+        if getattr(op_cls, "execution_mode", "subprocess") != "in_process":
+            continue
+        op = construct(dict(spec))
+        probe_fn = getattr(op, "probe_task_ids", None)
+        if not callable(probe_fn):
+            continue
+        merged_inputs = dict(out)
+        if getattr(op_cls, "comparison_inputs", False) and kernel is not None:
+            if comparison_cache is None:
+                comparison_cache = build_comparison_inputs(
+                    kernel,
+                    "filter",
+                    "filter",
+                    candidate_id=candidate,
+                    parent_id=getattr(parent_view, "snapshot_id", None),
+                    comparison_snapshot_ids=comparison_snapshot_ids,
+                    screened_siblings=merged_inputs.get("screened_siblings", ()),
+                    comparison_paths=merged_inputs.get("comparison_paths"),
+                )
+            merged_inputs.update(comparison_cache)
+        sig = inspect.signature(probe_fn)
+        kw: dict[str, Any] = {}
+        if "ctx" in sig.parameters:
+            kw["ctx"] = filter_ctx
+        if "diff_files" in sig.parameters:
+            kw["diff_files"] = diff_files
+        if "candidate_values" in sig.parameters and "candidate_values" in merged_inputs:
+            kw["candidate_values"] = merged_inputs["candidate_values"]
+        if "reference_values" in sig.parameters and "reference_values" in merged_inputs:
+            kw["reference_values"] = tuple(merged_inputs["reference_values"])
+        for task_id in tuple(probe_fn(parent_view, cand_view, report, **kw) or ()):
+            if task_id not in seen_ids:
+                seen_ids.add(task_id)
+                probe_ids.append(task_id)
     if not probe_ids:
         return out
     eval_key = probe_key or f"{attempt}:probe:filter"
-    out["candidate_report"] = runtime.evaluate(eval_key, candidate, "train", attempt, probe_ids)
+    out["candidate_report"] = runtime.evaluate(eval_key, candidate, "train", attempt, tuple(probe_ids))
     return out

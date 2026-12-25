@@ -141,6 +141,14 @@ def _validate_insight_summary(summary: object) -> str:
             parsed = None
         if isinstance(parsed, (dict, list)):
             raise InvalidInsightError("Insight summary must be plain text, not serialized JSON")
+    decoder = json.JSONDecoder()
+    for match in re.finditer(r"\{", stripped):
+        try:
+            parsed, _ = decoder.raw_decode(stripped, match.start())
+        except ValueError:
+            continue
+        if isinstance(parsed, dict) and len(parsed) >= 2:
+            raise InvalidInsightError("Insight summary must not embed serialized JSON objects")
     return stripped
 
 
@@ -172,8 +180,17 @@ class RoleStateView:
         self._state = state
         self._role = (role or "").strip().lower()
 
+    def _project_record(self, rec: CandidateRecord) -> CandidateRecord:
+        if (
+            self._role not in _VAL_SCORE_ROLES
+            and rec.gate_summary is not None
+            and rec.gate_summary.reason
+        ):
+            return replace(rec, gate_summary=replace(rec.gate_summary, reason=""))
+        return rec
+
     def record(self, snapshot_id: str) -> CandidateRecord:
-        return self._state.record(snapshot_id)
+        return self._project_record(self._state.record(snapshot_id))
 
     def records(
         self,
@@ -183,12 +200,13 @@ class RoleStateView:
         outcomes: tuple[AttemptOutcome, ...] | None = None,
         limit: int | None = None,
     ) -> tuple[CandidateRecord, ...]:
-        return self._state.records(
+        rows = self._state.records(
             tiers=tiers,
             origin_parent_id=origin_parent_id,
             outcomes=outcomes,
             limit=limit,
         )
+        return tuple(self._project_record(rec) for rec in rows)
 
     def seen_diff_fingerprints(self) -> frozenset[str]:
         return self._state.seen_diff_fingerprints()
@@ -210,6 +228,12 @@ class RoleStateView:
 
     def artifacts(self, evaluation_id: str, task_id: str, *, repetition: int = 0) -> Mapping[str, str]:
         return self._state.artifacts(evaluation_id, task_id, repetition=repetition)
+
+    def train_evaluations(self, snapshot_id: str | None = None, *, limit: int = 20) -> tuple[Mapping[str, Any], ...]:
+        return self._state.train_evaluations(snapshot_id, limit=limit)
+
+    def train_report(self, evaluation_id: str) -> Mapping[str, Any] | None:
+        return self._state.train_report(evaluation_id)
 
     def val_score(self, snapshot_id: str) -> ValScore | None:
         if self._role not in _VAL_SCORE_ROLES:
@@ -299,10 +323,13 @@ class RunState:
             self._applied_keys.add(journal_key)
 
     def _apply_slot_state(self, payload: Mapping[str, Any]) -> None:
+        from corsi.substrate.execution.supervisor import decode
+
         slot = str(payload.get("slot", ""))
         revision = int(payload.get("revision", 0))
         if slot:
-            self._slot_states[(slot, revision)] = payload.get("value")
+            raw_value = payload.get("value")
+            self._slot_states[(slot, revision)] = decode(raw_value) if payload.get("encoded") else raw_value
 
     def _apply_event(self, payload: Mapping[str, Any]) -> None:
         kind = payload.get("op")
@@ -689,12 +716,14 @@ class RunState:
 
     def save_slot_state(self, slot: str, call_key: str, value: Any, *, revision: int = 0) -> None:
         """Persist lightweight cursor state private to one operator slot and revision."""
+        from corsi.substrate.execution.supervisor import encode
+
         if not isinstance(slot, str) or not slot.strip():
             raise ValueError("slot must be a nonempty string")
         with self._lock:
             self._commit(
                 f"{_SLOT_STATE_PREFIX}{slot}:{revision}:{call_key}",
-                {"slot": slot, "revision": revision, "value": value},
+                {"slot": slot, "revision": revision, "value": encode(value), "encoded": True},
             )
 
     def view_for(self, role: str) -> RoleStateView:
@@ -840,6 +869,81 @@ class RunState:
             if item.get("task_id") == task_id and int(item.get("repetition", 0)) == repetition:
                 return _extract_public_artifacts(item)
         return {}
+
+    def train_evaluations(self, snapshot_id: str | None = None, *, limit: int = 20) -> tuple[Mapping[str, Any], ...]:
+        """List recent completed Train evaluation summaries (never exposes val/test)."""
+        if limit <= 0:
+            return ()
+        eval_root = self._archive.directory / "evaluations"
+        if not eval_root.is_dir():
+            return ()
+        rows: list[tuple[int, str, dict[str, Any]]] = []
+        for entry in sorted(eval_root.iterdir()):
+            if not entry.is_dir():
+                continue
+            paths = sorted(entry.glob("*.json"), key=lambda p: int(p.stem) if p.stem.isdigit() else -1)
+            if not paths:
+                continue
+            relative = paths[-1].relative_to(self._archive.directory).as_posix()
+            try:
+                fact = json.loads(read_regular(self._archive.directory, relative))
+            except (OSError, ValueError):
+                continue
+            report = fact.get("report")
+            if not isinstance(report, Mapping) or report.get("split") != "train" or not report.get("complete"):
+                continue
+            if snapshot_id is not None and report.get("snapshot_id") != snapshot_id:
+                continue
+            eval_id = str(report.get("evaluation_id") or fact.get("evaluation_id") or entry.name)
+            summary = {
+                "evaluation_id": eval_id,
+                "snapshot_id": str(report.get("snapshot_id", "")),
+                "complete": True,
+                "metrics": dict(report.get("metrics") or {}),
+                "item_count": len(report.get("items") or ()),
+            }
+            seq_key = int(paths[-1].stem) if paths[-1].stem.isdigit() else 0
+            rows.append((seq_key, eval_id, summary))
+        rows.sort(key=lambda item: (item[0], item[1]), reverse=True)
+        return tuple(item[2] for item in rows[:limit])
+
+    def train_report(self, evaluation_id: str) -> Mapping[str, Any] | None:
+        """Read one sanitized Train-split evaluation report by ID (forbids val/test)."""
+        from corsi.kernel.evaluation.evaluation_records import _evaluation_token
+        from corsi.kernel.evaluation.evaluator import operator_feedback
+
+        directory = self._archive.directory / "evaluations" / _evaluation_token(self._archive.run_id, evaluation_id)
+        if not directory.is_dir():
+            return None
+        paths = sorted(directory.glob("*.json"), key=lambda p: int(p.stem) if p.stem.isdigit() else -1)
+        if not paths:
+            return None
+        relative = paths[-1].relative_to(self._archive.directory).as_posix()
+        fact = json.loads(read_regular(self._archive.directory, relative))
+        report = fact.get("report")
+        if not isinstance(report, Mapping):
+            return None
+        if report.get("split") != "train":
+            raise StatePermissionError(
+                f"Reports are restricted to train split, got {report.get('split')!r}"
+            )
+        payload = copy.deepcopy(dict(report))
+        raw_items = payload.get("items")
+        missing_calls: list[int] = []
+        if not isinstance(raw_items, list):
+            payload["items"] = []
+        else:
+            missing_calls = [
+                idx for idx, item in enumerate(raw_items) if isinstance(item, dict) and "calls" not in item
+            ]
+            for idx in missing_calls:
+                raw_items[idx]["calls"] = []
+        sanitized = operator_feedback(payload)
+        if sanitized is None:
+            return None
+        for idx in missing_calls:
+            sanitized["items"][idx].pop("calls", None)
+        return sanitized
 
     def val_score(self, snapshot_id: str) -> ValScore | None:
         with self._lock:

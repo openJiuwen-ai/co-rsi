@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import json
 import threading
 import time
 from collections.abc import Mapping, Sequence
@@ -19,6 +20,7 @@ from corsi.contracts.models import (
 )
 from corsi.contracts.storage import AttemptOutcome, InsightKind, SnapshotTier
 from corsi.substrate.execution.supervisor import decode, encode, publish, read
+from corsi.substrate.storage._archive_storage import read_regular
 from corsi.substrate.storage.snapshot_store import SnapshotError
 
 _ERROR_MAP = {
@@ -82,6 +84,15 @@ class StateService:
                     repetition=int(args.get("repetition", 0)),
                 )
             )
+        if op == "train_evaluations":
+            return list(
+                self._view.train_evaluations(
+                    snapshot_id=args.get("snapshot_id"),
+                    limit=int(args.get("limit", 20)),
+                )
+            )
+        if op == "train_report":
+            return self._view.train_report(args["evaluation_id"])
         if op == "val_score":
             return self._view.val_score(args["snapshot_id"])
         if op == "top_retained_ids":
@@ -95,13 +106,16 @@ class StateService:
         raise ValueError(f"Unknown RunState query operation: {op!r}")
 
     def __call__(self, directory: Path) -> None:
-        state_dir = Path(directory) / "state"
+        base_dir = Path(directory)
+        state_dir = base_dir / "state"
         if not state_dir.is_dir():
             return
         for path in sorted(state_dir.glob("*.request.json")):
             response = path.with_name(path.name.replace(".request.json", ".response.json"))
             if not response.exists():
-                publish(response, self.handle(read(path)))
+                relative = path.relative_to(base_dir).as_posix()
+                payload = json.loads(read_regular(base_dir, relative))
+                publish(response, self.handle(payload))
 
 
 class WorkerStateView:
@@ -182,6 +196,12 @@ class WorkerStateView:
 
     def artifacts(self, evaluation_id: str, task_id: str, *, repetition: int = 0) -> Mapping[str, str]:
         return self._call("artifacts", evaluation_id=evaluation_id, task_id=task_id, repetition=repetition)
+
+    def train_evaluations(self, snapshot_id: str | None = None, *, limit: int = 20) -> tuple[Mapping[str, Any], ...]:
+        return tuple(self._call("train_evaluations", snapshot_id=snapshot_id, limit=limit))
+
+    def train_report(self, evaluation_id: str) -> Mapping[str, Any] | None:
+        return self._call("train_report", evaluation_id=evaluation_id)
 
     def val_score(self, snapshot_id: str) -> ValScore | None:
         return self._call("val_score", snapshot_id=snapshot_id)

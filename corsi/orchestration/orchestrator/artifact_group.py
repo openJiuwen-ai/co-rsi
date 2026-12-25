@@ -241,7 +241,6 @@ class Orchestrator:
                     origin_parent_id=parent,
                     slot="optimize",
                     config_override=role_cfg,
-                    extra_inputs={"history": tuple(history[role["id"]])},
                 )
             )
             spec_attempts.append(attempt)
@@ -275,12 +274,6 @@ class Orchestrator:
                 else:
                     cand_view = parent_view
                     filter_diff = ()
-                filter_extra = {
-                    "history": tuple(history[role["id"]]),
-                    "group_validation": True,
-                }
-                if tool_artifacts:
-                    filter_extra["tool_artifacts"] = tool_artifacts
                 check = runtime.compute(
                     attempt + ":filter",
                     flt_spec,
@@ -289,12 +282,12 @@ class Orchestrator:
                         candidate=cand_view,
                         diff=filter_diff,
                         rollout=baseline,
-                        extra=filter_extra,
+                        tool_artifacts=tuple(tool_artifacts or ()),
                     ),
                     target_snapshot_id=candidate,
                     slot="filter",
                     role="filter",
-                    config_override=role_configs[attempt],
+                    config_override={**role_configs[attempt], "group_validation": True},
                 )
                 if not check.accepted:
                     runtime.finish_attempt(attempt, "rejected_filter", check.reason, parent=parent, candidate=candidate)

@@ -69,10 +69,13 @@ class DefaultOrchestrator:
     @staticmethod
     def attempt(runtime, attempt, versions, history):
         ctx = runtime.context(attempt)
+        suffix = attempt.rsplit("-", 1)[1] if attempt.startswith("attempt-") else ""
+        step = int(suffix) if suffix.isdigit() else len(history)
         choice = runtime.compute(
             f"{attempt}:select",
             runtime.operator_spec("select"),
             request=SelectInput(
+                step=step,
                 versions=tuple(runtime.selection_versions(attempt, versions)),
                 history=tuple(history),
             ),
@@ -108,7 +111,6 @@ class DefaultOrchestrator:
             request=diagnosis,
             origin_parent_id=parent,
             slot="optimize",
-            extra_inputs={"history": tuple(history)},
         )
         candidate = cand_snap.snapshot_id if cand_snap.snapshot_id != parent else None
         tool_artifacts = tuple(getattr(receipt, "tool_artifacts", ()) or ())
@@ -128,9 +130,7 @@ class DefaultOrchestrator:
         else:
             cand_view = parent_view
             filter_diff = ()
-        filter_extra = {"history": tuple(history)}
-        if tool_artifacts:
-            filter_extra["tool_artifacts"] = tool_artifacts
+        filter_extra: dict = {}
         filter_spec = runtime.operator_spec("filter")
         if candidate is not None:
             from corsi.orchestration.capabilities import prepare_filter_probe
@@ -145,7 +145,6 @@ class DefaultOrchestrator:
                 filter_diff,
                 report,
                 ctx,
-                extra=filter_extra,
             )
         check = runtime.compute(
             f"{attempt}:filter",
@@ -155,7 +154,8 @@ class DefaultOrchestrator:
                 candidate=cand_view,
                 diff=filter_diff,
                 rollout=report,
-                extra=filter_extra,
+                candidate_report=filter_extra.get("candidate_report"),
+                tool_artifacts=tool_artifacts,
             ),
             target_snapshot_id=candidate,
             slot="filter",

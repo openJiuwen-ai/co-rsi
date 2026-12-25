@@ -27,7 +27,6 @@ from typing import Any
 from corsi.algorithm.arbor.config import normalize_config, prepare, validate_loop
 from corsi.algorithm.arbor.convergence import ConvergenceConfig, ConvergenceDetector
 from corsi.algorithm.arbor.idea_tree import IdeaNode, IdeaTree
-from corsi.algorithm.arbor.operators.diagnose.arbor_distiller import ArborDistiller
 from corsi.algorithm.arbor.prompt_templates import EXECUTOR_GUIDANCE_TEMPLATE
 from corsi.contracts.models import DiagnoseInput, DiagnosisReport, DiagnosticFinding, FilterInput
 from corsi.kernel.batching import FAILURES
@@ -38,6 +37,7 @@ from corsi.substrate.metering.llm_meter import BudgetExhausted
 
 __all__ = ["ArborOrchestrator", "Orchestrator", "normalize_config", "prepare", "validate_loop"]
 configurable_operators = ("diagnose", "optimize", "filter")
+ALLOW_EXTENDED_READONLY_ROLES = True
 RETIRES_ORCHESTRATOR_SEED = True
 
 
@@ -617,38 +617,37 @@ class ArborOrchestrator:
                 # ── Steps 1-3: OBSERVE + IDEATE + SELECT ───────────────────
                 plan_attempt = f"attempt-{round_idx}-plan"
                 _start_control(runtime, plan_attempt, parent=trunk_id)
-                plan_inputs = {
-                    "arbor_mode": "plan",
-                    "round_idx": round_idx,
-                    "completed_cycles": completed,
-                    "max_cycles": config["max_cycles"],
-                    "remaining_attempts": remaining_attempts,
-                    "max_tree_depth": tree.max_depth,
-                    "flat_tree_mode": config["flat_tree_mode"],
-                    "branching_factor": config["branching_factor"],
-                    "slot_budget": slot_budget,
-                    "primary_metric": metric,
-                    "metric_direction": direction,
-                    "merge_threshold": config["merge_threshold"],
-                    "merge_threshold_mode": config["merge_threshold_mode"],
-                    "skills_enabled": config["skills_enabled"],
-                    "coordinator_max_attempts": config["coordinator_max_attempts"],
-                    "max_evidence_chars": config["max_evidence_chars"],
-                    "tree_compact": tree.to_compact_summary(),
-                    "tree_constraints": tree.get_constraints_block(),
-                    "convergence_intervention": state.get("pending_intervention") or "",
-                    "train_evidence": trunk_evidence["trace_excerpt"],
-                    "objective": runtime.config.get("objective")
-                    or "Improve reusable task solving on Train evidence.",
-                }
+                plan_request = DiagnoseInput(
+                    parent=runtime.state.view(trunk_id),
+                    rollout=trunk_train_report,
+                    stage_notes={
+                        "round_idx": round_idx,
+                        "completed_cycles": completed,
+                        "max_cycles": config["max_cycles"],
+                        "remaining_attempts": remaining_attempts,
+                        "max_tree_depth": tree.max_depth,
+                        "flat_tree_mode": config["flat_tree_mode"],
+                        "branching_factor": config["branching_factor"],
+                        "slot_budget": slot_budget,
+                        "primary_metric": metric,
+                        "metric_direction": direction,
+                        "merge_threshold": config["merge_threshold"],
+                        "merge_threshold_mode": config["merge_threshold_mode"],
+                        "skills_enabled": config["skills_enabled"],
+                        "coordinator_max_attempts": config["coordinator_max_attempts"],
+                        "max_evidence_chars": config["max_evidence_chars"],
+                        "tree_compact": tree.to_compact_summary(),
+                        "tree_constraints": tree.get_constraints_block(),
+                        "convergence_intervention": state.get("pending_intervention") or "",
+                        "train_evidence": trunk_evidence["trace_excerpt"],
+                        "objective": runtime.config.get("objective")
+                        or "Improve reusable task solving on Train evidence.",
+                    },
+                )
                 plan_report = runtime.compute(
                     f"{plan_attempt}:diagnose",
                     runtime.operator_spec("diagnose"),
-                    request=DiagnoseInput(
-                        parent=runtime.state.view(trunk_id),
-                        rollout=trunk_train_report,
-                        extra=plan_inputs,
-                    ),
+                    request=plan_request,
                     target_snapshot_id=trunk_id,
                     slot="diagnose",
                     role="diagnose",
@@ -714,19 +713,6 @@ class ArborOrchestrator:
                     extra_ctx,
                     resume_ctx_text,
                 )
-                exec_inputs = {
-                    "arbor_node_id": node.id,
-                    "arbor_node_depth": node.depth,
-                    "arbor_node_attempt": node.attempt,
-                    "arbor_hypothesis": node.hypothesis,
-                    "arbor_ancestor_insights": tree.gather_ancestor_insights(node.id),
-                    "arbor_additional_context": extra_ctx,
-                    "arbor_resume_context": resume_ctx_text,
-                    "primary_metric": metric,
-                    "metric_direction": direction,
-                    "baseline_score": tree.meta.get("baseline_score"),
-                    "trunk_score": tree.meta.get("trunk_score"),
-                }
                 stage_items.append(
                     {
                         "attempt": attempt_id,
@@ -734,7 +720,6 @@ class ArborOrchestrator:
                         "node": node,
                         "base_snapshot": base_snapshot,
                         "diagnosis": exec_diag,
-                        "extra_inputs": exec_inputs,
                     }
                 )
 
@@ -755,7 +740,6 @@ class ArborOrchestrator:
                                 request=item["diagnosis"],
                                 origin_parent_id=item["base_snapshot"],
                                 slot="optimize",
-                                extra_inputs=item["extra_inputs"],
                             )
                             opt_results[attempt_id] = CallResult(f"{attempt_id}:optimize", value=val)
                         except BudgetExhausted as exc:
@@ -774,7 +758,6 @@ class ArborOrchestrator:
                             request=item["diagnosis"],
                             origin_parent_id=item["base_snapshot"],
                             slot="optimize",
-                            extra_inputs=item["extra_inputs"],
                         ),
                     )
 
@@ -1055,8 +1038,12 @@ class ArborOrchestrator:
                     signed_gain = tree.score_delta(ev["score"], trunk_score_before)
                     distill_attempt = f"attempt-{round_idx}-distill-{item['slot']}"
                     _start_control(runtime, distill_attempt, parent=item["candidate_id"])
-                    distill_inputs = {
-                        "arbor_mode": "distill",
+                    distill_request = {
+                        "mode": "llm_distill",
+                        "parent": runtime.state.view(item["candidate_id"]),
+                        "parent_id": item["base_snapshot"],
+                        "evidence_ids": (item["candidate_id"],),
+                        "kind": "pattern" if signed_gain > 0 else "pitfall",
                         "node_id": node.id,
                         "hypothesis": node.hypothesis,
                         "ancestor_insights": tree.gather_ancestor_insights(node.id),
@@ -1077,21 +1064,16 @@ class ArborOrchestrator:
                         "coordinator_max_attempts": config["coordinator_max_attempts"],
                     }
                     try:
-                        distill_report = runtime.compute(
-                            f"{distill_attempt}:diagnose",
-                            runtime.operator_spec("diagnose"),
-                            request=DiagnoseInput(
-                                parent=runtime.state.view(item["candidate_id"]),
-                                rollout=item["train_report"],
-                                extra=distill_inputs,
-                            ),
+                        insights = runtime.compute(
+                            f"{distill_attempt}:distiller",
+                            runtime.operator_spec("distiller"),
+                            request=distill_request,
                             target_snapshot_id=item["candidate_id"],
-                            slot="diagnose",
-                            role="diagnose",
+                            slot="distiller",
+                            role="distiller",
                         )
-                        distilled = _parse_plan_json(distill_report)
                     except FAILURES:
-                        distilled = {}
+                        insights = ()
                     runtime.finish_attempt(
                         distill_attempt,
                         "no_change",
@@ -1100,26 +1082,16 @@ class ArborOrchestrator:
                         require_parent_evaluation=False,
                     )
 
-                    factual_result = str(distilled.get("result") or "").strip() or (
+                    factual_result = (
                         f"Train {metric}={ev['score']:.4f} vs trunk={trunk_score_before:.4f} "
                         f"(gain={signed_gain:+.4f})."
                     )
-                    causal_insight = str(distilled.get("insight") or "").strip() or factual_result
-                    tree.update_node(node.id, result=factual_result, insight=causal_insight)
-                    runtime.compute(
-                        f"{distill_attempt}:distill-insight",
-                        ArborDistiller(),
-                        request={
-                            "parent_id": item["base_snapshot"],
-                            "evidence_ids": (item["candidate_id"],),
-                            "factual_result": factual_result,
-                            "kind": "pattern" if signed_gain > 0 else "pitfall",
-                            "use_llm": False,
-                        },
-                        slot="distiller",
-                        role="distiller",
-                        target_snapshot_id=item["candidate_id"],
+                    causal_insight = (
+                        insights[0].summary
+                        if isinstance(insights, tuple) and insights and getattr(insights[0], "summary", "")
+                        else factual_result
                     )
+                    tree.update_node(node.id, result=factual_result, insight=causal_insight)
                     runtime.retain_update(
                         attempt_id,
                         item["base_snapshot"],
@@ -1145,8 +1117,8 @@ class ArborOrchestrator:
                                     )
                             if not child_parts:
                                 continue
-                            prop_inputs = {
-                                "arbor_mode": "propagate",
+                            prop_request = {
+                                "parent": runtime.state.view(trunk_id),
                                 "ancestor_id": ancestor.id,
                                 "ancestor_hypothesis": ancestor.hypothesis,
                                 "children_insights": "\n".join(child_parts),
@@ -1154,15 +1126,11 @@ class ArborOrchestrator:
                             try:
                                 prop_report = runtime.compute(
                                     f"{prop_attempt}:{node.id}:{ancestor.id}",
-                                    runtime.operator_spec("diagnose"),
-                                    request=DiagnoseInput(
-                                        parent=runtime.state.view(trunk_id),
-                                        rollout=trunk_train_report,
-                                        extra=prop_inputs,
-                                    ),
+                                    runtime.operator_spec("propagator"),
+                                    request=prop_request,
                                     target_snapshot_id=trunk_id,
-                                    slot="diagnose",
-                                    role="diagnose",
+                                    slot="propagator",
+                                    role="propagator",
                                 )
                                 summary_text = (prop_report.plan or "").strip()
                                 if summary_text:
@@ -1269,7 +1237,6 @@ class ArborOrchestrator:
 
                 # Coordinator Decide / Prune / Stop
                 new_trunk_id = tree.meta["trunk_snapshot_id"]
-                new_trunk_train_report = runtime.evaluation_report(tree.meta["trunk_train_eval_id"])
                 round_outcome_lines = []
                 for item in stage_items:
                     n = item["node"]
@@ -1281,8 +1248,8 @@ class ArborOrchestrator:
 
                 decide_attempt = f"attempt-{round_idx}-decide"
                 _start_control(runtime, decide_attempt, parent=new_trunk_id)
-                decide_inputs = {
-                    "arbor_mode": "decide",
+                decide_request = {
+                    "parent": runtime.state.view(new_trunk_id),
                     "round_idx": round_idx,
                     "completed_cycles": tree.completed_cycles(),
                     "max_cycles": config["max_cycles"],
@@ -1299,16 +1266,12 @@ class ArborOrchestrator:
                 }
                 try:
                     decide_report = runtime.compute(
-                        f"{decide_attempt}:diagnose",
-                        runtime.operator_spec("diagnose"),
-                        request=DiagnoseInput(
-                            parent=runtime.state.view(new_trunk_id),
-                            rollout=new_trunk_train_report,
-                            extra=decide_inputs,
-                        ),
+                        f"{decide_attempt}:decider",
+                        runtime.operator_spec("decider"),
+                        request=decide_request,
                         target_snapshot_id=new_trunk_id,
-                        slot="diagnose",
-                        role="diagnose",
+                        slot="decider",
+                        role="decider",
                     )
                     decision = _parse_plan_json(decide_report)
                 except FAILURES:

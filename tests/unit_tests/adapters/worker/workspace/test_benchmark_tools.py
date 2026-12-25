@@ -132,8 +132,15 @@ def test_filter_requires_final_source_and_ordered_ablation():
     )
 
     def check(policy, receipts, delivered=candidate):
-        ctx = SimpleNamespace(inputs={"benchmark_tool_receipts": receipts})
-        return check_artifact(parent, delivered, None, None, ctx, validation=policy)
+        return check_artifact(
+            parent,
+            delivered,
+            None,
+            None,
+            SimpleNamespace(),
+            validation=policy,
+            benchmark_tool_receipts=receipts,
+        )
 
     assert not check("ablation", [pair, probe]).accepted
     assert check("ablation", [pair, dict(probe, sequence=3)]).accepted

@@ -52,7 +52,6 @@ def test_generation_separates_base_sources_and_evidence_for_identical_candidates
             request=DiagnosisReport(a.snapshot_id, "Improve"),
             origin_parent_id=a.snapshot_id,
             slot="optimize",
-            extra_inputs={"history": ()},
         )
         mutation = {"snapshot_id": cand_snap.snapshot_id, "diff": ()}
         # Rejected evidence must leave this attempt available for a valid record.
@@ -205,7 +204,6 @@ def test_search_decision_rejects_unbound_sealed_and_forged_evidence(tmp_path):
         request=DiagnosisReport(parent, "Improve"),
         origin_parent_id=parent,
         slot="optimize",
-        extra_inputs={"history": ()},
     )
     mutation = {"snapshot_id": cand_snap.snapshot_id, "diff": ()}
     candidate = mutation["snapshot_id"]

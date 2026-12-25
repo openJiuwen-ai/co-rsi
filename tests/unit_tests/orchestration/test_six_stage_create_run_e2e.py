@@ -578,21 +578,21 @@ def test_rollout_passthrough_map_ops_concurrency_and_six_stage_failure_guards(tm
         def run(request, ctx):
             del ctx
             if request == "boom":
-                raise ValueError("isolated")
+                raise InvalidOperatorOutput("isolated")
             return request
 
     results = rt.map_ops(
         "wave",
         [
-            OpSpec(key="w1", operator=_Echo(), request="a", slot="diagnose", role="diagnose"),
-            OpSpec(key="w2", operator=_Echo(), request="boom", slot="diagnose", role="diagnose"),
-            OpSpec(key="w3", operator=_Echo(), request="c", slot="diagnose", role="diagnose"),
+            OpSpec(key="w1", operator=_Echo(), request="a", slot="custom", role="readonly"),
+            OpSpec(key="w2", operator=_Echo(), request="boom", slot="custom", role="readonly"),
+            OpSpec(key="w3", operator=_Echo(), request="c", slot="custom", role="readonly"),
         ],
         max_concurrency=2,
     )
     assert [r.key for r in results] == ["w1", "w2", "w3"]
     assert results[0].value == "a"
-    assert isinstance(results[1].error, ValueError)
+    assert isinstance(results[1].error, InvalidOperatorOutput)
     assert results[2].value == "c"
 
     # Baseline failure exits fail-closed without running attempt loop.
@@ -906,10 +906,10 @@ def test_list_filter_config_slot_state_sampler_seed_and_plan_format_guard(tmp_pa
     assert normalized_cross.config["orchestrator"]["operators"]["optimize"]["name"] == "OPROTextOptimizer"
 
 
-class _HistoryQueryReadonlyOp:
+class _ReadonlyAuditOp:
     permission: ClassVar[Literal["readonly"]] = "readonly"
     execution_mode: ClassVar[Literal["in_process"]] = "in_process"
-    required_capabilities: ClassVar[tuple[str, ...]] = ("history_query",)
+    required_capabilities: ClassVar[tuple[str, ...]] = ()
 
     @staticmethod
     def run(request, ctx):
@@ -1101,7 +1101,7 @@ def test_search_reexport_incomplete_minimize_val_direction_reuse_timeout_and_cap
     with pytest.raises(TimeoutError):
         t_rt.compute("list-slow", [_SlowSubprocessFilter()], request=flt_req, target_snapshot_id=t_root.snapshot_id)
 
-    # P2-3: Unified capability calculation accepts worker_edit, max_attempts=0 model, and history_query.
+    # P2-3: Unified capability calculation accepts worker_edit, max_attempts=0 model, and readonly no-cap op.
     assert (
         validate_orthogonal_bindings(
             {"optimize": {"use": "native_agent", "required_capabilities": ("worker_edit",)}},
@@ -1124,7 +1124,7 @@ def test_search_reexport_incomplete_minimize_val_direction_reuse_timeout_and_cap
     cfg_hq = _make_six_stage_config(
         hq_dir,
         max_attempts=1,
-        extra_roles={"history_auditor": {"module": __name__, "name": "_HistoryQueryReadonlyOp"}},
+        extra_roles={"history_auditor": {"module": __name__, "name": "_ReadonlyAuditOp"}},
     )
     recipe_hq = normalize_recipe(cfg_hq, base_dir=hq_dir)
     assert "history_auditor" in recipe_hq.config["orchestrator"]["operators"]

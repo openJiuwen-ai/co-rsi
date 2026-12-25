@@ -126,6 +126,26 @@ def discover_algorithm_checkpoints() -> dict[str, str]:
     return dict(checkpoints)
 
 
+@cache
+def _load_algorithm_readonly_role_defaults() -> dict[str, dict[str, str]]:
+    algorithm_root = Path(__file__).resolve().parents[1] / "algorithm"
+    defaults: dict[str, dict[str, str]] = {}
+    if algorithm_root.is_dir():
+        for manifest_path in sorted(algorithm_root.glob("*/manifest.py")):
+            declared_orchestrators, _, _, declared_roles = _extract_manifest_constants(manifest_path)
+            if not declared_roles:
+                continue
+            role_map = {str(entry[0]): str(entry[1]) for entry in declared_roles if len(entry) >= 4}
+            for alg_name in declared_orchestrators:
+                defaults[str(alg_name)] = dict(role_map)
+    return defaults
+
+
+def algorithm_default_readonly_roles(algorithm_name: str) -> dict[str, str]:
+    """Return default extended readonly role bindings declared by an algorithm manifest."""
+    return dict(_load_algorithm_readonly_role_defaults().get(algorithm_name, ()))
+
+
 def builtin_registry() -> OperatorRegistry:
     """Create an independent directory of orchestration and algorithm operator strategies."""
     registry = OperatorRegistry()

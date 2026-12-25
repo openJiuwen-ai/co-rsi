@@ -643,16 +643,18 @@ def test_ahe_debugger_exposes_paired_traces_and_previous_attribution(monkeypatch
                 )
             ),
         ),
-        inputs=dict(
-            train_inputs={},
-            declined_edits=[],
-            previous_attribution=dict(changes=["prior"]),
-            previous_manifest=dict(edits=["source.py"]),
-            rollback_sources={"source.py": "old"},
-        ),
         record=stored.__setitem__,
     )
-    report = debugger.diagnose(SimpleNamespace(snapshot_id="root", files={}), {"items": []}, ctx)
+    report = debugger.diagnose(
+        SimpleNamespace(snapshot_id="root", files={}),
+        {"items": []},
+        ctx,
+        train_inputs={},
+        declined_edits=[],
+        previous_attribution=dict(changes=["prior"]),
+        previous_manifest=dict(edits=["source.py"]),
+        rollback_sources={"source.py": "old"},
+    )
     assert "agent.code.normal" in requests["ahe-task-0"][0]
     assert "git_patch" in requests["ahe-task-0"][0]
     assert "scored_answers" not in requests["ahe-task-0"][0]
@@ -810,7 +812,7 @@ def test_formal_ahe_editor_keeps_direct_scores_patches_and_action_offsets(monkey
             rollback_sources={},
         ),
         record=stored.__setitem__,
-        model=object(),
+        llm=object(),
     )
     monkeypatch.setattr(ahe_debugger, "invoke", lambda *_: "Debugger report " * 500)
     report = debugger.diagnose(SimpleNamespace(snapshot_id="a" * 64), {"items": items}, ctx)

@@ -7,17 +7,15 @@ must enforce Scope rules and account for worker usage.
 
 from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator, Callable
-from dataclasses import dataclass, replace
 from functools import partial
 from typing import ClassVar, Literal, Protocol, TypeVar, runtime_checkable
 
-from corsi.contracts.model_rsi import ModelCatalogReadPort, TrainerPort
 from corsi.contracts.models import (
     AttemptSummary,
     CachedRollout,
-    ChangeSummary,
     Decision,
     DiagnosisReport,
+    DiagnosticFinding,
     EditReceipt,
     EditTask,
     EvalReport,
@@ -27,7 +25,6 @@ from corsi.contracts.models import (
     OperatorContext,
     ParentSelection,
     RolloutPlan,
-    ScopeSpec,
     ScopeView,
     Selection,
     TrainTask,
@@ -139,62 +136,10 @@ class EditOperator(Protocol[ReqT, ResT]):
         ...
 
 
-@dataclass(frozen=True, kw_only=True)
-class DiagnoseContext(OperatorContext):
-    experiences: tuple[dict, ...] = ()
-    record: Callable[[str, object], None] | None = None
-    model: ModelCalls | None = None
-    ask: Callable[[str], str] | None = None
-    history: "HistoryQuery | None" = None
-    model_catalog: ModelCatalogReadPort | None = None
-
-
-class HistoryQuery(Protocol):
-    """Read existing run evidence through the current Scope and feedback rules.
-
-    Queries never execute targets, grade artifacts or expose Test evidence.
-    """
-
-    def query(self, request: dict) -> dict:
-        """Read the requested evidence visible to this operator."""
-        ...
-
-
-@dataclass(frozen=True, kw_only=True)
-class OptimizeContext(OperatorContext):
-    experiences: tuple[dict, ...] = ()
-    history: tuple[AttemptSummary, ...] = ()
-    record: Callable[[str, object], None] | None = None
-    model: ModelCalls | None = None
-    ask: Callable[[str], str] | None = None
-    model_catalog: ModelCatalogReadPort | None = None
-    trainer: TrainerPort | None = None
-    history_query: HistoryQuery | None = None
-
-
-@dataclass(frozen=True, kw_only=True)
-class ExperienceContext(OperatorContext):
-    record: Callable[[str, object], None] | None = None
-    model: ModelCalls | None = None
-
-
 class ExperienceOperator(ABC):
     @abstractmethod
-    def summarize(self, evidence: ExperienceInput, ctx: ExperienceContext) -> ExperienceSummary:
+    def summarize(self, evidence: ExperienceInput, ctx: OperatorContext) -> ExperienceSummary:
         """Summarize public evidence; the platform owns persistence and decisions."""
-
-
-@dataclass(frozen=True, kw_only=True)
-class FilterContext(OperatorContext):
-    scope: ScopeSpec | None = None
-    history: tuple[ChangeSummary, ...] = ()
-    record: Callable[[str, object], None] | None = None
-    model: ModelCalls | None = None
-
-
-@dataclass(frozen=True, kw_only=True)
-class GateContext(OperatorContext):
-    record: Callable[[str, object], None] | None = None
 
 
 class SelectOperator(ABC):
@@ -241,25 +186,6 @@ class SelectOperator(ABC):
                     )
             versions = tuple(derived)
         history = tuple(getattr(request, "history", ()) or ())
-        extra = getattr(request, "extra", None)
-        merged_inputs = {**dict(ctx.inputs or {}), **dict(extra)} if extra else ctx.inputs
-        if getattr(self, "multiple_parents", False):
-            ctx = OptimizeContext(
-                call_id=ctx.call_id,
-                config=ctx.config,
-                inputs=merged_inputs,
-                state=ctx.state,
-                slot_state=ctx.slot_state,
-                llm=ctx.llm,
-                agent=ctx.agent,
-                trainer=ctx.trainer,
-                model_catalog=ctx.model_catalog,
-                record=ctx.record,
-                model=ctx.llm,
-                ask=getattr(ctx.llm, "ask", None),
-            )
-        elif extra:
-            ctx = replace(ctx, inputs=merged_inputs)
         return self.select(versions, history, ctx)
 
 
@@ -291,9 +217,6 @@ class RolloutOperator(ABC):
             task_ids = tuple(getattr(request, "task_ids", ()) or ())
             tasks = tuple(TrainTask(task_id=tid, prompt="") for tid in task_ids)
         cached = tuple(getattr(request, "cached_results", None) or ())
-        extra = getattr(request, "extra", None)
-        if extra:
-            ctx = replace(ctx, inputs={**dict(ctx.inputs or {}), **dict(extra)})
         return self.plan_rollout(VersionSummary(snapshot_id=parent_id), tasks, cached, ctx)
 
 
@@ -313,7 +236,7 @@ class DiagnoseOperator(ABC):
         self,
         parent: ScopeView,
         rollout: EvalReport,
-        ctx: DiagnoseContext,
+        ctx: OperatorContext,
     ) -> DiagnosisReport:
         """Explain Train feedback using only the visible parent files."""
 
@@ -322,26 +245,6 @@ class DiagnoseOperator(ABC):
         parent = request.parent  # type: ignore[attr-defined]
         rollout = getattr(request, "rollout", None)
         report = getattr(rollout, "report", rollout)
-        extra = getattr(request, "extra", None)
-        merged_inputs = {**dict(ctx.inputs or {}), **dict(extra)} if extra else ctx.inputs
-        if isinstance(ctx, DiagnoseContext):
-            if extra:
-                ctx = replace(ctx, inputs=merged_inputs)
-        else:
-            ctx = DiagnoseContext(
-                call_id=ctx.call_id,
-                config=ctx.config,
-                inputs=merged_inputs,
-                state=ctx.state,
-                slot_state=ctx.slot_state,
-                llm=ctx.llm,
-                agent=ctx.agent,
-                trainer=ctx.trainer,
-                model_catalog=ctx.model_catalog,
-                record=ctx.record,
-                model=ctx.llm,
-                ask=getattr(ctx.llm, "ask", None),
-            )
         return self.diagnose(parent, report, ctx)
 
 
@@ -357,7 +260,7 @@ class OptimizeOperator(ABC):
         self,
         candidate: CandidateWorkspace,
         diagnosis: DiagnosisReport,
-        ctx: OptimizeContext,
+        ctx: OperatorContext,
     ) -> None:
         """Edit candidate files; the substrate determines all actual changes."""
 
@@ -371,24 +274,28 @@ class OptimizeOperator(ABC):
         if isinstance(request, EditTask):
             feedback = "\n".join(request.feedback)
             summary = f"{request.instruction}\n{feedback}".strip()
-            diagnosis = DiagnosisReport(parent_snapshot_id=workspace.parent_id, summary=summary)
+            findings = (
+                (
+                    DiagnosticFinding(
+                        task_ids=(),
+                        paths=tuple(request.focus_paths),
+                        components=(),
+                        observation=request.instruction[:200] or "edit task",
+                        hypothesis=summary[:200] or "apply requested edit",
+                        insufficient_evidence="",
+                    ),
+                )
+                if request.focus_paths
+                else ()
+            )
+            diagnosis = DiagnosisReport(
+                parent_snapshot_id=workspace.parent_id,
+                summary=summary,
+                findings=findings,
+                coevolution_handoff=request.coevolution_handoff,
+            )
         else:
             diagnosis = request
-        if not isinstance(ctx, OptimizeContext):
-            ctx = OptimizeContext(
-                call_id=ctx.call_id,
-                config=ctx.config,
-                inputs=ctx.inputs,
-                state=ctx.state,
-                slot_state=ctx.slot_state,
-                llm=ctx.llm,
-                agent=ctx.agent,
-                trainer=ctx.trainer,
-                model_catalog=ctx.model_catalog,
-                record=ctx.record,
-                model=ctx.llm,
-                ask=getattr(ctx.llm, "ask", None),
-            )
         self.optimize(workspace, diagnosis, ctx)
         return EditReceipt(summary=diagnosis.summary[:200])
 
@@ -408,7 +315,7 @@ class FilterOperator(ABC):
         candidate: ScopeView,
         diff: tuple[FileChange, ...],
         rollout: EvalReport,
-        ctx: FilterContext,
+        ctx: OperatorContext,
     ) -> Decision:
         """Decide whether the candidate may proceed to formal evaluation."""
 
@@ -420,26 +327,6 @@ class FilterOperator(ABC):
         diff = getattr(diff_obj, "files", diff_obj)
         rollout = getattr(request, "rollout", None)
         report = getattr(rollout, "report", rollout)
-        extra = getattr(request, "extra", None)
-        merged_inputs = {**dict(ctx.inputs or {}), **dict(extra)} if extra else ctx.inputs
-        if isinstance(ctx, FilterContext):
-            if extra:
-                ctx = replace(ctx, inputs=merged_inputs)
-        else:
-            ctx = FilterContext(
-                call_id=ctx.call_id,
-                config=ctx.config,
-                inputs=merged_inputs,
-                state=ctx.state,
-                slot_state=ctx.slot_state,
-                llm=ctx.llm,
-                agent=ctx.agent,
-                trainer=ctx.trainer,
-                model_catalog=ctx.model_catalog,
-                record=ctx.record,
-                scope=getattr(getattr(ctx, "state", None), "scope_spec", None),
-                model=ctx.llm,
-            )
         return self.check(parent, candidate, diff, report, ctx)
 
 
@@ -489,30 +376,13 @@ class GateOperator(ABC):
                 "items": [],
             }
 
-        extra = getattr(request, "extra", None)
-        merged_inputs = {**dict(ctx.inputs or {}), **dict(extra)} if extra else ctx.inputs
-        if isinstance(ctx, GateContext):
-            gate_ctx = replace(ctx, inputs=merged_inputs) if extra else ctx
-        else:
-            gate_ctx = GateContext(
-                call_id=ctx.call_id,
-                config=ctx.config,
-                inputs=merged_inputs,
-                state=ctx.state,
-                slot_state=ctx.slot_state,
-                llm=ctx.llm,
-                agent=ctx.agent,
-                trainer=ctx.trainer,
-                model_catalog=ctx.model_catalog,
-                record=ctx.record,
-            )
         cand_report = _as_report(cand_val)
         parent_report = _as_report(parent_val)
         pairwise_report = getattr(request, "pairwise_report", None)
         decide_paired = getattr(self, "decide_paired", None)
         if pairwise_report is not None and callable(decide_paired):
-            return decide_paired(cand_report, parent_report, pairwise_report, gate_ctx)
-        return self.decide(cand_report, parent_report, gate_ctx)  # type: ignore[arg-type]
+            return decide_paired(cand_report, parent_report, pairwise_report, ctx)
+        return self.decide(cand_report, parent_report, ctx)  # type: ignore[arg-type]
 
 
 class PairwiseEvaluator(ABC):

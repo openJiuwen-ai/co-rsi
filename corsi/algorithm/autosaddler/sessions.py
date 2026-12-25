@@ -15,7 +15,7 @@ from corsi.algorithm.autosaddler.evodag import (
     compute_diff_summary,
     select_best_candidate,
 )
-from corsi.contracts.models import DiagnoseInput, DiagnosisReport, FilterInput
+from corsi.contracts.models import DiagnosisReport, FilterInput
 from corsi.contracts.validation import InvalidEvaluationResult
 from corsi.kernel.batching import FAILURES
 from corsi.kernel.dispatch.worker import encode
@@ -148,7 +148,10 @@ def finish_no_change(
                 pass
 
     # 4. Last-resort terminal record (never leave an orphaned attempt or candidate-less rejected_filter).
-    runtime.fail(attempt, f"no_change: {reason}")
+    try:
+        runtime.fail(attempt, f"no_change: {reason}", stage="diagnose")
+    except TypeError:
+        runtime.fail(attempt, f"no_change: {reason}")
 
 
 def _resolve_reflect_anchor(
@@ -261,8 +264,9 @@ def drain_pending_reflections(
             max_chars=max(2000, int(config.get("max_evidence_chars", 24000)) // 2),
             max_diff_chars=int(config.get("max_diff_chars", 4000)),
         )
-        reflect_inputs = {
-            "autosaddler_mode": "reflect",
+        reflect_request = {
+            "parent": runtime.view(anchor_snap),
+            "rollout": anchor_report,
             "session_retries": int(config.get("session_retries", 2)),
             "max_evidence_chars": int(config.get("max_evidence_chars", 24000)),
             "max_trace_chars": int(config.get("max_trace_chars", 3000)),
@@ -271,7 +275,7 @@ def drain_pending_reflections(
             "patch_phase": str(item.get("patch_phase") or "capability"),
             "parent_cid": parent_cid,
             "child_cid": child_cid,
-            "train_case_ids": list(item.get("train_case_ids") or ()),
+            "train_case_ids": tuple(item.get("train_case_ids") or ()),
             "before_score": float(item.get("before_score", 0.0)),
             "after_score": float(item.get("after_score", 0.0)),
             "accepted": bool(item.get("accepted", False)),
@@ -281,7 +285,7 @@ def drain_pending_reflections(
             "child_dev_score": item.get("child_dev_score"),
             "diagnosis": str(item.get("diagnosis") or ""),
             "intent": str(item.get("intent") or ""),
-            "changed_units": list(item.get("changed_units") or ()),
+            "changed_units": tuple(item.get("changed_units") or ()),
             "diff_text": str(item.get("diff_text") or ""),
             "before_rollout": safe_before,
             "after_rollout": safe_after,
@@ -290,24 +294,20 @@ def drain_pending_reflections(
         try:
             diag = runtime.compute(
                 f"{reflect_attempt}:reflect",
-                runtime.operator_spec("diagnose"),
-                request=DiagnoseInput(
-                    parent=runtime.view(anchor_snap),
-                    rollout=anchor_report,
-                    extra=reflect_inputs,
-                ),
-                slot="diagnose",
-                role="diagnose",
+                runtime.operator_spec("reflector"),
+                request=reflect_request,
+                slot="reflector",
+                role="reflector",
             )
         except BudgetExhausted:
             if runtime.terminal(reflect_attempt) is None:
-                runtime.fail(reflect_attempt, runtime.stop_reason() or "budget_exhausted")
+                runtime.fail(reflect_attempt, runtime.stop_reason() or "budget_exhausted", stage="diagnose")
             remaining.extend(pending[idx:])
             break
         except FAILURES as exc:
             # Mirrors AutoSaddler V2: exhausted reflection retries abandon only that deferred reflection.
             if runtime.terminal(reflect_attempt) is None:
-                runtime.fail(reflect_attempt, f"reflection abandoned: {exc}")
+                runtime.fail(reflect_attempt, f"reflection abandoned: {exc}", stage="diagnose")
             continue
 
         parsed = decode_json_dict(getattr(diag, "plan", None))
@@ -399,36 +399,33 @@ def run_evolution_selection(
         max_chars=max(2000, int(config.get("max_evidence_chars", 24000)) // 2),
         max_diff_chars=int(config.get("max_diff_chars", 4000)),
     )
-    evolve_inputs = {
-        "autosaddler_mode": "evolve",
+    evolve_request = {
+        "parent": runtime.view(anchor_snap),
+        "rollout": anchor_report,
         "session_retries": int(config.get("session_retries", 2)),
         "iteration": iteration,
         "patch_phase": patch_phase,
-        "accepted_candidate_ids": accepted_ids,
-        "component_source_options": comp_options,
+        "accepted_candidate_ids": tuple(accepted_ids),
+        "component_source_options": {k: tuple(v) for k, v in comp_options.items()},
         "enable_composition": bool(config.get("enable_composition", True)),
-        "train_case_ids": list(batch_case_ids),
+        "train_case_ids": tuple(batch_case_ids),
         "history_summary": history_summary,
     }
     try:
         diag = runtime.compute(
             f"{evolve_attempt}:evolve",
-            runtime.operator_spec("diagnose"),
-            request=DiagnoseInput(
-                parent=runtime.view(anchor_snap),
-                rollout=anchor_report,
-                extra=evolve_inputs,
-            ),
-            slot="diagnose",
-            role="diagnose",
+            runtime.operator_spec("evolver"),
+            request=evolve_request,
+            slot="evolver",
+            role="evolver",
         )
     except BudgetExhausted:
         if runtime.terminal(evolve_attempt) is None:
-            runtime.fail(evolve_attempt, runtime.stop_reason() or "budget_exhausted")
+            runtime.fail(evolve_attempt, runtime.stop_reason() or "budget_exhausted", stage="diagnose")
         raise
     except FAILURES as exc:
         if runtime.terminal(evolve_attempt) is None:
-            runtime.fail(evolve_attempt, f"evolution selection failed: {exc}")
+            runtime.fail(evolve_attempt, f"evolution selection failed: {exc}", stage="diagnose")
         raise
 
     parsed = decode_json_dict(getattr(diag, "plan", None))

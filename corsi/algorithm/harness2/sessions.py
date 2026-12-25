@@ -349,6 +349,103 @@ def _close_started_attempts(
             finish_no_change(runtime, att, parent_snap, reason, parent_train_evaluation=parent_train_evaluation)
 
 
+def _build_stage_request(
+    session_payload: Mapping[str, Any],
+    *,
+    parent_view: Any,
+    rollout: Mapping[str, Any],
+) -> tuple[str, Any]:
+    mode = str(session_payload.get("mode") or "propose").strip().lower()
+    if mode == "compose":
+        return (
+            "composer",
+            {
+                "parent": parent_view,
+                "rollout": rollout,
+                "recursion_mode": str(session_payload.get("recursion_mode") or "parallel"),
+                "k": int(session_payload.get("k", 1)),
+                "index": int(session_payload.get("index", 1)),
+                "round_t": session_payload.get("round_t"),
+                "task_id": str(session_payload.get("task_id") or ""),
+                "task_prompt": str(session_payload.get("task_prompt") or ""),
+                "domain_word": str(session_payload.get("domain_word") or "domain"),
+                "work_description": str(session_payload.get("work_description") or ""),
+                "has_library": bool(session_payload.get("has_library", False)),
+                "library_context": str(session_payload.get("library_context") or ""),
+                "harness_files": dict(session_payload.get("harness_files") or {}),
+                "editable_paths": tuple(session_payload.get("editable_paths") or ()),
+                "editable_patterns": tuple(session_payload.get("editable_patterns") or ()),
+                "base_rollouts": tuple(dict(r) for r in (session_payload.get("base_rollouts") or ())),
+                "pool": tuple(dict(p) for p in (session_payload.get("pool") or ())),
+                "checkpoint_snapshots": tuple(dict(c) for c in (session_payload.get("checkpoint_snapshots") or ())),
+                "max_evidence_chars": session_payload.get("max_evidence_chars"),
+                "max_trace_chars": int(session_payload.get("max_trace_chars", 4000)),
+                "max_deliverable_chars": int(session_payload.get("max_deliverable_chars", 4000)),
+                "forbid_grader_verdicts": bool(session_payload.get("forbid_grader_verdicts", True)),
+                "forbid_template_braces": bool(session_payload.get("forbid_template_braces", False)),
+                "retry_error": str(session_payload.get("retry_error") or ""),
+                "call_tag": str(session_payload.get("call_tag") or ""),
+                "parent_snapshot_id": str(session_payload.get("parent_snapshot_id") or ""),
+            },
+        )
+    if mode == "consolidate":
+        return (
+            "consolidator",
+            {
+                "parent": parent_view,
+                "rollout": rollout,
+                "domain_word": str(session_payload.get("domain_word") or "domain"),
+                "work_description": str(session_payload.get("work_description") or ""),
+                "library_context": str(session_payload.get("library_context") or "(empty)"),
+                "harness_files": dict(session_payload.get("harness_files") or {}),
+                "editable_paths": tuple(session_payload.get("editable_paths") or ()),
+                "editable_patterns": tuple(session_payload.get("editable_patterns") or ()),
+                "max_evidence_chars": session_payload.get("max_evidence_chars"),
+                "forbid_grader_verdicts": bool(session_payload.get("forbid_grader_verdicts", True)),
+                "forbid_template_braces": bool(session_payload.get("forbid_template_braces", False)),
+                "retry_error": str(session_payload.get("retry_error") or ""),
+                "call_tag": str(session_payload.get("call_tag") or ""),
+                "parent_snapshot_id": str(session_payload.get("parent_snapshot_id") or ""),
+            },
+        )
+    ed_paths = tuple(session_payload.get("editable_paths") or ())
+    stage_notes = {
+        "dim": str(session_payload.get("dim") or "INV"),
+        "k": int(session_payload.get("k", 1)),
+        "index": int(session_payload.get("index", 1)),
+        "round_t": session_payload.get("round_t"),
+        "task_id": str(session_payload.get("task_id") or ""),
+        "task_prompt": str(session_payload.get("task_prompt") or ""),
+        "domain_word": str(session_payload.get("domain_word") or "domain"),
+        "deliverable_word": str(session_payload.get("deliverable_word") or "deliverable"),
+        "work_description": str(session_payload.get("work_description") or ""),
+        "has_library": bool(session_payload.get("has_library", False)),
+        "library_context": str(session_payload.get("library_context") or ""),
+        "harness_files": dict(session_payload.get("harness_files") or {}),
+        "editable_paths": list(ed_paths),
+        "editable_patterns": list(session_payload.get("editable_patterns") or ()),
+        "base_rollouts": [dict(r) for r in (session_payload.get("base_rollouts") or ())],
+        "history_pool": [dict(p) for p in (session_payload.get("history_pool") or ())],
+        "max_evidence_chars": session_payload.get("max_evidence_chars"),
+        "max_trace_chars": int(session_payload.get("max_trace_chars", 4000)),
+        "max_deliverable_chars": int(session_payload.get("max_deliverable_chars", 4000)),
+        "forbid_grader_verdicts": bool(session_payload.get("forbid_grader_verdicts", True)),
+        "forbid_template_braces": bool(session_payload.get("forbid_template_braces", False)),
+        "retry_error": str(session_payload.get("retry_error") or ""),
+        "call_tag": str(session_payload.get("call_tag") or ""),
+        "parent_snapshot_id": str(session_payload.get("parent_snapshot_id") or ""),
+    }
+    return (
+        "diagnose",
+        DiagnoseInput(
+            parent=parent_view,
+            rollout=rollout,
+            focus_paths=ed_paths,
+            stage_notes=stage_notes,
+        ),
+    )
+
+
 def _dispatch_diagnose_batch(
     runtime: Any,
     active_entries: Sequence[dict[str, Any]],
@@ -367,16 +464,17 @@ def _dispatch_diagnose_batch(
             att = str(entry.get("attempt") or "")
             parent_snap = str(entry.get("parent_snap") or "")
             try:
+                slot, req = _build_stage_request(
+                    entry.get("session_payload") or {},
+                    parent_view=runtime.view(parent_snap),
+                    rollout=base_report,
+                )
                 diagnosis = runtime.compute(
                     f"{att}:diagnose",
-                    runtime.operator_spec("diagnose"),
-                    request=DiagnoseInput(
-                        parent=runtime.view(parent_snap),
-                        rollout=base_report,
-                        extra=dict(entry.get("extra_inputs") or {}),
-                    ),
-                    slot="diagnose",
-                    role="diagnose",
+                    runtime.operator_spec(slot),
+                    request=req,
+                    slot=slot,
+                    role=slot,
                 )
                 results[att] = (diagnosis, None)
             except FAILURES as exc:
@@ -392,16 +490,17 @@ def _dispatch_diagnose_batch(
                 entry = queue.pop(0)
                 att = str(entry.get("attempt") or "")
                 parent_snap = str(entry.get("parent_snap") or "")
+                slot, req = _build_stage_request(
+                    entry.get("session_payload") or {},
+                    parent_view=runtime.view(parent_snap),
+                    rollout=base_report,
+                )
                 handle = runtime.submit_compute(
                     f"{att}:diagnose",
-                    runtime.operator_spec("diagnose"),
-                    request=DiagnoseInput(
-                        parent=runtime.view(parent_snap),
-                        rollout=base_report,
-                        extra=dict(entry.get("extra_inputs") or {}),
-                    ),
-                    slot="diagnose",
-                    role="diagnose",
+                    runtime.operator_spec(slot),
+                    request=req,
+                    slot=slot,
+                    role=slot,
                 )
                 pending.add(handle)
                 handle_to_att[handle] = att
@@ -532,6 +631,11 @@ def _materialize_and_validate(
             None,
         )
 
+    editor_opts = entry.get("editor_opts") or {}
+    editor_config_override = {
+        "autotrigger_skills": bool(editor_opts.get("autotrigger_skills", True)),
+        "always_on_max_chars": int(editor_opts.get("always_on_max_chars", 24000)),
+    }
     try:
         new_snap, _receipt = runtime.edit(
             f"{att}:optimize",
@@ -540,7 +644,7 @@ def _materialize_and_validate(
             request=diagnosis,
             origin_parent_id=parent_snap,
             slot="optimize",
-            extra_inputs=dict(entry.get("editor_inputs") or {}),
+            config_override=editor_config_override,
         )
     except FAILURES as exc:
         err = f"editor failed: {exc}"
@@ -829,13 +933,8 @@ def run_edit_stage_batch(
                         "editable_patterns": ed_patterns,
                         "readonly_patterns": ro_patterns,
                         "no_access_patterns": na_patterns,
-                        "extra_inputs": {
-                            "harness2_session": session_payload,
-                            "harness2_editor": editor_opts,
-                        },
-                        "editor_inputs": {
-                            "harness2_editor": editor_opts,
-                        },
+                        "session_payload": session_payload,
+                        "editor_opts": editor_opts,
                     }
                 )
 
@@ -986,25 +1085,20 @@ def run_blind_selection(
     try:
         diagnosis = runtime.compute(
             f"{att}:diagnose",
-            runtime.operator_spec("diagnose"),
-            request=DiagnoseInput(
-                parent=runtime.view(anchor_snapshot),
-                rollout=anchor_report,
-                extra={
-                    "harness2_session": {
-                        "mode": "select",
-                        "task_id": task_id,
-                        "task_prompt": task_prompt,
-                        "candidates": anon_candidates,
-                        "deliverable_word": config.get("deliverable_word", "deliverable"),
-                        "work_description": config.get("work_description", ""),
-                        "call_tag": f"{att}-selector",
-                        "forbid_grader_verdicts": bool(config.get("forbid_grader_verdicts", True)),
-                    }
-                },
-            ),
-            slot="diagnose",
-            role="diagnose",
+            runtime.operator_spec("blind_selector"),
+            request={
+                "parent": runtime.view(anchor_snapshot),
+                "rollout": anchor_report,
+                "task_id": task_id,
+                "task_prompt": task_prompt,
+                "candidates": anon_candidates,
+                "deliverable_word": str(config.get("deliverable_word", "deliverable")),
+                "work_description": str(config.get("work_description", "")),
+                "call_tag": f"{att}-selector",
+                "forbid_grader_verdicts": bool(config.get("forbid_grader_verdicts", True)),
+            },
+            slot="blind_selector",
+            role="blind_selector",
         )
         finish_no_change(
             runtime,
@@ -1103,32 +1197,27 @@ def run_experience_reflection(
     try:
         diagnosis = runtime.compute(
             f"{att}:diagnose",
-            runtime.operator_spec("diagnose"),
-            request=DiagnoseInput(
-                parent=runtime.view(anchor_snapshot),
-                rollout=anchor_report,
-                extra={
-                    "harness2_session": {
-                        "mode": "reflect",
-                        "task_id": task_id,
-                        "task_prompt": task_prompt,
-                        "chosen_label": str(selection_result.get("chosen_label") or ""),
-                        "chosen_why": str(selection_result.get("why") or ""),
-                        "id_map": dict(selection_result.get("id_map") or {}),
-                        "base_harness_files": dict(base_harness_files or {}),
-                        "adopted_harness_files": dict(adopted_harness_files or {}),
-                        "editable_paths": list(editable_file_paths),
-                        "base_rollouts": list(base_rollout_views),
-                        "pool": list(pool_entries),
-                        "work_description": config.get("work_description", ""),
-                        "max_evidence_chars": int(config.get("max_evidence_chars", 24000)),
-                        "call_tag": f"{att}-reflector",
-                        "forbid_grader_verdicts": bool(config.get("forbid_grader_verdicts", True)),
-                    }
-                },
-            ),
-            slot="diagnose",
-            role="diagnose",
+            runtime.operator_spec("reflector"),
+            request={
+                "parent": runtime.view(anchor_snapshot),
+                "rollout": anchor_report,
+                "task_id": task_id,
+                "task_prompt": task_prompt,
+                "chosen_label": str(selection_result.get("chosen_label") or ""),
+                "chosen_why": str(selection_result.get("why") or ""),
+                "id_map": dict(selection_result.get("id_map") or {}),
+                "base_harness_files": dict(base_harness_files or {}),
+                "adopted_harness_files": dict(adopted_harness_files or {}),
+                "editable_paths": tuple(editable_file_paths),
+                "base_rollouts": tuple(dict(r) for r in base_rollout_views),
+                "pool": tuple(dict(p) for p in pool_entries),
+                "work_description": str(config.get("work_description", "")),
+                "max_evidence_chars": int(config.get("max_evidence_chars", 24000)),
+                "call_tag": f"{att}-reflector",
+                "forbid_grader_verdicts": bool(config.get("forbid_grader_verdicts", True)),
+            },
+            slot="reflector",
+            role="reflector",
         )
         finish_no_change(
             runtime,

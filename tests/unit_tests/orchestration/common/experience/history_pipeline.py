@@ -12,8 +12,16 @@ class HistoryMutator(OptimizeOperator):
         self.log = log
 
     def optimize(self, candidate, diagnosis, ctx):
+        insights = (
+            [
+                {"kind": i.kind, "summary": i.summary, "evidence_ids": list(i.evidence_ids)}
+                for i in ctx.state.insights()
+            ]
+            if ctx.state is not None
+            else []
+        )
         with Path(self.log).open("a") as stream:
-            stream.write(json.dumps(list(ctx.experiences)) + "\n")
+            stream.write(json.dumps(insights) + "\n")
         candidate.write_bytes("new.py", f"# {ctx.call_id}\n".encode())
 
     def edit(self, workspace, request, ctx):

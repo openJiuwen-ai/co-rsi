@@ -234,27 +234,6 @@ def _execute_single_try(
     diagnose_cfg = ((runtime.config.get("operators") or {}).get("diagnose") or {}).get("config") or {}
     edit_budget = diagnose_cfg.get("edit_budget")
     effective_evidence_chars = diagnose_cfg.get("max_evidence_chars") or config["max_evidence_chars"]
-    adas_inputs: dict[str, Any] = dict(
-        mode=mode,
-        generation=gen,
-        debug_step=debug_step,
-        archive=archive,
-        editable_paths=list(editable_paths),
-        example_tasks=example_tasks,
-        objective=objective,
-        domain_description=config["domain_description"],
-        include_reference_patterns=config["include_reference_patterns"],
-        primary_metric=metric,
-        direction=direction,
-        reflection_rounds=config["reflection_rounds"],
-        proposal_max_retries=config["proposal_max_retries"],
-        max_evidence_chars=effective_evidence_chars,
-        edit_budget=edit_budget,
-        messages=prev_messages,
-        last_proposal=prev_proposal,
-        error_message=prev_error or "",
-    )
-
     # 1. Meta Agent propose (with self-reflection) or debug-reflection
     try:
         diagnosis = runtime.compute(
@@ -263,7 +242,28 @@ def _execute_single_try(
             request=DiagnoseInput(
                 parent=runtime.view(edit_base),
                 rollout=edit_base_report,
-                extra=dict(adas=adas_inputs),
+                focus_paths=tuple(editable_paths),
+                stage_notes=dict(
+                    mode=mode,
+                    generation=gen,
+                    debug_step=debug_step,
+                    archive=tuple(archive),
+                    example_tasks=tuple(example_tasks),
+                    messages=tuple(prev_messages),
+                    last_proposal=dict(prev_proposal),
+                    error_message=prev_error or "",
+                ),
+            ),
+            config_override=dict(
+                objective=objective,
+                domain_description=config["domain_description"],
+                include_reference_patterns=config["include_reference_patterns"],
+                primary_metric=metric,
+                direction=direction,
+                reflection_rounds=config["reflection_rounds"],
+                proposal_max_retries=config["proposal_max_retries"],
+                max_evidence_chars=effective_evidence_chars,
+                edit_budget=edit_budget,
             ),
             slot="diagnose",
             role="diagnose",

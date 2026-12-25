@@ -65,14 +65,11 @@ def check_syntax(parent, candidate, diff, *, required_entries=None):
     return Decision(True, f"Python syntax valid; checked_files={checked}")
 
 
-def check_candidate_values(ctx):
+def check_candidate_values(ctx=None, *, candidate_values=None, reference_values=None):
     """Compare complete values prepared by the managed Filter binding."""
-    try:
-        values = ctx.inputs["candidate_values"]
-        references = ctx.inputs["reference_values"]
-    except KeyError as exc:
-        raise InvalidOperatorOutput("Filter requires managed candidate comparison values") from exc
-    if any(values == reference for reference in references):
+    if candidate_values is None or reference_values is None:
+        raise InvalidOperatorOutput("Filter requires managed candidate comparison values")
+    if any(candidate_values == reference for reference in reference_values):
         return Decision(False, "duplicate_instruction")
     return Decision(True, "Unique candidate values")
 
@@ -104,10 +101,21 @@ class ResourceGuard(FilterOperator):
         validate_syntax_options(self.required_entries, python_version)
         self.backend = backend
 
-    def check(self, parent, candidate, diff, rollout, ctx):
-        if ctx.scope is None:
+    def check(
+        self,
+        parent,
+        candidate,
+        diff,
+        rollout,
+        ctx,
+        *,
+        candidate_values=None,
+        reference_values=None,
+    ):
+        scope_spec = getattr(getattr(ctx, "state", None), "scope_spec", None)
+        if scope_spec is None:
             raise InvalidOperatorOutput("ResourceGuard requires the managed Recipe Scope")
-        scope = ScopeGuard(ctx.scope)
+        scope = ScopeGuard(scope_spec)
         for violation in scope.violations(diff):
             return Decision(False, f"Scope forbids {violation.kind} of {violation.path}: {violation.access}")
         verdict = check_syntax(parent, candidate, diff, required_entries=self.required_entries)
@@ -124,7 +132,10 @@ class ResourceGuard(FilterOperator):
                 )
             except (KeyError, ValueError, TypeError, yaml.YAMLError) as error:
                 return Decision(False, str(error))
-        comparison = check_candidate_values(ctx)
+        comparison = check_candidate_values(
+            candidate_values=candidate_values,
+            reference_values=reference_values,
+        )
         if not comparison.accepted:
             return comparison
         return Decision(True, f"{verdict.reason}; resources valid; {comparison.reason}")
@@ -135,7 +146,7 @@ class ResourceGuard(FilterOperator):
             return super().run(request, ctx)
         diff_obj = getattr(request, "diff", ())
         diff = getattr(diff_obj, "files", diff_obj)
-        scope_spec = getattr(getattr(ctx, "state", None), "scope_spec", None) or getattr(ctx, "scope", None)
+        scope_spec = getattr(getattr(ctx, "state", None), "scope_spec", None)
         scope = ScopeGuard(scope_spec) if scope_spec is not None else None
         if scope is not None:
             for violation in scope.violations(diff):
@@ -154,12 +165,11 @@ class ResourceGuard(FilterOperator):
                 )
             except (KeyError, ValueError, TypeError, yaml.YAMLError) as error:
                 return Decision(False, str(error))
-        extra = getattr(request, "extra", None) or {}
-        merged = {**dict(getattr(ctx, "inputs", None) or {}), **dict(extra)}
-        if "candidate_values" in merged and "reference_values" in merged:
-            values = merged["candidate_values"]
-            references = merged["reference_values"]
-            if any(values == reference for reference in references):
-                return Decision(False, "duplicate_instruction")
-            return Decision(True, f"{verdict.reason}; resources valid; Unique candidate values")
+        values = getattr(request, "candidate_values", None)
+        references = getattr(request, "reference_values", ())
+        if values is not None:
+            comparison = check_candidate_values(candidate_values=values, reference_values=references)
+            if not comparison.accepted:
+                return comparison
+            return Decision(True, f"{verdict.reason}; resources valid; {comparison.reason}")
         return Decision(True, f"{verdict.reason}; resources valid")

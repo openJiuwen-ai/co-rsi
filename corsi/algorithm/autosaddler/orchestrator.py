@@ -61,6 +61,7 @@ from corsi.substrate.metering.llm_meter import BudgetExhausted
 
 __all__ = ["AutoSaddlerOrchestrator", "Orchestrator", "normalize_config", "prepare"]
 configurable_operators = ("diagnose", "optimize", "filter")
+ALLOW_EXTENDED_READONLY_ROLES = True
 required_training_splits = frozenset({"train"})
 RETIRES_ORCHESTRATOR_SEED = True
 
@@ -400,32 +401,31 @@ class AutoSaddlerOrchestrator:
                 max_chars=max(2000, int(config.get("max_evidence_chars", 24000)) // 2),
                 max_diff_chars=int(config.get("max_diff_chars", 4000)),
             )
-            diag_inputs = {
-                "autosaddler_mode": "diagnose_patch",
-                "session_retries": int(config.get("session_retries", 2)),
-                "max_evidence_chars": int(config.get("max_evidence_chars", 24000)),
-                "max_trace_chars": int(config.get("max_trace_chars", 3000)),
-                "primary_metric": metric,
-                "iteration": iteration,
-                "patch_phase": patch_phase,
-                "parent_cid": working_parent_cid,
-                "selection_parent_ids": list(parent_ids),
-                "component_sources": dict(comp_sources),
-                "train_case_ids": list(batch_case_ids),
-                "editable_paths": editable_paths(runtime, working_parent_snap),
-                "history_summary": history_summary,
-                "enforce_steering_scope": bool(config.get("enforce_steering_scope", False)),
-                "steering_forbidden_extensions": list(config.get("steering_forbidden_extensions") or (".py",)),
-            }
+            diag_request = DiagnoseInput(
+                parent=runtime.view(working_parent_snap),
+                rollout=train_before,
+                stage_notes={
+                    "session_retries": int(config.get("session_retries", 2)),
+                    "max_evidence_chars": int(config.get("max_evidence_chars", 24000)),
+                    "max_trace_chars": int(config.get("max_trace_chars", 3000)),
+                    "primary_metric": metric,
+                    "iteration": iteration,
+                    "patch_phase": patch_phase,
+                    "parent_cid": working_parent_cid,
+                    "selection_parent_ids": tuple(parent_ids),
+                    "component_sources": dict(comp_sources),
+                    "train_case_ids": tuple(batch_case_ids),
+                    "editable_paths": tuple(editable_paths(runtime, working_parent_snap)),
+                    "history_summary": history_summary,
+                    "enforce_steering_scope": bool(config.get("enforce_steering_scope", False)),
+                    "steering_forbidden_extensions": tuple(config.get("steering_forbidden_extensions") or (".py",)),
+                },
+            )
             try:
                 diagnosis = runtime.compute(
                     f"{attempt}:diagnose",
                     runtime.operator_spec("diagnose"),
-                    request=DiagnoseInput(
-                        parent=runtime.view(working_parent_snap),
-                        rollout=train_before,
-                        extra=diag_inputs,
-                    ),
+                    request=diag_request,
                     slot="diagnose",
                     role="diagnose",
                 )

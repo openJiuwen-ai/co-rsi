@@ -5,8 +5,10 @@ import json
 
 import pytest
 
+from corsi.contracts.validation import InvalidOperatorOutput
 from corsi.kernel.dispatch.worker import ExecutionFailed
 from corsi.orchestration.runtime import OrchestrationRuntime
+from corsi.substrate.storage.snapshot_store import ScopeViolation
 from tests.support.operator_pipeline import make_kernel
 
 
@@ -26,7 +28,8 @@ from tests.support.operator_pipeline import make_kernel
 def test_failed_mutation_batch_never_commits_partial_candidate(tmp_path, operations, kind):
     kernel, root = make_kernel(tmp_path, response=json.dumps(dict(operations=operations)))
     snapshots = set(kernel.snapshots.directory.iterdir())
-    with pytest.raises(ExecutionFailed, match=kind):
+    expected_exc = ScopeViolation if kind == "ScopeViolation" else ExecutionFailed
+    with pytest.raises(expected_exc, match=kind):
         call_optimize(kernel, root.snapshot_id)
     assert set(kernel.snapshots.directory.iterdir()) == snapshots
     assert kernel.journal.get("call:attempt-0:optimize:terminal")["status"] == "failed"
@@ -37,7 +40,7 @@ def test_failed_mutation_batch_never_commits_partial_candidate(tmp_path, operati
 
 def test_model_invalid_response_is_saved_without_candidate(tmp_path):
     kernel, root = make_kernel(tmp_path, response="not JSON")
-    with pytest.raises(ExecutionFailed, match="InvalidOperatorOutput"):
+    with pytest.raises(InvalidOperatorOutput, match="InvalidOperatorOutput"):
         call_optimize(kernel, root.snapshot_id)
     terminal = kernel.journal.get("call:attempt-0:optimize:terminal")
     assert terminal["status"] == "failed"

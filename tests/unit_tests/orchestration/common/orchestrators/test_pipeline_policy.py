@@ -78,7 +78,6 @@ def test_candidate_evaluation_limit_does_not_prevent_generation():
         request=diagnosis,
         origin_parent_id="verified",
         slot="optimize",
-        extra_inputs={"history": ()},
     )
 
 

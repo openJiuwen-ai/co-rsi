@@ -1,5 +1,5 @@
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
-"""Declarative GEPA minibatch filter execution via FilterInput.extra (no OperatorBindings)."""
+"""Declarative GEPA minibatch filter execution via typed FilterInput fields (no OperatorBindings)."""
 
 import json
 
@@ -7,8 +7,7 @@ import pytest
 
 from corsi.algorithm.gepa.operators.filter.gepa_minibatch_guard import GEPAMinibatchGuard
 from corsi.algorithm.gepa.orchestrator import _filter_requires_candidate_report
-from corsi.contracts.interfaces import FilterContext
-from corsi.contracts.models import FilterInput, ScopeView
+from corsi.contracts.models import FilterInput, OperatorContext, ScopeView
 from corsi.contracts.validation import InvalidEvaluationResult
 from tests.support.rollout_report import report
 
@@ -41,13 +40,11 @@ def test_gepa_minibatch_guard_run_compares_candidate_report(
         candidate=ScopeView("child", {}),
         diff=(),
         rollout=report("parent", scores=parent_scores),
-        extra=dict(
-            candidate_values={"prompt": "new"},
-            reference_values=[{"prompt": "old"}],
-            candidate_report=report("child", scores=child_scores),
-        ),
+        candidate_values={"prompt": "new"},
+        reference_values=({"prompt": "old"},),
+        candidate_report=report("child", scores=child_scores),
     )
-    ctx = FilterContext(
+    ctx = OperatorContext(
         call_id="attempt-0:filter",
         config=dict(
             primary_metric="score",
@@ -67,13 +64,11 @@ def test_gepa_minibatch_guard_run_rejects_duplicate_before_minibatch_compare():
         candidate=ScopeView("child", {}),
         diff=(),
         rollout=report("parent"),
-        extra=dict(
-            candidate_values={"prompt": "same"},
-            reference_values=[{"prompt": "same"}],
-            candidate_report=report("foreign"),
-        ),
+        candidate_values={"prompt": "same"},
+        reference_values=({"prompt": "same"},),
+        candidate_report=report("foreign"),
     )
-    ctx = FilterContext(
+    ctx = OperatorContext(
         call_id="attempt-0:filter",
         config=dict(
             primary_metric="score",
@@ -95,13 +90,11 @@ def test_gepa_minibatch_guard_run_raises_on_incomparable_candidate_report():
         candidate=ScopeView("child", {}),
         diff=(),
         rollout=report("parent"),
-        extra=dict(
-            candidate_values={"prompt": "new"},
-            reference_values=[{"prompt": "old"}],
-            candidate_report=child,
-        ),
+        candidate_values={"prompt": "new"},
+        reference_values=({"prompt": "old"},),
+        candidate_report=child,
     )
-    ctx = FilterContext(
+    ctx = OperatorContext(
         call_id="attempt-0:filter",
         config=dict(
             primary_metric="score",

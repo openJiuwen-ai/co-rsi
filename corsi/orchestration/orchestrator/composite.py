@@ -15,7 +15,6 @@ import copy
 import json
 import re
 from collections.abc import Mapping
-from dataclasses import replace
 from types import MappingProxyType
 
 from corsi.contracts.models import (
@@ -861,10 +860,7 @@ class CompositeOrchestrator:
     @staticmethod
     def _attempt(runtime, attempt: str, phase: str, versions: list[str], history: list) -> None:
         base_ctx = runtime.context(attempt)
-        ctx = replace(
-            base_ctx,
-            inputs=dict(base_ctx.inputs, composite_phase=phase),
-        )
+        ctx = base_ctx
         phase_extra = {"composite_phase": phase}
         choice = runtime.compute(
             f"{attempt}:select",
@@ -872,7 +868,6 @@ class CompositeOrchestrator:
             request=SelectInput(
                 versions=tuple(runtime.versions(versions)),
                 history=tuple(history),
-                extra=dict(phase_extra),
             ),
             slot="select",
             role="select",
@@ -887,7 +882,6 @@ class CompositeOrchestrator:
                 parent_id=parent,
                 tasks=rollout_in["tasks"],
                 cached_results=rollout_in["cached"],
-                extra=dict(phase_extra),
             ),
             slot="rollout",
             role="rollout",
@@ -898,7 +892,7 @@ class CompositeOrchestrator:
         diagnosis = runtime.compute(
             f"{attempt}:diagnose",
             runtime.operator_spec("diagnose"),
-            request=DiagnoseInput(parent=parent_view, rollout=report, extra=dict(phase_extra)),
+            request=DiagnoseInput(parent=parent_view, rollout=report),
             slot="diagnose",
             role="diagnose",
             config_override=phase_extra,
@@ -911,7 +905,6 @@ class CompositeOrchestrator:
             origin_parent_id=parent,
             slot="optimize",
             config_override=phase_extra,
-            extra_inputs={**phase_extra, "history": tuple(history)},
         )
         candidate = cand_snap.snapshot_id if cand_snap.snapshot_id != parent else None
         tool_artifacts = tuple(getattr(receipt, "tool_artifacts", ()) or ())
@@ -927,9 +920,6 @@ class CompositeOrchestrator:
         else:
             cand_view = parent_view
             filter_diff = ()
-        filter_extra = {**phase_extra, "history": tuple(history)}
-        if tool_artifacts:
-            filter_extra["tool_artifacts"] = tool_artifacts
         check = runtime.compute(
             f"{attempt}:filter",
             runtime.operator_spec("filter"),
@@ -938,7 +928,7 @@ class CompositeOrchestrator:
                 candidate=cand_view,
                 diff=filter_diff,
                 rollout=report,
-                extra=filter_extra,
+                tool_artifacts=tuple(tool_artifacts or ()),
             ),
             target_snapshot_id=candidate,
             slot="filter",
@@ -955,7 +945,6 @@ class CompositeOrchestrator:
             request=GateInput(
                 candidate_val=child_report,
                 parent_val=parent_report,
-                extra=dict(phase_extra),
             ),
             target_snapshot_id=candidate,
             slot="gate",

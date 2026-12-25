@@ -46,7 +46,7 @@ class RolloutOperator(ABC):
 ```python
 class DiagnoseOperator(ABC):
     provided_plan_formats: tuple[str, ...]
-    def diagnose(self, parent: ScopeView, rollout: EvalReport, ctx: DiagnoseContext) -> DiagnosisReport: ...
+    def diagnose(self, parent: ScopeView, rollout: EvalReport, ctx: OperatorContext) -> DiagnosisReport: ...
 ```
 
 | 名称 | 类型 | 默认 / 必填 | 说明 |
@@ -54,7 +54,7 @@ class DiagnoseOperator(ABC):
 | `provided_plan_formats` | `tuple[str, ...]` | `()` | 该算子承诺在 `DiagnosisReport.plan` 中输出的格式标识 |
 | `parent` | `ScopeView` | 必填 | 按当前 Scope 过滤后的父本只读文件视图 |
 | `rollout` | `EvalReport` | 必填 | 本轮公开 Train 反馈 |
-| `ctx` | `DiagnoseContext` | 必填 | 含模型调用、历史查询与经验记录能力 |
+| `ctx` | `OperatorContext` | 必填 | 统一上下文，含只读 `StateView`、模型/Agent 端口与 `record` 回调 |
 
 返回：`DiagnosisReport`。
 
@@ -64,14 +64,14 @@ class DiagnoseOperator(ABC):
 
 ```python
 class OptimizeOperator(ABC):
-    def optimize(self, candidate: CandidateWorkspace, diagnosis: DiagnosisReport, ctx: OptimizeContext) -> None: ...
+    def optimize(self, candidate: CandidateWorkspace, diagnosis: DiagnosisReport, ctx: OperatorContext) -> None: ...
 ```
 
 | 名称 | 类型 | 默认 / 必填 | 说明 |
 | --- | --- | --- | --- |
 | `candidate` | `CandidateWorkspace` | 必填 | 受权限约束的候选编辑工作区 |
 | `diagnosis` | `DiagnosisReport` | 必填 | 上游诊断报告 |
-| `ctx` | `OptimizeContext` | 必填 | 含尝试历史、模型、训练器与受限历史查询端口 |
+| `ctx` | `OperatorContext` | 必填 | 统一上下文，含 `StateView`、模型、Agent 与训练器端口 |
 
 返回：`None`；实际改动由底座通过文件差异校验后封存为候选快照。
 
@@ -81,7 +81,7 @@ class OptimizeOperator(ABC):
 
 ```python
 class FilterOperator(ABC):
-    def check(self, parent: ScopeView, candidate: ScopeView, diff: tuple[FileChange, ...], rollout: EvalReport, ctx: FilterContext) -> Decision: ...
+    def check(self, parent: ScopeView, candidate: ScopeView, diff: tuple[FileChange, ...], rollout: EvalReport, ctx: OperatorContext) -> Decision: ...
 ```
 
 | 名称 | 类型 | 默认 / 必填 | 说明 |
@@ -90,7 +90,7 @@ class FilterOperator(ABC):
 | `candidate` | `ScopeView` | 必填 | 候选可见文件视图 |
 | `diff` | `tuple[FileChange, ...]` | 必填 | 底座计算出的真实文件差异 |
 | `rollout` | `EvalReport` | 必填 | 父本 Train 反馈 |
-| `ctx` | `FilterContext` | 必填 | 含 Scope 规格、变更历史与 `RunState` 只读视图 |
+| `ctx` | `OperatorContext` | 必填 | 统一上下文，含只读 `StateView` 与 `record` 回调 |
 
 返回：`Decision(accepted, reason)`。
 
@@ -131,13 +131,13 @@ class GateOperator(ABC):
 
 ```python
 class ExperienceOperator(ABC):
-    def summarize(self, evidence: ExperienceInput, ctx: ExperienceContext) -> ExperienceSummary: ...
+    def summarize(self, evidence: ExperienceInput, ctx: OperatorContext) -> ExperienceSummary: ...
 ```
 
 | 名称 | 类型 | 默认 / 必填 | 说明 |
 | --- | --- | --- | --- |
 | `evidence` | `ExperienceInput` | 必填 | 公开尝试证据输入 |
-| `ctx` | `ExperienceContext` | 必填 | 含模型调用与记录回调 |
+| `ctx` | `OperatorContext` | 必填 | 统一上下文，含模型调用与记录回调 |
 
 返回：`ExperienceSummary`。
 
@@ -214,121 +214,24 @@ class ModelCalls(Protocol):
 | `invoke(**kwargs)` | 异步调用绑定模型，用量自动归属当前算子操作 |
 | `stream(**kwargs)` | 流式读取绑定模型输出并归属用量 |
 
-### HistoryQuery
-
-在 `Diagnose` / `Optimize` 中按 Scope 与反馈规则只读查询运行历史。
-
-```python
-class HistoryQuery(Protocol):
-    def query(self, request: dict) -> dict: ...
-```
-
-| 名称 | 类型 | 默认 / 必填 | 说明 |
-| --- | --- | --- | --- |
-| `request` | `dict` | 必填 | 含查询类型（`candidates` / `evaluation` / `snapshot_view` / `execution_artifacts`）及参数 |
-
-返回：脱敏后的公开证据字典；Test 与私有评分内容始终拒绝。
-
-### DiagnoseContext
-
-传给 `DiagnoseOperator.diagnose` 的只读能力上下文。
-
-```python
-@dataclass(frozen=True, kw_only=True)
-class DiagnoseContext(OperatorContext):
-    experiences: tuple[dict, ...] = ()
-    record: Callable[[str, object], None] | None = None
-    model: ModelCalls | None = None
-    ask: Callable[[str], str] | None = None
-    history: HistoryQuery | None = None
-    model_catalog: ModelCatalogReadPort | None = None
-```
-
-| 名称 | 类型 | 默认 / 必填 | 说明 |
-| --- | --- | --- | --- |
-| `call_id` / `config` / `inputs` | 继承自 `OperatorContext` | － | 逻辑调用 ID、算子配置映射与阶段附加输入 |
-| `experiences` | `tuple[dict, ...]` | `()` | 可读的历史经验条目 |
-| `record` | `Callable[[str, object], None] \| None` | `None` | 记录结构化阶段观察 |
-| `model` / `ask` | `ModelCalls \| None` / `Callable[[str], str] \| None` | `None` | 受计量模型接口与同步文本问答捷径 |
-| `history` | `HistoryQuery \| None` | `None` | 只读历史查询端口 |
-| `model_catalog` | `ModelCatalogReadPort \| None` | `None` | 只读模型目录端口 |
-
-### OptimizeContext
-
-传给 `OptimizeOperator.optimize` 的能力上下文。
-
-```python
-@dataclass(frozen=True, kw_only=True)
-class OptimizeContext(OperatorContext):
-    experiences: tuple[dict, ...] = ()
-    history: tuple[AttemptSummary, ...] = ()
-    record: Callable[[str, object], None] | None = None
-    model: ModelCalls | None = None
-    ask: Callable[[str], str] | None = None
-    model_catalog: ModelCatalogReadPort | None = None
-    trainer: TrainerPort | None = None
-    history_query: HistoryQuery | None = None
-```
-
-| 名称 | 类型 | 默认 / 必填 | 说明 |
-| --- | --- | --- | --- |
-| `call_id` / `config` / `inputs` | 继承自 `OperatorContext` | － | 逻辑调用 ID、配置与阶段输入 |
-| `history` | `tuple[AttemptSummary, ...]` | `()` | 历次尝试摘要 |
-| `experiences` / `record` / `model` / `ask` | 同 `DiagnoseContext` | `()` / `None` | 经验、记录与受计量模型调用 |
-| `model_catalog` / `trainer` | `ModelCatalogReadPort \| None` / `TrainerPort \| None` | `None` | 模型演进场景下的目录与训练端口 |
-| `history_query` | `HistoryQuery \| None` | `None` | 开启 `history_enabled: true` 后注入的受限查询端口 |
-
-### ExperienceContext
-
-传给 `ExperienceOperator.summarize` 的能力上下文。
-
-```python
-@dataclass(frozen=True, kw_only=True)
-class ExperienceContext(OperatorContext):
-    record: Callable[[str, object], None] | None = None
-    model: ModelCalls | None = None
-```
-
-### FilterContext
-
-传给 `FilterOperator.check` 的能力上下文。
-
-```python
-@dataclass(frozen=True, kw_only=True)
-class FilterContext(OperatorContext):
-    scope: ScopeSpec | None = None
-    history: tuple[ChangeSummary, ...] = ()
-    record: Callable[[str, object], None] | None = None
-    model: ModelCalls | None = None
-```
-
-| 名称 | 类型 | 默认 / 必填 | 说明 |
-| --- | --- | --- | --- |
-| `scope` | `ScopeSpec \| None` | `None` | 当前尝试生效的权限规格 |
-| `history` | `tuple[ChangeSummary, ...]` | `()` | 历次变更摘要（用于去重等筛查） |
-
-### GateContext
-
-传给 `GateOperator.decide` 的能力上下文，在 `OperatorContext` 基础上附加 `record` 回调。
-
-```python
-@dataclass(frozen=True, kw_only=True)
-class GateContext(OperatorContext):
-    record: Callable[[str, object], None] | None = None
-```
-
 ## [corsi/contracts/models.py](../../../../corsi/contracts/models.py)
 
 ### OperatorContext
 
-所有算子上下文的不可变基类。
+所有算子共用的不可变统一上下文，不再区分 `DiagnoseContext` / `OptimizeContext` / `FilterContext` / `GateContext` / `ExperienceContext` 等阶段子类，亦不再携带 `inputs` 字典。跨算子扩展参数统一通过带类型的请求 dataclass（如 `SelectInput` / `DiagnoseInput` / `EditTask` / `FilterInput` / `GateInput` 或 `@wire_dataclass` 注册类型）传递；历史记录、洞察与公开 Train 报告统一通过 `ctx.state`（`StateView`）按角色权限读取。
 
 ```python
 @dataclass(frozen=True, kw_only=True)
 class OperatorContext:
     call_id: str
-    config: Mapping[str, str | int | float | bool | None]
-    inputs: Mapping[str, object]
+    config: Mapping[str, str | int | float | bool | None] = field(default_factory=dict)
+    state: Any = None
+    slot_state: Any = None
+    llm: Any = None
+    agent: Any = None
+    trainer: Any = None
+    model_catalog: Any = None
+    record: Callable[[str, object], None] | None = None
 ```
 
 ### Selection
@@ -480,12 +383,12 @@ class CallResult:
 ```python
 class OrchestrationRuntime:
     def compute(self, key, operator, *, request, target_snapshot_id=None, slot=None, role=None, label=None, config_override=None): ...
-    def edit(self, key, base_snapshot, editor, *, request, origin_parent_id=None, scope_override=None, slot="optimize", label=None, config_override=None, extra_inputs=None): ...
+    def edit(self, key, base_snapshot, editor, *, request, origin_parent_id=None, scope_override=None, slot="optimize", label=None, config_override=None): ...
     def rollout(self, key, snapshot_id, *, plan=None, task_ids=None, task_pool=None, repetitions=1, seed=None, temperature=None, grade=True, capture_rl_tokens=False, label=None, attempt=None): ...
     def retain(self, key, snapshot_id, *, parents, kind="promoted", evidence_ids=(), reason=""): ...
     def map_ops(self, key, specs, *, max_concurrency=None): ...
     def submit_compute(self, key, operator, *, request, target_snapshot_id=None, slot=None, role=None, label=None, config_override=None, settle_cancelled=False): ...
-    def submit_edit(self, key, base_snapshot, editor, *, request, origin_parent_id=None, scope_override=None, slot="optimize", label=None, config_override=None, extra_inputs=None, settle_cancelled=False): ...
+    def submit_edit(self, key, base_snapshot, editor, *, request, origin_parent_id=None, scope_override=None, slot="optimize", label=None, config_override=None, settle_cancelled=False): ...
     def evaluate(self, key, snapshot_id, split, attempt=None, task_ids=None, *, repetitions=None, seed=None, label=None, raise_on_stop=None, **options): ...
     def evaluate_many(self, requests, *, parallelism): ...
     def gate_reports(self, attempt, parent, candidate, *, parent_report=None, score_train=True): ...

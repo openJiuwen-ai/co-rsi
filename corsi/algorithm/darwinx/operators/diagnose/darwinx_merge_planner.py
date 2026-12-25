@@ -5,6 +5,11 @@ from __future__ import annotations
 
 from typing import ClassVar, Literal
 
+from corsi.algorithm.darwinx import prompt_templates
+from corsi.algorithm.darwinx.operators.diagnose._llm import (
+    format_visible_files,
+    invoke_non_empty_text,
+)
 from corsi.contracts.models import EditTask, OperatorContext, UnifiedDiff
 
 
@@ -12,14 +17,65 @@ class DarwinXMergePlanner:
     """Plan how to merge complementary changes from a secondary parent onto primary."""
 
     permission: ClassVar[Literal["readonly"]] = "readonly"
-    execution_mode: ClassVar[Literal["in_process", "subprocess"]] = "in_process"
+    execution_mode: ClassVar[Literal["in_process", "subprocess"]] = "subprocess"
     writes_insights: ClassVar[bool] = False
-    required_capabilities: ClassVar[tuple[str, ...]] = ()
+    required_capabilities: ClassVar[tuple[str, ...]] = ("llm",)
+    implementation_dependencies = (prompt_templates,)
+    train_only_context = True
 
-    @staticmethod
-    def run(request: object, ctx: OperatorContext) -> EditTask:
+    def __init__(self, max_evidence_chars: int = 24000, max_attempts: int = 3) -> None:
+        self.max_evidence_chars = max(500, int(max_evidence_chars))
+        self.max_attempts = max(1, int(max_attempts))
+
+    def _run_llm_merge_plan(self, req: dict, ctx: OperatorContext) -> EditTask:
+        parent = req.get("parent")
+        budget = int(
+            req["max_evidence_chars"]
+            if req.get("max_evidence_chars") is not None
+            else self.max_evidence_chars
+        )
+        max_attempts = int(
+            req["proposer_max_attempts"]
+            if req.get("proposer_max_attempts") is not None
+            else self.max_attempts
+        )
+        file_budget = max(1200, budget // 2)
+        diff_budget = max(1200, budget - file_budget)
+        primary_files = format_visible_files(parent, file_budget) if parent is not None else "(no UTF-8 visible files)"
+        secondary_diffs = str(req.get("secondary_diffs") or "(no diffs)")
+        if len(secondary_diffs) > diff_budget:
+            secondary_diffs = secondary_diffs[:diff_budget] + "\n...[truncated]"
+
+        user_prompt = prompt_templates.MERGE_PLAN_USER_TEMPLATE.format(
+            objective=str(req.get("objective") or "Combine complementary parent harnesses preserving union wins."),
+            step_idx=int(req.get("step_idx") or 1),
+            primary_id=str(req.get("primary_id") or ""),
+            primary_score=req.get("primary_score", 0.0),
+            primary_unique=", ".join(req.get("primary_unique") or ()) or "(none)",
+            secondary_summary=str(req.get("secondary_summary") or ""),
+            merge_contract_block=str(req.get("merge_contract_block") or ""),
+            collective_knowledge_block=str(req.get("collective_knowledge_block") or ""),
+            primary_files=primary_files,
+            secondary_diffs=secondary_diffs,
+        )
+        plan_text = invoke_non_empty_text(
+            ctx,
+            "darwinx-merge-plan",
+            prompt_templates.MERGE_PLAN_SYSTEM_PROMPT,
+            user_prompt,
+            max_attempts,
+        )
+        if ctx.record is not None:
+            ctx.record("darwinx-merge-plan", {"plan": plan_text})
+        focus_paths = tuple(sorted(parent.files)[:8]) if parent is not None else ()
+        return EditTask(focus_paths=focus_paths, instruction=plan_text)
+
+    def run(self, request: object, ctx: OperatorContext) -> EditTask:
         """Build a merge EditTask preserving union wins across changed paths."""
         req = request if isinstance(request, dict) else {}
+        has_merge_ctx = "primary_id" in req and "merge_contract_block" in req
+        if req.get("mode") == "merge_plan" or (has_merge_ctx and ctx.llm is not None):
+            return self._run_llm_merge_plan(req, ctx)
         diff_obj = req.get("diff")
         primary_view = req.get("parent_view")
         parent_ids = req.get("parent_ids")

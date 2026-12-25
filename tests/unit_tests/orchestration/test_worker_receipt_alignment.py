@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from corsi.contracts.interfaces import DiagnoseContext
+from corsi.contracts.models import OperatorContext
 from corsi.contracts.validation import InvalidOperatorOutput
 from corsi.orchestration.operator.shared.structured_prompt import invoke
 from tests.support.worker_receipts import ReceiptModel, complete_receipt
@@ -41,7 +41,7 @@ def test_worker_receipt_decision_and_artifacts_agree_between_operator_paths(faul
         ]
     for run in paths:
         artifacts = {}
-        ctx = DiagnoseContext(call_id="test", model=ReceiptModel(response), record=artifacts.__setitem__)
+        ctx = OperatorContext(call_id="test", llm=ReceiptModel(response), record=artifacts.__setitem__)
         if expected:
             with pytest.raises(InvalidOperatorOutput, match=expected):
                 run(ctx)

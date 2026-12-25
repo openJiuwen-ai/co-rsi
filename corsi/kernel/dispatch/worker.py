@@ -6,7 +6,7 @@ import sys
 import time
 from pathlib import Path
 
-from corsi.contracts import interfaces, models
+from corsi.contracts import models
 from corsi.contracts.evaluation import ExecutionUncertain as ExecutionUncertain
 from corsi.kernel.component_identity import discard_digest
 from corsi.kernel.dispatch.worker_events import collect_worker_events
@@ -63,10 +63,17 @@ def _work(directory):
                 from corsi.harness.registry import resource_validator
 
                 validator = resource_validator(policy["resource_validator"])
+            raw_scope = dict(workspace["scope"])
+            guardrail_globs = tuple(
+                workspace.get("guardrail_globs")
+                if workspace.get("guardrail_globs") is not None
+                else raw_scope.pop("guardrail_globs", ())
+            )
+            raw_scope.pop("guardrail_globs", None)
             args[0] = CandidateDirectory(
                 Path(workspace["path"]),
                 workspace["parent_id"],
-                ScopeGuard(models.ScopeSpec(**workspace["scope"])),
+                ScopeGuard(models.ScopeSpec(**raw_scope), guardrail_globs=guardrail_globs),
                 max_operations=policy.get("max_operations"),
                 resource_validator=validator,
             )
@@ -79,28 +86,20 @@ def _work(directory):
 
             client = build_model(directory, request["model"])
             updates = {}
-            if hasattr(args[-1], "model"):
-                updates["model"] = client
             if hasattr(args[-1], "llm"):
                 updates["llm"] = client
             if hasattr(args[-1], "agent"):
                 from corsi.kernel.dispatch.worker_model import AgentClientAdapter
 
+                protocol = getattr(client, "usage_protocol", None)
+                if protocol is None and hasattr(client, "client"):
+                    protocol = getattr(client.client, "usage_protocol", None)
                 if callable(getattr(client, "run", None)) and callable(getattr(client, "edit", None)):
                     updates["agent"] = client
-                elif callable(getattr(client, "invoke", None)):
+                elif protocol == "corsi.external-agent.v1" and callable(getattr(client, "invoke", None)):
                     updates["agent"] = AgentClientAdapter(client)
             if updates:
                 args[-1] = dataclasses.replace(args[-1], **updates)
-        if request.get("history"):
-            from corsi.kernel.state.history import WorkerHistory
-
-            field = "history_query" if isinstance(args[-1], interfaces.OptimizeContext) else "history"
-            if hasattr(args[-1], field):
-                args[-1] = dataclasses.replace(args[-1], **{field: WorkerHistory(directory, request["deadline"])})
-            elif hasattr(args[-1], "inputs"):
-                merged = {**dict(args[-1].inputs or {}), "history_query": WorkerHistory(directory, request["deadline"])}
-                args[-1] = dataclasses.replace(args[-1], inputs=merged)
         has_state_field = bool(args) and dataclasses.is_dataclass(args[-1]) and hasattr(args[-1], "state")
         if request.get("run_state") and has_state_field:
             from corsi.kernel.state.state_service import WorkerStateView

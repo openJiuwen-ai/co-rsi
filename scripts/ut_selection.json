@@ -1018,6 +1018,7 @@
     "harness2-recipe-and-experiment": {
       "sources": [
         "corsi/algorithm/harness2/recipe.yaml",
+        "corsi/algorithm/harness2/manifest.py",
         "examples/searchqa/variants/liteagent-searchqa-harness2.yaml"
       ],
       "tests": [
@@ -1089,6 +1090,7 @@
         "corsi/orchestration/lifecycle.py",
         "corsi/orchestration/primitives.py",
         "corsi/orchestration/subprocess_exec.py",
+        "corsi/orchestration/engine/",
         "corsi/orchestration/orchestrator/six_stage.py",
         "corsi/orchestration/search/",
         "corsi/application/recipe/validation.py",

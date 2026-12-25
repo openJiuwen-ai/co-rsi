@@ -63,32 +63,65 @@ def _protected_roots() -> tuple[Path, ...]:
     return tuple(roots)
 
 
-def _module_paths(module: Any) -> tuple[Path, ...]:
-    paths: list[Path] = []
+@cache
+def _protected_root_pairs() -> tuple[tuple[str, str], ...]:
+    return tuple((str(root), str(root) + os.sep) for root in _protected_roots())
+
+
+def _root_pairs(roots: set[Path] | frozenset[Path] | tuple[Path, ...]) -> tuple[tuple[str, str], ...]:
+    return tuple((str(root), str(root) + os.sep) for root in roots)
+
+
+def _str_under_any(path_str: str, pairs: tuple[tuple[str, str], ...]) -> bool:
+    return any(path_str == root or path_str.startswith(prefix) for root, prefix in pairs)
+
+
+def _module_path_strings(module: Any) -> tuple[str, ...]:
+    paths: list[str] = []
     raw_file = getattr(module, "__file__", None)
     if isinstance(raw_file, str) and raw_file:
-        resolved = _resolve_root(raw_file)
-        if resolved is not None:
-            paths.append(Path(resolved))
+        try:
+            paths.append(os.path.realpath(raw_file))
+        except OSError:
+            pass
     raw_paths = getattr(module, "__path__", None)
     if raw_paths is not None:
         for candidate in raw_paths:
             if isinstance(candidate, str) and candidate:
-                resolved = _resolve_root(candidate)
-                if resolved is not None:
-                    paths.append(Path(resolved))
+                try:
+                    paths.append(os.path.realpath(candidate))
+                except OSError:
+                    pass
     return tuple(paths)
 
 
+def _module_matches_root_pairs(
+    mod_name: str,
+    module: Any,
+    target_pairs: tuple[tuple[str, str], ...],
+    protected_pairs: tuple[tuple[str, str], ...],
+) -> bool:
+    if mod_name == "corsi" or mod_name.startswith("corsi."):
+        return False
+    paths = _module_path_strings(module)
+    if not paths or any(_str_under_any(path, protected_pairs) for path in paths):
+        return False
+    return any(_str_under_any(path, target_pairs) for path in paths)
+
+
+def _module_paths(module: Any) -> tuple[Path, ...]:
+    return tuple(Path(path) for path in _module_path_strings(module))
+
+
 def _is_under_any(path: Path, roots: set[Path] | frozenset[Path] | tuple[Path, ...]) -> bool:
-    return any(path == root or path.is_relative_to(root) for root in roots)
+    return _str_under_any(str(path), _root_pairs(roots))
 
 
 def _is_protected_module(mod_name: str, paths: tuple[Path, ...]) -> bool:
     if mod_name == "corsi" or mod_name.startswith("corsi."):
         return True
-    protected = _protected_roots()
-    return any(_is_under_any(path, protected) for path in paths)
+    protected_pairs = _protected_root_pairs()
+    return any(_str_under_any(str(path), protected_pairs) for path in paths)
 
 
 def _existing_sys_path_set() -> set[str]:
@@ -103,10 +136,7 @@ def _existing_sys_path_set() -> set[str]:
 
 
 def _module_matches_roots(mod_name: str, module: Any, roots: set[Path]) -> bool:
-    paths = _module_paths(module)
-    if not paths or _is_protected_module(mod_name, paths):
-        return False
-    return any(_is_under_any(path, roots) for path in paths)
+    return _module_matches_root_pairs(mod_name, module, _root_pairs(roots), _protected_root_pairs())
 
 
 def active_pythonpath() -> tuple[str, ...]:
@@ -211,20 +241,24 @@ class WorkspaceImportScope:
         return self._roots
 
     def _stash_other_workspace_modules(self, other_roots: set[Path]) -> None:
+        target_pairs = _root_pairs(other_roots)
+        protected_pairs = _protected_root_pairs()
         to_stash = [
             mod_name
             for mod_name, module in list(sys.modules.items())
-            if _module_matches_roots(mod_name, module, other_roots)
+            if _module_matches_root_pairs(mod_name, module, target_pairs, protected_pairs)
         ]
         for mod_name in to_stash:
             self._stashed_modules[mod_name] = sys.modules.pop(mod_name)
 
     @staticmethod
     def _remove_added_modules(added_roots: set[Path]) -> None:
+        target_pairs = _root_pairs(added_roots)
+        protected_pairs = _protected_root_pairs()
         to_remove = [
             mod_name
             for mod_name, module in list(sys.modules.items())
-            if _module_matches_roots(mod_name, module, added_roots)
+            if _module_matches_root_pairs(mod_name, module, target_pairs, protected_pairs)
         ]
         for mod_name in to_remove:
             popped = sys.modules.pop(mod_name, None)
@@ -238,6 +272,8 @@ class WorkspaceImportScope:
                         pass
 
     def __enter__(self) -> WorkspaceImportScope:
+        if not self._roots:
+            return self
         with _scope_lock:
             try:
                 parent_roots = _active_workspace_roots.get()
@@ -275,6 +311,8 @@ class WorkspaceImportScope:
                 raise
 
     def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
+        if not any((self._roots, self._token is not None, self._refcounted_roots, self._stashed_modules)):
+            return
         with _scope_lock:
             try:
                 if self._token is not None:
@@ -301,6 +339,10 @@ class WorkspaceImportScope:
                         _managed_sys_path_roots.discard(root_str)
                 if deactivated:
                     self._remove_added_modules(deactivated)
+                    remaining_sys_path = _existing_sys_path_set()
+                    for root_path in deactivated:
+                        if str(root_path) not in remaining_sys_path:
+                            _known_workspace_roots.discard(root_path)
                 if self._stashed_modules:
                     for mod_name, module in self._stashed_modules.items():
                         sys.modules.setdefault(mod_name, module)

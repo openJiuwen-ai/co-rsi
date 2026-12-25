@@ -114,6 +114,11 @@ def normalize_recipe(
                 operators = {stage: val for stage, val in operators.items() if stage not in fixed}
             required, fixed = configurable_bindings(orch_ref, operators, base_dir=base_dir)
             operators = {**operators, **fixed}
+            if not frozen and orch_ref.is_builtin:
+                from corsi.orchestration.registry import algorithm_default_readonly_roles
+
+                for role, default_name in algorithm_default_readonly_roles(orch_ref.use).items():
+                    operators.setdefault(role, {"use": default_name, "config": {}})
             options = reconcile_orchestrator_config(
                 orch_ref,
                 entry,

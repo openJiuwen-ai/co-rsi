@@ -701,3 +701,20 @@ def test_docker_default_level_dev_mounts_standalone_bind_and_experiment_run_wiri
     assert rc == 0
     assert observed_sessions == [("docker", "docker_runsc")]
     assert (out_dir / "sandbox_ledger.sqlite3").is_file()
+
+
+def test_target_lifecycle_resolves_game_finish_hook_dynamically(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from corsi.adapters.target import lifecycle
+
+    calls: list[tuple[Path, dict[str, Any]]] = []
+
+    def _fake_selected_game(directory: Path, result: dict[str, Any]) -> bool:
+        calls.append((directory, result))
+        return False
+
+    monkeypatch.setattr("corsi.adapters.target.games.finish.selected_game", _fake_selected_game)
+    assert lifecycle.requires_final_audit(tmp_path, {"selected_version": "v0"}) is False
+    assert calls == [(tmp_path, {"selected_version": "v0"})]

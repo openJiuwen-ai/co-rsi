@@ -5,7 +5,6 @@ import asyncio
 import json
 import os
 import sys
-import time
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -111,8 +110,6 @@ async def execute_candidate(
         "session_id": session_id,
         "conversation_history": history,
     }
-    if config.get("worker_history"):
-        request["worker_history_deadline"] = time.time() + timeout
     runtime_tools = config.get("runtime_tools")
     if runtime_tools is not None:
         request["runtime_tools"] = runtime_tools

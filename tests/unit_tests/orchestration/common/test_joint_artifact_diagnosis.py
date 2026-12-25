@@ -6,11 +6,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from corsi.contracts.interfaces import DiagnoseContext
-from corsi.contracts.models import DiagnosisReport, ScopeView
+from corsi.contracts.interfaces import OptimizeOperator
+from corsi.contracts.models import DiagnosisReport, OperatorContext, ScopeView
 from corsi.contracts.validation import InvalidOperatorOutput, validate_joint_diagnosis
+from corsi.orchestration.operator._agent_workspace import AgentWorkspaceRunner
 from corsi.orchestration.operator.diagnose.joint_artifact import JointArtifactAgentDiagnoser
-from corsi.orchestration.operator.optimize.agentic_mutator import AgenticMutator
 from corsi.orchestration.search.queries import compact_joint_branch_views
 from tests.support.rollout_report import report
 
@@ -43,7 +43,7 @@ def test_one_agent_reads_all_parent_sources_feedback_and_tree(monkeypatch):
     rows = branches()
     views = tuple(ScopeView(p, {"kernel.cpp": p.encode(), "context/task.json": b"{}"}) for p in "abcd")
 
-    def deliver(self, workspace, diagnosis, ctx):
+    def deliver(self, owner, workspace, diagnosis, ctx, **kwargs):
         calls.append(ctx.call_id)
         manifest = json.loads(workspace.read_bytes("joint-context/manifest.json"))
         assert manifest["evolution_tree"]["revision"] == "tree-1"
@@ -55,18 +55,21 @@ def test_one_agent_reads_all_parent_sources_feedback_and_tree(monkeypatch):
             assert manifest["branches"][i]["feedback"]["snapshot_id"] == p
             with pytest.raises(InvalidOperatorOutput):
                 workspace.write_bytes(path, b"edited")
-        assert "joint_parent_views" not in ctx.inputs
         workspace.write_bytes(workspace.report_path, json.dumps(plan()).encode())
 
-    monkeypatch.setattr(AgenticMutator, "optimize", deliver)
-    result = JointArtifactAgentDiagnoser().diagnose(
+    monkeypatch.setattr(AgentWorkspaceRunner, "execute", deliver)
+    diagnoser = JointArtifactAgentDiagnoser()
+    assert not isinstance(diagnoser, OptimizeOperator)
+    result = diagnoser.diagnose(
         views[0],
         report("a"),
-        DiagnoseContext(
+        OperatorContext(
             call_id="joint",
-            inputs=dict(joint_branches=rows, joint_parent_views=views, evolution_tree={"revision": "tree-1"}),
             record=records.__setitem__,
         ),
+        joint_branches=rows,
+        joint_parent_views=views,
+        evolution_tree={"revision": "tree-1"},
     )
     assert calls == ["joint"]
     assert len(validate_joint_diagnosis(result, rows)["directions"]) == 4
@@ -141,20 +144,21 @@ def test_repeated_parent_shares_knowledge_once_without_losing_source(monkeypatch
     assert len(compact_views) == 1
     assert "context/knowledge/k.md" not in compact_views[0].files
 
-    def deliver(self, workspace, diagnosis, ctx):
+    def deliver(self, owner, workspace, diagnosis, ctx, **kwargs):
         assert workspace.read_bytes("context/knowledge/k.md") == knowledge
         for i in range(4):
             assert workspace.read_bytes(f"joint-context/parents/{i}/kernel.cpp") == b"actual source"
         assert sum(k.endswith("context/knowledge/k.md") for k in workspace.files) == 1
         workspace.write_bytes(workspace.report_path, json.dumps(plan("aaaa")).encode())
 
-    monkeypatch.setattr(AgenticMutator, "optimize", deliver)
+    monkeypatch.setattr(AgentWorkspaceRunner, "execute", deliver)
     JointArtifactAgentDiagnoser().diagnose(
         view,
         rows[0]["feedback"],
-        DiagnoseContext(
+        OperatorContext(
             call_id="joint",
-            inputs=dict(joint_branches=compact_rows, joint_parent_views=compact_views),
             record=lambda *a: None,
         ),
+        joint_branches=compact_rows,
+        joint_parent_views=compact_views,
     )

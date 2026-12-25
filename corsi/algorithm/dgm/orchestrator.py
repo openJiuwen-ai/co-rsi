@@ -269,11 +269,21 @@ def _run_generation_branches(runtime, config, branches, by_id, subsets, full_thr
             request=DiagnoseInput(
                 parent=runtime.view(item["parent_id"]),
                 rollout=item["parent_report"],
-                extra=dict(dgm=item["dgm_ctx"]),
+                stage_notes=dict(
+                    mode=item["dgm_ctx"]["mode"],
+                    entry=item["dgm_ctx"]["entry"],
+                    parent_score=item["dgm_ctx"]["parent_score"],
+                ),
             ),
             target_snapshot_id=item["parent_id"],
             slot="diagnose",
             role="diagnose",
+            config_override=dict(
+                mode=item["dgm_ctx"]["mode"],
+                entry=item["dgm_ctx"]["entry"],
+                diagnose_max_attempts=int(item["dgm_ctx"]["diagnose_max_attempts"]),
+                max_evidence_chars=int(item["dgm_ctx"]["max_evidence_chars"]),
+            ),
         ),
         settle_failures=True,
     )
@@ -362,7 +372,6 @@ def _run_generation_branches(runtime, config, branches, by_id, subsets, full_thr
                 candidate=runtime.view(item["candidate_id"]),
                 diff=item["diff_files"],
                 rollout=item["parent_report"],
-                extra=dict(dgm=item["dgm_ctx"]),
             ),
             target_snapshot_id=item["candidate_id"],
             slot="filter",
@@ -453,11 +462,22 @@ def _run_generation_branches(runtime, config, branches, by_id, subsets, full_thr
                 request=DiagnoseInput(
                     parent=runtime.view(pair[0]["candidate_id"]),
                     rollout=pair[0]["reports"][0],
-                    extra=dict(dgm=pair[1]),
+                    stage_notes=dict(
+                        mode=pair[1]["mode"],
+                        entry=pair[1]["entry"],
+                        parent_id=pair[0]["parent_id"],
+                        before_eval_id=pair[0]["parent_report"].get("evaluation_id"),
+                    ),
                 ),
                 target_snapshot_id=pair[0]["candidate_id"],
                 slot="diagnose",
                 role="diagnose",
+                config_override=dict(
+                    mode=pair[1]["mode"],
+                    entry=pair[1]["entry"],
+                    diagnose_max_attempts=int(pair[1]["diagnose_max_attempts"]),
+                    max_evidence_chars=int(pair[1]["max_evidence_chars"]),
+                ),
             ),
         )
         for attempt, diag in raw_post.items():

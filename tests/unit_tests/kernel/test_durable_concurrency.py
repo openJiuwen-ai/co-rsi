@@ -106,7 +106,6 @@ def test_waiting_filter_runs_with_pre_evaluated_minibatch(tmp_path):
             request=DiagnosisReport(root.snapshot_id, "Improve"),
             origin_parent_id=root.snapshot_id,
             slot="optimize",
-            extra_inputs={"history": ()},
         )
         diff = runtime.state.diff(cand_snap.snapshot_id, against=root.snapshot_id).files
         result = runtime.compute(

@@ -173,7 +173,6 @@ class MultiCandidateOrchestrator:
                     request=diagnosis,
                     origin_parent_id=parent,
                     slot="optimize",
-                    extra_inputs={"history": tuple(history)},
                 )
             except FAILURES as exc:
                 runtime.fail(attempt, str(exc))
@@ -206,11 +205,6 @@ class MultiCandidateOrchestrator:
                 else:
                     cand_view = parent_view
                     filter_diff = ()
-                filter_extra = {"history": tuple(history)}
-                if compare:
-                    filter_extra["screened_siblings"] = tuple(screened)
-                if tool_artifacts:
-                    filter_extra["tool_artifacts"] = tool_artifacts
                 check = runtime.compute(
                     f"{attempt}:filter",
                     flt_spec,
@@ -219,7 +213,8 @@ class MultiCandidateOrchestrator:
                         candidate=cand_view,
                         diff=filter_diff,
                         rollout=rollout,
-                        extra=filter_extra,
+                        screened_siblings=tuple(screened) if compare else (),
+                        tool_artifacts=tuple(tool_artifacts or ()),
                     ),
                     target_snapshot_id=candidate,
                     slot="filter",
@@ -324,7 +319,6 @@ class MultiCandidateOrchestrator:
                 request=diagnosis,
                 origin_parent_id=parent,
                 slot="optimize",
-                extra_inputs={"history": tuple(history)},
             )
             pending[handle] = _PipelineTask(stage="optimize", attempt=attempt)
 
@@ -359,9 +353,6 @@ class MultiCandidateOrchestrator:
                 except FAILURES as exc:
                     runtime.fail(task.attempt, str(exc))
                     continue
-                filter_extra = {"history": tuple(history)}
-                if tool_artifacts:
-                    filter_extra["tool_artifacts"] = tool_artifacts
                 handle = runtime.submit_compute(
                     f"{task.attempt}:filter",
                     flt_spec,
@@ -370,7 +361,7 @@ class MultiCandidateOrchestrator:
                         candidate=cand_view,
                         diff=filter_diff,
                         rollout=rollout,
-                        extra=filter_extra,
+                        tool_artifacts=tuple(tool_artifacts or ()),
                     ),
                     target_snapshot_id=candidate,
                     slot="filter",

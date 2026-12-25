@@ -528,7 +528,7 @@ def test_extracted_roles_and_full_cross_algorithm_e2e(tmp_path: Path):
 
     # Verify GovernanceHooks emitted events carrying op_kind, slot, and resolved slot timeout.
     assert kernel.events.items
-    sel_events = [item for item in kernel.events.items if item["metadata"].get("slot") == "select"]
+    sel_events = [item for item in kernel.events.items if item.get("metadata", {}).get("slot") == "select"]
     assert sel_events
     assert sel_events[0]["metadata"]["op_kind"] == "compute"
     assert sel_events[0]["metadata"]["timeout_s"] == 5.0
@@ -842,19 +842,19 @@ def test_algorithm_guards_extra_digest_missing_snapshot_and_empty_graded(tmp_pat
         candidate=ScopeView("c", {"harness/prompt.py": b"def build():\n    return 'b'\n"}),
         diff=(FileChange("harness/prompt.py", "modified"),),
         rollout=parent_rep,
-        extra={"declared_paths": ["harness/prompt.py"], "candidate_report": cand_rep},
+        declared_paths=("harness/prompt.py",),
+        candidate_report=cand_rep,
     )
     verdict = guard.run(req_jiuwen, flt_ctx)
     assert verdict.accepted is False and "unchanged" in verdict.reason
 
-    # GEPAMinibatchGuard.run reads request.extra and handles missing snapshots without KeyError.
+    # GEPAMinibatchGuard.run handles missing snapshots without KeyError.
     gepa = GEPAMinibatchGuard()
     gepa_res = gepa.run(
         FilterInput(
             parent=ScopeView("missing-p", {"prompts/main.md": b"a"}),
             candidate=ScopeView("missing-c", {"prompts/main.md": b"b"}),
             diff=(),
-            extra={"note": "present"},
         ),
         flt_ctx,
     )

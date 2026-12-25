@@ -6,12 +6,9 @@ from dataclasses import FrozenInstanceError
 import pytest
 
 from corsi.contracts.interfaces import (
-    DiagnoseContext,
     DiagnoseOperator,
-    FilterContext,
     FilterOperator,
     GateOperator,
-    OptimizeContext,
     OptimizeOperator,
     RolloutOperator,
     SelectOperator,
@@ -57,13 +54,12 @@ def test_scope_view_requires_immutable_byte_contents():
 
 
 def test_context_configuration_does_not_alias_caller_state():
-    for context in (OperatorContext, DiagnoseContext, OptimizeContext, FilterContext):
-        config = {"budget": 2}
-        ctx = context(call_id="call", config=config)
-        config["budget"] = 100
-        assert ctx.config["budget"] == 2
-        with pytest.raises(TypeError):
-            ctx.config["budget"] = 100
+    config = {"budget": 2}
+    ctx = OperatorContext(call_id="call", config=config)
+    config["budget"] = 100
+    assert ctx.config["budget"] == 2
+    with pytest.raises(TypeError):
+        ctx.config["budget"] = 100
 
 
 def test_context_rejects_mutable_or_capability_values_in_config():

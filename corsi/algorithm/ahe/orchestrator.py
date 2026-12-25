@@ -128,26 +128,21 @@ def _step(runtime, config, step, current, report, previous, declined, versions):
     if {t[0] for t in report["conditions"]["tasks"]} != {t.task_id for t in tasks}:
         raise ValueError("AHE requires full Train rollouts")
     train_inputs = {t.task_id: t.public_input for t in runtime.tasks if t.split == "train"}
-    prior_refs = (
-        {}
-        if previous is None
-        else dict(
-            previous_manifest=ArtifactRef(previous["optimize_call"], "ahe-manifest"),
-            previous_attribution=ArtifactRef(previous["gate_call"], "ahe-attribution"),
-        )
+    stage_notes = dict(
+        declined_edits=declined,
+        rollback_sources={} if previous is None else previous["rollback_sources"],
     )
+    if previous is not None:
+        stage_notes["previous_manifest"] = ArtifactRef(previous["optimize_call"], "ahe-manifest")
+        stage_notes["previous_attribution"] = ArtifactRef(previous["gate_call"], "ahe-attribution")
     diagnosis = runtime.compute(
         f"{attempt}:diagnose",
         runtime.operator_spec("diagnose"),
         request=DiagnoseInput(
             parent=runtime.view(current),
             rollout=report,
-            extra=dict(
-                **prior_refs,
-                train_inputs=train_inputs,
-                declined_edits=declined,
-                rollback_sources={} if previous is None else previous["rollback_sources"],
-            ),
+            train_inputs=train_inputs,
+            stage_notes=stage_notes,
         ),
         target_snapshot_id=current,
         slot="diagnose",
@@ -201,17 +196,13 @@ def _step(runtime, config, step, current, report, previous, declined, versions):
         parent_view = runtime.view(current)
         candidate_view = runtime.view(candidate)
         filter_spec = runtime.operator_spec("filter")
-        filter_extra = dict(
-            manifest=prediction,
-            declared_paths=declared_paths,
-            comparison_versions=tuple(versions),
-        )
+        candidate_report = None
         if check_manifest_paths(declared_paths, diff_obj.files).accepted and _filter_requires_candidate_report(
             filter_spec
         ):
             probe_ids = _filter_probe_task_ids(filter_spec, parent_view, candidate_view, report)
             if probe_ids:
-                filter_extra["candidate_report"] = runtime.evaluate(
+                candidate_report = runtime.evaluate(
                     f"{attempt}:probe:filter", candidate, "train", attempt, probe_ids
                 )
         check = runtime.compute(
@@ -222,7 +213,10 @@ def _step(runtime, config, step, current, report, previous, declined, versions):
                 candidate=candidate_view,
                 diff=diff_obj.files,
                 rollout=report,
-                extra=filter_extra,
+                candidate_report=candidate_report,
+                declared_paths=tuple(declared_paths) if isinstance(declared_paths, list) else None,
+                comparison_snapshot_ids=tuple(versions),
+                stage_notes={"manifest": prediction},
             ),
             target_snapshot_id=candidate,
             slot="filter",
@@ -244,7 +238,7 @@ def _step(runtime, config, step, current, report, previous, declined, versions):
                     candidate_val=child,
                     parent_val=report,
                     full_feedback=True,
-                    extra=dict(manifest=prediction),
+                    stage_notes={"manifest": prediction},
                 ),
                 target_snapshot_id=candidate,
                 slot="gate",

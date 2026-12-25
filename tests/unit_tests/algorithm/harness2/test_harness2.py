@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import json
 from concurrent.futures import CancelledError
-from types import MappingProxyType, SimpleNamespace
+from types import SimpleNamespace
 
 import pytest
 import yaml
@@ -24,12 +24,16 @@ from corsi.algorithm.harness2.library_store import (
     render_library_context,
     render_library_index,
 )
-from corsi.algorithm.harness2.operators.diagnose.harness2_improver import (
-    Harness2Improver,
-    _parse_edit_response,
-    _parse_reflect_response,
-    _parse_select_response,
+from corsi.algorithm.harness2.operators.diagnose._common import (
+    parse_edit_response as _parse_edit_response,
 )
+from corsi.algorithm.harness2.operators.diagnose._common import (
+    parse_reflect_response as _parse_reflect_response,
+)
+from corsi.algorithm.harness2.operators.diagnose._common import (
+    parse_select_response as _parse_select_response,
+)
+from corsi.algorithm.harness2.operators.diagnose.harness2_proposer import Harness2Proposer
 from corsi.algorithm.harness2.operators.optimize.harness2_editor import Harness2Editor
 from corsi.algorithm.harness2.sessions import (
     _drain_pending,
@@ -50,7 +54,7 @@ from corsi.algorithm.harness2.surface import (
     validate_candidate_tree,
 )
 from corsi.application.experiment import plan_experiment
-from corsi.contracts.models import DiagnosisReport
+from corsi.contracts.models import DiagnoseInput, DiagnosisReport
 from corsi.contracts.validation import InvalidEvaluationResult
 from corsi.kernel.checkpoint.contracts import IncompatibleCheckpoint
 from corsi.kernel.recipe import normalize_recipe
@@ -313,6 +317,10 @@ def test_improver_parsers_and_editor_apply_and_autotrigger():
         def list_paths(cls) -> tuple[str, ...]:
             return tuple(sorted(cls._files))
 
+        @staticmethod
+        def access(path: str) -> str:
+            return "editable" if path in ("prompts/system.md", "skills/s1/SKILL.md") else "readonly"
+
         @classmethod
         def read_bytes(cls, path: str) -> bytes:
             return cls._files[path]
@@ -328,37 +336,33 @@ def test_improver_parsers_and_editor_apply_and_autotrigger():
     editor = Harness2Editor(objective="test")
     diag = DiagnosisReport(parent_snapshot_id="s0", summary="add skill", plan=json.dumps(edit_res))
     ctx = SimpleNamespace(
-        model=None,
+        llm=None,
+        config={"autotrigger_skills": True, "always_on_max_chars": 24000},
         record=lambda name, payload: recorded.append((name, payload)),
-        inputs={
-            "harness2_editor": {
-                "autotrigger_skills": True,
-                "editable_paths": ["prompts/system.md", "skills/s1/SKILL.md"],
-                "always_on_max_chars": 24000,
-            }
-        },
     )
-    editor.optimize(_FakeCandidate(), diag, ctx)
+    editor.edit(_FakeCandidate(), diag, ctx)
     assert "skills/s1/SKILL.md" in written
     assert "prompts/system.md" in written and "`s1`" in written["prompts/system.md"]
 
-    # Improver rejects grader verdict markers in context
-    improver = Harness2Improver(max_evidence_chars=12000)
+    # Proposer rejects grader verdict markers in context
+    proposer = Harness2Proposer(max_evidence_chars=12000)
     bad_ctx = SimpleNamespace(
-        model=None,
-        ask=lambda _p: "",
+        llm=SimpleNamespace(ask=lambda _p: ""),
         record=lambda _n, _p: None,
-        inputs={
-            "harness2_session": {
-                "mode": "propose",
-                "task_id": "t1",
-                "task_prompt": 'Do not leak "pass_rate" here.',
-                "forbid_grader_verdicts": True,
-            }
-        },
     )
     with pytest.raises(ValueError, match="grader-verdict marker"):
-        improver.diagnose(SimpleNamespace(files={}), {}, bad_ctx)
+        proposer.run(
+            DiagnoseInput(
+                parent=SimpleNamespace(files={}),
+                rollout={},
+                stage_notes={
+                    "task_id": "t1",
+                    "task_prompt": 'Do not leak "pass_rate" here.',
+                    "forbid_grader_verdicts": True,
+                },
+            ),
+            bad_ctx,
+        )
 
 
 def test_searchqa_harness2_example_loads_and_normalizes(tmp_path):
@@ -506,7 +510,7 @@ def test_review_regressions_library_new_files_scope_rules_fallback_and_no_change
     assert finished[-1] == ("attempt-0-reflect", "no_change")
 
     # 5. Operator implementation_dependencies include surface helpers
-    assert check_text_for_grader_verdicts in Harness2Improver.implementation_dependencies
+    assert check_text_for_grader_verdicts in Harness2Proposer.implementation_dependencies
     assert autotrigger_missing_skills in Harness2Editor.implementation_dependencies
 
 
@@ -590,7 +594,7 @@ def test_alignment_audit_regressions_p0_p1_p2():
     assert "repeat these five lines" in sys_ref
     assert "Base Harness Files" in user_ref and "Adopted Harness Files" in user_ref
 
-    # Harness2Editor must honor autotrigger_skills even when ctx.inputs is frozen MappingProxyType
+    # Harness2Editor must honor autotrigger_skills under the unified OperatorContext.
     frozen_written: dict[str, str] = {}
 
     class _FrozenCandidate:
@@ -599,6 +603,10 @@ def test_alignment_audit_regressions_p0_p1_p2():
         @classmethod
         def list_paths(cls) -> tuple[str, ...]:
             return tuple(sorted(cls._files))
+
+        @staticmethod
+        def access(path: str) -> str:
+            return "editable" if path == "prompts/system.md" else "readonly"
 
         @classmethod
         def read_bytes(cls, path: str) -> bytes:
@@ -621,22 +629,15 @@ def test_alignment_audit_regressions_p0_p1_p2():
         "deletes": ["nonexistent/file.md"],
     }
     frozen_ctx = SimpleNamespace(
-        model=None,
+        llm=None,
         record=None,
-        inputs=MappingProxyType(
-            {
-                "harness2_editor": MappingProxyType(
-                    {
-                        "autotrigger_skills": True,
-                        "editable_paths": ["prompts/system.md"],
-                        "editable_patterns": ["prompts/**", "skills/**"],
-                        "always_on_max_chars": 24000,
-                    }
-                )
-            }
-        ),
+        config={
+            "autotrigger_skills": True,
+            "always_on_max_chars": 24000,
+            "scope": json.dumps({"editable_globs": ["prompts/**", "skills/**"]}),
+        },
     )
-    Harness2Editor(objective="test").optimize(
+    Harness2Editor(objective="test").edit(
         _FrozenCandidate(),
         DiagnosisReport(parent_snapshot_id="s0", summary="add s2", plan=json.dumps(frozen_plan)),
         frozen_ctx,
@@ -1089,6 +1090,14 @@ def test_harness2_review_regressions_paths_json_and_scope():
         def list_paths(cls):
             return tuple(sorted(cls._files))
 
+        @staticmethod
+        def access(path: str) -> str:
+            return (
+                "editable"
+                if path in ("prompts/system.md", "skills/main/SKILL.md", "tools/shell.py")
+                else "readonly"
+            )
+
         @classmethod
         def read_bytes(cls, path: str) -> bytes:
             if path in written_files:
@@ -1104,22 +1113,23 @@ def test_harness2_review_regressions_paths_json_and_scope():
             written_files.pop(path, None)
 
     editor_ctx = SimpleNamespace(
-        model=None,
+        llm=None,
         record=None,
-        inputs={
-            "harness2_editor": {
-                "autotrigger_skills": True,
-                "editable_paths": ["prompts/system.md", "skills/main/SKILL.md", "tools/shell.py"],
-                "editable_patterns": ["prompts/**", "skills/**", "tools/**"],
-                "readonly_patterns": [],
-                "no_access_patterns": [],
-                "always_on_max_chars": 24000,
-            }
+        config={
+            "autotrigger_skills": True,
+            "always_on_max_chars": 24000,
+            "scope": json.dumps(
+                {
+                    "editable_globs": ["prompts/**", "skills/**", "tools/**"],
+                    "readonly_globs": [],
+                    "no_access_globs": [],
+                }
+            ),
         },
     )
     # Unrelated tool edit -> prompts/system.md untouched
     tool_plan = {"mode": "apply_edits", "keep_base": False, "writes": {"tools/shell.py": "def run():\n    return 2\n"}}
-    Harness2Editor(objective="test").optimize(
+    Harness2Editor(objective="test").edit(
         _BaselineCandidate(),
         DiagnosisReport(parent_snapshot_id="s0", summary="tool edit", plan=json.dumps(tool_plan)),
         editor_ctx,
@@ -1133,7 +1143,7 @@ def test_harness2_review_regressions_paths_json_and_scope():
         "keep_base": False,
         "writes": {"skills/check_dates/SKILL.md": "---\nname: check_dates\ndescription: verify dates\n---\nsteps\n"},
     }
-    Harness2Editor(objective="test").optimize(
+    Harness2Editor(objective="test").edit(
         _BaselineCandidate(),
         DiagnosisReport(parent_snapshot_id="s0", summary="add skill", plan=json.dumps(new_skill_plan)),
         editor_ctx,

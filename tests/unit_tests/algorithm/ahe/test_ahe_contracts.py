@@ -1,14 +1,15 @@
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Consolidated AHE manifest filter, capability wiring, and recipe binding tests."""
 
+from types import SimpleNamespace
+
 import pytest
 import yaml
 
 from corsi.algorithm.ahe.operators.filter.ahe_manifest_filter import AHEManifestFilter
 from corsi.algorithm.ahe.orchestrator import _filter_inputs
 from corsi.application.experiment import load_experiment, plan_experiment
-from corsi.contracts.interfaces import FilterContext
-from corsi.contracts.models import FileChange, ScopeSpec, ScopeView
+from corsi.contracts.models import FileChange, OperatorContext, ScopeSpec, ScopeView
 from corsi.harness.registry import harness
 from corsi.kernel.recipe import normalize_recipe
 from tests.unit_tests.harness.jiuwenswarm.planning_fixtures import _native
@@ -32,16 +33,21 @@ def _declared(path):
 def test_resource_and_manifest_checks(rows, source, expect):
     parent = ScopeView("p", {"solver.py": b"x = 1"})
     candidate = ScopeView("c", {"solver.py": source})
-    ctx = FilterContext(
+    ctx = OperatorContext(
         call_id="filter",
-        scope=ScopeSpec(("solver.py",)),
-        inputs=dict(
-            candidate_values=dict(candidate.files),
-            reference_values=[dict(parent.files)],
-            **_filter_inputs({"manifest": {"changes": rows}}),
-        ),
+        state=SimpleNamespace(scope_spec=ScopeSpec(("solver.py",))),
     )
-    verdict = AHEManifestFilter().check(parent, candidate, (FileChange("solver.py", "modified"),), {}, ctx)
+    manifest_inputs = _filter_inputs({"manifest": {"changes": rows}})
+    verdict = AHEManifestFilter().check(
+        parent,
+        candidate,
+        (FileChange("solver.py", "modified"),),
+        {},
+        ctx,
+        candidate_values=dict(candidate.files),
+        reference_values=(dict(parent.files),),
+        declared_paths=manifest_inputs["declared_paths"],
+    )
     assert verdict.accepted is (expect is None)
     if expect is not None:
         assert expect in verdict.reason

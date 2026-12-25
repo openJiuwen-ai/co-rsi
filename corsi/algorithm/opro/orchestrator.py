@@ -78,9 +78,9 @@ class OPROOrchestrator:
                         parent=runtime.view(root),
                         rollout=baseline_batch,
                         focus_paths=paths,
-                        extra=dict(
+                        train_inputs=public_inputs,
+                        stage_notes=dict(
                             baseline_texts=plan["texts"],
-                            public_train_inputs=public_inputs,
                             evaluation_ids=eval_map,
                             scored_history=scored_history,
                         ),
@@ -198,10 +198,8 @@ class OPROOrchestrator:
                     candidate=view,
                     diff=diff_obj,
                     rollout=baseline_batch,
-                    extra=dict(
-                        candidate_values=_comparison_values(view, paths),
-                        reference_values=[_comparison_values(runtime.view(ref), paths) for ref in ref_ids],
-                    ),
+                    candidate_values=_comparison_values(view, paths),
+                    reference_values=tuple(_comparison_values(runtime.view(ref), paths) for ref in ref_ids),
                 ),
                 target_snapshot_id=snapshot_id,
                 slot="filter",

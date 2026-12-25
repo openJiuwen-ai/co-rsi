@@ -2,14 +2,12 @@
 """GEPA screening compares parent rollout and candidate minibatch report without ctx.probe."""
 
 import json
-from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
 
 from corsi.algorithm.gepa.operators.filter.gepa_minibatch_guard import GEPAMinibatchGuard
-from corsi.contracts.interfaces import FilterContext
-from corsi.contracts.models import FileState, ScopeSpec, ScopeView
+from corsi.contracts.models import FileState, OperatorContext, ScopeSpec, ScopeView
 from corsi.contracts.validation import InvalidEvaluationResult
 from corsi.orchestration.capabilities import build_comparison_inputs
 from corsi.substrate.storage.scope_guard import ScopeGuard
@@ -47,18 +45,21 @@ def test_duplicate_instruction_uses_bound_snapshot_values(tmp_path):
         "filter",
         candidate_id=candidate.snapshot_id,
         parent_id=parent.snapshot_id,
-        extras={"comparison_versions": (parent.snapshot_id,)},
+        comparison_snapshot_ids=(parent.snapshot_id,),
     )
-    context = FilterContext(call_id="a", inputs=comp)
+    context = OperatorContext(call_id="a")
     assert parent_view.files[path] == b"root"
     assert candidate_view.files[path] == instruction
-    assert context.inputs == dict(candidate_values={path: "root"}, reference_values=[{path: "root"}])
+    assert comp == dict(candidate_values={path: "root"}, reference_values=[{path: "root"}])
     decision = GEPAMinibatchGuard().check(
         parent_view,
         candidate_view,
         (),
         report(parent.snapshot_id),
-        replace(context, inputs=dict(context.inputs, candidate_report=report(candidate.snapshot_id))),
+        context,
+        candidate_values=comp["candidate_values"],
+        reference_values=tuple(comp["reference_values"]),
+        candidate_report=report(candidate.snapshot_id),
     )
     assert not decision.accepted
     assert decision.reason == "duplicate_instruction"
@@ -72,13 +73,8 @@ def test_duplicate_instruction_uses_bound_snapshot_values(tmp_path):
     ],
 )
 def test_minibatch_comparison_reuses_parent_and_preserves_acceptance(criterion, parent_scores, child_scores, accepted):
-    ctx = FilterContext(
+    ctx = OperatorContext(
         call_id="a",
-        inputs=dict(
-            candidate_values={"prompt": "new"},
-            reference_values=[{"prompt": "old"}],
-            candidate_report=report("child", scores=child_scores),
-        ),
         config=dict(
             primary_metric="score",
             direction="maximize",
@@ -91,6 +87,9 @@ def test_minibatch_comparison_reuses_parent_and_preserves_acceptance(criterion, 
         (),
         report("parent", scores=parent_scores),
         ctx,
+        candidate_values={"prompt": "new"},
+        reference_values=({"prompt": "old"},),
+        candidate_report=report("child", scores=child_scores),
     )
     assert decision.accepted is accepted
     assert "Train minibatch gain=" in decision.reason
@@ -105,13 +104,8 @@ def test_minibatch_report_failure_cannot_become_low_gain_rejection(failure):
     else:
         child["conditions"]["seed"] = 99
         reason = "Incomparable Train probe conditions"
-    ctx = FilterContext(
+    ctx = OperatorContext(
         call_id="a",
-        inputs=dict(
-            candidate_values={"prompt": "new"},
-            reference_values=[{"prompt": "old"}],
-            candidate_report=child,
-        ),
         config=dict(
             primary_metric="score",
             direction="maximize",
@@ -119,4 +113,13 @@ def test_minibatch_report_failure_cannot_become_low_gain_rejection(failure):
         ),
     )
     with pytest.raises(InvalidEvaluationResult, match=reason):
-        GEPAMinibatchGuard().check(ScopeView("parent", {}), ScopeView("child", {}), (), report(), ctx)
+        GEPAMinibatchGuard().check(
+            ScopeView("parent", {}),
+            ScopeView("child", {}),
+            (),
+            report(),
+            ctx,
+            candidate_values={"prompt": "new"},
+            reference_values=({"prompt": "old"},),
+            candidate_report=child,
+        )

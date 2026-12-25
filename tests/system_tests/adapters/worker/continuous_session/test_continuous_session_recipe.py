@@ -104,7 +104,7 @@ def test_formal_recipe_two_turns_keep_session_and_rejected_parent(recipe_config,
     assert [row["attempt_id"] for row in checkpoint["history"]] == ["attempt-0", "attempt-1"]
     assert [row["parent_snapshot"] for row in checkpoint["history"]] == [root, root]
     assert [row["parent"] for row in checkpoint["history"]] == [(tmp_path / "seed/solver.py").read_text()] * 2
-    assert '"status": "rejected_gate"' in checkpoint["history"][1]["prompt"]
+    assert '"outcome": "rejected_by_gate"' in checkpoint["history"][1]["prompt"]
     state = read_json(session_directory(tmp_path) / "session.json")
     assert state["status"] == "ready" and state["sequence"] == 2
     assert state["native_session_id"] == checkpoint["session_id"]
@@ -215,7 +215,6 @@ def test_same_role_and_attempt_use_distinct_call_keys_and_replay(tmp_path, recip
                 origin_parent_id=run.root_id,
                 slot="optimize",
                 config_override=dict(agent_id="alpha", num_agents=2, worker_session_attempt=attempt),
-                extra_inputs={"history": ()},
             )
             for key in keys
         ]

@@ -141,7 +141,7 @@ print("<MANIFEST>" + json.dumps(manifest) + "</MANIFEST>")
             "solver.py": b"def solve():\n    return 3\n",
         }
         filter_input = decode(journal.get("call:attempt-1:filter:identity")["input"])
-        assert filter_input["artifacts"]["manifest"] == ArtifactRef("attempt-1:optimize", "ahe-manifest")
+        assert filter_input["artifacts"]["stage_notes.manifest"] == ArtifactRef("attempt-1:optimize", "ahe-manifest")
         assert journal.get("attempt-1:filter:start:0") is None
         assert filter_input["declared_paths"] == ["solver.py"]
         parent_snap = kernel.snapshots.load(root)
@@ -266,8 +266,8 @@ print("<MANIFEST>" + json.dumps(manifest) + "</MANIFEST>")
         key = "attempt-2:diagnose"
         identity = decode(journal.get(f"call:{key}:identity")["input"])
         assert identity["artifacts"] == {
-            "previous_manifest": ArtifactRef("attempt-1:optimize", "ahe-manifest"),
-            "previous_attribution": ArtifactRef("attempt-1:gate", "ahe-attribution"),
+            "stage_notes.previous_manifest": ArtifactRef("attempt-1:optimize", "ahe-manifest"),
+            "stage_notes.previous_attribution": ArtifactRef("attempt-1:gate", "ahe-attribution"),
         }
         assert identity["report"]["evaluation_id"] == "attempt-1:candidate-train"
         assert identity["report"]["snapshot_id"] == edit

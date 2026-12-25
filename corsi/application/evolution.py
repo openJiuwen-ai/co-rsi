@@ -732,12 +732,12 @@ def compile_policy(
             "dgm": {"diagnose": "dgm_reflection", "optimize": "direct_llm_patch"},
             "hyperagents": {"diagnose": "hyperagents_meta_reflect", "optimize": "direct_llm_patch"},
             "meta_harness": {"diagnose": "meta_harness_diagnose", "optimize": "direct_llm_patch"},
-            "arbor": {"diagnose": "arbor_coordinator", "optimize": "direct_llm_patch"},
+            "arbor": {"diagnose": "arbor_planner", "optimize": "direct_llm_patch"},
             "adas": {"diagnose": "adas_meta_agent", "optimize": "adas_code_applier"},
-            "darwinx": {"diagnose": "darwinx_proposer", "optimize": "direct_llm_patch"},
-            "modular_rsi": {"diagnose": "modular_rsi_analyzer", "optimize": "modular_rsi_editor"},
-            "autosaddler": {"diagnose": "autosaddler_analyst", "optimize": "autosaddler_editor"},
-            "harness2": {"diagnose": "harness2_improver", "optimize": "harness2_editor"},
+            "darwinx": {"diagnose": "darwinx_analyzer", "optimize": "direct_llm_patch"},
+            "modular_rsi": {"diagnose": "modular_rsi_diagnoser", "optimize": "modular_rsi_editor"},
+            "autosaddler": {"diagnose": "autosaddler_diagnoser", "optimize": "autosaddler_editor"},
+            "harness2": {"diagnose": "harness2_proposer", "optimize": "harness2_editor"},
         }[strategy]
         from corsi.application.experiment import _merge, _validate_operator_binding
         from corsi.harness.registry import harness

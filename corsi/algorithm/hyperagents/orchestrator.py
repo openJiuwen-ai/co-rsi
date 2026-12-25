@@ -435,17 +435,39 @@ class Orchestrator:
                 )
 
                 try:
+                    ha_stage_notes = dict(
+                        gen_id=ha_ctx["gen_id"],
+                        iterations_left=ha_ctx["iterations_left"],
+                        run_baseline=ha_ctx["run_baseline"],
+                        meta_agent_paths=list(ha_ctx["meta_agent_paths"]),
+                        archive_summary=list(ha_ctx["archive_summary"]),
+                        reset_task_agent=ha_ctx["reset_task_agent"],
+                        reset_meta_agent=ha_ctx["reset_meta_agent"],
+                        repo_path=ha_ctx["repo_path"],
+                    )
+                    if config["run_baseline"] == "no_selfimprove":
+                        ha_stage_notes["fixed_meta_snapshot_id"] = root
                     diagnosis = runtime.compute(
                         f"{attempt}:diagnose",
                         runtime.operator_spec("diagnose"),
                         request=DiagnoseInput(
                             parent=runtime.view(parent_id),
                             rollout=parent_report,
-                            extra=dict(hyperagents=ha_ctx),
+                            stage_notes=ha_stage_notes,
                         ),
                         target_snapshot_id=parent_id,
                         slot="diagnose",
                         role="diagnose",
+                        config_override=dict(
+                            gen_id=int(ha_ctx["gen_id"]),
+                            iterations_left=int(ha_ctx["iterations_left"]),
+                            run_baseline=ha_ctx["run_baseline"],
+                            diagnose_max_attempts=int(ha_ctx["diagnose_max_attempts"]),
+                            max_evidence_chars=int(ha_ctx["max_evidence_chars"]),
+                            reset_task_agent=bool(ha_ctx["reset_task_agent"]),
+                            reset_meta_agent=bool(ha_ctx["reset_meta_agent"]),
+                            repo_path=str(ha_ctx["repo_path"]),
+                        ),
                     )
                     cand_snap, _receipt = runtime.edit(
                         f"{attempt}:optimize",
@@ -496,7 +518,6 @@ class Orchestrator:
                                 candidate=runtime.view(candidate),
                                 diff=diff_obj.files,
                                 rollout=parent_report,
-                                extra=dict(hyperagents=ha_ctx),
                             ),
                             target_snapshot_id=candidate,
                             slot="filter",

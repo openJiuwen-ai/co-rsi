@@ -36,20 +36,21 @@ class OPROHistoryDiagnoser(DiagnoseOperator):
         sign = 1.0 if direction == "maximize" else -1.0
         primary_metric = ctx.config.get("primary_metric")
         focus_paths = tuple(getattr(request, "focus_paths", ()) or ())
-        extra = getattr(request, "extra", None) or {}
+        notes = getattr(request, "stage_notes", None) or {}
+        public_inputs = getattr(request, "train_inputs", None) or {}
         rollout_obj = getattr(request, "rollout", None)
         rollout = getattr(rollout_obj, "report", rollout_obj)
         has_opro_payload = (
-            isinstance(extra, dict)
+            isinstance(notes, dict)
             and isinstance(rollout, dict)
-            and bool(extra.get("baseline_texts") and extra.get("public_train_inputs"))
+            and bool(notes.get("baseline_texts") and public_inputs)
         )
         if has_opro_payload:
-            explicit_history = extra.get("scored_history")
+            explicit_history = notes.get("scored_history")
             if isinstance(explicit_history, list) and explicit_history:
                 rows = [dict(row) for row in explicit_history]
             else:
-                eval_map = extra.get("evaluation_ids") or {}
+                eval_map = notes.get("evaluation_ids") or {}
                 rows = []
                 for rec in ctx.state.records(tiers=("retained", "scratch")):
                     score = None
@@ -78,7 +79,6 @@ class OPROHistoryDiagnoser(DiagnoseOperator):
                     )
             best = sorted(rows, key=lambda row: -sign * row["score"])[: self.history_limit]
             best.sort(key=lambda row: sign * row["score"])
-            public_inputs = extra["public_train_inputs"]
             task_ids = sorted(public_inputs)
             sampled = random.Random(ctx.config.get("seed", 0)).sample(
                 task_ids, min(self.few_shot_size, len(task_ids))
@@ -94,7 +94,7 @@ class OPROHistoryDiagnoser(DiagnoseOperator):
                 primary_metric=primary_metric,
                 direction=direction,
                 conditions_id=rollout.get("conditions_id"),
-                baseline_texts=extra["baseline_texts"],
+                baseline_texts=notes["baseline_texts"],
                 history=best,
                 examples=examples,
             )
@@ -136,13 +136,24 @@ class OPROHistoryDiagnoser(DiagnoseOperator):
         instruction = "\n".join(lines)
         return EditTask(focus_paths=focus_paths, instruction=instruction)
 
-    def diagnose(self, parent, rollout, ctx):
+    def diagnose(
+        self,
+        parent,
+        rollout,
+        ctx,
+        *,
+        scored_texts=(),
+        public_train_inputs=None,
+        baseline_texts=None,
+    ):
+        if public_train_inputs is None or baseline_texts is None:
+            raise ValueError("OPROHistoryDiagnoser requires public_train_inputs and baseline_texts")
         direction = ctx.config["direction"]
         sign = 1 if direction == "maximize" else -1
-        rows = ctx.inputs["scored_texts"]
+        rows = list(scored_texts)
         best = sorted(rows, key=lambda row: -sign * row["score"])[: self.history_limit]
         best.sort(key=lambda row: sign * row["score"])
-        public_inputs = ctx.inputs["public_train_inputs"]
+        public_inputs = public_train_inputs
         task_ids = sorted(public_inputs)
         sampled = random.Random(ctx.config["seed"]).sample(task_ids, min(self.few_shot_size, len(task_ids)))
         examples = public_task_evidence(
@@ -155,7 +166,7 @@ class OPROHistoryDiagnoser(DiagnoseOperator):
             primary_metric=ctx.config["primary_metric"],
             direction=direction,
             conditions_id=rollout["conditions_id"],
-            baseline_texts=ctx.inputs["baseline_texts"],
+            baseline_texts=baseline_texts,
             history=best,
             examples=examples,
         )

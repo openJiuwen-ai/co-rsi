@@ -54,7 +54,7 @@ from corsi.algorithm.darwinx.guards import (
     summarize_task_deltas,
     tier_tasks,
 )
-from corsi.contracts.models import DiagnoseInput, DiagnosisReport, FilterInput
+from corsi.contracts.models import DiagnoseInput, DiagnosisReport, DiagnosticFinding, FilterInput
 from corsi.kernel.batching import FAILURES
 from corsi.kernel.dispatch.worker import encode
 from corsi.orchestration.context import runtime_seed
@@ -62,7 +62,8 @@ from corsi.orchestration.runtime import CallResult
 from corsi.substrate.metering.llm_meter import BudgetExhausted
 
 __all__ = ["DarwinXOrchestrator", "Orchestrator", "normalize_config", "prepare", "validate_loop"]
-configurable_operators = ("diagnose", "optimize", "filter")
+configurable_operators = ("select", "diagnose", "optimize", "filter")
+ALLOW_EXTENDED_READONLY_ROLES = True
 RETIRES_ORCHESTRATOR_SEED = True
 
 
@@ -854,19 +855,6 @@ class DarwinXOrchestrator:
             broaden_prob=float(config["broaden_prob"]),
             parent_deepest_p=float(config["parent_deepest_p"]),
         )
-        if len(archive.eligible_population()) > 1:
-            from corsi.algorithm.darwinx.operators.select.darwinx_complementary_selector import (
-                DarwinXComplementarySelector,
-            )
-            from corsi.contracts.models import SelectInput
-
-            runtime.compute(
-                f"{step_key}:complementary-select",
-                DarwinXComplementarySelector(),
-                request=SelectInput(step=step_num, allow_pair=True),
-                slot="select",
-                role="select",
-            )
         if config["parent_strategy"] != "llm_first" or len(archive.eligible_population()) <= 1:
             return fallback_node, fallback_mode
 
@@ -874,12 +862,6 @@ class DarwinXOrchestrator:
         root_node = archive.nodes.get(archive.root_id) if archive.root_id else None
         ctrl_parent = root_node.snapshot_id if root_node is not None else fallback_node.snapshot_id
         _start_control(runtime, ctrl_attempt, parent=ctrl_parent)
-        ctrl_eval_id = (
-            root_node.primary_eval_id
-            if root_node is not None and root_node.primary_eval_id
-            else (fallback_node.primary_eval_id or "darwinx:root:train")
-        )
-        ref_report = runtime.evaluation_report(ctrl_eval_id)
         cards = archive.archive_cards()
         collective = (
             archive.render_collective_knowledge(
@@ -889,30 +871,25 @@ class DarwinXOrchestrator:
             if config["collective_knowledge"]
             else ""
         )
-        select_inputs = {
-            "darwinx_mode": "parent_select",
+        select_request = {
+            "mode": "llm_first",
             "step_idx": step_num,
-            "archive_cards": cards,
+            "archive_cards": tuple(cards),
             "collective_knowledge_block": collective,
             "proposer_max_attempts": int(config["proposer_max_attempts"]),
         }
         chosen = fallback_node
         mode = f"llm_first_fallback_{fallback_mode}"
         try:
-            report = runtime.compute(
+            selection = runtime.compute(
                 f"{ctrl_attempt}:parent_select",
-                runtime.operator_spec("diagnose"),
-                request=DiagnoseInput(
-                    parent=runtime.state.view(ctrl_parent),
-                    rollout=ref_report,
-                    extra=select_inputs,
-                ),
+                runtime.operator_spec("select"),
+                request=select_request,
                 target_snapshot_id=ctrl_parent,
-                slot="diagnose",
-                role="diagnose",
+                slot="select",
+                role="select",
             )
-            parsed = _parse_json_plan(report)
-            picked_id = str(parsed.get("node_id") or "").strip()
+            picked_id = str(getattr(selection, "parent_id", "") or "").strip()
             eligible_map = {n.node_id: n for n in archive.eligible_population()}
             if picked_id in eligible_map:
                 chosen = eligible_map[picked_id]
@@ -1063,42 +1040,41 @@ class DarwinXOrchestrator:
                     max_traces=int(config["max_traces_per_candidate"]),
                     max_trace_chars=int(config["max_trace_chars"]),
                 )
-                analyze_inputs = {
-                    "darwinx_mode": "analyze",
-                    "variant_kind": variant_kind,
-                    "objective": str(runtime.config.get("objective") or "Improve reusable harness capability."),
-                    "step_idx": step_num,
-                    "inner_iter": inner_idx,
-                    "max_loop_iters": max_iters,
-                    "parent_node_id": parent.node_id,
-                    "parent_score": round(parent.score, 4),
-                    "parent_cum_gain": round(parent.cumulative_gain, 4),
-                    "parent_depth": archive.lineage_depth(parent.node_id),
-                    "claimed_tasks": claimed_tasks,
-                    "guard_tasks": guard_tasks,
-                    "solved_tasks": parent.solved_tasks[:24],
-                    "target_cluster": target_cluster or "general",
-                    "complexity_summary": json.dumps(parent_complexity.to_dict()),
-                    "lineage_summary": lineage_summary,
-                    "lineage_diff_block": lineage_diff_block,
-                    "preserve_extend_block": preserve_block,
-                    "routed_code_block": routed_block,
-                    "collective_knowledge_block": collective_block,
-                    "self_contrast_block": self_contrast_block,
-                    "prior_feedback_block": prior_block,
-                    "train_evidence": train_evidence,
-                    "max_evidence_chars": int(config["max_evidence_chars"]),
-                    "proposer_max_attempts": int(config["proposer_max_attempts"]),
-                }
+                analyze_request = DiagnoseInput(
+                    parent=runtime.state.view(parent.snapshot_id),
+                    rollout=parent_report,
+                    stage_notes={
+                        "variant_kind": variant_kind,
+                        "objective": str(runtime.config.get("objective") or "Improve reusable harness capability."),
+                        "step_idx": step_num,
+                        "inner_iter": inner_idx,
+                        "max_loop_iters": max_iters,
+                        "parent_node_id": parent.node_id,
+                        "parent_score": round(parent.score, 4),
+                        "parent_cum_gain": round(parent.cumulative_gain, 4),
+                        "parent_depth": archive.lineage_depth(parent.node_id),
+                        "claimed_tasks": tuple(claimed_tasks),
+                        "guard_tasks": tuple(guard_tasks),
+                        "solved_tasks": tuple(parent.solved_tasks[:24]),
+                        "target_cluster": target_cluster or "general",
+                        "complexity_summary": json.dumps(parent_complexity.to_dict()),
+                        "lineage_summary": lineage_summary,
+                        "lineage_diff_block": lineage_diff_block,
+                        "preserve_extend_block": preserve_block,
+                        "routed_code_block": routed_block,
+                        "collective_knowledge_block": collective_block,
+                        "self_contrast_block": self_contrast_block,
+                        "prior_feedback_block": prior_block,
+                        "train_evidence": train_evidence,
+                        "max_evidence_chars": int(config["max_evidence_chars"]),
+                        "proposer_max_attempts": int(config["proposer_max_attempts"]),
+                    },
+                )
                 try:
                     diagnosis = runtime.compute(
                         f"{sub_attempt}:analyze",
                         runtime.operator_spec("diagnose"),
-                        request=DiagnoseInput(
-                            parent=runtime.state.view(parent.snapshot_id),
-                            rollout=parent_report,
-                            extra=analyze_inputs,
-                        ),
+                        request=analyze_request,
                         target_snapshot_id=parent.snapshot_id,
                         slot="diagnose",
                         role="diagnose",
@@ -1108,12 +1084,6 @@ class DarwinXOrchestrator:
                     prior_feedback_lines.append(f"- iter {inner_idx} analyze failed: {exc}")
                     continue
 
-                opt_inputs = {
-                    "darwinx_variant": variant_kind,
-                    "claimed_tasks": claimed_tasks,
-                    "guard_tasks": guard_tasks,
-                    "preserve_extend_block": preserve_block,
-                }
                 try:
                     cand_snap, receipt = runtime.edit(
                         f"{sub_attempt}:optimize",
@@ -1122,7 +1092,6 @@ class DarwinXOrchestrator:
                         request=diagnosis,
                         origin_parent_id=parent.snapshot_id,
                         slot="optimize",
-                        extra_inputs=opt_inputs,
                     )
                     mutation, diff_obj = _mutation_from_edit(runtime, parent.snapshot_id, cand_snap, receipt)
                 except FAILURES as exc:
@@ -1159,7 +1128,6 @@ class DarwinXOrchestrator:
                             candidate=runtime.state.view(candidate_id),
                             diff=diff_obj,
                             rollout=parent_report,
-                            extra=opt_inputs,
                         ),
                         target_snapshot_id=candidate_id,
                         slot="filter",
@@ -1359,8 +1327,10 @@ class DarwinXOrchestrator:
         return {"attempts_used": attempts_used}
 
     @staticmethod
-    def _build_verdict_inputs(
+    def _build_verdict_request(
         *,
+        parent_view,
+        parent_report,
         config: dict[str, Any],
         archive: DarwinXArchive,
         variant_kind: str,
@@ -1381,7 +1351,8 @@ class DarwinXOrchestrator:
             else ""
         )
         return {
-            "darwinx_mode": "verdict",
+            "parent": parent_view,
+            "rollout": parent_report,
             "variant_kind": variant_kind,
             "surface": surface,
             "k_samples": k_samples,
@@ -1464,7 +1435,9 @@ class DarwinXOrchestrator:
                 None, fallback, surface=surface, config=config, deltas_info=deltas_info
             )
 
-        verdict_inputs = DarwinXOrchestrator._build_verdict_inputs(
+        verdict_request = DarwinXOrchestrator._build_verdict_request(
+            parent_view=runtime.state.view(parent_snapshot),
+            parent_report=parent_report,
             config=config,
             archive=archive,
             variant_kind=variant_kind,
@@ -1480,15 +1453,11 @@ class DarwinXOrchestrator:
         try:
             verdict_report = runtime.compute(
                 f"{attempt_id}:{key_suffix}:verdict",
-                runtime.operator_spec("diagnose"),
-                request=DiagnoseInput(
-                    parent=runtime.state.view(parent_snapshot),
-                    rollout=parent_report,
-                    extra=verdict_inputs,
-                ),
+                runtime.operator_spec("verdict"),
+                request=verdict_request,
                 target_snapshot_id=parent_snapshot,
-                slot="diagnose",
-                role="diagnose",
+                slot="verdict",
+                role="verdict",
             )
             parsed = _parse_json_plan(verdict_report)
         except FAILURES:
@@ -1979,56 +1948,59 @@ class DarwinXOrchestrator:
                     lineage_summary = " -> ".join(
                         f"{n.node_id}[{n.variant_kind}:{n.score:.3f}]" for n in archive.lineage_nodes(parent.node_id)
                     )
-                    analyze_inputs = {
-                        "darwinx_mode": "analyze",
-                        "variant_kind": variant_kind,
-                        "objective": str(runtime.config.get("objective") or "Improve reusable harness capability."),
-                        "step_idx": br["step_num"],
-                        "inner_iter": inner_idx,
-                        "max_loop_iters": max_iters,
-                        "parent_node_id": parent.node_id,
-                        "parent_score": round(parent.score, 4),
-                        "parent_cum_gain": round(parent.cumulative_gain, 4),
-                        "parent_depth": archive.lineage_depth(parent.node_id),
-                        "claimed_tasks": br["claimed_tasks"],
-                        "guard_tasks": br["guard_tasks"],
-                        "solved_tasks": parent.solved_tasks[:24],
-                        "target_cluster": br["target_cluster"] or "general",
-                        "complexity_summary": json.dumps(br["parent_complexity"].to_dict()),
-                        "lineage_summary": lineage_summary,
-                        "lineage_diff_block": br["lineage_diff_block"],
-                        "preserve_extend_block": preserve_block,
-                        "routed_code_block": (
-                            build_routed_code_contract(br["target_cluster"])
-                            if config["routed_code"] and variant_kind == "ADDITIVE"
-                            else ""
-                        ),
-                        "collective_knowledge_block": collective_block,
-                        "self_contrast_block": (
-                            build_self_contrast_block(
-                                br["claimed_tasks"],
+                    analyze_request = DiagnoseInput(
+                        parent=runtime.state.view(br["parent"].snapshot_id),
+                        rollout=br["parent_report"],
+                        stage_notes={
+                            "variant_kind": variant_kind,
+                            "objective": str(runtime.config.get("objective") or "Improve reusable harness capability."),
+                            "step_idx": br["step_num"],
+                            "inner_iter": inner_idx,
+                            "max_loop_iters": max_iters,
+                            "parent_node_id": parent.node_id,
+                            "parent_score": round(parent.score, 4),
+                            "parent_cum_gain": round(parent.cumulative_gain, 4),
+                            "parent_depth": archive.lineage_depth(parent.node_id),
+                            "claimed_tasks": tuple(br["claimed_tasks"]),
+                            "guard_tasks": tuple(br["guard_tasks"]),
+                            "solved_tasks": tuple(parent.solved_tasks[:24]),
+                            "target_cluster": br["target_cluster"] or "general",
+                            "complexity_summary": json.dumps(br["parent_complexity"].to_dict()),
+                            "lineage_summary": lineage_summary,
+                            "lineage_diff_block": br["lineage_diff_block"],
+                            "preserve_extend_block": preserve_block,
+                            "routed_code_block": (
+                                build_routed_code_contract(br["target_cluster"])
+                                if config["routed_code"] and variant_kind == "ADDITIVE"
+                                else ""
+                            ),
+                            "collective_knowledge_block": collective_block,
+                            "self_contrast_block": (
+                                build_self_contrast_block(
+                                    br["claimed_tasks"],
+                                    trials_by_task,
+                                    pass_threshold=float(config["pass_threshold"]),
+                                )
+                                if config["self_contrast"]
+                                else ""
+                            ),
+                            "prior_feedback_block": (
+                                "## Feedback From Earlier Inner Iterations\n" + "\n".join(br["prior_feedback"][-4:])
+                                if br["prior_feedback"]
+                                else ""
+                            ),
+                            "train_evidence": _format_train_evidence(
                                 trials_by_task,
-                                pass_threshold=float(config["pass_threshold"]),
-                            )
-                            if config["self_contrast"]
-                            else ""
-                        ),
-                        "prior_feedback_block": (
-                            "## Feedback From Earlier Inner Iterations\n" + "\n".join(br["prior_feedback"][-4:])
-                            if br["prior_feedback"]
-                            else ""
-                        ),
-                        "train_evidence": _format_train_evidence(
-                            trials_by_task,
-                            br["mini_tasks"],
-                            max_traces=int(config["max_traces_per_candidate"]),
-                            max_trace_chars=int(config["max_trace_chars"]),
-                        ),
-                        "max_evidence_chars": int(config["max_evidence_chars"]),
-                        "proposer_max_attempts": int(config["proposer_max_attempts"]),
-                    }
+                                br["mini_tasks"],
+                                max_traces=int(config["max_traces_per_candidate"]),
+                                max_trace_chars=int(config["max_trace_chars"]),
+                            ),
+                            "max_evidence_chars": int(config["max_evidence_chars"]),
+                            "proposer_max_attempts": int(config["proposer_max_attempts"]),
+                        },
+                    )
                     sub_att = br["sub_attempt"]
-                    analyze_jobs.append((sub_att, (br, analyze_inputs)))
+                    analyze_jobs.append((sub_att, (br, analyze_request)))
 
                 diagnose_spec = runtime.operator_spec("diagnose")
                 optimize_spec = runtime.operator_spec("optimize")
@@ -2040,11 +2012,7 @@ class DarwinXOrchestrator:
                     lambda att, pair, spec=diagnose_spec: runtime.submit_compute(
                         f"{att}:analyze",
                         spec,
-                        request=DiagnoseInput(
-                            parent=runtime.state.view(pair[0]["parent"].snapshot_id),
-                            rollout=pair[0]["parent_report"],
-                            extra=pair[1],
-                        ),
+                        request=pair[1],
                         target_snapshot_id=pair[0]["parent"].snapshot_id,
                         slot="diagnose",
                         role="diagnose",
@@ -2052,11 +2020,7 @@ class DarwinXOrchestrator:
                     sequential_fallback=lambda att, pair, spec=diagnose_spec: runtime.compute(
                         f"{att}:analyze",
                         spec,
-                        request=DiagnoseInput(
-                            parent=runtime.state.view(pair[0]["parent"].snapshot_id),
-                            rollout=pair[0]["parent_report"],
-                            extra=pair[1],
-                        ),
+                        request=pair[1],
                         target_snapshot_id=pair[0]["parent"].snapshot_id,
                         slot="diagnose",
                         role="diagnose",
@@ -2075,13 +2039,7 @@ class DarwinXOrchestrator:
                         br["prior_feedback"].append(f"- iter {inner_idx} analyze failed: {res.error}")
                         continue
                     br["last_diagnosis"] = res.value
-                    opt_inputs = {
-                        "darwinx_variant": br["variant_kind"],
-                        "claimed_tasks": br["claimed_tasks"],
-                        "guard_tasks": br["guard_tasks"],
-                        "preserve_extend_block": br["preserve_block"],
-                    }
-                    opt_jobs.append((sub_att, (br, res.value, opt_inputs)))
+                    opt_jobs.append((sub_att, (br, res.value)))
 
                 if not opt_jobs:
                     continue
@@ -2090,23 +2048,21 @@ class DarwinXOrchestrator:
                     runtime,
                     opt_jobs,
                     wave_size,
-                    lambda att, triple, spec=optimize_spec: runtime.submit_edit(
+                    lambda att, pair, spec=optimize_spec: runtime.submit_edit(
                         f"{att}:optimize",
-                        triple[0]["parent"].snapshot_id,
+                        pair[0]["parent"].snapshot_id,
                         spec,
-                        request=triple[1],
-                        origin_parent_id=triple[0]["parent"].snapshot_id,
+                        request=pair[1],
+                        origin_parent_id=pair[0]["parent"].snapshot_id,
                         slot="optimize",
-                        extra_inputs=triple[2],
                     ),
-                    sequential_fallback=lambda att, triple, spec=optimize_spec: runtime.edit(
+                    sequential_fallback=lambda att, pair, spec=optimize_spec: runtime.edit(
                         f"{att}:optimize",
-                        triple[0]["parent"].snapshot_id,
+                        pair[0]["parent"].snapshot_id,
                         spec,
-                        request=triple[1],
-                        origin_parent_id=triple[0]["parent"].snapshot_id,
+                        request=pair[1],
+                        origin_parent_id=pair[0]["parent"].snapshot_id,
                         slot="optimize",
-                        extra_inputs=triple[2],
                     ),
                 )
 
@@ -2371,7 +2327,9 @@ class DarwinXOrchestrator:
                     )
                     evaluated_branches.append(br)
                     if config["reasoned_verdict"]:
-                        v_inputs = DarwinXOrchestrator._build_verdict_inputs(
+                        v_req = DarwinXOrchestrator._build_verdict_request(
+                            parent_view=runtime.state.view(br["parent"].snapshot_id),
+                            parent_report=br["parent_report"],
                             config=config,
                             archive=archive,
                             variant_kind=br["variant_kind"],
@@ -2383,36 +2341,29 @@ class DarwinXOrchestrator:
                             diff_text=br["pending_candidate"]["diff_text"],
                             analysis_summary=br["last_diagnosis"].plan or br["last_diagnosis"].summary,
                         )
-                        verdict_jobs.append((sub_att, (br, v_inputs)))
+                        verdict_jobs.append((sub_att, (br, v_req)))
 
+                verdict_spec = runtime.operator_spec("verdict")
                 verdict_res = (
                     _run_parallel_jobs(
                         runtime,
                         verdict_jobs,
                         wave_size,
-                        lambda att, pair, spec=diagnose_spec: runtime.submit_compute(
+                        lambda att, pair, spec=verdict_spec: runtime.submit_compute(
                             f"{att}:verdict:verdict",
                             spec,
-                            request=DiagnoseInput(
-                                parent=runtime.state.view(pair[0]["parent"].snapshot_id),
-                                rollout=pair[0]["parent_report"],
-                                extra=pair[1],
-                            ),
+                            request=pair[1],
                             target_snapshot_id=pair[0]["parent"].snapshot_id,
-                            slot="diagnose",
-                            role="diagnose",
+                            slot="verdict",
+                            role="verdict",
                         ),
-                        sequential_fallback=lambda att, pair, spec=diagnose_spec: runtime.compute(
+                        sequential_fallback=lambda att, pair, spec=verdict_spec: runtime.compute(
                             f"{att}:verdict:verdict",
                             spec,
-                            request=DiagnoseInput(
-                                parent=runtime.state.view(pair[0]["parent"].snapshot_id),
-                                rollout=pair[0]["parent_report"],
-                                extra=pair[1],
-                            ),
+                            request=pair[1],
                             target_snapshot_id=pair[0]["parent"].snapshot_id,
-                            slot="diagnose",
-                            role="diagnose",
+                            slot="verdict",
+                            role="verdict",
                         ),
                     )
                     if verdict_jobs
@@ -2569,7 +2520,7 @@ class DarwinXOrchestrator:
                         br["done"] = True
             except BudgetExhausted:
                 for dangling in sorted(open_attempts):
-                    runtime.fail(dangling, "Budget exhausted during parallel wave")
+                    runtime.fail(dangling, "Budget exhausted during parallel wave", stage="diagnose")
                 raise
 
         return {"attempts_used": attempts_used}
@@ -2637,46 +2588,52 @@ class DarwinXOrchestrator:
                 if config["collective_knowledge"]
                 else ""
             )
-            from corsi.algorithm.darwinx.operators.diagnose.darwinx_merge_planner import DarwinXMergePlanner
-
-            merge_task = runtime.compute(
-                f"{attempt_id}:merge-plan-task",
-                DarwinXMergePlanner(),
-                request={
-                    "parent_ids": (primary.snapshot_id, secondaries[0].snapshot_id),
-                    "use_llm": False,
-                },
-                slot="merge_planner",
-                role="merge_planner",
-            )
-            plan_inputs = {
-                "darwinx_mode": "merge_plan",
+            parent_view = runtime.state.view(primary.snapshot_id)
+            plan_request = {
+                "mode": "merge_plan",
+                "parent": parent_view,
+                "parent_ids": (primary.snapshot_id, secondaries[0].snapshot_id),
                 "objective": str(runtime.config.get("objective") or "Recombine complementary parents."),
                 "step_idx": step_num,
                 "primary_id": primary.node_id,
                 "primary_score": round(primary.score, 4),
-                "primary_unique": sorted(primary_solved_set - {t for s in secondaries for t in s.solved_tasks}),
+                "primary_unique": tuple(
+                    sorted(primary_solved_set - {t for s in secondaries for t in s.solved_tasks})
+                ),
                 "secondary_summary": "; ".join(sec_summary_parts),
                 "merge_contract_block": merge_contract,
-                "merge_plan_focus_paths": list(getattr(merge_task, "focus_paths", ()) or ()),
                 "collective_knowledge_block": collective,
                 "secondary_diffs": "\n\n".join(diff_blocks),
-                "union_tasks": union_solved,
+                "union_tasks": tuple(union_solved),
                 "max_evidence_chars": int(config["max_evidence_chars"]),
                 "proposer_max_attempts": int(config["proposer_max_attempts"]),
             }
             try:
-                diagnosis = runtime.compute(
+                merge_task = runtime.compute(
                     f"{attempt_id}:plan",
-                    runtime.operator_spec("diagnose"),
-                    request=DiagnoseInput(
-                        parent=runtime.state.view(primary.snapshot_id),
-                        rollout=primary_report,
-                        extra=plan_inputs,
-                    ),
+                    runtime.operator_spec("merge_planner"),
+                    request=plan_request,
                     target_snapshot_id=primary.snapshot_id,
-                    slot="diagnose",
-                    role="diagnose",
+                    slot="merge_planner",
+                    role="merge_planner",
+                )
+                plan_text = str(getattr(merge_task, "instruction", "") or "")
+                finding = DiagnosticFinding(
+                    observation=f"DarwinX recombination plan anchored at {primary.node_id}",
+                    hypothesis=plan_text[:500],
+                    task_ids=tuple(str(t) for t in union_solved[:12]),
+                    paths=tuple(sorted(parent_view.files)[:8]),
+                    components=(),
+                    insufficient_evidence="",
+                )
+                summary_parts = [f"DarwinX merge plan (step {step_num})", plan_text]
+                if merge_contract.strip():
+                    summary_parts.append(merge_contract.strip())
+                diagnosis = DiagnosisReport(
+                    parent_snapshot_id=primary.snapshot_id,
+                    summary="\n\n".join(summary_parts),
+                    findings=(finding,),
+                    plan=plan_text,
                 )
                 cand_snap, receipt = runtime.edit(
                     f"{attempt_id}:optimize",
@@ -2685,11 +2642,10 @@ class DarwinXOrchestrator:
                     request=diagnosis,
                     origin_parent_id=primary.snapshot_id,
                     slot="optimize",
-                    extra_inputs=plan_inputs,
                 )
                 mutation, diff_obj = _mutation_from_edit(runtime, primary.snapshot_id, cand_snap, receipt)
             except FAILURES as exc:
-                runtime.fail(attempt_id, f"Recombination failed: {exc}")
+                runtime.fail(attempt_id, f"Recombination failed: {exc}", stage="diagnose")
                 return True
 
             cand_id = mutation.get("snapshot_id")
@@ -2702,7 +2658,7 @@ class DarwinXOrchestrator:
                         parent=primary.snapshot_id,
                     )
                 else:
-                    runtime.fail(attempt_id, "Recombination produced no edits")
+                    runtime.fail(attempt_id, "Recombination produced no edits", stage="diagnose")
                 return True
 
             runtime.record_candidate(
@@ -2722,7 +2678,6 @@ class DarwinXOrchestrator:
                         candidate=runtime.state.view(cand_id),
                         diff=diff_obj,
                         rollout=primary_report,
-                        extra=plan_inputs,
                     ),
                     target_snapshot_id=cand_id,
                     slot="filter",

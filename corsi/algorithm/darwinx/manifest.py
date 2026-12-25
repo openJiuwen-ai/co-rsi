@@ -12,9 +12,9 @@ CHECKPOINTS = {
 OPERATORS = (
     (
         "diagnose",
-        "darwinx_proposer",
-        "corsi.algorithm.darwinx.operators.diagnose.darwinx_proposer",
-        "DarwinXProposer",
+        "darwinx_analyzer",
+        "corsi.algorithm.darwinx.operators.diagnose.darwinx_analyzer",
+        "DarwinXAnalyzer",
     ),
     (
         "select",
@@ -30,6 +30,13 @@ READONLY_ROLES = (
         "darwinx_merge_planner",
         "corsi.algorithm.darwinx.operators.diagnose.darwinx_merge_planner",
         "DarwinXMergePlanner",
+        False,
+    ),
+    (
+        "verdict",
+        "darwinx_verdict",
+        "corsi.algorithm.darwinx.operators.diagnose.darwinx_verdict",
+        "DarwinXVerdictJudge",
         False,
     ),
 )

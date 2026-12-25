@@ -26,7 +26,7 @@ import random
 from dataclasses import dataclass
 
 from corsi.algorithm.evoprompt.config import normalize_config, prepare, validate_loop
-from corsi.contracts.models import DiagnosisReport, FilterInput
+from corsi.contracts.models import EditTask, FilterInput
 from corsi.contracts.validation import InvalidEvaluationResult, InvalidOperatorOutput
 from corsi.kernel.batching import FAILURES
 from corsi.kernel.dispatch.worker import encode
@@ -268,8 +268,22 @@ def _register_entry(
     return entry
 
 
-def _make_optimize_request(job: dict) -> DiagnosisReport:
-    return DiagnosisReport(parent_snapshot_id=job["edit_base"], summary=job["summary"], findings=())
+def _make_optimize_request(job: dict) -> tuple[EditTask, dict]:
+    payload = job["payload"]
+    stage_notes: dict = {"operation": payload["operation"]}
+    for key in ("prompt", "prompt0", "prompt1", "prompt2", "prompt3"):
+        if key in payload:
+            stage_notes[key] = payload[key]
+    config_override: dict = {}
+    for key in ("template", "demo_domain", "max_generation_retries"):
+        if key in payload:
+            config_override[key] = payload[key]
+    task = EditTask(
+        focus_paths=(payload["target_path"],),
+        instruction=job["summary"],
+        stage_notes=stage_notes,
+    )
+    return task, config_override
 
 
 def _execute_optimize_phase(runtime, baseline_val: dict, pending_jobs: list[dict], max_workers: int):
@@ -280,32 +294,38 @@ def _execute_optimize_phase(runtime, baseline_val: dict, pending_jobs: list[dict
         errors = {}
         for job in pending_jobs:
             attempt = job["attempt"]
+            task, config_override = _make_optimize_request(job)
             try:
                 results[attempt] = runtime.edit(
                     f"{attempt}:optimize",
                     job["edit_base"],
                     runtime.operator_spec("optimize"),
-                    request=_make_optimize_request(job),
+                    request=task,
+                    config_override=config_override or None,
                     origin_parent_id=job["edit_base"],
                     slot="optimize",
-                    extra_inputs={"evoprompt": job["payload"]},
                 )
             except FAILURES as exc:
                 errors[attempt] = exc
         return results, errors
+
+    def _submit(attempt: str, job: dict):
+        task, config_override = _make_optimize_request(job)
+        return runtime.submit_edit(
+            f"{attempt}:optimize",
+            job["edit_base"],
+            runtime.operator_spec("optimize"),
+            request=task,
+            config_override=config_override or None,
+            origin_parent_id=job["edit_base"],
+            slot="optimize",
+        )
+
     return _run_parallel_settled(
         runtime,
         [(job["attempt"], job) for job in pending_jobs],
         workers,
-        lambda attempt, job: runtime.submit_edit(
-            f"{attempt}:optimize",
-            job["edit_base"],
-            runtime.operator_spec("optimize"),
-            request=_make_optimize_request(job),
-            origin_parent_id=job["edit_base"],
-            slot="optimize",
-            extra_inputs={"evoprompt": job["payload"]},
-        ),
+        _submit,
     )
 
 
@@ -495,7 +515,7 @@ def _screen_mutations(
                     candidate=runtime.view(snapshot_id),
                     diff=diff_obj,
                     rollout=baseline_train,
-                    extra={"comparison_versions": refs},
+                    comparison_snapshot_ids=refs,
                 ),
                 target_snapshot_id=snapshot_id,
                 slot="filter",

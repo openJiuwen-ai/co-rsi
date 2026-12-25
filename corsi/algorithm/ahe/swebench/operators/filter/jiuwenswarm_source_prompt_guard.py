@@ -4,11 +4,10 @@
 import ast
 import keyword
 import re
-from dataclasses import replace
 from typing import ClassVar
 
 from corsi.algorithm.ahe.operators.filter.ahe_manifest_filter import check_manifest_paths
-from corsi.contracts.interfaces import FilterContext, FilterOperator
+from corsi.contracts.interfaces import FilterOperator
 from corsi.contracts.models import Decision, validate_relative_path
 from corsi.contracts.trace_evidence import scored_execution
 from corsi.contracts.validation import InvalidEvaluationResult
@@ -96,12 +95,23 @@ class JiuwenSourcePromptGuard(FilterOperator):
         )
         return (original["task_id"],) if original is not None else ()
 
-    def check(self, parent, candidate, diff, rollout, ctx):
+    def check(
+        self,
+        parent,
+        candidate,
+        diff,
+        rollout,
+        ctx,
+        *,
+        declared_paths=None,
+        candidate_report=None,
+    ):
+        del ctx
         syntax = check_syntax(parent, candidate, diff, required_entries=self.required_entries)
         if not syntax.accepted:
             return syntax
-        if "declared_paths" in ctx.inputs:
-            manifest = check_manifest_paths(ctx.inputs["declared_paths"], diff)
+        if declared_paths is not None:
+            manifest = check_manifest_paths(declared_paths, diff)
             if not manifest.accepted:
                 return manifest
         path, symbols = self.prompt_source["path"], self.prompt_source["symbols"]
@@ -110,7 +120,7 @@ class JiuwenSourcePromptGuard(FilterOperator):
         if before == after:
             return syntax
 
-        probe = ctx.inputs.get("candidate_report") if getattr(ctx, "inputs", None) else None
+        probe = candidate_report
         if probe is None:
             raise InvalidEvaluationResult(
                 "Shared identity prompt screening requires candidate_report probe evaluation"
@@ -162,24 +172,13 @@ class JiuwenSourcePromptGuard(FilterOperator):
         diff_files = getattr(diff_obj, "files", diff_obj)
         rollout = getattr(request, "rollout", None)
         report = getattr(rollout, "report", rollout)
-        extra = getattr(request, "extra", None) or {}
-        merged_inputs = {**dict(ctx.inputs or {}), **dict(extra)} if extra else dict(ctx.inputs or {})
-        if isinstance(ctx, FilterContext):
-            merged_ctx = replace(ctx, inputs=merged_inputs) if extra else ctx
-        else:
-            merged_ctx = FilterContext(
-                call_id=ctx.call_id,
-                config=ctx.config,
-                inputs=merged_inputs,
-                state=ctx.state,
-                slot_state=ctx.slot_state,
-                llm=ctx.llm,
-                agent=ctx.agent,
-                trainer=ctx.trainer,
-                model_catalog=ctx.model_catalog,
-                record=ctx.record,
-                scope=getattr(getattr(ctx, "state", None), "scope_spec", None),
-                model=ctx.llm,
-            )
-        decision = self.check(parent, candidate, diff_files, report, merged_ctx)
+        decision = self.check(
+            parent,
+            candidate,
+            diff_files,
+            report,
+            ctx,
+            declared_paths=getattr(request, "declared_paths", None),
+            candidate_report=getattr(request, "candidate_report", None),
+        )
         return Decision(decision.accepted, decision.reason, action="accept" if decision.accepted else "reject")

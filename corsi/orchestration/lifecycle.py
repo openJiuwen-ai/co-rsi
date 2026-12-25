@@ -815,6 +815,10 @@ class RuntimeLifecycleMixin:
     def load_record(self, key):
         return self._kernel.journal.get(key)
 
+    def experiences(self):
+        """Return committed experience records for this run (including inherited)."""
+        return self._kernel.experiences()
+
     def prepare_shared_workspace(self, policy, attempt, stage, contributions=None):
         from .workspaces import materialize
 

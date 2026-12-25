@@ -185,7 +185,7 @@ def test_rejected_native_diagnosis_receipt_is_recorded(error, complete, reason):
         requests.append(request)
         return receipt
 
-    ctx = SimpleNamespace(model=SimpleNamespace(invoke=invoke), record=artifacts.__setitem__)
+    ctx = SimpleNamespace(llm=SimpleNamespace(invoke=invoke), record=artifacts.__setitem__)
     with pytest.raises(InvalidOperatorOutput, match=reason):
         invoke_worker(ctx, "diagnosis-response")
     assert requests == [{}]

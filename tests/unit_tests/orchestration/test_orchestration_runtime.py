@@ -47,7 +47,6 @@ def test_mutation_batch_isolates_workspaces_and_reuses_partial_results(tmp_path)
             origin_parent_id=root.snapshot_id,
             slot="optimize",
             config_override={"slot": slot},
-            extra_inputs={"history": ()},
         )
         for index, slot in enumerate(slots)
     ]
@@ -119,7 +118,6 @@ def test_failed_rollout_retains_established_attempt_parent(tmp_path):
         request=DiagnosisReport(root.snapshot_id, "Establish a non-root parent"),
         origin_parent_id=root.snapshot_id,
         slot="optimize",
-        extra_inputs={"history": ()},
     )
     parent = cand_snap.snapshot_id
     assert parent != root.snapshot_id

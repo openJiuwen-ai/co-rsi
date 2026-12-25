@@ -2,7 +2,6 @@
 """Reject repeated visible edits, then compare a shared Train minibatch."""
 
 import random
-from dataclasses import replace as dc_replace
 from typing import ClassVar
 
 from corsi.contracts.evaluation import validate_report
@@ -108,40 +107,30 @@ class NoveltyAndMinibatchGuard(FilterOperator):
         static = self._static_check(parent, candidate, diff_obj, ctx)
         if not static.accepted:
             return static
-        extra = getattr(request, "extra", None) or {}
-        merged_inputs = {**dict(ctx.inputs or {}), **dict(extra)} if extra else dict(ctx.inputs or {})
         rollout = getattr(request, "rollout", None)
         report = getattr(rollout, "report", rollout)
-        candidate_report = merged_inputs.get("candidate_report")
+        candidate_report = getattr(request, "candidate_report", None)
         if candidate_report is not None and isinstance(report, dict) and "conditions" in report:
             tasks = [task[0] for task in report["conditions"]["tasks"]]
             seed = ctx.config.get("seed", 0) if ctx.config else 0
             batch = tuple(sorted(random.Random(seed).sample(tasks, min(self.sample_size, len(tasks)))))
             if not batch:
                 raise InvalidEvaluationResult("Train minibatch comparison requires a nonempty batch")
-            cmp_ctx = dc_replace(ctx, inputs=merged_inputs) if extra else ctx
-            decision = self._compare_reports(parent, candidate, [report, candidate_report], batch, cmp_ctx)
+            decision = self._compare_reports(parent, candidate, [report, candidate_report], batch, ctx)
             return Decision(decision.accepted, decision.reason, action="accept" if decision.accepted else "reject")
         return static
 
-    def check(self, parent, candidate, diff, rollout, ctx):
+    def check(self, parent, candidate, diff, rollout, ctx, *, candidate_report=None):
         summary = summarize_change(parent, candidate, diff, rollout["conditions"])
-        current = set(summary.tokens)
-        for previous in ctx.history:
-            if (previous.parent_id, previous.conditions_id) != (
-                summary.parent_id,
-                summary.conditions_id,
-            ):
-                continue
-            old = set(previous.tokens)
-            similarity = len(current & old) / len(current | old) if current | old else 1.0
-            if previous.fingerprint == summary.fingerprint or similarity >= self.similarity_threshold:
-                return Decision(False, f"Repeated change; similarity={similarity}")
+        state = getattr(ctx, "state", None)
+        if state is not None:
+            seen_fps = state.seen_diff_fingerprints()
+            if summary.fingerprint and summary.fingerprint in seen_fps:
+                return Decision(False, "Repeated change; similarity=1.0")
         if self.syntax_check:
             decision = check_syntax(parent, candidate, diff)
             if not decision.accepted:
                 return decision
-        candidate_report = ctx.inputs.get("candidate_report") if getattr(ctx, "inputs", None) else None
         if candidate_report is not None:
             tasks = [task[0] for task in rollout["conditions"]["tasks"]]
             batch = tuple(
@@ -156,15 +145,37 @@ class NoveltyAndMinibatchGuard(FilterOperator):
         return improvement >= self.min_gain
 
     def _compare_reports(self, parent, candidate, reports, batch, ctx):
-        for report, snapshot in zip(reports, (parent.snapshot_id, candidate.snapshot_id), strict=True):
+        parent_report, cand_report = reports
+        batch_set = set(batch)
+        for report, snapshot in ((parent_report, parent.snapshot_id), (cand_report, candidate.snapshot_id)):
             validate_report(report)
-            matches_source = report["snapshot_id"] == snapshot and report["split"] == "train"
-            covered_tasks = {t[0] for t in report["conditions"]["tasks"]}
-            if not matches_source or covered_tasks != set(batch):
+            if report["snapshot_id"] != snapshot or report["split"] != "train":
                 raise InvalidEvaluationResult("Invalid Train probe association or coverage")
-            if not report["complete"] or any(item["status"] != "graded" for item in report["items"]):
+            if not report["complete"]:
                 raise InvalidEvaluationResult("Train probe failed; no improvement decision is available")
-        if reports[0]["conditions"] != reports[1]["conditions"]:
+        parent_covered = {t[0] for t in parent_report["conditions"]["tasks"]}
+        cand_covered = {t[0] for t in cand_report["conditions"]["tasks"]}
+        if cand_covered != batch_set or not batch_set.issubset(parent_covered):
+            raise InvalidEvaluationResult("Invalid Train probe association or coverage")
+        if any(item["status"] != "graded" for item in cand_report["items"]):
+            raise InvalidEvaluationResult("Train probe failed; no improvement decision is available")
+        parent_batch_items = [item for item in parent_report["items"] if item["task_id"] in batch_set]
+        if not parent_batch_items or any(item["status"] != "graded" for item in parent_batch_items):
+            raise InvalidEvaluationResult("Train probe failed; no improvement decision is available")
+        p_cond = parent_report["conditions"]
+        c_cond = cand_report["conditions"]
+        if {k: v for k, v in p_cond.items() if k != "tasks"} != {k: v for k, v in c_cond.items() if k != "tasks"}:
             raise InvalidEvaluationResult("Incomparable Train probe conditions")
-        improvement = gain(reports[1], reports[0], ctx)
+        if sorted(t for t in p_cond["tasks"] if t[0] in batch_set) != sorted(c_cond["tasks"]):
+            raise InvalidEvaluationResult("Incomparable Train probe conditions")
+        if parent_covered == batch_set:
+            parent_ref = parent_report
+        else:
+            parent_ref = {
+                "metrics": {
+                    m: sum(item["scores"][m] for item in parent_batch_items) / len(parent_batch_items)
+                    for m in p_cond["metrics"]
+                }
+            }
+        improvement = gain(cand_report, parent_ref, ctx)
         return Decision(self._accept_improvement(improvement, ctx), f"Train minibatch gain={improvement}")

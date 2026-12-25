@@ -7,6 +7,7 @@ PID existence alone. This manages process groups, not an OS filesystem sandbox.
 
 import base64
 import dataclasses
+import enum
 import hashlib
 import importlib
 import json
@@ -28,6 +29,7 @@ from corsi.contracts import evaluation, interfaces, model_rsi, models
 from corsi.contracts.benchmark import Task
 from corsi.contracts.evaluation import ExecutionUncertain as ExecutionUncertain
 from corsi.contracts.evaluation import Recovery
+from corsi.contracts.wire import resolve_wire_dataclass
 from corsi.substrate.execution.output_capture import OutputCapture
 from corsi.substrate.process.environment import child_environment, environment_bindings
 from corsi.substrate.process.offline import OFFLINE_ENV, is_offline
@@ -50,6 +52,10 @@ from corsi.substrate.telemetry.runtime_logging import (
     emit,
     run_log_scope,
     worker_sdk_logging,
+)
+
+_LEGACY_CONTEXT_TYPES = frozenset(
+    {"DiagnoseContext", "OptimizeContext", "FilterContext", "GateContext", "ExperienceContext"}
 )
 
 
@@ -86,18 +92,41 @@ def decode(value):
 
 
 def _encode(value, buffers):
-    if dataclasses.is_dataclass(value):
+    if dataclasses.is_dataclass(value) and not isinstance(value, type):
         fields = {}
         for field in dataclasses.fields(value):
-            if isinstance(value, interfaces.OptimizeContext) and field.name == "history_query":
-                # This capability is supplied by the supervisor, outside the wire inputs.
-                continue
-            if isinstance(value, models.OperatorContext) and field.name == "inputs" and not value.inputs:
-                continue
             if isinstance(value, Task) and field.name == "execution_input" and value.execution_input is None:
                 continue
             fields[field.name] = _encode(getattr(value, field.name), buffers)
-        return {"$type": type(value).__name__, "fields": fields}
+        payload = {"$type": type(value).__name__, "fields": fields}
+        cls = type(value)
+        cls_module = cls.__module__
+        if (
+            cls_module.startswith("corsi.")
+            and cls_module not in (
+                models.__name__,
+                interfaces.__name__,
+                model_rsi.__name__,
+                evaluation.__name__,
+            )
+            and resolve_wire_dataclass(cls.__name__) is cls
+        ):
+            payload["$module"] = cls_module
+        return payload
+    if isinstance(value, Path):
+        return {"$path": str(value)}
+    if isinstance(value, enum.Enum):
+        return {
+            "$enum": {
+                "module": type(value).__module__,
+                "name": type(value).__qualname__,
+                "value": _encode(value.value, buffers),
+            }
+        }
+    if isinstance(value, frozenset):
+        return {"$frozenset": [_encode(v, buffers) for v in sorted(value, key=repr)]}
+    if isinstance(value, set):
+        return {"$set": [_encode(v, buffers) for v in sorted(value, key=repr)]}
     if isinstance(value, bytes):
         if len(value) >= 4096:
             digest = hashlib.sha256(value).hexdigest()
@@ -150,18 +179,61 @@ def _decode(value, buffers, cache):
         return base64.b64decode(value["$bytes"], validate=True)
     if "$tuple" in value:
         return tuple(_decode(v, buffers, cache) for v in value["$tuple"])
+    if "$frozenset" in value:
+        return frozenset(_decode(v, buffers, cache) for v in value["$frozenset"])
+    if "$set" in value:
+        return set(_decode(v, buffers, cache) for v in value["$set"])
+    if "$path" in value:
+        return Path(value["$path"])
+    if "$enum" in value:
+        info = value["$enum"]
+        mod_name = str(info.get("module") or "")
+        if not mod_name.startswith("corsi.") or not all(p.isidentifier() for p in mod_name.split(".")):
+            raise ValueError(f"Unsupported enum module on wire: {mod_name!r}")
+        mod = importlib.import_module(mod_name)
+        target = mod
+        for part in str(info.get("name") or "").split("."):
+            if not part.isidentifier():
+                raise ValueError(f"Unsupported enum name on wire: {info.get('name')!r}")
+            target = getattr(target, part)
+        if not (isinstance(target, type) and issubclass(target, enum.Enum)):
+            raise ValueError(f"Wire target is not an Enum: {target!r}")
+        return target(_decode(info.get("value"), buffers, cache))
     if "$type" in value:
+        type_name = value["$type"]
+        if type_name in _LEGACY_CONTEXT_TYPES:
+            cls = models.OperatorContext
+            allowed = {f.name for f in dataclasses.fields(cls)}
+            fields = {
+                k: _decode(v, buffers, cache)
+                for k, v in value["fields"].items()
+                if k in allowed
+            }
+            return cls(**fields)
         cls = (
-            getattr(models, value["$type"], None)
-            or getattr(interfaces, value["$type"], None)
-            or getattr(model_rsi, value["$type"], None)
-            or getattr(evaluation, value["$type"], None)
+            getattr(models, type_name, None)
+            or getattr(interfaces, type_name, None)
+            or getattr(model_rsi, type_name, None)
+            or getattr(evaluation, type_name, None)
+            or resolve_wire_dataclass(type_name, module=value.get("$module"))
         )
-        if value["$type"] in ("Task", "Recovery"):
-            cls = {"Task": Task, "Recovery": Recovery}[value["$type"]]
+        if type_name in ("Task", "Recovery"):
+            cls = {"Task": Task, "Recovery": Recovery}[type_name]
         if cls is None or not dataclasses.is_dataclass(cls):
             raise ValueError("Unrecognized result type")
         fields = {k: _decode(v, buffers, cache) for k, v in value["fields"].items()}
+        if cls is models.OperatorContext:
+            fields.pop("inputs", None)
+        elif cls is models.OpSpec:
+            fields.pop("extra_inputs", None)
+        elif cls in (
+            models.SelectInput,
+            models.RolloutInput,
+            models.DiagnoseInput,
+            models.FilterInput,
+            models.GateInput,
+        ):
+            fields.pop("extra", None)
         if cls is models.DiagnosisReport and "summary_markdown" in fields:
             if "summary" in fields:
                 raise ValueError("Ambiguous diagnosis summary fields")
@@ -425,7 +497,7 @@ class ProcessExecutor:
         self.events = events
         self.offline = is_offline()
         self.environment_bindings = environment_bindings()
-        self.run_id = events.archive.run_id if events is not None else None
+        self.run_id = getattr(getattr(events, "archive", None), "run_id", None) if events is not None else None
         self.directory = Path(directory)
         self.directory.mkdir(parents=True, exist_ok=True)
         self.worker_module = worker_module or self.default_worker_module
@@ -463,7 +535,6 @@ class ProcessExecutor:
         model=None,
         trainer=None,
         kwargs=None,
-        history_service=None,
         session_service=None,
         state_service=None,
         cancelled=lambda: False,
@@ -504,8 +575,6 @@ class ProcessExecutor:
         if event_context is not None:
             logical["event_context"] = event_context
         logical = json.loads(json.dumps(logical, allow_nan=False))
-        if history_service is not None:
-            logical["history"] = True
         if state_service is not None:
             logical["run_state"] = True
         if environment:
@@ -565,8 +634,6 @@ class ProcessExecutor:
                 self._collect_observations(directory)
                 if cancelled():
                     (directory / "cancel").touch(exist_ok=True)
-                if history_service is not None and not cancelled():
-                    history_service(directory)
                 if session_service is not None and not cancelled():
                     session_service(directory)
                 if state_service is not None and not cancelled():
@@ -671,7 +738,7 @@ class ProcessExecutor:
                 execution_artifacts = []
                 audits = reconcile_scopes(
                     directory / "sandbox-scopes",
-                    archive=self.events.archive if self.events is not None else None,
+                    archive=getattr(self.events, "archive", None) if self.events is not None else None,
                     execution_artifacts=execution_artifacts,
                 )
             except Exception as exc:

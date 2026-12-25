@@ -6,7 +6,7 @@ defined by their own modules. Operator results still require boundary validation
 """
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields, is_dataclass
 from enum import StrEnum
 from pathlib import PurePosixPath
 from types import MappingProxyType
@@ -259,6 +259,21 @@ class DiagnosisReport:
     summary: str  # Diagnostic summary text may use Markdown.
     findings: tuple[DiagnosticFinding, ...] = ()
     plan: str | None = None
+    coevolution_handoff: Mapping[str, Any] | None = None
+
+    @property
+    def task(self) -> "EditTask":
+        """Project this report into a standard cross-algorithm EditTask."""
+        focus_paths: list[str] = []
+        for finding in self.findings:
+            for path in getattr(finding, "paths", ()):
+                if path not in focus_paths:
+                    focus_paths.append(path)
+        return EditTask(
+            focus_paths=tuple(focus_paths),
+            instruction=self.summary,
+            coevolution_handoff=self.coevolution_handoff,
+        )
 
 
 @dataclass(frozen=True)
@@ -395,6 +410,10 @@ class EditTask:
     focus_paths: tuple[str, ...] = ()
     instruction: str = ""
     feedback: tuple[str, ...] = ()
+    shared_workspace: Mapping[str, Any] | None = None
+    evolution_tree: Mapping[str, Any] | None = None
+    coevolution_handoff: Mapping[str, Any] | None = None
+    stage_notes: Mapping[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "focus_paths", tuple(self.focus_paths))
@@ -405,6 +424,10 @@ class EditTask:
             focus_paths=self.focus_paths,
             instruction=self.instruction,
             feedback=(*self.feedback, item),
+            shared_workspace=self.shared_workspace,
+            evolution_tree=self.evolution_tree,
+            coevolution_handoff=self.coevolution_handoff,
+            stage_notes=self.stage_notes,
         )
 
 
@@ -435,7 +458,6 @@ class OpSpec:
     role: str | None = None
     label: str | None = None
     config_override: Mapping[str, Any] | None = None
-    extra_inputs: Mapping[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -459,7 +481,7 @@ class SelectInput:
     versions: tuple[VersionSummary, ...] | None = None
     history: tuple[AttemptSummary, ...] = ()
     parent_count: int | None = None
-    extra: dict[str, Any] = field(default_factory=dict)
+    evolution_tree: Mapping[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -470,7 +492,6 @@ class RolloutInput:
     task_ids: tuple[str, ...] = ()
     tasks: tuple[TrainTask, ...] | None = None
     cached_results: tuple[CachedRollout, ...] | None = None
-    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -480,7 +501,15 @@ class DiagnoseInput:
     parent: ScopeView
     rollout: EvalReport | RolloutBatch | None = None
     focus_paths: tuple[str, ...] = ()
-    extra: dict[str, Any] = field(default_factory=dict)
+    train_inputs: Mapping[str, Any] = field(default_factory=dict)
+    coevolution_handoff: Mapping[str, Any] | None = None
+    shared_workspace: Mapping[str, Any] | None = None
+    evolution_tree: Mapping[str, Any] | None = None
+    selected_parents: tuple[str, ...] = ()
+    joint_branches: tuple[Mapping[str, Any], ...] = ()
+    joint_parent_views: tuple[ScopeView, ...] = ()
+    diagnosis_repair: Mapping[str, Any] | None = None
+    stage_notes: Mapping[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -492,7 +521,16 @@ class FilterInput:
     diff: UnifiedDiff | tuple[FileChange, ...]
     intent: str = ""
     rollout: EvalReport | RolloutBatch | None = None
-    extra: dict[str, Any] = field(default_factory=dict)
+    candidate_report: Any = None
+    comparison_snapshot_ids: tuple[str, ...] | None = None
+    tool_artifacts: tuple[dict[str, Any], ...] = ()
+    benchmark_tool_receipts: tuple[dict[str, Any], ...] = ()
+    declared_paths: tuple[str, ...] | None = None
+    screened_siblings: tuple[str, ...] = ()
+    comparison_paths: tuple[str, ...] | None = None
+    candidate_values: Mapping[str, str] | None = None
+    reference_values: tuple[Mapping[str, str], ...] = ()
+    stage_notes: Mapping[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -503,7 +541,8 @@ class GateInput:
     parent_val: ValScore | EvalReport
     pairwise_report: dict[str, Any] | None = None
     full_feedback: bool = False
-    extra: dict[str, Any] = field(default_factory=dict)
+    coevolution_handoff: Mapping[str, Any] | None = None
+    stage_notes: Mapping[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -529,15 +568,10 @@ ConfigValue: TypeAlias = str | int | float | bool | None
 
 @dataclass(frozen=True, kw_only=True)
 class OperatorContext:
-    """Unified operator context: config, RunState view, slot_state and compute ports.
-
-    ``inputs`` is retained temporarily for Phase 1-2 compatibility while legacy
-    operators migrate onto ``state: StateView``.
-    """
+    """Unified operator context: scalar config, RunState view, slot_state and compute ports."""
 
     call_id: str
     config: Mapping[str, ConfigValue] = field(default_factory=dict)
-    inputs: Mapping[str, object] = field(default_factory=dict)
     state: Any = None
     slot_state: Any = None
     llm: Any = None
@@ -554,7 +588,17 @@ class OperatorContext:
         ):
             raise TypeError("Operator config requires string keys and scalar values")
         object.__setattr__(self, "config", MappingProxyType(config))
-        object.__setattr__(self, "inputs", MappingProxyType(dict(self.inputs)))
+
+
+def to_plain_data(value: Any) -> Any:
+    """Convert dataclasses (including MappingProxyType fields), mappings, and sequences to plain data."""
+    if is_dataclass(value) and not isinstance(value, type):
+        return {f.name: to_plain_data(getattr(value, f.name)) for f in fields(value)}
+    if isinstance(value, Mapping):
+        return {k: to_plain_data(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [to_plain_data(item) for item in value]
+    return value
 
 
 # Deprecated import names; serialized values always use Scope.

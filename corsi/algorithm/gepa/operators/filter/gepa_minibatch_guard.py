@@ -2,7 +2,6 @@
 """GEPA screening reuses the parent's reflection rollout and common report checks."""
 
 import json
-from dataclasses import replace as dc_replace
 from typing import ClassVar
 
 from corsi.contracts.models import Decision
@@ -29,30 +28,43 @@ class GEPAMinibatchGuard(NoveltyAndMinibatchGuard):
         return improvement > 0 if criterion == "strict_improvement" else improvement >= 0
 
     @staticmethod
-    def probe_task_ids(parent, candidate, rollout, *, ctx=None, diff_files=()) -> tuple[str, ...]:
+    def probe_task_ids(
+        parent,
+        candidate,
+        rollout,
+        *,
+        ctx=None,
+        diff_files=(),
+        candidate_values=None,
+        reference_values=(),
+    ) -> tuple[str, ...]:
         """Return Train minibatch task IDs only after duplicate/value screening passes."""
-        if ctx is not None:
-            merged_inputs = dict(getattr(ctx, "inputs", None) or {})
-            if "candidate_values" in merged_inputs and "reference_values" in merged_inputs:
-                if not check_candidate_values(ctx).accepted:
-                    return ()
+        del parent, candidate, ctx, diff_files
+        if candidate_values is not None:
+            if not check_candidate_values(
+                candidate_values=candidate_values,
+                reference_values=reference_values,
+            ).accepted:
+                return ()
         report = getattr(rollout, "report", rollout)
         if not isinstance(report, dict) or "conditions" not in report:
             return ()
         return tuple(sorted(task[0] for task in report["conditions"]["tasks"]))
 
     def run(self, request, ctx):
-        """Orthogonal filter check; compares Train minibatch reports when supplied via request.extra."""
-        extra = getattr(request, "extra", None) or {}
-        merged_inputs = {**dict(ctx.inputs or {}), **dict(extra)} if extra else dict(ctx.inputs or {})
-        cmp_ctx = dc_replace(ctx, inputs=merged_inputs) if extra else ctx
-        if "candidate_values" in merged_inputs and "reference_values" in merged_inputs:
-            decision = check_candidate_values(cmp_ctx)
+        """Orthogonal filter check; compares Train minibatch reports from typed FilterInput fields."""
+        candidate_values = getattr(request, "candidate_values", None)
+        reference_values = getattr(request, "reference_values", ())
+        if candidate_values is not None:
+            decision = check_candidate_values(
+                candidate_values=candidate_values,
+                reference_values=reference_values,
+            )
             if not decision.accepted:
                 return Decision(False, decision.reason, action="reject")
         rollout = getattr(request, "rollout", None)
         report = getattr(rollout, "report", rollout)
-        candidate_report = merged_inputs.get("candidate_report")
+        candidate_report = getattr(request, "candidate_report", None)
         if candidate_report is not None and isinstance(report, dict) and "conditions" in report:
             batch = tuple(sorted(task[0] for task in report["conditions"]["tasks"]))
             decision = self._compare_reports(
@@ -60,7 +72,7 @@ class GEPAMinibatchGuard(NoveltyAndMinibatchGuard):
                 request.candidate,
                 [report, candidate_report],
                 batch,
-                cmp_ctx,
+                ctx,
             )
             return Decision(decision.accepted, decision.reason, action="accept" if decision.accepted else "reject")
         criterion = "strict_improvement"
@@ -96,11 +108,25 @@ class GEPAMinibatchGuard(NoveltyAndMinibatchGuard):
         """Compare parent and candidate Train minibatch reports without ``ctx.probe``."""
         return self._compare_reports(parent, candidate, [parent_report, candidate_report], batch, ctx)
 
-    def check(self, parent, candidate, diff, rollout, ctx):
-        decision = check_candidate_values(ctx)
+    def check(
+        self,
+        parent,
+        candidate,
+        diff,
+        rollout,
+        ctx,
+        *,
+        candidate_values=None,
+        reference_values=(),
+        candidate_report=None,
+    ):
+        del diff
+        decision = check_candidate_values(
+            candidate_values=candidate_values,
+            reference_values=reference_values,
+        )
         if not decision.accepted:
             return decision
-        candidate_report = ctx.inputs.get("candidate_report") if getattr(ctx, "inputs", None) else None
         if candidate_report is None:
             return Decision(True, "GEPA static filter passed")
         batch = tuple(sorted(task[0] for task in rollout["conditions"]["tasks"]))

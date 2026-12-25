@@ -180,7 +180,6 @@ def test_parent_win_reaches_the_configured_gate_method(recipe_config, tmp_path, 
             request=GateInput(
                 candidate_val=child,
                 parent_val=parent_report,
-                extra={"parent_id": parent.snapshot_id},
             ),
         )
         assert decision.accepted is accepted

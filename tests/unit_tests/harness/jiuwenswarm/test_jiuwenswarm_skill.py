@@ -7,8 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from corsi.algorithm.ahe.operators.filter.ahe_manifest_filter import AHEManifestFilter
-from corsi.contracts.interfaces import FilterContext
-from corsi.contracts.models import ScopeSpec
+from corsi.contracts.models import OperatorContext, ScopeSpec
 from corsi.harness.jiuwenswarm.runtime.skill_tools import checked_skill, skill_identity
 from corsi.orchestration.operator.filter.resource_guard import ResourceGuard
 
@@ -70,12 +69,15 @@ def test_named_skill_accepts_native_frontmatter_newlines(skill_data, newline):
         "skills/format_rules/SKILL.md": skill.read_bytes().replace(b"\n", newline),
     }
     source = SimpleNamespace(files=files)
-    ctx = FilterContext(
+    ctx = OperatorContext(
         call_id="filter",
-        scope=ScopeSpec(("skills/**",)),
-        inputs=dict(candidate_values=files, reference_values=[]),
+        state=SimpleNamespace(scope_spec=ScopeSpec(("skills/**",))),
     )
-    assert ResourceGuard(backend="jiuwenswarm").check(source, source, [], None, ctx).accepted
+    assert (
+        ResourceGuard(backend="jiuwenswarm")
+        .check(source, source, [], None, ctx, candidate_values=files, reference_values=[])
+        .accepted
+    )
 
 
 @pytest.mark.parametrize("failure", ["ahe_manifest"])
@@ -91,13 +93,15 @@ def test_invalid_native_resources_do_not_reach_task(skill_data, failure):
         files[selected] = b"---\nname: format_rules\ndescription: Format\n---\n"
     if failure == "unsafe_config":
         files["agent.yaml"] = b"mode: agent.work.normal\ntools: []\nskills: []\nmodels: {}\n"
-    ctx = FilterContext(
+    ctx = OperatorContext(
         call_id="filter",
-        scope=ScopeSpec(("skills/**", "agent.yaml")),
-        inputs=dict(candidate_values=files, reference_values=[], declared_paths=[]),
+        state=SimpleNamespace(scope_spec=ScopeSpec(("skills/**", "agent.yaml"))),
     )
     guard = AHEManifestFilter if failure == "ahe_manifest" else ResourceGuard
-    verdict = guard(backend="jiuwenswarm").check(parent, SimpleNamespace(files=files), [change], None, ctx)
+    kwargs = dict(candidate_values=files, reference_values=[])
+    if failure == "ahe_manifest":
+        kwargs["declared_paths"] = []
+    verdict = guard(backend="jiuwenswarm").check(parent, SimpleNamespace(files=files), [change], None, ctx, **kwargs)
     expected = {
         "name": "Invalid native Skill metadata or body",
         "empty": "Invalid native Skill metadata or body",

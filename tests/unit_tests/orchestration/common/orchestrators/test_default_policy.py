@@ -26,7 +26,7 @@ def test_default_attempt_stops_at_decision(candidate, guard, gate, expected):
     edit_slots = [c.kwargs["slot"] for c in rt.edit.call_args_list]
     assert set(compute_slots + edit_slots) == set(expected)
     assert rt.compute.call_args_list[0].kwargs["request"].history == history
-    assert rt.edit.call_args_list[0].kwargs["extra_inputs"]["history"] == history
+    assert "extra_inputs" not in rt.edit.call_args_list[0].kwargs
     if candidate is None or not guard:
         rt.gate_reports.assert_not_called()
         rt.conclude_gate.assert_not_called()

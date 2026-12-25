@@ -37,7 +37,7 @@ async def call_worker(
 ):
     """Archive the reply before validation. Candidate bytes use the workspace channel."""
     record = ctx.record
-    model = getattr(ctx, "model", None) or getattr(ctx, "llm", None)
+    model = getattr(ctx, "llm", None)
     if model is None or (require_record and record is None):
         raise ValueError("Managed model and artifact capabilities are required")
     if system_prompt_suffix:

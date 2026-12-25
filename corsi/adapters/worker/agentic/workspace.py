@@ -200,18 +200,20 @@ def execute(
     prepare_session,
     execute_container,
     tool_endpoint=None,
+    evolution_tree=None,
+    shared_workspace=None,
 ):
     from corsi.kernel.dispatch.worker import ProcessExecutor
 
     workspace, state = execution.workspace, execution.state
     session_id = str(uuid.uuid4())
     trusted = service.trusted_directories() if service is not None and hasattr(service, "trusted_directories") else ()
-    tree = ctx.inputs.get("evolution_tree")
+    tree = evolution_tree
     if isinstance(tree, dict) and isinstance(tree.get("path"), str):
         # The orchestrator publishes this public-only directory before dispatch.
         # Native file tools need explicit read access in addition to the prompt.
         trusted = (*trusted, str(Path(tree["path"]).parent))
-    shared = ctx.inputs.get("workspace")
+    shared = shared_workspace
     if isinstance(shared, dict) and isinstance(shared.get("path"), str):
         if config["sandbox"]["profile"] == "container":
             raise InvalidOperatorOutput("Shared workspace requires native execution or an explicit mount bridge")

@@ -25,23 +25,40 @@ def _update(runtime, config, attempt, state, report, phase, **extra):
         return saved
     parent = state["current"]
     runtime.start(attempt, parent=parent)
-    extra_inputs = dict(
-        skillopt=config,
+    diag_cfg = dict(
+        primary_metric=runtime.config["primary_metric"],
+        reflection_minibatch_size=int(config["reflection_minibatch_size"]),
+        edit_budget=int(config["edit_budget"]),
+        success_threshold=float(config["success_threshold"]),
+        use_slow_update=bool(config["use_slow_update"]),
+        use_meta_skill=bool(config["use_meta_skill"]),
+        max_evidence_chars=config.get("max_evidence_chars"),
         phase=phase,
-        step_buffer=state.get("step_buffer", []),
-        meta_skill=state["meta_skill"],
-        **extra,
+        step=int(extra.get("step", 0)),
     )
+    if config.get("seed") is not None:
+        diag_cfg["seed"] = int(config["seed"])
+    if extra.get("batch_seed") is not None:
+        diag_cfg["batch_seed"] = int(extra["batch_seed"])
+    stage_notes = dict(
+        phase=phase,
+        step_buffer=list(state.get("step_buffer", ())),
+        meta_skill=state["meta_skill"],
+        comparison=list(extra.get("comparison") or ()),
+    )
+    if extra.get("previous_epoch_id") is not None:
+        stage_notes["previous_epoch_id"] = extra["previous_epoch_id"]
     diagnosis = runtime.compute(
         f"{attempt}:diagnose",
         runtime.operator_spec("diagnose"),
         request=DiagnoseInput(
             parent=runtime.view(parent),
             rollout=report,
-            extra=extra_inputs,
+            stage_notes=stage_notes,
         ),
         slot="diagnose",
         role="diagnose",
+        config_override=diag_cfg,
     )
     plan = json.loads(diagnosis.summary)
     result = dict(state, meta_skill=plan["meta_skill"])
@@ -53,7 +70,10 @@ def _update(runtime, config, attempt, state, report, phase, **extra):
         request=diagnosis,
         origin_parent_id=parent,
         slot="optimize",
-        extra_inputs=extra_inputs,
+        config_override=dict(
+            merge_batch_size=int(config["merge_batch_size"]),
+            edit_budget=int(config["edit_budget"]),
+        ),
     )
     candidate = new_snap.snapshot_id
     if candidate == parent and not receipt.tool_artifacts:
@@ -70,7 +90,6 @@ def _update(runtime, config, attempt, state, report, phase, **extra):
                 candidate=runtime.view(candidate),
                 diff=diff_obj,
                 rollout=report,
-                extra=extra_inputs,
             ),
             target_snapshot_id=candidate,
             slot="filter",
@@ -210,7 +229,7 @@ class Orchestrator:
                             state,
                             after,
                             "slow",
-                            previous_files=texts(runtime.view(previous).files),
+                            previous_epoch_id=previous,
                             comparison=comparison,
                         )
                     # Upstream persists slow guidance into the epoch's last-step skill file.

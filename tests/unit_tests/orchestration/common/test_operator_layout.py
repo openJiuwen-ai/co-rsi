@@ -12,6 +12,10 @@ from tests.support.paths import PROJECT
 def test_operator_helpers_are_organized_by_consumers():
     assert {path.name for path in (PROJECT / "corsi/orchestration/operator").glob("*.py")} == {
         "__init__.py",
+        "_agent_workspace.py",
+        "_agent_workspace_acp.py",
+        "_agent_workspace_config.py",
+        "_agent_workspace_prompt.py",
         "_artifact_task.py",
         "_task_function.py",
     }
@@ -169,23 +173,35 @@ def test_algorithm_recipe_operator_configs_are_valid():
         flow.normalize_config(orchestrator.get("config", {}))
         operators = orchestrator.get("operators")
         assert isinstance(operators, dict) and operators, method
+        standard_stages = {"select", "rollout", "diagnose", "optimize", "filter", "gate", "experience"}
+        manifest_path = recipe_path.parent / "manifest.py"
+        manifest_roles: set[str] = set()
+        if manifest_path.is_file():
+            manifest = importlib.import_module(f"corsi.algorithm.{method}.manifest")
+            manifest_roles = {row[0] for row in getattr(manifest, "READONLY_ROLES", ()) if row}
         for stage, binding in operators.items():
-            assert isinstance(binding, dict), (method, stage)
-            op_name = binding.get("use")
-            if op_name is not None:
-                entry = registry.resolve(stage, op_name)
-                module_name, impl_name = entry.module, entry.implementation
-            else:
-                module_name = binding.get("module")
-                impl_name = binding.get("name")
-            assert isinstance(module_name, str) and isinstance(impl_name, str), (method, stage)
-            impl = getattr(importlib.import_module(module_name), impl_name)
-            normalize = getattr(impl, "normalize_config", None)
-            if callable(normalize):
-                cfg = dict(binding.get("config", {}))
-                if method in ("ace", "gepa") and stage == "diagnose":
-                    cfg.setdefault("modules", {"instruction": ["prompts/system.md"]})
-                    cfg.setdefault("optimization_object", {"kind": "instruction", "paths": ["prompts/system.md"]})
-                if method in ("ace", "gepa") and stage == "optimize":
-                    cfg.setdefault("optimization_object", {"kind": "instruction", "paths": ["prompts/system.md"]})
-                normalize(cfg, base_dir=recipe_path.parent)
+            if stage not in standard_stages:
+                assert flow.allow_extended_readonly_roles, (method, stage)
+                assert stage in manifest_roles, (method, stage)
+            bindings = binding if (stage == "filter" and isinstance(binding, list)) else [binding]
+            assert bindings, (method, stage)
+            for item in bindings:
+                assert isinstance(item, dict), (method, stage)
+                op_name = item.get("use")
+                if op_name is not None:
+                    entry = registry.resolve_role(stage, op_name)
+                    module_name, impl_name = entry.module, entry.implementation
+                else:
+                    module_name = item.get("module")
+                    impl_name = item.get("name")
+                assert isinstance(module_name, str) and isinstance(impl_name, str), (method, stage)
+                impl = getattr(importlib.import_module(module_name), impl_name)
+                normalize = getattr(impl, "normalize_config", None)
+                if callable(normalize):
+                    cfg = dict(item.get("config", {}))
+                    if method in ("ace", "gepa") and stage == "diagnose":
+                        cfg.setdefault("modules", {"instruction": ["prompts/system.md"]})
+                        cfg.setdefault("optimization_object", {"kind": "instruction", "paths": ["prompts/system.md"]})
+                    if method in ("ace", "gepa") and stage == "optimize":
+                        cfg.setdefault("optimization_object", {"kind": "instruction", "paths": ["prompts/system.md"]})
+                    normalize(cfg, base_dir=recipe_path.parent)

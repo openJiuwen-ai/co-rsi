@@ -200,7 +200,6 @@ class PopulationOrchestrator:
             origin_parent_id=parent,
             slot="optimize",
             config_override=op_cfg,
-            extra_inputs=dict(history=tuple(history)),
         )
         candidate = cand_snap.snapshot_id if cand_snap.snapshot_id != parent else None
         if candidate is None:
@@ -210,14 +209,14 @@ class PopulationOrchestrator:
         mutation = {"snapshot_id": candidate, "diff": encode(diff_obj.files)}
         runtime.record_candidate(attempt, parent, mutation, report)
         filter_spec = runtime.operator_spec("filter")
-        filter_extra = dict(history=tuple(history), comparison_versions=tuple(versions))
         parent_view = runtime.view(parent)
         cand_view = runtime.view(candidate)
+        candidate_report = None
         if _filter_requires_candidate_report(filter_spec):
             from corsi.orchestration.capabilities import prepare_filter_probe
 
             diag_ctx = runtime.context(attempt)
-            filter_extra = prepare_filter_probe(
+            probe_data = prepare_filter_probe(
                 runtime,
                 attempt,
                 candidate,
@@ -227,10 +226,11 @@ class PopulationOrchestrator:
                 diff_obj,
                 report,
                 diag_ctx,
-                extra=filter_extra,
                 config_override=op_cfg,
                 probe_key=f"{attempt}:probe:minibatch",
+                comparison_snapshot_ids=tuple(versions),
             )
+            candidate_report = probe_data.get("candidate_report")
         check = runtime.compute(
             f"{attempt}:filter",
             filter_spec,
@@ -239,7 +239,8 @@ class PopulationOrchestrator:
                 candidate=cand_view,
                 diff=diff_obj.files,
                 rollout=report,
-                extra=filter_extra,
+                candidate_report=candidate_report,
+                comparison_snapshot_ids=tuple(versions),
             ),
             target_snapshot_id=candidate,
             slot="filter",

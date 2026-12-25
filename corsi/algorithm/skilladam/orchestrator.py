@@ -31,17 +31,29 @@ def _attempt(runtime, config, state, step, tasks):
     if not before.get("complete"):
         raise InvalidEvaluationResult("Incomplete SkillAdam parent batch")
     public = {task.task_id: task.public_input for task in runtime.tasks if task.task_id in tasks}
-    inputs = dict(path=state.get("path"), memory=state.get("memory"),
-                  budget=budget(state.get("ema"), config), patch_attempts=config.get("patch_attempts"),
-                  train=latest_public_task_evidence(operator_feedback(before)["items"], public))
+    path = state.get("path")
+    cur_memory = dict(state.get("memory") or {})
+    cur_budget = budget(state.get("ema"), config)
+    patch_attempts = config.get("patch_attempts")
+    train_evidence = tuple(latest_public_task_evidence(operator_feedback(before)["items"], public))
     new_snap, receipt = runtime.edit(
         f"{attempt}:optimize",
         parent,
         runtime.operator_spec("optimize"),
-        request=EditTask(focus_paths=(state.get("path"),)),
+        request=EditTask(
+            focus_paths=(path,),
+            instruction=f"Update skill {path} using Train evidence and issue memory.",
+            stage_notes=dict(
+                memory=cur_memory,
+                train=train_evidence,
+            ),
+        ),
+        config_override=dict(
+            budget=cur_budget,
+            patch_attempts=patch_attempts,
+        ),
         origin_parent_id=parent,
         slot="optimize",
-        extra_inputs=inputs,
     )
     patch = runtime.artifact(f"{attempt}:optimize", "skilladam-patch", required=True)
     candidate = new_snap.snapshot_id
@@ -74,7 +86,19 @@ def _attempt(runtime, config, state, step, tasks):
         request=DiagnoseInput(
             parent=runtime.view(parent),
             rollout=before,
-            extra=dict(inputs, step=step, accepted=accepted, gains=gains, patch=patch),
+            focus_paths=(path,),
+            stage_notes=dict(
+                memory=cur_memory,
+                train=train_evidence,
+                gains=dict(gains),
+                patch=dict(patch),
+            ),
+        ),
+        config_override=dict(
+            budget=cur_budget,
+            patch_attempts=patch_attempts,
+            step=step,
+            accepted=accepted,
         ),
         slot="diagnose",
         role="diagnose",

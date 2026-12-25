@@ -14,7 +14,7 @@ from corsi.algorithm.meta_harness.pareto import (
     compute_pareto_frontier,
     normalized_score,
 )
-from corsi.contracts.models import DiagnoseInput, FilterInput
+from corsi.contracts.models import DiagnoseInput, EditTask, FilterInput
 from corsi.kernel.batching import FAILURES
 from corsi.kernel.dispatch.worker import encode
 from corsi.orchestration.context import runtime_max_attempts, runtime_seed
@@ -190,7 +190,7 @@ def _run_iteration_slots(runtime, config, iteration, archive, experience_payload
                     request=DiagnoseInput(
                         parent=runtime.view(item["parent_id"]),
                         rollout=item["parent_report"],
-                        extra=item["slot_inputs"],
+                        stage_notes=dict(item["slot_inputs"]),
                     ),
                     slot="diagnose",
                     role="diagnose",
@@ -214,7 +214,7 @@ def _run_iteration_slots(runtime, config, iteration, archive, experience_payload
                 request=DiagnoseInput(
                     parent=runtime.view(item["parent_id"]),
                     rollout=item["parent_report"],
-                    extra=item["slot_inputs"],
+                    stage_notes=dict(item["slot_inputs"]),
                 ),
                 slot="diagnose",
                 role="diagnose",
@@ -234,20 +234,32 @@ def _run_iteration_slots(runtime, config, iteration, archive, experience_payload
             diagnosed.append(item)
 
     # 2. Optimize
+    opt_spec = runtime.operator_spec("optimize")
+    use_edit_task = (
+        opt_spec.get("name") == "MetaHarnessAgenticProposer"
+        or opt_spec.get("use") == "meta_harness_agentic_proposer"
+    )
     mutated = []
     if max_workers <= 1 or len(diagnosed) == 1:
         for item in diagnosed:
             if runtime.stop_reason():
                 return None
+            edit_req = (
+                EditTask(
+                    instruction=item["diagnosis"].plan or item["diagnosis"].summary,
+                    stage_notes=dict(item["slot_inputs"]),
+                )
+                if use_edit_task
+                else item["diagnosis"]
+            )
             try:
                 new_snap, _receipt = runtime.edit(
                     f"{item['attempt']}:optimize",
                     item["parent_id"],
-                    runtime.operator_spec("optimize"),
-                    request=item["diagnosis"],
+                    opt_spec,
+                    request=edit_req,
                     origin_parent_id=item["parent_id"],
                     slot="optimize",
-                    extra_inputs=item["slot_inputs"],
                 )
             except FAILURES as exc:
                 runtime.fail(item["attempt"], str(exc))
@@ -265,11 +277,17 @@ def _run_iteration_slots(runtime, config, iteration, archive, experience_payload
             lambda attempt, item: runtime.submit_edit(
                 f"{attempt}:optimize",
                 item["parent_id"],
-                runtime.operator_spec("optimize"),
-                request=item["diagnosis"],
+                opt_spec,
+                request=(
+                    EditTask(
+                        instruction=item["diagnosis"].plan or item["diagnosis"].summary,
+                        stage_notes=dict(item["slot_inputs"]),
+                    )
+                    if use_edit_task
+                    else item["diagnosis"]
+                ),
                 origin_parent_id=item["parent_id"],
                 slot="optimize",
-                extra_inputs=item["slot_inputs"],
             ),
         )
         for item in diagnosed:

@@ -44,15 +44,14 @@ def test_repeated_rejected_candidate_is_deduplicated_without_new_evaluations(rec
 
         requests = (tmp_path / "model.jsonl").read_text().splitlines()
         assert len(requests) == 4
-        (history,) = json.loads(json.loads(requests[-1])[1]["content"])["history"]
-        assert history == dict(
-            attempt_id="attempt-0",
-            parent_id=run.root_id,
-            candidate_id=candidate,
-            status="rejected_gate",
-            reason="rejected_gate",
-            failed_stage=None,
-        )
+        history_rows = json.loads(json.loads(requests[-1])[1]["content"])["history"]
+        attempt_rows = [row for row in history_rows if row.get("step_key") == "attempt-0:optimize"]
+        assert len(attempt_rows) == 1
+        assert attempt_rows[0]["base_snapshot_id"] == run.root_id
+        assert attempt_rows[0]["snapshot_id"] == candidate
+        assert attempt_rows[0]["tier"] == "scratch"
+        assert attempt_rows[0]["outcome"] == "rejected_by_gate"
+        assert attempt_rows[0]["gate_summary"]["accepted"] is False
         kernel = run._kernel
         assert kernel.journal.get("call:attempt-1:gate:identity") is None
         assert not kernel.archive.evaluation("attempt-1:candidate-val")

@@ -135,7 +135,7 @@ def test_ace_stream_transfers_reflection_to_updates_and_selects():
     original_reports = [train_report(task, 0) for task in tasks]
     retry_reports = [train_report(task, 1) for task in tasks]
     parents = [root, "curated-0"]
-    diagnoses = [SimpleNamespace(parent_snapshot_id=parent) for parent in parents]
+    diagnoses = [SimpleNamespace(parent_snapshot_id=parent, summary="") for parent in parents]
     compute_results = []
     edit_results = []
     for step, (original, diagnosis) in enumerate(zip(original_reports, diagnoses, strict=False)):
@@ -215,16 +215,16 @@ def test_ace_stream_transfers_reflection_to_updates_and_selects():
             req = entry.kwargs["request"]
             assert req.parent == parent
             assert req.rollout is report
-            assert req.extra == {"train_inputs": inputs}
+            assert req.train_inputs == inputs
         for phase, update, check, update_parent, candidate in (
             ("tally", tally, tally_filter, parent, f"tallied-{step}"),
             ("curate", curate, curate_filter, f"tallied-{step}", f"curated-{step}"),
         ):
             assert update.args[1] == update_parent
-            assert update.kwargs["extra_inputs"]["operation"] == phase
-            assert update.kwargs["request"] is diagnoses[step]
-            assert update.kwargs["request"].parent_snapshot_id == parent
-            reflection = update.kwargs["extra_inputs"]["reflection"]
+            edit_req = update.kwargs["request"]
+            assert edit_req.instruction == diagnoses[step].summary
+            assert edit_req.stage_notes["operation"] == phase
+            reflection = edit_req.stage_notes["reflection"]
             assert (reflection.call_key, reflection.name) == (reflected_key, "ace-reflection")
             assert check.kwargs["request"].parent == update_parent
             assert check.kwargs["request"].candidate == candidate
@@ -278,7 +278,7 @@ def test_first_rollout_failure_is_recorded_before_stream_continues():
     runtime.compute.side_effect = [
         InvalidOperatorOutput("Unusable initial rollout"),
         {"conditions": {"tasks": [("second", "second")]}, "items": [{"status": "graded", "scores": {"score": 1}}]},
-        SimpleNamespace(parent_snapshot_id="root"),
+        SimpleNamespace(parent_snapshot_id="root", summary=""),
     ]
     runtime.edit.side_effect = [
         (SimpleNamespace(snapshot_id="root"), SimpleNamespace(tool_artifacts=())),

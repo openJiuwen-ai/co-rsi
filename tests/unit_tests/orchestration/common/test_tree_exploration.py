@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from corsi.contracts.interfaces import OptimizeContext
+from corsi.contracts.interfaces import OptimizeOperator
 from corsi.contracts.models import (
     Decision,
     DiagnosisReport,
@@ -17,7 +17,7 @@ from corsi.contracts.models import (
     VersionSummary,
 )
 from corsi.contracts.validation import InvalidOperatorOutput, validate_selection
-from corsi.orchestration.operator.optimize.agentic_mutator import AgenticMutator
+from corsi.orchestration.operator._agent_workspace import AgentWorkspaceRunner
 from corsi.orchestration.operator.select.agent_tree_selector import AgentTreeSelector
 from corsi.orchestration.orchestrator.tree_exploration import Orchestrator, normalize_config, validate_loop
 from tests.support.rollout_report import report
@@ -37,7 +37,7 @@ def test_frontier_eligibility_and_bootstrap():
 def test_selector_reads_tree_and_delivers_rationales(monkeypatch):
     records, seen = {}, {}
 
-    def deliver(self, workspace, diagnosis, ctx):
+    def deliver(self, owner, workspace, diagnosis, ctx, **kwargs):
         seen.update(json.loads(workspace.files["context/evolution-tree.json"]))
         assert workspace.access("context/evolution-tree.json") == "readonly"
         workspace.write_bytes(
@@ -45,17 +45,18 @@ def test_selector_reads_tree_and_delivers_rationales(monkeypatch):
             json.dumps({"parents": [{"snapshot_id": p, "reason": "under-explored branch"} for p in "abcd"]}).encode(),
         )
 
-    monkeypatch.setattr(AgenticMutator, "optimize", deliver)
+    monkeypatch.setattr(AgentWorkspaceRunner, "execute", deliver)
     selector = AgentTreeSelector(count=4)
+    assert not isinstance(selector, OptimizeOperator)
     value = selector.select(
         tuple(VersionSummary(p, 1) for p in "abcd"),
         (),
-        OptimizeContext(
+        OperatorContext(
             call_id="select",
             config={"direction": "maximize"},
-            inputs={"evolution_tree": {"revision": "r", "nodes": []}},
             record=records.__setitem__,
         ),
+        evolution_tree={"revision": "r", "nodes": []},
     )
     assert value.parent_ids == tuple("abcd")
     assert seen["evolution_tree"]["revision"] == "r"
@@ -64,12 +65,13 @@ def test_selector_reads_tree_and_delivers_rationales(monkeypatch):
 
 def test_selector_rejects_invalid_deliveries(monkeypatch):
     delivery = b'{"parents":[{"snapshot_id":"x","reason":"new"}]}'
-    monkeypatch.setattr(AgenticMutator, "optimize", lambda s, w, d, c: w.write_bytes(w.report_path, delivery))
+    monkeypatch.setattr(AgentWorkspaceRunner, "execute", lambda s, o, w, d, c, **kw: w.write_bytes(w.report_path, delivery))
     with pytest.raises(InvalidOperatorOutput):
         AgentTreeSelector(count=1).select(
             (VersionSummary("a"),),
             (),
-            OptimizeContext(call_id="select", inputs={"evolution_tree": {"revision": "r"}}, record=lambda *a: None),
+            OperatorContext(call_id="select", record=lambda *a: None),
+            evolution_tree={"revision": "r"},
         )
 
 
@@ -127,10 +129,11 @@ class Runtime:
     def compute(self, key, stage, *, request, **kw):
         self.calls.append(stage)
         if stage == "select":
+            assert request.evolution_tree["revision"] == "r"
             return ParentSelection(tuple("abcd"), ("potential",) * 4)
         if stage == "diagnose":
-            assert len(request.extra["joint_branches"]) == 4
-            assert [b["parent"] for b in request.extra["joint_branches"]] == list("abcd")
+            assert len(request.joint_branches) == 4
+            assert [b["parent"] for b in request.joint_branches] == list("abcd")
             if self.fail_stage == "diagnose":
                 raise InvalidOperatorOutput("invalid joint delivery")
             plan = dict(
@@ -180,12 +183,17 @@ class Runtime:
         for i, spec in enumerate(specs):
             attempt = spec.key.split(":", 1)[0]
             slot_idx = int(attempt.rsplit("-", 1)[-1])
-            extra = spec.extra_inputs if stage == "optimize" else (spec.request.extra or {})
-            assert extra["branch_slot"] == slot_idx
             failed = stage == self.fail_stage and i == 0
             if stage == "optimize":
-                assert "direction-" + spec.base_snapshot_id in spec.request.summary
-                assert len(extra["joint_directions"]) == 4
+                assert spec.request.stage_notes["branch_slot"] == slot_idx
+                assert spec.request.evolution_tree["revision"] == "r"
+                assert "direction-" + spec.base_snapshot_id in spec.request.instruction
+                assert len(spec.request.stage_notes["joint_directions"]) == 4
+            elif stage == "filter":
+                assert spec.key == f"attempt-0-branch-{slot_idx}:filter"
+                assert isinstance(spec.request.tool_artifacts, tuple)
+            elif stage == "rollout":
+                assert spec.key == f"attempt-0-branch-{slot_idx}:rollout"
             parent_id = spec.base_snapshot_id if stage == "optimize" else getattr(spec.request, "parent_id", None)
             if parent_id is None and hasattr(spec.request, "parent"):
                 parent_id = spec.request.parent
