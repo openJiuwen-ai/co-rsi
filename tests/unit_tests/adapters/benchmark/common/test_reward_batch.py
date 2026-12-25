@@ -274,3 +274,26 @@ def test_reward_preset_accepts_native_success_metric():
         recipe["reward"] = dict(mode="official", native_metric=invalid)
         with pytest.raises(ValueError, match="native_metric"):
             expand_reward(recipe)
+
+
+def test_prepare_and_freeze_batch_allows_disabling_paradigm_priors():
+    task = {"task_id": "a", "split": "train"}
+    no_prior_match = {"row": _match()["row"]}
+    with pytest.raises(ValueError, match="Expected matched card versions"):
+        prepare_batch([task], {"a": no_prior_match})
+    with pytest.raises(ValueError, match="boolean"):
+        prepare_batch([task], {"a": no_prior_match}, use_paradigm_priors="no")
+    with pytest.raises(ValueError, match="Unexpected card versions"):
+        prepare_batch([task], {"a": _match()}, use_paradigm_priors=False)
+
+    batch = prepare_batch([task], {"a": no_prior_match}, use_paradigm_priors=False)
+    assert batch["use_paradigm_priors"] is False
+    assert batch["cards"] == {"a": {}}
+    assert batch["draft"]["provenance"].startswith("no_prior:")
+    tampered = dict(batch, cards={"a": {"cli_skill_pipeline": "1"}})
+    with pytest.raises(ValueError, match="Unexpected card versions"):
+        freeze_batch(tampered, expected_id=batch["batch_id"], reviewer="fixture")
+    frozen = freeze_batch(batch, expected_id=batch["batch_id"], reviewer="fixture")
+    rows, meta = unpack(frozen)
+    assert rows == [no_prior_match["row"]]
+    assert meta["provenance"].startswith("no_prior:")
