@@ -70,7 +70,8 @@
       ],
       "replay_e2e": [
         "tests/system_tests/orchestration/common/orchestrators/test_basic_operator_pipeline.py",
-        "tests/system_tests/orchestration/common/orchestrators/test_platform_execution.py"
+        "tests/system_tests/orchestration/common/orchestrators/test_platform_execution.py",
+        "tests/system_tests/orchestration/test_custom_workflow_nodes_e2e.py"
       ],
       "live_env": []
     },

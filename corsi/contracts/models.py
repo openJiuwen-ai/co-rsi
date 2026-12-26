@@ -579,6 +579,8 @@ class OperatorContext:
     trainer: Any = None
     model_catalog: Any = None
     record: Callable[[str, object], None] | None = None
+    last_receipt: Mapping[str, Any] | None = None
+    save_receipt: Callable[[Mapping[str, Any]], None] | None = None
 
     def __post_init__(self) -> None:
         config = dict(self.config)

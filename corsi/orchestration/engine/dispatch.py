@@ -53,12 +53,16 @@ def _validate_work_request(runtime, request):
     kind = request.get("kind")
     if kind == "compute":
         required = {"key", "kind", "slot", "request"}
-        allowed = required | {"role", "target_snapshot_id", "config_override", "parent_generation"}
+        allowed = required | {"role", "target_snapshot_id", "config_override", "parent_generation", "resource_request"}
         if not required <= request.keys() or not request.keys() <= allowed:
             raise ValueError("Compute work requests require key, slot, and request")
         slot = request["slot"]
         if not isinstance(slot, str) or slot not in runtime.resolve_operators():
             raise ValueError(f"Unknown compute operator slot: {slot!r}")
+        if "resource_request" in request:
+            from corsi.orchestration.engine.subprocess_common import _validate_resource_request
+
+            _validate_resource_request(request["resource_request"])
         return request
     if kind == "edit":
         required = {"key", "kind", "parent_id", "task"}
@@ -141,6 +145,7 @@ def _submit_work_request(runtime, kernel, work_key, request, settle_cancelled):
                     slot=exec_slot,
                     role=request.get("role"),
                     config_override=request.get("config_override"),
+                    resource_request=request.get("resource_request"),
                 )
             except _BUSINESS_FAILURES as exc:
                 return CallResult(work_key, error=exc)

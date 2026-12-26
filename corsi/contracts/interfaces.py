@@ -8,7 +8,7 @@ must enforce Scope rules and account for worker usage.
 from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator, Callable
 from functools import partial
-from typing import ClassVar, Literal, Protocol, TypeVar, runtime_checkable
+from typing import Any, ClassVar, Literal, Protocol, TypeVar, runtime_checkable
 
 from corsi.contracts.models import (
     AttemptSummary,
@@ -116,6 +116,8 @@ class ReadOperator(Protocol[ReqT, ResT]):
     execution_mode: ClassVar[Literal["in_process", "subprocess"]] = "in_process"
     required_capabilities: ClassVar[tuple[str, ...]] = ()
     writes_insights: ClassVar[bool] = False
+    supports_receipt_recovery: ClassVar[bool] = False
+    resource_request: ClassVar[Any] = None
     input_type: ClassVar[type] = object
     output_type: ClassVar[type] = object
 

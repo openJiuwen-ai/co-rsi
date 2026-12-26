@@ -2,6 +2,7 @@
 """Rebuild a metered model capability and durable artifacts inside one execution."""
 
 import hashlib
+from collections.abc import Mapping
 from pathlib import Path
 
 from filelock import FileLock
@@ -38,6 +39,24 @@ class WorkerArtifacts:
         from corsi.kernel.dispatch.worker import ProcessExecutor
 
         return ProcessExecutor(self.directory.parent).recover(execution_id)
+
+
+class WorkerReceiptWriter:
+    """Atomically overwrite the latest operator recovery receipt inside an execution directory."""
+
+    def __init__(self, directory):
+        self.directory = Path(directory)
+        ensure_directory(self.directory)
+
+    def __call__(self, receipt):
+        if not isinstance(receipt, Mapping):
+            raise TypeError("Operator receipt must be a mapping")
+        payload = dict(receipt)
+        encode_json(payload)
+        try:
+            publish(self.directory / "receipt.json", payload, replace=True)
+        except OSError as exc:
+            raise ArtifactFailure("Operator receipt persistence failed") from exc
 
 
 def build_model(directory, configuration):

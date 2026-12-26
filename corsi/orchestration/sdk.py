@@ -116,13 +116,22 @@ from corsi.orchestration.context import (
     OrchestrationContext as OrchestrationContext,
 )
 from corsi.orchestration.context import (
+    RuntimePort as RuntimePort,
+)
+from corsi.orchestration.context import (
     runtime_max_attempts as runtime_max_attempts,
 )
 from corsi.orchestration.context import (
     runtime_seed as runtime_seed,
 )
+from corsi.orchestration.engine.dispatch import (
+    CallResult as CallResult,
+)
 from corsi.substrate.execution.supervisor import (
     ExecutionFailed as ExecutionFailed,
+)
+from corsi.substrate.leasing.probe_spi import (
+    ResourceRequest as ResourceRequest,
 )
 from corsi.substrate.metering.llm_meter import (
     BudgetExhausted as BudgetExhausted,
@@ -133,6 +142,7 @@ __all__ = [
     "AttemptSummary",
     "BudgetExhausted",
     "BudgetSnapshot",
+    "CallResult",
     "CandidateRecord",
     "CandidateWorkspace",
     "ConfigurationError",
@@ -155,9 +165,11 @@ __all__ = [
     "OrchestratorRef",
     "ParentSelection",
     "ReadOperator",
+    "ResourceRequest",
     "RolloutBatch",
     "RolloutInput",
     "RolloutPlan",
+    "RuntimePort",
     "ScopeSpec",
     "ScopeView",
     "SelectInput",

@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import math
 import time
 from collections.abc import Mapping
@@ -21,7 +22,9 @@ from corsi.contracts.validation import (
 from corsi.kernel.dispatch.worker import ExecutionFailed, ProcessExecutor, encode
 from corsi.kernel.dispatch.worker_model import collect_usage
 from corsi.orchestration.capabilities import can_retry_external_worker
+from corsi.substrate.leasing.probe_spi import ResourceRequest
 from corsi.substrate.metering.llm_meter import BudgetExhausted
+from corsi.substrate.storage._archive_storage import durable_publish, encode_json, ensure_directory
 from corsi.substrate.storage.scope_guard import ScopeGuard
 
 
@@ -44,6 +47,7 @@ def _wire_context(ctx: OperatorContext) -> OperatorContext:
         trainer=None,
         model_catalog=None,
         record=None,
+        save_receipt=None,
     )
 
 
@@ -75,19 +79,189 @@ def _is_coordinator_teardown_cancel(kernel: Any, result: Mapping[str, Any]) -> b
     return getattr(cancel_token, "reason", None) == "coordinator_closed"
 
 
-def _spec_retry_safe(spec: Mapping[str, Any]) -> bool:
-    if "retry_safe" in spec:
-        return bool(spec["retry_safe"])
+def _resolve_spec_class(spec: Mapping[str, Any]) -> type | None:
     try:
         from corsi.kernel.runtime import operator_class
 
-        op_cls = operator_class(dict(spec))
+        return operator_class(dict(spec))
     except (ImportError, KeyError, ValueError, TypeError, AttributeError):
+        return None
+
+
+def _is_timeout_result(result: Mapping[str, Any]) -> bool:
+    if result.get("timed_out") or result.get("timeout_cause"):
+        return True
+    if result.get("failure_kind") == "TimeoutError":
+        return True
+    reason = str(result.get("reason") or "")
+    termination = (result.get("execution") or {}).get("termination_reason")
+    timeout_states = ("timeout", "timed_out")
+    return (
+        result.get("status") in timeout_states
+        or reason in timeout_states
+        or termination in timeout_states
+        or "exceeded its time limit" in reason
+    )
+
+
+def _spec_retry_safe(spec: Mapping[str, Any]) -> bool:
+    if "retry_safe" in spec:
+        return bool(spec["retry_safe"])
+    op_cls = _resolve_spec_class(spec)
+    if op_cls is None:
         return False
     configured = getattr(op_cls, "configured_retry_safe", None)
     if callable(configured):
         return bool(configured(spec.get("config") or {}))
     return bool(getattr(op_cls, "retry_safe", False))
+
+
+def _spec_supports_receipt_recovery(spec_or_op: Any) -> bool:
+    if isinstance(spec_or_op, Mapping):
+        if "supports_receipt_recovery" in spec_or_op:
+            return bool(spec_or_op["supports_receipt_recovery"])
+        op_cls = _resolve_spec_class(spec_or_op)
+        return bool(getattr(op_cls, "supports_receipt_recovery", False)) if op_cls is not None else False
+    return bool(getattr(spec_or_op, "supports_receipt_recovery", False))
+
+
+def _spec_resource_request(spec_or_op: Any) -> ResourceRequest | None:
+    if isinstance(spec_or_op, Mapping):
+        if "resource_request" in spec_or_op:
+            return _validate_resource_request(spec_or_op["resource_request"])
+        op_cls = _resolve_spec_class(spec_or_op)
+        if op_cls is None:
+            return None
+        return _validate_resource_request(getattr(op_cls, "resource_request", None))
+    return _validate_resource_request(getattr(spec_or_op, "resource_request", None))
+
+
+def _validate_resource_request(resource_request: Any) -> ResourceRequest | None:
+    if resource_request is None:
+        return None
+    if not isinstance(resource_request, ResourceRequest):
+        raise TypeError(
+            f"resource_request must be None or ResourceRequest, got {type(resource_request).__name__}"
+        )
+    return resource_request
+
+
+def _execution_dir(kernel: Any, execution_id: str) -> Path | None:
+    executor = getattr(kernel, "executor", None)
+    exec_root = getattr(executor, "directory", None)
+    if exec_root is None:
+        archive = getattr(kernel, "archive", None)
+        archive_dir = getattr(archive, "directory", None)
+        if archive_dir is None:
+            return None
+        exec_root = Path(archive_dir) / "executions"
+    return Path(exec_root) / hashlib.sha256(execution_id.encode()).hexdigest()
+
+
+def _read_receipt_file(path: Path) -> dict[str, Any] | None:
+    if not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_bytes())
+    except (OSError, ValueError, TypeError):
+        return None
+    return dict(data) if isinstance(data, Mapping) else None
+
+
+def _receipt_archive_path(kernel: Any, key: str, ordinal: int) -> Path | None:
+    archive = getattr(kernel, "archive", None)
+    archive_dir = getattr(archive, "directory", None)
+    if archive_dir is None:
+        return None
+    digest = hashlib.sha256(f"{key}:receipt:{ordinal}".encode()).hexdigest()
+    return Path(archive_dir) / "receipts" / f"{digest}.json"
+
+
+def _write_receipt_archive(kernel: Any, key: str, ordinal: int, receipt: Mapping[str, Any]) -> None:
+    archive_path = _receipt_archive_path(kernel, key, ordinal)
+    if archive_path is None:
+        return
+    ensure_directory(archive_path.parent)
+    durable_publish(archive_path, encode_json(dict(receipt)), replace=True)
+
+
+def _read_receipt_for_ordinal(kernel: Any, key: str, base_exec_id: str, ordinal: int) -> dict[str, Any] | None:
+    exec_path = _execution_dir(kernel, f"{base_exec_id}:{ordinal}")
+    if exec_path is not None:
+        receipt = _read_receipt_file(exec_path / "receipt.json")
+        if receipt is not None:
+            return receipt
+    archive_path = _receipt_archive_path(kernel, key, ordinal)
+    if archive_path is not None:
+        receipt = _read_receipt_file(archive_path)
+        if receipt is not None:
+            return receipt
+    journal = getattr(kernel, "journal", None)
+    if journal is not None and callable(getattr(journal, "get", None)):
+        saved = journal.get(f"{key}:receipt:{ordinal}")
+        if isinstance(saved, Mapping):
+            return dict(saved)
+    return None
+
+
+def _collect_execution_receipt(kernel: Any, key: str, ordinal: int, execution_id: str) -> dict[str, Any] | None:
+    journal = getattr(kernel, "journal", None)
+    receipt_key = f"{key}:receipt:{ordinal}"
+    exec_path = _execution_dir(kernel, execution_id)
+    receipt = _read_receipt_file(exec_path / "receipt.json") if exec_path is not None else None
+    if receipt is not None:
+        _write_receipt_archive(kernel, key, ordinal, receipt)
+        if journal is not None and callable(getattr(journal, "get", None)) and callable(getattr(journal, "put", None)):
+            if journal.get(receipt_key) is None:
+                journal.put(receipt_key, receipt)
+        return receipt
+    archive_path = _receipt_archive_path(kernel, key, ordinal)
+    if archive_path is not None:
+        archived = _read_receipt_file(archive_path)
+        if archived is not None:
+            return archived
+    if journal is not None and callable(getattr(journal, "get", None)):
+        saved = journal.get(receipt_key)
+        if isinstance(saved, Mapping):
+            return dict(saved)
+    return None
+
+
+def _load_latest_receipt(
+    kernel: Any,
+    key: str,
+    max_ordinal: int,
+    execution_id: str | None = None,
+) -> dict[str, Any] | None:
+    if execution_id is not None:
+        exec_path = _execution_dir(kernel, execution_id)
+        if exec_path is not None:
+            receipt = _read_receipt_file(exec_path / "receipt.json")
+            if receipt is not None:
+                return receipt
+    base_exec_id = _execution_id(kernel, "compute", key)
+    for ordinal in range(max_ordinal, -1, -1):
+        receipt = _read_receipt_for_ordinal(kernel, key, base_exec_id, ordinal)
+        if receipt is not None:
+            return receipt
+    return None
+
+
+def _was_blocked_before_launch(kernel: Any, execution_id: str) -> bool:
+    """Return True when the scheduling ledger proves work waited before spawning a process."""
+    ledger = getattr(kernel, "scheduling_ledger", None)
+    get_execution = getattr(ledger, "get_execution", None) if ledger is not None else None
+    if not callable(get_execution):
+        return False
+    row = get_execution(execution_id)
+    if not isinstance(row, Mapping) or row.get("remote_ref") is not None:
+        return False
+    state = row.get("state")
+    if state == "Queued":
+        return True
+    if state == "Acquiring" and bool(row.get("wait_reason")):
+        return True
+    return state == "Cancelled" and row.get("error_reason") == "reconciled_unlaunched_on_startup"
 
 
 def _save_execution(kernel: Any, key: str, ordinal: int, result: Mapping[str, Any], op_kind: str) -> None:
@@ -165,14 +339,8 @@ def _raise_subprocess_failure(
     if result.get("cancelled") or cancelled():
         raise BudgetExhausted("cancelled")
     reason = str(result.get("reason") or "")
-    termination = (result.get("execution") or {}).get("termination_reason")
     failure_kind = result.get("failure_kind")
-    timed_out = (
-        failure_kind == "TimeoutError"
-        or "timeout" in (result.get("status"), reason, termination)
-        or "exceeded its time limit" in reason
-    )
-    if timed_out:
+    if _is_timeout_result(result):
         kernel.hooks.emit_event(
             kernel.events,
             op_kind=op_kind,
@@ -372,14 +540,7 @@ def _evaluate_retry(
         return False, "terminal_flag", True
     term_reason = (result.get("execution") or {}).get("termination_reason")
     reason_text = str(result.get("reason") or "")
-    timeout_states = ("timeout", "timed_out")
-    timed_out = (
-        result.get("status") in timeout_states
-        or reason_text in timeout_states
-        or term_reason in timeout_states
-        or "exceeded its time limit" in reason_text
-    )
-    if timed_out:
+    if _is_timeout_result(result):
         return False, "timeout", True
     coordinator = getattr(kernel, "coordinator", None)
     retry_policy = getattr(coordinator, "retry_policy", None) if coordinator is not None else None

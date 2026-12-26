@@ -25,6 +25,7 @@ from corsi.orchestration.engine.dispatch import (
 from corsi.orchestration.engine.edit import run_edit, run_edit_steps
 from corsi.orchestration.engine.rollout_retain import run_retain, run_rollout
 from corsi.orchestration.engine.scoped import ScopedRuntime
+from corsi.orchestration.engine.subprocess_common import _validate_resource_request
 from corsi.orchestration.lifecycle import RuntimeLifecycleMixin
 from corsi.substrate.storage.run_events import event_operation
 
@@ -110,6 +111,7 @@ class OrchestrationRuntime(RuntimeLifecycleMixin):
         role=None,
         label=None,
         config_override=None,
+        resource_request=None,
     ):
         """Run a managed ReadOperator (or Filter sequence) via orthogonal primitives."""
         return run_compute(
@@ -122,6 +124,7 @@ class OrchestrationRuntime(RuntimeLifecycleMixin):
             role=role,
             label=label,
             config_override=config_override,
+            resource_request=resource_request,
         )
 
     @event_operation
@@ -136,10 +139,12 @@ class OrchestrationRuntime(RuntimeLifecycleMixin):
         role=None,
         label=None,
         config_override=None,
+        resource_request=None,
         settle_cancelled=False,
     ):
         """Queue a managed ReadOperator call and return its coordinator handle."""
         _check_submission_key(key)
+        _validate_resource_request(resource_request)
 
         def _steps():
             try:
@@ -153,6 +158,7 @@ class OrchestrationRuntime(RuntimeLifecycleMixin):
                     role=role,
                     label=label,
                     config_override=config_override,
+                    resource_request=resource_request,
                 )
             except _BUSINESS_FAILURES as exc:
                 return CallResult(key, error=exc)

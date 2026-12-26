@@ -32,10 +32,14 @@ from corsi.contracts.recipe import (
 )
 
 
-def stage_overrides(value, default):
+def stage_overrides(value, default, *, extra_stages=()):
     """Validate overrides and canonicalize inherited timeouts."""
     number(default, "stage_timeout")
-    stages = {"select", "rollout", "diagnose", "optimize", "filter", "gate"}
+    if isinstance(extra_stages, (str, bytes)):
+        raise TypeError("extra_stages must be a collection of stage names, not a string")
+    stages = {"select", "rollout", "diagnose", "optimize", "filter", "gate"} | {
+        stage for stage in extra_stages if isinstance(stage, str) and stage.strip()
+    }
     if not isinstance(value, dict):
         raise ConfigurationError("stage_overrides", "Expected a mapping")
     result = {}

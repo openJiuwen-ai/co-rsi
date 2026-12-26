@@ -776,7 +776,13 @@ def _normalize_components(
             loop["scheduling"] = scheduling
         integer(loop["run_seed"], "run_seed")
         number(loop["stage_timeout"], "stage_timeout")
-        overrides = stage_overrides(loop.pop("stage_overrides"), loop["stage_timeout"])
+        raw_operators = config.get("operators")
+        extra_stages = tuple(k for k in raw_operators if isinstance(k, str)) if isinstance(raw_operators, dict) else ()
+        overrides = stage_overrides(
+            loop.pop("stage_overrides"),
+            loop["stage_timeout"],
+            extra_stages=extra_stages,
+        )
         if overrides:
             loop["stage_overrides"] = overrides
         if loop["total_timeout"] is not None:

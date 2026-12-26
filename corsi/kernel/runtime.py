@@ -242,7 +242,11 @@ class Kernel:
             raise ValueError("Invalid recovery limit")
         from corsi.substrate.configuration import stage_overrides as normalize_overrides
 
-        overrides = normalize_overrides({} if stage_overrides is None else stage_overrides, stage_timeout)
+        overrides = normalize_overrides(
+            {} if stage_overrides is None else stage_overrides,
+            stage_timeout,
+            extra_stages=tuple(operators),
+        )
         if total_timeout is not None and (not math.isfinite(total_timeout) or total_timeout <= 0):
             raise ValueError("Invalid run timeout")
         if type(run_seed) is not int:

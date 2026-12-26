@@ -78,9 +78,12 @@ def _work(directory):
                 resource_validator=validator,
             )
         if args and hasattr(args[-1], "record"):
-            from corsi.kernel.dispatch.worker_model import WorkerArtifacts
+            from corsi.kernel.dispatch.worker_model import WorkerArtifacts, WorkerReceiptWriter
 
-            args[-1] = dataclasses.replace(args[-1], record=WorkerArtifacts(directory))
+            ctx_updates = {"record": WorkerArtifacts(directory)}
+            if hasattr(args[-1], "save_receipt"):
+                ctx_updates["save_receipt"] = WorkerReceiptWriter(directory)
+            args[-1] = dataclasses.replace(args[-1], **ctx_updates)
         if request.get("model") is not None:
             from corsi.kernel.dispatch.worker_model import build_model
 

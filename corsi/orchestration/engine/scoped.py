@@ -20,6 +20,7 @@ from corsi.orchestration.engine.dispatch import (
     _validate_work_request,
 )
 from corsi.orchestration.engine.edit import run_edit_steps
+from corsi.orchestration.engine.subprocess_common import _validate_resource_request
 from corsi.substrate.storage.run_events import event_operation
 from corsi.substrate.storage.scope_guard import ScopeGuard
 
@@ -386,6 +387,7 @@ class ScopedRuntime:
         role=None,
         label=None,
         config_override=None,
+        resource_request=None,
     ):
         """Run a stage-namespaced ReadOperator while preserving semantic role permissions."""
         q_key = self._qualify_key(key)
@@ -400,6 +402,7 @@ class ScopedRuntime:
             role=eff_role,
             label=label,
             config_override=self._phase_config(config_override),
+            resource_request=resource_request,
         )
         with self._counter_lock:
             if eff_role == "diagnose":
@@ -422,9 +425,11 @@ class ScopedRuntime:
         role=None,
         label=None,
         config_override=None,
+        resource_request=None,
         settle_cancelled=False,
     ):
         """Queue a stage-namespaced ReadOperator call preserving semantic role permissions."""
+        _validate_resource_request(resource_request)
         q_key = self._qualify_key(key)
         mapped_slot = self._role_map.get(slot, slot) if slot else None
         eff_role = infer_role(operator, role=role, slot=slot)
@@ -437,6 +442,7 @@ class ScopedRuntime:
             role=eff_role,
             label=label,
             config_override=self._phase_config(config_override),
+            resource_request=resource_request,
             settle_cancelled=settle_cancelled,
         )
 

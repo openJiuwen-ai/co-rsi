@@ -54,8 +54,9 @@ from corsi.orchestration.engine.call_records import (
     _store_cached,
     _validate_call_key,
 )
-from corsi.orchestration.engine.subprocess_common import _drive_sync_steps
+from corsi.orchestration.engine.subprocess_common import _drive_sync_steps, _validate_resource_request
 from corsi.orchestration.engine.subprocess_read import execute_read_subprocess_steps
+from corsi.substrate.leasing.probe_spi import ResourceRequest
 from corsi.substrate.metering.llm_meter import BudgetExhausted
 
 
@@ -75,6 +76,7 @@ class _PreparedReadOp:
     request: Any
     artifact_collector: list[dict[str, str]]
     exec_mode: str
+    resource_request: ResourceRequest | None = None
 
 
 def _enrich_read_call(
@@ -312,12 +314,16 @@ def _prepare_read_operator(
     config: Mapping[str, Any] | None = None,
     config_override: Mapping[str, Any] | None = None,
     snapshot_id: str | None = None,
+    resource_request: ResourceRequest | None = None,
 ) -> _PreparedReadOp:
     spec_input = dict(operator) if isinstance(operator, Mapping) else None
     if spec_input is not None:
         from corsi.kernel.evaluation.managed import construct
 
         operator = construct(spec_input)
+    eff_resource_request = _validate_resource_request(
+        resource_request if resource_request is not None else getattr(operator, "resource_request", None)
+    )
     eff_role = infer_role(operator, role=role, slot=slot)
     eff_slot = slot or eff_role
     timeout_s = kernel.hooks.resolve_timeout("compute", eff_slot)
@@ -356,6 +362,7 @@ def _prepare_read_operator(
         request=request,
         artifact_collector=artifact_collector,
         exec_mode=exec_mode,
+        resource_request=eff_resource_request,
     )
 
 
@@ -444,6 +451,7 @@ def _prepare_and_record_read(
     config: Mapping[str, Any] | None = None,
     config_override: Mapping[str, Any] | None = None,
     snapshot_id: str | None = None,
+    resource_request: ResourceRequest | None = None,
 ) -> _PreparedReadOp:
     original_request = request
     raw_artifacts = _extract_artifact_refs(original_request)
@@ -457,6 +465,7 @@ def _prepare_and_record_read(
         config=config,
         config_override=config_override,
         snapshot_id=snapshot_id,
+        resource_request=resource_request,
     )
     if not in_parallel_batch():
         eff_stage = prepared.eff_role or prepared.eff_slot
@@ -501,6 +510,7 @@ def _execute_read_operator(
     config: Mapping[str, Any] | None = None,
     config_override: Mapping[str, Any] | None = None,
     snapshot_id: str | None = None,
+    resource_request: ResourceRequest | None = None,
 ) -> tuple[Any, str, str, float]:
     return _drive_sync_steps(
         kernel,
@@ -514,6 +524,7 @@ def _execute_read_operator(
             config=config,
             config_override=config_override,
             snapshot_id=snapshot_id,
+            resource_request=resource_request,
         ),
     )
 
@@ -529,6 +540,7 @@ def _execute_read_operator_steps(
     config: Mapping[str, Any] | None = None,
     config_override: Mapping[str, Any] | None = None,
     snapshot_id: str | None = None,
+    resource_request: ResourceRequest | None = None,
 ):
     prep = _prepare_and_record_read(
         kernel,
@@ -540,6 +552,7 @@ def _execute_read_operator_steps(
         config=config,
         config_override=config_override,
         snapshot_id=snapshot_id,
+        resource_request=resource_request,
     )
     if prep.exec_mode == "subprocess":
         spec, method = _subprocess_read_params(prep.operator, prep.spec_input, kernel, prep.eff_slot)
@@ -554,6 +567,7 @@ def _execute_read_operator_steps(
             slot=prep.eff_slot,
             timeout_s=prep.timeout_s,
             snapshot_id=snapshot_id,
+            resource_request=prep.resource_request,
         )
     else:
         if prep.spec_input is not None:
@@ -628,7 +642,9 @@ def run_compute(
     role: str | None = None,
     label: str | None = None,
     config_override: Mapping[str, Any] | None = None,
+    resource_request: ResourceRequest | None = None,
 ) -> Any:
+    """Execute a ReadOperator; ``resource_request`` is validated and enforced on subprocess runs."""
     return _drive_sync_steps(
         kernel,
         run_compute_steps(
@@ -641,6 +657,7 @@ def run_compute(
             role=role,
             label=label,
             config_override=config_override,
+            resource_request=resource_request,
         ),
     )
 
@@ -656,11 +673,13 @@ def run_compute_steps(
     role: str | None = None,
     label: str | None = None,
     config_override: Mapping[str, Any] | None = None,
+    resource_request: ResourceRequest | None = None,
 ):
     from corsi.substrate.storage.snapshot_store import ScopeViolation
 
     if operator is None:
         raise OperatorConfigurationError(f"Operator for slot {slot!r} is not configured")
+    _validate_resource_request(resource_request)
     cache_key = _validate_call_key(key)
     is_filter_seq = isinstance(operator, Sequence) and not isinstance(operator, (str, bytes))
     eff_stage = "filter" if is_filter_seq else (role or slot)
@@ -674,6 +693,8 @@ def run_compute_steps(
     started = time.perf_counter()
     try:
         if is_filter_seq:
+            if resource_request is not None:
+                raise ValueError("resource_request is not supported for filter sequences")
             from corsi.orchestration.engine.filters import _run_filter_sequence_steps
 
             result = yield from _run_filter_sequence_steps(
@@ -698,6 +719,7 @@ def run_compute_steps(
                 slot=slot,
                 config_override=config_override,
                 snapshot_id=target_snapshot_id,
+                resource_request=resource_request,
             )
     except (*_DETERMINISTIC_CALL_ERRORS, ScopeViolation) as exc:
         _record_failure_terminal(kernel, key, exc, stage=eff_stage, op_kind="compute")

@@ -23,6 +23,8 @@ from corsi.contracts.validation import InvalidOperatorOutput
 _STANDARD_ROLES = ("select", "rollout", "diagnose", "optimize", "filter", "gate")
 _IN_PROCESS_LLM_CLIENTS: weakref.WeakKeyDictionary[Any, Any] = weakref.WeakKeyDictionary()
 _IN_PROCESS_LLM_LOCK = threading.Lock()
+_IN_PROCESS_RECEIPTS: weakref.WeakKeyDictionary[Any, dict[str, dict[str, Any]]] = weakref.WeakKeyDictionary()
+_IN_PROCESS_RECEIPTS_LOCK = threading.Lock()
 _PARALLEL_BATCH_STATE = threading.local()
 
 
@@ -140,6 +142,66 @@ def _make_record_callback(kernel: Any, key: str, collected: list[dict[str, str]]
         return rel
 
     return _record
+
+
+def _in_process_receipt_path(kernel: Any, key: str) -> Path | None:
+    archive = getattr(kernel, "archive", None)
+    directory = getattr(archive, "directory", None)
+    if directory is None:
+        return None
+    digest = hashlib.sha256(key.encode("utf-8")).hexdigest()
+    return Path(directory) / "receipts" / f"{digest}.json"
+
+
+def _in_process_receipt_store(kernel: Any) -> dict[str, dict[str, Any]] | None:
+    with _IN_PROCESS_RECEIPTS_LOCK:
+        try:
+            existing = _IN_PROCESS_RECEIPTS.get(kernel)
+            if existing is None:
+                existing = {}
+                _IN_PROCESS_RECEIPTS[kernel] = existing
+            return existing
+        except TypeError:
+            return None
+
+
+def _load_in_process_receipt(kernel: Any, key: str) -> dict[str, Any] | None:
+    path = _in_process_receipt_path(kernel, key)
+    if path is not None:
+        if not path.is_file():
+            return None
+        try:
+            data = json.loads(path.read_bytes())
+        except (OSError, ValueError, TypeError):
+            return None
+        return dict(data) if isinstance(data, Mapping) else None
+    store = _in_process_receipt_store(kernel)
+    if store is None:
+        return None
+    with _IN_PROCESS_RECEIPTS_LOCK:
+        saved = store.get(key)
+        return json.loads(json.dumps(saved)) if isinstance(saved, Mapping) else None
+
+
+def _make_save_receipt_callback(kernel: Any, key: str):
+    from corsi.substrate.storage._archive_storage import durable_publish, encode_json, ensure_directory
+
+    path = _in_process_receipt_path(kernel, key)
+
+    def _save_receipt(receipt: Mapping[str, Any]) -> None:
+        if not isinstance(receipt, Mapping):
+            raise TypeError("Operator receipt must be a mapping")
+        raw = encode_json(dict(receipt))
+        if path is not None:
+            ensure_directory(path.parent)
+            durable_publish(path, raw, replace=True)
+            return
+        store = _in_process_receipt_store(kernel)
+        if store is not None:
+            with _IN_PROCESS_RECEIPTS_LOCK:
+                store[key] = json.loads(raw)
+
+    return _save_receipt
 
 
 def flush_in_process_artifacts(kernel: Any, key: str, collected: list[dict[str, str]]) -> None:
@@ -424,12 +486,16 @@ def _build_operator_context(
             model_catalog = None
             trainer = None
         record = _make_record_callback(kernel, key, artifact_collector)
+        last_receipt = _load_in_process_receipt(kernel, key)
+        save_receipt = _make_save_receipt_callback(kernel, key)
     else:
         llm = None
         agent = None
         model_catalog = None
         trainer = None
         record = None
+        last_receipt = None
+        save_receipt = None
     ctx = OperatorContext(
         call_id=key,
         config=cfg,
@@ -440,6 +506,8 @@ def _build_operator_context(
         trainer=trainer,
         model_catalog=model_catalog,
         record=record,
+        last_receipt=last_receipt,
+        save_receipt=save_receipt,
     )
     if round_cfg is not None and callable(getattr(round_cfg, "context", None)):
         ctx = round_cfg.context(slot, ctx)
