@@ -2,7 +2,7 @@
 
 Choose an evolution strategy, task benchmark, and execution backend as needed, then start from the matching recipe or example. The sections below list the supported components, their purpose, runtime requirements, and entry points.
 
-RSI Lab supports both a [standalone browser interface](../../../corsi/lab/README.md) and a [WorkSwarm plugin](../../../plugins/rsi-lab/README.md). Both share the UI pages and business APIs and use the same experiment record format; only one Lab service manages a workspace at a time. The standalone assistant uses a persistent session with the local Codex CLI, while the experiment execution backend is still selected by the recipe.
+RSI Lab supports both a [standalone browser interface](../../../corsi/lab/README.md) and a [WorkSwarm plugin](../../../plugins/rsi-lab/README.md). Both share the UI pages and business APIs and use the same experiment record format; only one Lab service manages a workspace at a time. The standalone assistant runs in-process via `AcpPlannerDriver` (defaulting to the built-in LiteAgent ACP server without requiring openJiuwen, with optional external ACP commands), while the experiment execution backend is still selected by the recipe.
 
 ## Available harnesses
 

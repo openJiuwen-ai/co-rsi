@@ -84,7 +84,7 @@ Start from any workspace directory (including an empty directory) — the defaul
 corsi-lab
 ```
 
-Open **<http://127.0.0.1:8080>** for Co-RSI Agent (`#/agent`, backed by the unified `/api/interactive/*` ACP contract with the built-in LiteAgent or an external ACP command) or switch directly to the manual workbench (`#/lab`). Open **Model settings** (`#/settings`) to save a Chat Completions endpoint, model name, and key (shared across planner, Target, and Worker, or assigned separately). The built-in LiteAgent runs natively without requiring openJiuwen. See [Run in the Browser](docs/en/how-to/setup/run-in-browser.md), [Service & Assistant Configuration](corsi/lab/README.md), and [Optional WorkSwarm Integration](plugins/rsi-lab/README.md).
+Open **<http://127.0.0.1:8080>** for Co-RSI Agent (`#/agent`, backed by the unified `/api/experiment-assistant` API with SSE streaming and single-process `AcpPlannerDriver`, using built-in LiteAgent or an external ACP command) or switch directly to the manual workbench (`#/lab`). Open **Model settings** (`#/settings`) to save a Chat Completions endpoint, model name, and key (shared across planner, Target, and Worker, or assigned separately). The built-in LiteAgent runs natively without requiring openJiuwen. See [Run in the Browser](docs/en/how-to/setup/run-in-browser.md), [Service & Assistant Configuration](corsi/lab/README.md), and [Optional WorkSwarm Integration](plugins/rsi-lab/README.md).
 
 ---
 

@@ -55,7 +55,8 @@
       "tests": [
         "tests/unit_tests/test_agent_lint.py",
         "tests/unit_tests/test_agent_lint_acp_slimming.py",
-        "tests/unit_tests/test_managed_documents.py"
+        "tests/unit_tests/test_managed_documents.py",
+        "tests/unit_tests/scripts/test_js_rules.py"
       ]
     },
     "ace-recipe-operator-binding": {
@@ -309,6 +310,24 @@
         "tests/unit_tests/plugins/rsi_lab/test_rsi_lab.py"
       ]
     },
+    "lab-assistant-backend": {
+      "sources": [
+        "corsi/lab/acp_planner.py",
+        "corsi/lab/planner_mcp.py",
+        "corsi/lab/http.py",
+        "corsi/lab/server.py",
+        "corsi/lab/harnesses.py",
+        "corsi/lab/tools/rsi_lab_api.py",
+        "corsi/lab/tools/rsi_lab_models.py",
+        "corsi/lab/tools/rsi_lab_experiment_assistant.py",
+        "plugins/rsi-lab/tools/rsi_lab_api.py",
+        "plugins/rsi-lab/tools/rsi_lab_experiment_assistant.py"
+      ],
+      "tests": [
+        "tests/unit_tests/plugins/rsi_lab/test_acp_planner.py",
+        "tests/unit_tests/plugins/rsi_lab/test_rsi_lab_experiment_assistant.py"
+      ]
+    },
     "lab-artifact-game-recipe": {
       "sources": [
         "examples/tank_arena/recipe.yaml",
@@ -425,7 +444,8 @@
     },
     "lab-native-session-lifecycle": {
       "sources": [
-        "plugins/rsi-lab/tools/rsi_lab_native.py"
+        "plugins/rsi-lab/tools/rsi_lab_native.py",
+        "plugins/rsi-lab/tools/rsi_lab_native.cjs"
       ],
       "tests": [
         "tests/unit_tests/plugins/rsi_lab/test_persistent_session_lifecycle.py"
@@ -832,6 +852,15 @@
       ],
       "tests": [
         "tests/unit_tests/scripts/test_select_st.py"
+      ]
+    },
+    "fe-selection-rules": {
+      "sources": [
+        "scripts/fe_selection.json",
+        "scripts/select_fe.py"
+      ],
+      "tests": [
+        "tests/unit_tests/scripts/test_select_fe.py"
       ]
     },
     "cicd-scripts": {

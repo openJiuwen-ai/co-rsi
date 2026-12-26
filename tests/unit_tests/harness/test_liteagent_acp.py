@@ -266,7 +266,7 @@ def test_claude_runner_options_build_command_with_real_sdk():
 
 @pytest.mark.unit
 def test_default_liteagent_spawn_requests_write_permission():
-    from corsi.lab.interactive import default_liteagent_spawn_spec
+    from corsi.application.interactive_host import default_liteagent_spawn_spec
 
     spec = default_liteagent_spawn_spec()
     assert "--ask-permission-for-writes" in spec.command

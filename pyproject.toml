@@ -71,6 +71,7 @@ include = [
 
 [tool.hatch.build.targets.wheel]
 packages = ["corsi"]
+exclude = ["corsi/lab/frontend", "corsi/lab/frontend/**"]
 
 [tool.pytest.ini_options]
 markers = [

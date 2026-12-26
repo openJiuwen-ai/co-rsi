@@ -11,6 +11,8 @@
 /tests
 /docs
 /plugins
+**/node_modules
+/corsi/lab/frontend
 
 **/*.local.yaml
 **/grading.ssh.yaml

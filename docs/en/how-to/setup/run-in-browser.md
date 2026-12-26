@@ -95,7 +95,7 @@ Method comparisons and frozen transfers are grouped by research question under t
 - Use **Advanced options · Edit YAML** to inspect or adjust the generated config before launch.
 - **New experiment** also supports importing YAML, picking a method template, and narrowing editable scope. Empty concurrency limits inherit the template; check archived config details for effective values.
 - After clicking **Stop**, wait for **Stopping** to transition to **Stopped**. Return to the detail page to click **Resume**; if resume is unavailable, follow the displayed reason. [Execution and recovery](../../explanation/execution-and-recovery.md)
-- Opening `#/agent` connects to the built-in LiteAgent ACP assistant through the unified `/api/interactive/*` endpoints. Save a Chat Completions endpoint with tool support under **Model settings** to plan without Codex, or switch to an external ACP command (such as `codex-acp`). Planning itself makes model calls. Review the generated recipe and budget before confirming execution.
+- Opening `#/agent` connects to the built-in LiteAgent ACP assistant through the unified `/api/experiment-assistant` API (with SSE streaming on `/api/experiment-assistant/stream`). Save a Chat Completions endpoint with tool support under **Model settings** to plan without Codex, or switch to an external ACP command (such as `codex-acp` via `--agent-command`). Planning itself makes model calls. Review the generated recipe and budget before confirming execution.
 
 ## Run paper refinement
 
@@ -121,7 +121,7 @@ Both the manual workbench (`#/lab`) and the interactive ACP assistant (`#/agent`
 uv run corsi-lab
 ```
 
-Web listens on port `8080` and manages the interactive ACP subprocess lifecycle inside `LabInteractiveController` (closing the active subprocess cleanly on `POST /api/interactive/close`, `SIGINT`, or `SIGTERM`). Save a Chat Completions endpoint with tool support under **Model settings** for the built-in LiteAgent, or switch to an external ACP command in `#/agent`. Planning itself makes model calls; review the recipe and budget before confirming the experiment. See [service configuration](../../../../corsi/lab/README.md).
+Web listens on port `8080` and manages the read-only ACP planning subprocess lifecycle inside `AcpPlannerDriver` (closing active sessions cleanly on cancel, `SIGINT`, or `SIGTERM`, and supporting `--no-agent` and `--agent-command`). Save a Chat Completions endpoint with tool support under **Model settings** for the built-in LiteAgent, or switch to an external ACP command in `#/agent`. Planning itself makes model calls; review the recipe and budget before confirming the experiment. See [service configuration](../../../../corsi/lab/README.md).
 
 ## Optional: connect via the WorkSwarm plugin
 
@@ -135,4 +135,4 @@ The command assembles shared sources into a complete plugin under `~/.jiuwenswar
 
 Restart WorkSwarm, open **CO-RSI** in the sidebar, and connect the absolute platform checkout path (or pre-configure `platform_root` in the plugin `config.yaml`). Only one service should manage a workspace: stop the standalone Web service before connecting the plugin, and stop the old Gateway before switching back.
 
-Both entries share templates, experiment controls, and reports, but assistant sessions are separate: the plugin uses WorkSwarm native sessions, while the standalone app uses the local Agent service.
+Both entries share templates, experiment controls, and reports, and share the `/api/experiment-assistant` API contract, but assistant sessions are separate: the plugin uses WorkSwarm native sessions (and shows the floating bee shortcut on `#/new`), while the standalone app uses the in-process `AcpPlannerDriver` (and hides the floating bee on `#/new`).

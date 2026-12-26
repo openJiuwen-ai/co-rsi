@@ -33,14 +33,39 @@ def python_diagnostic(root, paths):
     return "\n".join(issues)
 
 
+def js_diagnostic(root, paths):
+    import js_rules
+
+    rel_paths = [p.relative_to(root) for p in paths if p.is_file() and not p.is_symlink()]
+    files = sorted(rel for rel in rel_paths if rel.suffix.lower() in js_rules.JS_SUFFIXES)
+    biome_files = sorted(rel for rel in rel_paths if rel.suffix.lower() in {*js_rules.JS_SUFFIXES, ".css"})
+    asset_changed = any(rel.as_posix() in js_rules.ASSET_TRIGGER_FILES for rel in rel_paths)
+    bundle_changed = js_rules.needs_bundle_check(rel_paths)
+    if not any((files, biome_files, asset_changed, bundle_changed)):
+        return ""
+    issues = js_rules.run_all_checks(
+        root,
+        files,
+        diff_only=True,
+        base="HEAD",
+        include_node=bool(files),
+        include_assets=asset_changed,
+        include_bundle=bundle_changed,
+        include_biome=bool(biome_files),
+        biome_files=biome_files,
+    )
+    return "\n".join(issues)
+
+
 def _rule_diagnostics(root: Path, paths: set[Path]) -> list[str]:
     checks = (
-        ("scripts/ut_selection.json", "scripts/select_ut.py", "UT 选例规则校验失败。"),
-        ("scripts/st_selection.json", "scripts/select_st.py", "ST 选例规则校验失败。"),
+        ("scripts/ut_selection.json", "scripts/select_ut.py", ("--check-rules", "--light"), "UT 选例规则校验失败。"),
+        ("scripts/st_selection.json", "scripts/select_st.py", ("--check-rules", "--light"), "ST 选例规则校验失败。"),
+        ("scripts/fe_selection.json", "scripts/select_fe.py", ("--check-rules",), "前端选例规则校验失败。"),
     )
     has_deleted = any(not p.exists() for p in paths)
     items = []
-    for rule_rel, script_rel, fallback in checks:
+    for rule_rel, script_rel, flags, fallback in checks:
         rule_file = root / rule_rel
         script_file = root / script_rel
         if rule_file not in paths and not has_deleted:
@@ -48,7 +73,7 @@ def _rule_diagnostics(root: Path, paths: set[Path]) -> list[str]:
         if not rule_file.is_file() or not script_file.is_file():
             continue
         result = subprocess.run(
-            [sys.executable, script_rel, "--check-rules", "--light"],
+            [sys.executable, script_rel, *flags],
             cwd=root,
             capture_output=True,
             text=True,
@@ -104,6 +129,38 @@ def _mapped_st_hint(root: Path, direct_tests: list[str]) -> str:
     )
 
 
+def _mapped_fe_hint(root: Path) -> str:
+    checker = root / "scripts/select_fe.py"
+    rules = root / "scripts/fe_selection.json"
+    if not checker.is_file() or not rules.is_file():
+        return ""
+    proc = subprocess.run(
+        [sys.executable, str(checker), "--preview", "--json"],
+        cwd=root,
+        capture_output=True,
+        text=True,
+    )
+    if proc.returncode == 7:
+        return (proc.stderr or proc.stdout).strip() or "前端选例规则校验失败。"
+    if proc.returncode:
+        return ""
+    try:
+        data = json.loads(proc.stdout)
+    except ValueError:
+        return ""
+    targets = data.get("targets", [])
+    if not targets:
+        return ""
+    tiers = data.get("tiers", {})
+    commands = ["make test"]
+    if any(tier == "browser" for tier in tiers.values()):
+        commands.append("npm run test:browser")
+    return (
+        f"改动命中关联前端测试（{', '.join(targets)}），交付前请在本地运行：\n"
+        + " / ".join(commands)
+    )
+
+
 def handle(event):
     if event.get("stop_hook_active") or event.get("continuationActive"):
         return {}
@@ -116,8 +173,14 @@ def handle(event):
         ROOT,
         "*.md",
         "*.py",
+        "*.js",
+        "*.cjs",
+        "*.mjs",
+        "*.css",
+        "*.html",
         "scripts/ut_selection.json",
         "scripts/st_selection.json",
+        "scripts/fe_selection.json",
         "tests/system_tests/",
     )
     messages = _rule_diagnostics(ROOT, paths)
@@ -126,10 +189,16 @@ def handle(event):
     diagnostic = python_diagnostic(ROOT, paths)
     if diagnostic:
         messages.append(diagnostic)
+    fe_diagnostic = js_diagnostic(ROOT, paths)
+    if fe_diagnostic:
+        messages.append(fe_diagnostic)
     tests = _direct_st_files(ROOT, paths)
     st_hint = _mapped_st_hint(ROOT, tests)
     if st_hint and st_hint not in messages:
         messages.append(st_hint)
+    fe_hint = _mapped_fe_hint(ROOT)
+    if fe_hint and fe_hint not in messages:
+        messages.append(fe_hint)
     if tests:
         command = shlex.join(["uv", "run", "--all-extras", "pytest", "--", *tests])
         messages.append(f"本地验证变更的 ST，并说明运行结果或环境缺口：\n{command}")

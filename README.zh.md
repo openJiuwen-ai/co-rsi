@@ -84,7 +84,7 @@ corsi report --output ./runs/ws-demo
 corsi-lab
 ```
 
-浏览器打开 **<http://127.0.0.1:8080>** 即可通过内置 LiteAgent ACP 助手（`#/agent`，基于统一 `/api/interactive/*` 契约，支持切换到外部 ACP 命令）进行自然语言实验规划，或直达手动工作台（`#/lab`）。打开 **模型设置**（`#/settings`）保存支持工具调用的 Chat Completions 连接；规划助手、Target 与 Worker 可共用或分别指定连接。内置 LiteAgent 不依赖 openJiuwen。详细操作见 [网页端指南](docs/zh/how-to/setup/run-in-browser.md)、[服务与助手配置](corsi/lab/README.md) 与 [WorkSwarm 可选插件](plugins/rsi-lab/README.md#安装和连接)。
+浏览器打开 **<http://127.0.0.1:8080>** 即可通过内置 LiteAgent ACP 助手（`#/agent`，基于统一 `/api/experiment-assistant` 接口与 SSE 流式推送，支持切换到外部 ACP 命令）进行自然语言实验规划，或直达手动工作台（`#/lab`）。打开 **模型设置**（`#/settings`）保存支持工具调用的 Chat Completions 连接；规划助手、Target 与 Worker 可共用或分别指定连接。内置 LiteAgent 不依赖 openJiuwen。详细操作见 [网页端指南](docs/zh/how-to/setup/run-in-browser.md)、[服务与助手配置](corsi/lab/README.md) 与 [WorkSwarm 可选插件](plugins/rsi-lab/README.md#安装和连接)。
 
 ---
 

@@ -41,7 +41,7 @@
 | Harness 的实际装配与调用 | [各后端](system_tests/harness)、[Target](system_tests/adapters/target/harness)、[Worker](system_tests/adapters/worker) |
 | Causal LM 轨迹、verl 训练交接和权重加载 | [训练桥接 ST](system_tests/adapters/trainer/test_causal_verl_bridge.py)、[专项验收](acceptance/causal_verl_smoke/README.md) |
 | 容器、代理和 Broker 的交互 | [沙箱 ST](system_tests/substrate/sandbox)、[连续会话 ST](system_tests/adapters/worker/continuous_session) |
-| 通过插件发起运行和导出 | [RSI Lab ST](system_tests/plugins/rsi_lab)，前端用 `node --test tests/plugins/rsi_lab/rsi_lab_frontend.cjs`，CLI 客户端用 `node --test tests/plugins/rsi_lab/rsi_lab_cli.cjs`。 |
+| 通过插件发起运行和导出 | [RSI Lab ST](system_tests/plugins/rsi_lab)，工作台前端用 `node --test tests/frontend/unit/rsi_lab_frontend.cjs tests/frontend/unit/*.test.mjs` 与 `npm run test:browser`，插件适配层用 `node --test tests/plugins/rsi_lab/unit/*.test.mjs tests/plugins/rsi_lab/rsi_lab_cli.cjs`。 |
 | Meta Agent 提交修订并观察效果 | [监视器 ST](system_tests/run/test_meta_agent_end_to_end.py)。使用真实模型和 SearchQA 数据时，按[专项验收说明](acceptance/meta_agent_searchqa/README.md)单独运行。 |
 
 ### Harness 专项验证
@@ -172,5 +172,5 @@ uv run pytest -q tests/unit_tests/harness/codex/test_codex_harness.py::test_pinn
 | 用量解析 | `tests/unit_tests/adapters/target/games/test_usage.py` |
 | 最终 Test 收尾 | `tests/unit_tests/run/test_game_finish.py` |
 | 四种游戏模板与展示汇总 | `tests/unit_tests/plugins/rsi_lab/test_game_catalog.py` |
-| 插件交互 | `node --test tests/plugins/rsi_lab/rsi_lab_frontend.cjs` |
+| 插件与工作台前端交互 | `node --test tests/frontend/unit/rsi_lab_frontend.cjs`（完整前端与冒烟入口见[按场景查找](#按场景查找)） |
 | 游戏规则改变 | 对应游戏的规则测试 |

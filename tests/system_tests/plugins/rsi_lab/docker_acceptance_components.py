@@ -89,7 +89,7 @@ class Diagnose:
             if time.monotonic() > until:
                 raise TimeoutError("Acceptance B was not released")
             time.sleep(0.05)
-        reply = asyncio.run(ctx.model.invoke(messages=[dict(role="user", content=f"Reply OK {marker}")]))
+        reply = asyncio.run(ctx.llm.invoke(messages=[dict(role="user", content=f"Reply OK {marker}")]))
         return DiagnosisReport(parent.snapshot_id, reply.content)
 
     def run(self, request, ctx):

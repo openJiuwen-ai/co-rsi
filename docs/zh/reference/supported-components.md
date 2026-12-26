@@ -2,7 +2,7 @@
 
 按需要选择演进策略、任务评分和执行后端，再从对应配方或案例开始。以下列出支持项、用途、运行条件和使用入口。
 
-RSI Lab 支持[独立浏览器入口](../../../corsi/lab/README.md)与 [WorkSwarm 插件](../../../plugins/rsi-lab/README.md)。两端共享页面及业务 API，使用同一实验记录格式；同一工作区由一个 Lab 服务管理。独立助手使用本机 Codex CLI 的持久会话，实验运行后端仍按配方选择。
+RSI Lab 支持[独立浏览器入口](../../../corsi/lab/README.md)与 [WorkSwarm 插件](../../../plugins/rsi-lab/README.md)。两端共享页面及业务 API，使用同一实验记录格式；同一工作区由一个 Lab 服务管理。独立助手通过进程内 `AcpPlannerDriver` 运行（默认内置 LiteAgent ACP 规划器，无需 openJiuwen，支持按需切换到外部 ACP 命令），实验运行后端仍按配方选择。
 
 ## 可用的 Harness
 

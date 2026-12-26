@@ -43,6 +43,8 @@ Python UT 与 `replay_e2e` 必须能在没有 Node.js 的环境中运行。用�
 tests/
 ├── unit_tests/<模块>/      模块纯逻辑与不变量（unit）
 ├── system_tests/<模块>/    正式装配下的离线重放 E2E（replay_e2e）与真实环境测试（live_env）
+├── frontend/               CO-RSI 工作台前端测试（unit/ 行为与 ESM 单测，browser/ Playwright 冒烟；对应源码 corsi/lab/frontend/ 不进入 wheel/Docker）
+├── plugins/rsi_lab/        WorkSwarm 插件适配层测试（unit/ host-bridge 与 native，rsi_lab_cli.cjs）
 ├── cassettes/<领域>/       脱敏后的 JSONL 确定性重放盒带
 └── support/                稳定的跨模块辅助与统一重放代理（tests/support/replay/）
 ```

@@ -1488,3 +1488,61 @@ def test_codecheck_rules_catch_ser03_psl03_nam04_and_fmt07_compat(tmp_path):
     good_fmt.write_text("from pathlib import Path\nfrom tomllib import loads as load_toml\n", encoding="utf-8")
     assert python_rules.check_file(tmp_path, Path("pkg/good_fmt.py")) == []
 
+
+def test_stop_hook_runs_js_rules_and_frontend_hints(project, tmp_path):
+    shutil.copyfile(ROOT / "scripts/select_fe.py", project / "scripts/select_fe.py")
+    shutil.copyfile(ROOT / "scripts/_selection_common.py", project / "scripts/_selection_common.py")
+    static_dir = project / "corsi/lab/static"
+    static_dir.mkdir(parents=True, exist_ok=True)
+    fe_test = project / "tests/plugins/rsi_lab/rsi_lab_frontend.cjs"
+    fe_test.parent.mkdir(parents=True, exist_ok=True)
+    fe_test.write_text("", encoding="utf-8")
+    (project / "scripts/fe_selection.json").write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "groups": {
+                    "rsi-lab-frontend": {
+                        "tier": "unit",
+                        "sources": ["corsi/lab/static/", "tests/plugins/rsi_lab/rsi_lab_frontend.cjs"],
+                        "tests": ["tests/plugins/rsi_lab/rsi_lab_frontend.cjs"],
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    stub_node = tmp_path / "stub_node.py"
+    stub_node.write_text(f"#!{sys.executable}\nimport sys\nsys.exit(0)\n", encoding="utf-8")
+    stub_node.chmod(0o755)
+    subprocess.run([git_executable(), "-C", project, "add", "."], check=True)
+    subprocess.run(
+        [
+            git_executable(),
+            "-C",
+            project,
+            "-c",
+            "user.name=test",
+            "-c",
+            "user.email=test@example.org",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-qm",
+            "add fe selection fixture",
+        ],
+        check=True,
+    )
+
+    (static_dir / "widget.js").write_text("var bad = 1;\n", encoding="utf-8")
+    reply = CODEX.notify(project, CODEX.make_stop(False), env={"CORSI_NODE_BIN": str(stub_node)})
+    assert reply["decision"] == "block"
+    assert "JS.CODE.3.1" in reply["reason"]
+    assert "make test" in reply["reason"]
+
+    (project / "scripts/fe_selection.json").write_text('{"version": 99}', encoding="utf-8")
+    bad_rules_reply = CLAUDE.notify(project, CLAUDE.make_stop(False), env={"CORSI_NODE_BIN": str(stub_node)})
+    assert bad_rules_reply["decision"] == "block"
+    assert "FE rule validation failed" in bad_rules_reply["reason"] or "前端选例规则校验失败" in bad_rules_reply["reason"]
+
+
