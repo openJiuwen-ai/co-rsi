@@ -214,3 +214,40 @@ print(json.dumps([os.environ["http_proxy"], os.environ["no_proxy"]]))
 def stream(events, done=True):
     raw = b": heartbeat\n\n" + b"".join(b"data: " + json.dumps(e).encode() + b"\n\n" for e in events)
     return BytesIO(raw + (b"data: [DONE]\n\n" if done else b""))
+
+
+def test_openrouter_reasoning_is_normalized_once_without_forwarding_details():
+    deltas = [
+        dict(reasoning="first", reasoning_details=[dict(type="reasoning.text", text="opaque")]),
+        dict(reasoning="duplicate", reasoning_content=" second"),
+        dict(reasoning_content=None, reasoning=" third"),
+        dict(content="answer", reasoning=None, reasoning_details=None),
+    ]
+    events = [dict(choices=[dict(index=0, delta=delta)]) for delta in deltas]
+    events.append(dict(choices=[dict(index=0, delta={}, finish_reason="stop")]))
+    observed = []
+    result = read_chat_stream(stream(events), 1, observe_chunk=observed.append)
+    assert result["choices"][0]["message"] == dict(
+        role="assistant", content="answer", reasoning_content="first second third"
+    )
+    assert [item["choices"][0]["delta"] for item in observed] == [
+        dict(reasoning_content="first"),
+        dict(reasoning_content=" second"),
+        dict(reasoning_content=" third"),
+        dict(content="answer"),
+    ]
+
+
+@pytest.mark.parametrize(
+    "delta",
+    [
+        dict(reasoning=12),
+        dict(reasoning_content="ok", reasoning={}),
+        dict(reasoning_details={}),
+        dict(reasoning_details=["bad"]),
+        dict(unrecognized="bad"),
+    ],
+)
+def test_invalid_provider_deltas_still_fail(delta):
+    with pytest.raises(ValueError, match="streamed message"):
+        read_chat_stream(stream([dict(choices=[dict(index=0, delta=delta, finish_reason="stop")])]), 1)

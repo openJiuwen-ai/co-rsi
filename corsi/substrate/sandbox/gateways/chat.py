@@ -121,6 +121,19 @@ def system_behavior_digest(messages):
     return hashlib.sha256(content.encode("utf-8")).hexdigest()
 
 
+def _normalize_reasoning(delta):
+    """Use the canonical text field once and keep provider metadata off the output stream."""
+    reasoning = delta.pop("reasoning", None)
+    details = delta.pop("reasoning_details", None)
+    if details is not None and (not isinstance(details, list) or not all(isinstance(item, dict) for item in details)):
+        raise ValueError("Invalid streamed message reasoning details")
+    if reasoning is not None:
+        if not isinstance(reasoning, str):
+            raise ValueError("Invalid streamed message reasoning")
+        if delta.get("reasoning_content") is None:
+            delta["reasoning_content"] = reasoning
+
+
 def read_chat_stream(response, timeout, observe_usage=None, observe_chunk=None):
     """Collect one completion; a truncated stream is never a successful reply."""
     message, tools, finish, usage = dict(role="assistant", content=""), {}, None, None
@@ -178,12 +191,15 @@ def read_chat_stream(response, timeout, observe_usage=None, observe_chunk=None):
                 "role",
                 "content",
                 "reasoning_content",
+                "reasoning",
+                "reasoning_details",
                 "refusal",
                 "tool_calls",
             }:
                 raise ValueError("Unsupported streamed message fields")
             if delta.get("role") not in (None, "assistant"):
                 raise ValueError("Invalid streamed message role")
+            _normalize_reasoning(delta)
             safe_delta = {}
             for key in ("content", "reasoning_content", "refusal"):
                 if delta.get(key) is not None:

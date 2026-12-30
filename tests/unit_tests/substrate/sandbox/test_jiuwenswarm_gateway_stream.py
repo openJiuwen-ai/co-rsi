@@ -22,7 +22,7 @@ USAGE = dict(prompt_tokens=4, completion_tokens=2, total_tokens=6)
 
 
 @contextmanager
-def incremental_provider(*, terminal=True, usage=True):
+def incremental_provider(*, terminal=True, usage=True, reasoning=False):
     release, finished = threading.Event(), threading.Event()
     requests = []
 
@@ -41,6 +41,9 @@ def incremental_provider(*, terminal=True, usage=True):
                 self.wfile.flush()
 
             try:
+                if reasoning:
+                    delta = dict(reasoning="step", reasoning_details=[dict(type="reasoning.text", text="opaque")])
+                    send(dict(choices=[dict(index=0, delta=delta)]))
                 send(
                     dict(
                         id="incremental",
@@ -288,3 +291,21 @@ def test_settlement_between_dispatch_guard_and_post_never_reconnects_or_changes_
         assert responses[0][0] == 502
         assert requests == []
         assert json.dumps(gateway.audit, sort_keys=True) == frozen
+
+
+def test_openrouter_reasoning_stream_reaches_downstream_with_usage(tmp_path):
+    with (
+        incremental_provider(reasoning=True) as (llm, requests, release, _),
+        server(tmp_path, llm) as (gateway, url),
+    ):
+        gateway.config.update(upstream_stream=True, downstream_sse=True)
+        release.set()
+        with open_stream(url) as response:
+            raw = response.read()
+        assert b"reasoning_details" not in raw and b"opaque" not in raw
+        result = read_chat_stream(BytesIO(raw), 1)
+        assert result["choices"][0]["message"] == dict(
+            role="assistant", content="EARLY_TOKEN", reasoning_content="step"
+        )
+        assert result["usage"] == USAGE
+        assert len(requests) == 1 and gateway.audit["records"][0]["error"] is None

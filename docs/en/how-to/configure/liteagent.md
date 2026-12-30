@@ -62,6 +62,7 @@ model_roles:
 
 - Defaults are 2048 MiB memory, 512 PIDs, and Docker default CPUs; deployment caps are set via `CORSI_BROKER_MAX_MEMORY_MIB`, `CORSI_BROKER_MAX_CPUS`, `CORSI_BROKER_MAX_PIDS`, and `CORSI_BROKER_MAX_MODEL_REQUEST_TIMEOUT`.
 - Model call limits are configured via `target.runtime.max_calls` or `worker.max_calls` (defaulting Target calls to 11); external Broker gateways enforce their advertised allowance.
+- For streamed Chat Completions, the trusted gateway maps OpenRouter’s `reasoning` text to `reasoning_content`. If a delta contains both, the non-null `reasoning_content` takes precedence. The gateway accepts `reasoning_details` arrays of objects but does not forward them.
 - Roles declaring `upstream` resolve approved aliases from `CORSI_BROKER_ROLE_UPSTREAMS_FILE` (YAML) or legacy `CORSI_BROKER_ROLE_UPSTREAMS` (JSON):
 
 ```yaml
