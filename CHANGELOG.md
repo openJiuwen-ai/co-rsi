@@ -4,7 +4,7 @@ All notable changes to **Co-RSI** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.1.0] - Unreleased
+## [0.1.0] - 2026-12-31
 
 ### Highlights
 
@@ -19,7 +19,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Workspace, Example & Integration Commands**: `corsi example {list,show,fetch}` (30 official fetchable examples via Git sparse checkout and overwrite protection), `corsi harness {list,setup}`, `corsi checkpoint`, `corsi chat`, `corsi mcp serve`, `corsi liteagent-acp`, and `corsi agent`.
 - **GA Algorithm Presets**: `gepa`, `ace`, `ahe`, `opro`, `rrsi`, and `skillopt` configurable via `orchestrator.preset`.
 - **Built-in GA Benchmarks**: `hello_world`, `searchqa`, `aime`, `hotpotqa`, `nq`, `triviaqa`, `musique`, and `local_command`.
-- **GA Agent Harnesses**: Built-in `liteagent` (native on Linux `x86_64` and Apple Silicon) and `jiuwenswarm` (`linux/amd64` + Python 3.12).
+- **GA Agent Harnesses**: Built-in `liteagent` (native on Linux `x86_64` and Apple Silicon) and `jiuwenswarm` (managed isolated venv via PyPI `workswarm` on Linux and macOS, Python 3.11–3.13).
 - **Optional Dependency Extras**: Installable on demand via `corsi[openjiuwen]`, `corsi[cannbench]`, `corsi[spreadsheetbench]`, `corsi[swebench]`, `corsi[workbuddy]`, and `corsi[games]`.
 - **Bilingual Documentation**: English and Chinese guides and references (`docs/{en,zh}/`), including the [Support Matrix](docs/en/reference/support-matrix.md) and [中文支持矩阵](docs/zh/reference/support-matrix.md).
 
@@ -27,6 +27,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - **Experimental Algorithms**: `adas`, `arbor`, `autosaddler`, `darwinx`, `dgm`, `dynamic_cheatsheet`, `evo_harness`, `evoprompt`, `harness2`, `hgm`, `hyperagents`, `memevolve`, `meta_harness`, `model_harness_rsi`, `modular_rsi`, and `skilladam` are shipped for research workflows outside strict GA guarantees.
 - **Experimental Commands, Harnesses & Domain Examples**: `corsi hotfix`, `corsi meta-agent`, external harnesses (`codex`, `dsh`, `pi`, `claude`, `appworld`, `*-source` backends), and specialized domain examples (`alfworld`, `appworld`, `cannbench`, `harbor`, `jev_model_rsi`, `paper_refinement`, `polyglot`, `spreadsheetbench`, `swebench`, `tau_bench`, `terminal_bench`, and arena games) remain Experimental and may require optional extras or dedicated host environments.
-- **Platform & Python Support**: Requires Python `>=3.11,<3.14` (`3.12` recommended). `jiuwenswarm` pins `linux/amd64` + Python 3.12 runtime artifacts and runs via Docker emulation on Apple Silicon (`arm64`). Pure native Windows outside WSL2 Ubuntu is unsupported.
+- **Platform & Python Support**: Requires Python `>=3.11,<3.14` (`3.12` recommended). Pure native Windows outside WSL2 Ubuntu is unsupported.
 
 [0.1.0]: https://gitcode.com/openJiuwen/co-rsi/releases/tag/v0.1.0

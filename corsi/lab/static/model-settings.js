@@ -1307,7 +1307,7 @@
       }
       const managedInstall = action === "install" && window.rsiLabHost?.runtime === "standalone";
       if (action === "install") {
-        const message = managedInstall ? "将校验并接入 ~/.local/share/corsi/jiuwenswarm，供规划助手、Target 和 Worker 共用。若尚未安装，将联网下载锁定的源码和依赖。继续吗？" : "使用 uv 联网下载 WorkSwarm 0.2.9b1 及其依赖，安装到用户目录下的独立 Python 环境？\n只安装规划 SDK，不更改当前 Python 环境，不构建 Docker 镜像。";
+        const message = managedInstall ? "将校验并接入 ~/.local/share/corsi/jiuwenswarm，供规划助手、Target 和 Worker 共用。若尚未安装，将通过 uv 联网从 PyPI 下载正式版 JiuwenSwarm（workswarm）及其依赖到独立虚拟环境。继续吗？" : "使用 uv 联网下载 WorkSwarm 0.2.9b1 及其依赖，安装到用户目录下的独立 Python 环境？\n只安装规划 SDK，不更改当前 Python 环境，不构建 Docker 镜像。";
         if (!window.confirm(message)) return;
       }
       setAlert(null);

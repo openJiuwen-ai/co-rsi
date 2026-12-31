@@ -79,6 +79,7 @@ class ArchiveEvent(TypedDict):
         "evaluation_recorded",
         "attempt_finished",
         "experience_recorded",
+        "run_cancelled",
         "corrupted_record",
     ]
     action: NotRequired[Literal["reused", "reconciled"]]

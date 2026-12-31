@@ -863,3 +863,120 @@ def test_dual_mode_games_lab_templates_preflight_and_creation(lab_core, monkeypa
     form = dict(optimization_object="artifact", base="artifact:tank_arena")
     assert core.assistant_execution(tmp_path, form, None) == "host"
     assert core.assistant_execution(tmp_path, dict(form, execution_mode="container"), None) == "container"
+
+
+def test_describe_run_cancelled_is_resumable_and_completed_manual_eval_is_completed(lab_core, tmp_path):
+    import hashlib
+
+    from corsi.kernel.state.run import FORMAT_FILE, OWNER_LEASE_FILE
+
+    core, _ = lab_core
+
+    # 1. Host-managed run stopped with non-terminal run_cancelled -> resume_available=True.
+    cancel_name = "cancelled-resumable"
+    cancel_root = core.local_runs_dir(tmp_path) / cancel_name
+    cancel_dir = cancel_root / "run"
+    cancel_dir.mkdir(parents=True)
+    (cancel_dir / "run.lock").write_bytes(b"")
+    (cancel_dir / FORMAT_FILE).write_text(json.dumps({"schema_version": 1}), encoding="utf-8")
+    cancel_lease = RunOwnerLease(
+        pid=999997,
+        pgid=999997,
+        proc_start_token="test:dead-cancel",
+        entry_source="lab",
+        execution_mode="os_light",
+        started_at="2026-12-30T00:00:00+00:00",
+        run_id="r-cancel",
+        hostname="host-1",
+    )
+    (cancel_dir / OWNER_LEASE_FILE).write_text(json.dumps(cancel_lease.to_dict()), encoding="utf-8")
+    (cancel_dir / "archive.jsonl").write_text(
+        json.dumps(
+            {
+                "sequence": 1,
+                "event": {
+                    "run_id": "r-cancel",
+                    "record_id": "run:cancelled:1",
+                    "kind": "run_cancelled",
+                    "reason": "cancelled",
+                    "occurred_at": "2026-12-30T00:01:00+00:00",
+                    "metadata": {"selected_version": "snap-0"},
+                },
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    core.save_jobs(
+        tmp_path,
+        {
+            "jobs": {
+                cancel_name: {
+                    "run_name": cancel_name,
+                    "run_root": str(cancel_root),
+                    "experiment": str(cancel_root / "input/recipe.yaml"),
+                    "host": True,
+                    "status": "stopped",
+                }
+            }
+        },
+    )
+    cancel_detail = core.describe_run(tmp_path, cancel_name)
+    assert cancel_detail["status"] == "stopped"
+    assert cancel_detail["experiment_status"] == "unfinished"
+    assert cancel_detail["resume_available"] is True
+
+    # 2. Standalone completed manual evaluation (no job, no run:finished) -> status="completed".
+    eval_name = "manual-eval-done"
+    eval_root = core.local_runs_dir(tmp_path) / eval_name
+    eval_dir = eval_root / "run"
+    eval_dir.mkdir(parents=True)
+    (eval_dir / "run.lock").write_bytes(b"")
+    (eval_dir / FORMAT_FILE).write_text(json.dumps({"schema_version": 1}), encoding="utf-8")
+    eval_lease = RunOwnerLease(
+        pid=999996,
+        pgid=999996,
+        proc_start_token="test:dead-eval",
+        entry_source="cli",
+        execution_mode="os_light",
+        started_at="2026-12-30T00:00:00+00:00",
+        run_id="r-eval",
+        hostname="host-1",
+    )
+    (eval_dir / OWNER_LEASE_FILE).write_text(json.dumps(eval_lease.to_dict()), encoding="utf-8")
+    eval_id = "baseline-train"
+    eval_hash = hashlib.sha256(eval_id.encode()).hexdigest()
+    req_data = json.dumps({"evaluation_id": eval_id, "snapshot_id": "snap-0", "split": "train"}).encode()
+    req_rel = f"runtime/{hashlib.sha256(req_data).hexdigest()}.json"
+    (eval_dir / req_rel).parent.mkdir(parents=True, exist_ok=True)
+    (eval_dir / req_rel).write_bytes(req_data)
+    events = [
+        {
+            "sequence": 1,
+            "event": {
+                "run_id": "r-eval",
+                "record_id": "req-1",
+                "kind": "runtime_recorded",
+                "occurred_at": "2026-12-30T00:00:01+00:00",
+                "metadata": {"key": f"manual-evaluation:{eval_hash}"},
+                "artifacts": [{"path": req_rel, "sha256": hashlib.sha256(req_data).hexdigest()}],
+            },
+        },
+        {
+            "sequence": 2,
+            "event": {
+                "run_id": "r-eval",
+                "record_id": "eval-1",
+                "kind": "evaluation_recorded",
+                "evaluation_id": eval_id,
+                "snapshot": {"run_id": "r-eval", "snapshot_id": "snap-0"},
+                "purpose": "train",
+                "occurred_at": "2026-12-30T00:00:05+00:00",
+                "metrics": {"score": 1.0},
+                "metadata": {"invocation": "manual", "complete": True},
+            },
+        },
+    ]
+    (eval_dir / "archive.jsonl").write_text("\n".join(json.dumps(item) for item in events) + "\n", encoding="utf-8")
+    eval_detail = core.describe_run(tmp_path, eval_name)
+    assert eval_detail["status"] == "completed"

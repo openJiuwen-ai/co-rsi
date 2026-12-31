@@ -499,6 +499,7 @@ def _assemble(
     validated=None,
     execution_environment=None,
     pythonpath_override=None,
+    on_identity_validated=None,
 ):
     identity_file = directory / recipe_identity_path()
     identity = json.loads(read_regular(directory, recipe_identity_path())) if identity_file.exists() else None
@@ -581,6 +582,8 @@ def _assemble(
             differences.extend(_differences(identity["implementations"], recipe.implementations, "implementations"))
         if differences:
             raise RunConflict("Run identity changed: " + ", ".join(sorted(set(differences))))
+    if on_identity_validated is not None:
+        on_identity_validated(identity["run_id"])
     if resume and execution_environment is not None:
         log_stack.enter_context(execution_environment(current.execution_config))
     store = SnapshotStore(directory, _rules(config["target"]), run_id=identity["run_id"])

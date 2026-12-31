@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -481,6 +482,9 @@ def _read_archive_summary(run_dir: Path) -> tuple[str | None, str | None, dict[s
     corrupt_lines = 0
     file_size = 0
 
+    has_evolution_started = False
+    manual_requested_hashes: set[str] = set()
+    manual_eval_complete: dict[str, bool] = {}
     try:
         file_size = archive_path.stat().st_size
         with archive_path.open("rb") as handle:
@@ -514,6 +518,7 @@ def _read_archive_summary(run_dir: Path) -> tuple[str | None, str | None, dict[s
                 kind = event.get("kind")
                 metadata = event.get("metadata") if isinstance(event.get("metadata"), dict) else {}
                 if kind == "attempt_started":
+                    has_evolution_started = True
                     attempt_id = event.get("attempt_id")
                     if isinstance(attempt_id, str) and attempt_id:
                         attempts.add(attempt_id)
@@ -524,6 +529,17 @@ def _read_archive_summary(run_dir: Path) -> tuple[str | None, str | None, dict[s
                     )
                     if number is not None:
                         round_numbers.add(number)
+                elif kind == "runtime_recorded":
+                    key = metadata.get("key")
+                    if key == "run":
+                        has_evolution_started = True
+                    elif isinstance(key, str) and key.startswith("manual-evaluation:"):
+                        manual_requested_hashes.add(key.removeprefix("manual-evaluation:"))
+                elif kind == "evaluation_recorded" and metadata.get("invocation") == "manual":
+                    eval_id = event.get("evaluation_id")
+                    if isinstance(eval_id, str) and eval_id:
+                        eval_hash = hashlib.sha256(eval_id.encode()).hexdigest()
+                        manual_eval_complete[eval_hash] = metadata.get("complete") is True
                 elif kind == "version_promoted":
                     snapshot = event.get("snapshot")
                     snapshot_id = snapshot.get("snapshot_id") if isinstance(snapshot, dict) else None
@@ -565,6 +581,12 @@ def _read_archive_summary(run_dir: Path) -> tuple[str | None, str | None, dict[s
                 )
             else:
                 terminal_status = "stopped"
+
+    if terminal_status is None and not has_finished_record:
+        from corsi.kernel.state.run import _is_completed_manual_evaluation
+
+        if _is_completed_manual_evaluation(has_evolution_started, manual_requested_hashes, manual_eval_complete):
+            terminal_status = "completed"
 
     tail_updated, tail_dt = _tail_latest_timestamp(archive_path, file_size)
     if tail_dt is not None and (latest_dt is None or tail_dt > latest_dt):

@@ -387,3 +387,69 @@ def test_validate_uv_lock_and_catalog_static_guards(tmp_path: Path) -> None:
     # Missing uv.lock raises FileNotFoundError.
     with pytest.raises(FileNotFoundError, match=r"uv\.lock"):
         release_preflight.validate_uv_lock(tmp_path, online=False)
+
+
+def test_verify_workspace_execution_and_lab_injects_recipe_model_envs(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from types import SimpleNamespace
+
+    import yaml
+
+    recipe_path = release_preflight.ROOT / "examples" / "workspace_quickstart" / "recipe.yaml"
+    recipe_data = yaml.safe_load(recipe_path.read_text(encoding="utf-8")) or {}
+    env_keys = {"api_key_env", "api_base_env", "base_url_env", "model_env"}
+    required_envs: set[str] = set()
+
+    def _collect(node: object) -> None:
+        if isinstance(node, dict):
+            for key, value in node.items():
+                if key in env_keys and isinstance(value, str) and value.strip():
+                    required_envs.add(value.strip())
+                else:
+                    _collect(value)
+        elif isinstance(node, list):
+            for item in node:
+                _collect(item)
+
+    _collect(recipe_data)
+    assert {"CORSI_MODEL_API_KEY", "CORSI_MODEL_BASE_URL", "CORSI_MODEL_NAME"} <= required_envs
+
+    calls: list[tuple[list[str], dict[str, str] | None]] = []
+
+    def _fake_run(argv: list[str], *, cwd: Path, env: dict[str, str] | None = None, check: bool = True):
+        calls.append((list(argv), dict(env) if env is not None else None))
+        if "prepare" in argv:
+            stdout = json.dumps({"status": "prepared", "root_id": "root-1"})
+        elif "evaluate" in argv:
+            stdout = json.dumps({"complete": True, "items": [1, 2, 3, 4]})
+        elif "checkpoint" in argv:
+            stdout = "{}"
+        else:
+            stdout = ""
+        return SimpleNamespace(stdout=stdout, stderr="")
+
+    monkeypatch.setattr(release_preflight, "_run", _fake_run)
+    workspace_dir = tmp_path / "ws"
+    workspace_dir.mkdir()
+    scratch_dir = tmp_path / "scratch"
+    scratch_dir.mkdir()
+
+    release_preflight._verify_workspace_execution_and_lab(
+        Path("/fake/python"),
+        Path("/fake/corsi"),
+        workspace_dir,
+        scratch_dir,
+        {},
+    )
+
+    checked_commands = [
+        (argv, call_env) for argv, call_env in calls if "prepare" in argv or "evaluate" in argv
+    ]
+    assert len(checked_commands) == 2
+    for argv, call_env in checked_commands:
+        assert call_env is not None, f"Missing env for {argv}"
+        for var in required_envs:
+            assert isinstance(call_env.get(var), str) and call_env[var], f"Missing or empty {var} for {argv}"
+        assert call_env["CORSI_MODEL_API_KEY"] == release_preflight.SENTINEL_SECRET
+        assert call_env["OPENAI_API_KEY"] == release_preflight.SENTINEL_SECRET

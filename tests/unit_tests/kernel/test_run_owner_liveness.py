@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 
 from corsi.contracts.run_lease import RunOwnerLease
-from corsi.kernel.assembly import create_run, resume_run
+from corsi.kernel.assembly import RunConflict, create_run, resume_run
 from corsi.kernel.state.run import (
     FORMAT_FILE,
     OWNER_LEASE_FILE,
@@ -479,3 +479,186 @@ def test_container_owner_liveness_and_stop_permission_denied(tmp_path, monkeypat
     assert res_perm.status == "running"
     assert res_perm.can_stop is False
     assert res_perm.reason == "permission_denied"
+
+
+@pytest.mark.unit
+def test_resolve_run_liveness_non_terminal_run_cancelled_is_resumable(tmp_path):
+    run_dir = tmp_path / "cancelled-run"
+    run_dir.mkdir()
+    _write_json(run_dir / FORMAT_FILE, {"schema_version": 1})
+    _write_archive_event(
+        run_dir,
+        {
+            "kind": "run_cancelled",
+            "reason": "cancelled",
+            "metadata": {"selected_version": "snap-0"},
+        },
+    )
+    stopped = resolve_run_liveness(run_dir)
+    assert stopped.status == "stopped"
+    assert stopped.can_resume is True
+
+    # Appending a new non-terminal event after resuming supersedes the earlier stop.
+    _write_archive_event(run_dir, {"kind": "attempt_started", "attempt_id": "attempt-1"})
+    resumed = resolve_run_liveness(run_dir)
+    assert resumed.status == "failed"
+    assert resumed.reason == "process_exited_without_terminal_event"
+    assert resumed.can_resume is True
+
+
+@pytest.mark.unit
+@pytest.mark.usefixtures("local_component_checks")
+def test_cancelled_run_resumes_and_completes_without_sealing_finished(recipe_config, tmp_path, monkeypatch):
+    monkeypatch.setenv("CORSI_HOME", str(tmp_path / "corsi-home"))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg-config"))
+    recipe = resolve(recipe_config, tmp_path)
+    run_dir = tmp_path / "resumable-cancel"
+    cancel_state = {"on": False}
+
+    with create_run(recipe, run_dir=run_dir, cancelled=lambda: cancel_state["on"]) as run:
+        cancel_state["on"] = True
+        first = run.run()
+    assert first["reason"] == "cancelled"
+    assert first["status"] == "stopped"
+    finished_path = run_dir / f"runtime/{hashlib.sha256(b'run:finished').hexdigest()}.json"
+    assert not finished_path.exists()
+    liveness_1 = resolve_run_liveness(run_dir)
+    assert liveness_1.status == "stopped"
+    assert liveness_1.can_resume is True
+
+    # Cancelling a second time records run:cancelled:2 without record_id conflict.
+    cancel_state["on"] = False
+    with resume_run(run_dir, cancelled=lambda: cancel_state["on"]) as run:
+        cancel_state["on"] = True
+        second = run.run()
+    assert second["reason"] == "cancelled"
+    assert not finished_path.exists()
+    liveness_2 = resolve_run_liveness(run_dir)
+    assert liveness_2.status == "stopped"
+    assert liveness_2.can_resume is True
+
+    # Resuming without cancellation finishes and seals run:finished.
+    cancel_state["on"] = False
+    with resume_run(run_dir, cancelled=lambda: cancel_state["on"]) as run:
+        third = run.run()
+    assert third["reason"] != "cancelled"
+    assert finished_path.is_file()
+    liveness_3 = resolve_run_liveness(run_dir)
+    assert liveness_3.status == "completed"
+    assert liveness_3.can_resume is False
+
+
+@pytest.mark.unit
+def test_resolve_run_liveness_completed_manual_evaluation_vs_incomplete(tmp_path):
+    def _make_dir(name: str) -> Path:
+        target = tmp_path / name
+        target.mkdir()
+        (target / "run.lock").write_bytes(b"")
+        _write_json(target / FORMAT_FILE, {"schema_version": 1})
+        lease = RunOwnerLease(
+            pid=999999,
+            pgid=999999,
+            proc_start_token="test:dead",
+            entry_source="cli",
+            execution_mode="os_light",
+            started_at="2026-12-30T00:00:00+00:00",
+            run_id=name,
+            hostname="host-1",
+        )
+        _write_json(target / OWNER_LEASE_FILE, lease.to_dict())
+        return target
+
+    eval_id = "baseline-train"
+    eval_hash = hashlib.sha256(eval_id.encode()).hexdigest()
+
+    # 1. Completed manual evaluation without evolution run -> completed
+    done_dir = _make_dir("manual-done")
+    _write_archive_event(
+        done_dir,
+        {"kind": "runtime_recorded", "metadata": {"key": f"manual-evaluation:{eval_hash}"}},
+    )
+    _write_archive_event(
+        done_dir,
+        {
+            "kind": "evaluation_recorded",
+            "evaluation_id": eval_id,
+            "metadata": {"invocation": "manual", "complete": True},
+        },
+    )
+    done_liveness = resolve_run_liveness(done_dir)
+    assert done_liveness.status == "completed"
+    assert done_liveness.can_resume is False
+
+    # 2. Requested manual evaluation without evaluation_recorded -> failed
+    missing_dir = _make_dir("manual-missing")
+    _write_archive_event(
+        missing_dir,
+        {"kind": "runtime_recorded", "metadata": {"key": f"manual-evaluation:{eval_hash}"}},
+    )
+    missing_liveness = resolve_run_liveness(missing_dir)
+    assert missing_liveness.status == "failed"
+    assert missing_liveness.reason == "process_exited_without_terminal_event"
+
+    # 3. Incomplete manual evaluation (complete=False) -> failed
+    inc_dir = _make_dir("manual-incomplete")
+    _write_archive_event(
+        inc_dir,
+        {"kind": "runtime_recorded", "metadata": {"key": f"manual-evaluation:{eval_hash}"}},
+    )
+    _write_archive_event(
+        inc_dir,
+        {
+            "kind": "evaluation_recorded",
+            "evaluation_id": eval_id,
+            "metadata": {"invocation": "manual", "complete": False},
+        },
+    )
+    inc_liveness = resolve_run_liveness(inc_dir)
+    assert inc_liveness.status == "failed"
+    assert inc_liveness.reason == "process_exited_without_terminal_event"
+
+    # 4. Manual evaluation followed by evolution run crash without terminal -> failed
+    evo_dir = _make_dir("manual-then-evo")
+    _write_archive_event(
+        evo_dir,
+        {"kind": "runtime_recorded", "metadata": {"key": f"manual-evaluation:{eval_hash}"}},
+    )
+    _write_archive_event(
+        evo_dir,
+        {
+            "kind": "evaluation_recorded",
+            "evaluation_id": eval_id,
+            "metadata": {"invocation": "manual", "complete": True},
+        },
+    )
+    _write_archive_event(
+        evo_dir,
+        {"kind": "runtime_recorded", "metadata": {"key": "run"}},
+    )
+    evo_liveness = resolve_run_liveness(evo_dir)
+    assert evo_liveness.status == "failed"
+    assert evo_liveness.reason == "process_exited_without_terminal_event"
+
+
+@pytest.mark.unit
+@pytest.mark.usefixtures("local_component_checks")
+def test_resume_run_conflict_does_not_overwrite_owner_lease(recipe_config, tmp_path, monkeypatch):
+    import copy
+
+    monkeypatch.setenv("CORSI_HOME", str(tmp_path / "corsi-home"))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg-config"))
+    recipe = resolve(recipe_config, tmp_path)
+    run_dir = tmp_path / "conflict-lease-run"
+    with create_run(recipe, run_dir=run_dir):
+        pass
+    before_bytes = (run_dir / OWNER_LEASE_FILE).read_bytes()
+
+    changed_config = copy.deepcopy(recipe_config)
+    changed_config["loop"]["max_attempts"] = int(changed_config["loop"]["max_attempts"]) + 1
+    changed_recipe = resolve(changed_config, tmp_path)
+
+    with pytest.raises(RunConflict):
+        with resume_run(run_dir, recipe=changed_recipe):
+            pytest.fail("Conflicting recipe must not resume")
+
+    assert (run_dir / OWNER_LEASE_FILE).read_bytes() == before_bytes

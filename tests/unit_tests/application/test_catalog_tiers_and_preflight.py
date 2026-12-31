@@ -147,6 +147,12 @@ def test_preflight_example_workspace_quickstart_without_docker(monkeypatch):
     assert result["default_execution_mode"] == "os_light"
     assert result["runnable"] is True
     assert result["missing_setup_hint"] is None
+    env_checks = {c["id"]: c["status"] for c in result["checks"] if c["id"].startswith("probe.env.")}
+    assert env_checks == {
+        "probe.env.CORSI_MODEL_API_KEY": "warn",
+        "probe.env.CORSI_MODEL_BASE_URL": "warn",
+        "probe.env.CORSI_MODEL_NAME": "warn",
+    }
 
 
 def test_preflight_example_reports_missing_probes_read_only(tmp_path, monkeypatch):

@@ -579,3 +579,32 @@ def test_workspace_import_scope_prunes_deactivated_roots_and_skips_empty_scope(
     with WorkspaceImportScope(()):
         assert active_pythonpath() == ()
     assert calls == []
+
+
+def test_workspace_import_scope_ignores_non_iterable_module_path(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import types
+
+    ws = tmp_path / "ws_non_iter"
+    ws.mkdir()
+    (ws / "ws_pkg.py").write_text("VALUE = 42\n", encoding="utf-8")
+
+    class _NonIterablePath:
+        pass
+
+    fake_non_iter = types.ModuleType("_fake_torch_classes")
+    fake_non_iter.__path__ = _NonIterablePath()
+    fake_str_path = types.ModuleType("_fake_str_path")
+    fake_str_path.__path__ = str(ws)
+    monkeypatch.setitem(sys.modules, "_fake_torch_classes", fake_non_iter)
+    monkeypatch.setitem(sys.modules, "_fake_str_path", fake_str_path)
+
+    with WorkspaceImportScope([ws]):
+        mod = importlib.import_module("ws_pkg")
+        assert mod.VALUE == 42
+
+    assert "ws_pkg" not in sys.modules
+    assert sys.modules["_fake_torch_classes"] is fake_non_iter
+    assert sys.modules["_fake_str_path"] is fake_str_path

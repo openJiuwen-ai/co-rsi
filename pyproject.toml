@@ -180,7 +180,7 @@ constraint-dependencies = [
 path = "corsi/__init__.py"
 
 [tool.corsi.dependencies]
-mode = "develop"
+mode = "release"
 
 [tool.corsi.dependencies.develop]
 openjiuwen = { ref = "agent-core/develop", range = "openjiuwen>=0.1.20.post1,<0.2" }
@@ -190,4 +190,4 @@ jiuwenswarm = { ref = "JiuwenSwarm/main", assets = "corsi/harness/jiuwenswarm/" 
 [tool.corsi.dependencies.release]
 openjiuwen = { range = "openjiuwen>=0.1.20.post1,<0.2" }
 openai = { range = "openai>=3.45.0,<4" }
-jiuwenswarm = { pinned_lock = "corsi/harness/jiuwenswarm/requirements-linux-py312.lock" }
+jiuwenswarm = { manifest = "corsi/harness/jiuwenswarm/upstream.json" }

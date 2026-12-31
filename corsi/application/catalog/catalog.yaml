@@ -902,6 +902,12 @@ examples:
       - kind: env
         var: CORSI_MODEL_API_KEY
         optional: true
+      - kind: env
+        var: CORSI_MODEL_BASE_URL
+        optional: true
+      - kind: env
+        var: CORSI_MODEL_NAME
+        optional: true
     setup_command: "corsi example fetch workspace_quickstart"
 
   artifact_harness_coevolution:

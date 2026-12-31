@@ -17,7 +17,13 @@ corsi example fetch workspace_quickstart --dest ./ws-quickstart --source /path/t
 
 ## 2. 运行前校验与基线评测（离线无需模型）
 
+`prepare` 会校验配方声明的模型环境变量是否非空（不会发起真实模型请求）；离线基线评测前若尚未配置真实凭证，可先导出占位值：
+
 ```sh
+export CORSI_MODEL_API_KEY="dummy-key-for-offline-eval"
+export CORSI_MODEL_BASE_URL="http://127.0.0.1:1/v1"
+export CORSI_MODEL_NAME="dummy-model-for-offline-eval"
+
 corsi plan --config recipe.yaml
 corsi prepare --config recipe.yaml --output ./runs/baseline --format json
 # 记下输出的 root_id（例如 snap-0）后评测初始版本在 train 分集上的得分：

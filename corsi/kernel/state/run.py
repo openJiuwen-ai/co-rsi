@@ -10,7 +10,6 @@ import signal
 import socket
 import time
 from contextlib import ExitStack, contextmanager
-from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -299,6 +298,18 @@ def _outcome_from_event(
     return None, False
 
 
+def _is_completed_manual_evaluation(
+    has_evolution_started: bool,
+    manual_requested_hashes: set[str],
+    manual_eval_complete: dict[str, bool],
+) -> bool:
+    if has_evolution_started or not (manual_requested_hashes or manual_eval_complete):
+        return False
+    if not manual_eval_complete or not all(manual_eval_complete.values()):
+        return False
+    return all(manual_eval_complete.get(item) is True for item in manual_requested_hashes)
+
+
 def _inspect_archive_outcome(directory: Path) -> tuple[str | None, bool]:
     """Read archive.jsonl without importing user modules and classify terminal state.
 
@@ -310,6 +321,9 @@ def _inspect_archive_outcome(directory: Path) -> tuple[str | None, bool]:
     outcome: str | None = None
     has_valid_event = False
     has_finished_record = False
+    has_evolution_started = False
+    manual_requested_hashes: set[str] = set()
+    manual_eval_complete: dict[str, bool] = {}
     if archive_path.is_file() and not archive_path.is_symlink():
         try:
             with archive_path.open("rb") as handle:
@@ -332,6 +346,21 @@ def _inspect_archive_outcome(directory: Path) -> tuple[str | None, bool]:
                         continue
                     event = record.get("event") if isinstance(record.get("event"), dict) else record
                     has_valid_event = True
+                    kind = event.get("kind")
+                    metadata = event.get("metadata") if isinstance(event.get("metadata"), dict) else {}
+                    if kind == "attempt_started":
+                        has_evolution_started = True
+                    elif kind == "runtime_recorded":
+                        key = metadata.get("key")
+                        if key == "run":
+                            has_evolution_started = True
+                        elif isinstance(key, str) and key.startswith("manual-evaluation:"):
+                            manual_requested_hashes.add(key.removeprefix("manual-evaluation:"))
+                    elif kind == "evaluation_recorded" and metadata.get("invocation") == "manual":
+                        eval_id = event.get("evaluation_id")
+                        if isinstance(eval_id, str) and eval_id:
+                            eval_hash = hashlib.sha256(eval_id.encode()).hexdigest()
+                            manual_eval_complete[eval_hash] = metadata.get("complete") is True
                     candidate, is_finished = _outcome_from_event(directory, event, normal_endings=normal_endings)
                     if candidate is not None:
                         outcome = candidate
@@ -358,6 +387,12 @@ def _inspect_archive_outcome(directory: Path) -> tuple[str | None, bool]:
                 )
             else:
                 outcome = "stopped"
+    if (
+        outcome is None
+        and not has_finished_record
+        and _is_completed_manual_evaluation(has_evolution_started, manual_requested_hashes, manual_eval_complete)
+    ):
+        outcome = "completed"
     runtime_dir = directory / "runtime"
     has_prepared_marker = False
     if runtime_dir.is_dir() and not runtime_dir.is_symlink():
@@ -658,22 +693,19 @@ def _open_run(
             if resume:
                 if read_identity() != identity:
                     raise RunConflict("Recipe identity changed during run preflight")
-                run_id = identity.get("run_id") if isinstance(identity, dict) else None
-                lease = _write_owner_lease(
-                    directory,
-                    entry_source=resolved_entry_source,
-                    execution_mode=resolved_execution_mode,
-                    run_id=run_id if isinstance(run_id, str) else None,
-                )
             else:
                 if any(item.name != "run.lock" for item in directory.iterdir()):
                     raise RunConflict("New run directory must be empty")
                 publish(directory)
-                lease = _write_owner_lease(
+
+            def _publish_lease(validated_run_id: str | None) -> None:
+                _write_owner_lease(
                     directory,
                     entry_source=resolved_entry_source,
                     execution_mode=resolved_execution_mode,
+                    run_id=validated_run_id if isinstance(validated_run_id, str) else None,
                 )
+
             prepared = _assemble(
                 directory,
                 recipe,
@@ -683,11 +715,8 @@ def _open_run(
                 validated=checked,
                 execution_environment=execution_environment,
                 pythonpath_override=effective_override,
+                on_identity_validated=_publish_lease,
             )
-            prepared_run_id = getattr(prepared, "run_id", None)
-            if isinstance(prepared_run_id, str) and prepared_run_id and lease.run_id != prepared_run_id:
-                lease = replace(lease, run_id=prepared_run_id)
-                _publish_owner_lease(directory, lease)
             record_recent_run(directory, entry_source=resolved_entry_source)
             try:
                 if not resume and execution_environment is not None:

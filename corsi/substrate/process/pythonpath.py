@@ -85,8 +85,12 @@ def _module_path_strings(module: Any) -> tuple[str, ...]:
         except OSError:
             pass
     raw_paths = getattr(module, "__path__", None)
-    if raw_paths is not None:
-        for candidate in raw_paths:
+    if raw_paths is not None and not isinstance(raw_paths, (str, bytes)):
+        try:
+            candidates = tuple(raw_paths)
+        except TypeError:
+            candidates = ()
+        for candidate in candidates:
             if isinstance(candidate, str) and candidate:
                 try:
                     paths.append(os.path.realpath(candidate))

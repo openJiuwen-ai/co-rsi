@@ -131,6 +131,7 @@ _FIELDS = {
         {"attempt_id", "status", "reason"},
         {"stage", "parent", "candidate", "evaluation_refs", "failure_kind", "search_decision"},
     ),
+    "run_cancelled": (set(), set()),
     "corrupted_record": ({"raw", "reason"}, set()),
 }
 

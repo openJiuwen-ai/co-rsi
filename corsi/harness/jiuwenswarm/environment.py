@@ -25,6 +25,28 @@ SOURCES = {
 }
 
 
+def _load_upstream():
+    data = json.loads(asset("jiuwen-upstream").read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError("Invalid JiuwenSwarm upstream manifest")
+    package = data.get("package")
+    version = data.get("version")
+    if not isinstance(package, str) or not package.strip():
+        raise ValueError("Invalid JiuwenSwarm upstream manifest")
+    if not isinstance(version, str) or not version.strip():
+        raise ValueError("Invalid JiuwenSwarm upstream manifest")
+    return {"package": package.strip(), "version": version.strip()}
+
+
+_UPSTREAM = _load_upstream()
+PYPI_PACKAGE = _UPSTREAM["package"]
+PYPI_VERSION = _UPSTREAM["version"]
+PYPI_SPEC = f"{PYPI_PACKAGE}=={PYPI_VERSION}"
+MIN_PYTHON = (3, 11)
+MAX_PYTHON_EXCLUSIVE = (3, 14)
+REQUIRED_EXECUTABLES = ("python", "jiuwenswarm-app", "jiuwenswarm-acp")
+
+
 def selected_bin_dir():
     """Resolve a host runtime pinned by the launcher, without changing process PATH."""
     value = os.environ.get("CORSI_JIUWENSWARM_BIN_DIR")
@@ -69,12 +91,41 @@ def _digest(path):
 
 def _inputs():
     return dict(
+        schema_version=2,
+        backend="jiuwenswarm",
+        install_source="pypi",
+        package=PYPI_PACKAGE,
+        version=PYPI_VERSION,
+        python_version=f"{sys.version_info[0]}.{sys.version_info[1]}",
+    )
+
+
+def _source_inputs():
+    return dict(
         schema_version=1,
         backend="jiuwenswarm",
         platform="linux-x86_64-py312",
         sources_sha256=_digest(asset("sources")),
         lock_sha256=_digest(asset("jiuwen-lock")),
     )
+
+
+def _check_supported_platform():
+    if sys.platform not in ("linux", "darwin"):
+        raise ValueError("The managed JiuwenSwarm environment requires Linux or macOS")
+    if not MIN_PYTHON <= sys.version_info[:2] < MAX_PYTHON_EXCLUSIVE:
+        raise ValueError("The managed JiuwenSwarm environment requires Python 3.11–3.13")
+    if not shutil.which("uv"):
+        raise ValueError("Backend preparation requires uv")
+
+
+def _missing_executables(venv_root):
+    missing = []
+    for name in REQUIRED_EXECUTABLES:
+        command = venv_root / "bin" / name
+        if not command.is_file() or not os.access(command, os.X_OK):
+            missing.append(name)
+    return missing
 
 
 def _git(directory, *arguments, cancelled=lambda: False):
@@ -185,6 +236,129 @@ def load_environment(directory):
 def _validate_metadata(root, data):
     if not isinstance(data, dict) or data.get("inputs") != _inputs() or data.get("backend") != "jiuwenswarm":
         raise ValueError("Backend definition changed; prepare a new environment directory")
+    packages = data.get("packages")
+    if (
+        not isinstance(packages, dict)
+        or packages.get(PYPI_PACKAGE) != PYPI_VERSION
+        or not isinstance(packages.get("openjiuwen"), str)
+    ):
+        raise ValueError("Invalid managed backend package metadata")
+    if root.is_symlink() or (root / "venv").is_symlink():
+        raise ValueError("Managed environment directories cannot be symlinks")
+    expected_python = str(root / "venv/bin/python")
+    if data.get("python_executable") != expected_python:
+        raise ValueError("Managed backend paths changed or environment was moved")
+    source_dir = data.get("source_dir")
+    if not isinstance(source_dir, str) or not source_dir:
+        raise ValueError("Managed backend paths changed or environment was moved")
+    venv_resolved = (root / "venv").resolve()
+    if not Path(source_dir).is_dir() or not Path(source_dir).resolve().is_relative_to(venv_resolved):
+        raise ValueError("Managed backend paths changed or environment was moved")
+    if not Path(expected_python).is_file():
+        raise ValueError("Managed backend interpreter is missing")
+    missing = _missing_executables(root / "venv")
+    if missing:
+        raise ValueError("Managed backend executables are missing: " + ", ".join(missing))
+    return data
+
+
+def check_environment(directory, *, cancelled=lambda: False, _metadata=None):
+    root = Path(os.path.abspath(directory))
+    data = load_environment(root) if _metadata is None else _validate_metadata(root, _metadata)
+    observed = _probe(data["python_executable"])
+    expected_py = [int(part) for part in data["inputs"]["python_version"].split(".")]
+    if observed["python"] != expected_py:
+        raise ValueError(f"Backend requires Python {data['inputs']['python_version']}")
+    if observed["packages"].get(PYPI_PACKAGE) != PYPI_VERSION:
+        raise ValueError(f"Backend package differs from pinned release: {PYPI_PACKAGE}")
+    if observed["packages"].get("openjiuwen") != data["packages"].get("openjiuwen"):
+        raise ValueError("Backend dependency changed: openjiuwen")
+    venv_resolved = (root / "venv").resolve()
+    for module in ("jiuwenswarm", "openjiuwen"):
+        origin = observed["origins"].get(module)
+        if not origin or not Path(origin).resolve().is_relative_to(venv_resolved):
+            raise ValueError(f"Backend package origin changed: {module}")
+    if Path(observed["origins"]["jiuwenswarm"]).resolve().parent != Path(data["source_dir"]).resolve():
+        raise ValueError("Backend package origin changed: jiuwenswarm")
+    run_supervised(["uv", "pip", "check", "--python", data["python_executable"]], cancelled=cancelled)
+    return dict(
+        ready=True,
+        backend=data["backend"],
+        directory=str(root),
+        python_executable=data["python_executable"],
+        source_dir=data["source_dir"],
+        package=PYPI_PACKAGE,
+        version=PYPI_VERSION,
+        package_count=len(observed["packages"]),
+        model_calls=0,
+    )
+
+
+def setup_environment(directory, *, source_cache=None, offline=False, cancelled=lambda: False):
+    _check_supported_platform()
+    import fcntl
+
+    progress = progress_logger(__name__, sys.stderr)
+    root = Path(os.path.abspath(directory))
+    if root.is_symlink():
+        raise ValueError("Managed environment directory cannot be a symlink")
+    root.mkdir(parents=True, exist_ok=True)
+    with (root / "setup.lock").open("a+b") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise RuntimeError("Backend preparation is already running") from None
+        if (root / "backend.json").exists():
+            return dict(check_environment(root, cancelled=cancelled), reused=True)
+        receipt = root / "setup-inputs.json"
+        if receipt.exists():
+            if json.loads(receipt.read_text()) != _inputs():
+                raise ValueError("Incomplete backend belongs to a different definition")
+        else:
+            if any(path.name != "setup.lock" for path in root.iterdir()):
+                raise ValueError("Refusing to modify an unmanaged environment directory")
+            write_json_atomic(receipt, _inputs())
+        python = root / "venv/bin/python"
+        if (root / "venv").is_symlink():
+            raise ValueError("Backend virtual environment directory cannot be a symlink")
+        if not python.exists():
+            if (root / "venv").exists():
+                raise ValueError("Incomplete virtual environment; choose a new directory")
+            run_supervised(["uv", "venv", "--python", sys.executable, root / "venv"], cancelled=cancelled)
+        install_cmd = ["uv", "pip", "install", "--python", python]
+        if offline:
+            install_cmd.append("--offline")
+        if source_cache is not None:
+            install_cmd.extend(["--find-links", str(Path(os.path.abspath(source_cache)))])
+        install_cmd.append(PYPI_SPEC)
+        progress.info("Installing JiuwenSwarm (%s) into managed virtual environment", PYPI_SPEC)
+        run_supervised(install_cmd, cancelled=cancelled, timeout=1800)
+        observed = _probe(python)
+        origin = observed["origins"].get("jiuwenswarm")
+        if not origin:
+            raise ValueError("Installed JiuwenSwarm package origin is missing")
+        data = dict(
+            inputs=_inputs(),
+            backend="jiuwenswarm",
+            python_executable=str(python),
+            source_dir=str(Path(origin).resolve().parent),
+            packages=observed["packages"],
+        )
+        # A marker is published only after dependency checking succeeds.
+        result = check_environment(root, cancelled=cancelled, _metadata=data)
+        write_json_atomic(root / "backend.json", data)
+        return dict(result, reused=False)
+
+
+def load_source_environment(directory):
+    root = Path(os.path.abspath(directory))
+    data = json.loads((root / "backend.json").read_text(encoding="utf-8"))
+    return _validate_source_metadata(root, data)
+
+
+def _validate_source_metadata(root, data):
+    if not isinstance(data, dict) or data.get("inputs") != _source_inputs() or data.get("backend") != "jiuwenswarm":
+        raise ValueError("Backend definition changed; prepare a new environment directory")
     if not isinstance(data.get("packages"), dict) or any(
         not isinstance(data["packages"].get(name), str) for name in SOURCES.values()
     ):
@@ -200,9 +374,9 @@ def _validate_metadata(root, data):
     return data
 
 
-def check_environment(directory, *, cancelled=lambda: False, _metadata=None):
+def check_source_environment(directory, *, cancelled=lambda: False, _metadata=None):
     root = Path(os.path.abspath(directory))
-    data = load_environment(root) if _metadata is None else _validate_metadata(root, _metadata)
+    data = load_source_environment(root) if _metadata is None else _validate_source_metadata(root, _metadata)
     observed = _probe(data["python_executable"])
     if observed["python"] != [3, 12]:
         raise ValueError("Backend requires Python 3.12")
@@ -240,7 +414,7 @@ def check_environment(directory, *, cancelled=lambda: False, _metadata=None):
     )
 
 
-def setup_environment(directory, *, source_cache=None, offline=False, cancelled=lambda: False):
+def setup_source_environment(directory, *, source_cache=None, offline=False, cancelled=lambda: False):
     if sys.platform != "linux" or sys.version_info[:2] != (3, 12) or platform.machine() != "x86_64":
         raise ValueError("The locked JiuwenSwarm profile requires Linux x86_64 / Python 3.12")
     if not shutil.which("uv") or not shutil.which("git"):
@@ -259,15 +433,15 @@ def setup_environment(directory, *, source_cache=None, offline=False, cancelled=
         except BlockingIOError:
             raise RuntimeError("Backend preparation is already running") from None
         if (root / "backend.json").exists():
-            return dict(check_environment(root, cancelled=cancelled), reused=True)
+            return dict(check_source_environment(root, cancelled=cancelled), reused=True)
         receipt = root / "setup-inputs.json"
         if receipt.exists():
-            if json.loads(receipt.read_text()) != _inputs():
+            if json.loads(receipt.read_text()) != _source_inputs():
                 raise ValueError("Incomplete backend belongs to a different definition")
         else:
             if any(path.name != "setup.lock" for path in root.iterdir()):
                 raise ValueError("Refusing to modify an unmanaged environment directory")
-            write_json_atomic(receipt, _inputs())
+            write_json_atomic(receipt, _source_inputs())
         python = root / "venv/bin/python"
         if (root / "venv").is_symlink():
             raise ValueError("Backend virtual environment directory cannot be a symlink")
@@ -349,7 +523,7 @@ def setup_environment(directory, *, source_cache=None, offline=False, cancelled=
         )
         observed = _probe(python)
         data = dict(
-            inputs=_inputs(),
+            inputs=_source_inputs(),
             backend="jiuwenswarm",
             python_executable=str(python),
             source_dir=str(root / "sources/jiuwenswarm"),
@@ -357,6 +531,6 @@ def setup_environment(directory, *, source_cache=None, offline=False, cancelled=
         )
         # A marker is published only after dependency checking succeeds.
         run_supervised(["uv", "pip", "check", "--python", python], cancelled=cancelled)
-        result = check_environment(root, cancelled=cancelled, _metadata=data)
+        result = check_source_environment(root, cancelled=cancelled, _metadata=data)
         write_json_atomic(root / "backend.json", data)
         return dict(result, reused=False)

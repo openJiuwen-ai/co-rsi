@@ -3,7 +3,6 @@
 
 import hashlib
 import os
-import platform
 import shutil
 import sys
 import tempfile
@@ -254,8 +253,8 @@ def environment_checks(
             if not (resources / name).is_file():
                 bad_runtime.append(f"liteagent/{name}")
     if "jiuwenswarm" in process_backends:
-        if sys.platform != "linux" or platform.machine() != "x86_64":
-            bad_runtime.append("jiuwenswarm requires Linux x86_64")
+        if sys.platform not in ("linux", "darwin"):
+            bad_runtime.append("jiuwenswarm requires Linux or macOS")
     for backend, kind, directory in runtimes:
         if kind == "environment":
             try:

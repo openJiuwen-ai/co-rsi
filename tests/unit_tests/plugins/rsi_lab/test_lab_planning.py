@@ -153,6 +153,7 @@ def test_searchqa_shortcut_applies_one_epoch_to_reviewed_yaml_only(tmp_path, mon
     monkeypatch.setattr(core, "start_run", launch)
     state_path = core.lab_state_dir(tmp_path) / "experiment-assistant" / review["id"] / "status.json"
     before_start = core.read_managed_json(state_path)
+
     def approve():
         card = review["action_proposal"]
         return assistant.decide_proposal(core, tmp_path, card["proposal_id"], {"id": review["id"]}, approve=True)
@@ -193,7 +194,7 @@ def test_searchqa_shortcut_applies_one_epoch_to_reviewed_yaml_only(tmp_path, mon
 
 @pytest.mark.parametrize("managed", [True, False])
 def test_swarm_directory_is_checked_before_enrollment_and_used_after_restart(tmp_path, monkeypatch, managed):
-    from corsi.harness.jiuwenswarm.environment import SOURCES, _inputs
+    from corsi.harness.jiuwenswarm.environment import PYPI_PACKAGE, PYPI_VERSION, _inputs
 
     monkeypatch.setenv("PATH", str(tmp_path / "empty"))
     core = lab.load_api().load_core()
@@ -205,12 +206,14 @@ def test_swarm_directory_is_checked_before_enrollment_and_used_after_restart(tmp
     binaries.mkdir(parents=True)
     (venv / "pyvenv.cfg").touch()
     if managed:
+        source_dir = venv / "site-packages/jiuwenswarm"
+        source_dir.mkdir(parents=True)
         metadata = dict(
             inputs=_inputs(),
             backend="jiuwenswarm",
-            packages=dict.fromkeys(SOURCES.values(), "fixture"),
+            packages={PYPI_PACKAGE: PYPI_VERSION, "openjiuwen": "0.1.23.post1"},
             python_executable=str(binaries / "python"),
-            source_dir=str(root / "sources/jiuwenswarm"),
+            source_dir=str(source_dir),
         )
         (root / "backend.json").write_text(json.dumps(metadata))
     for name in ("python", "jiuwenswarm-app", "jiuwenswarm-acp"):
@@ -220,7 +223,7 @@ def test_swarm_directory_is_checked_before_enrollment_and_used_after_restart(tmp
     assert checked["checked_environment"] == str(root)
     assert checked["checked_roles"] == ["planner", "target", "worker"]
     assert not next(row for row in checked["items"] if row["id"] == "jiuwenswarm")["connected"]
-    assert checked["checked_version"] == ("fixture" if managed else "")
+    assert checked["checked_version"] == (PYPI_VERSION if managed else "")
     assert not (core.models.directory(tmp_path) / "harnesses.json").exists()
     registered = registry.change(dict(change, action="connect"))
     swarm = next(item for item in registered["items"] if item["id"] == "jiuwenswarm")
@@ -262,7 +265,9 @@ def test_swarm_directory_is_checked_before_enrollment_and_used_after_restart(tmp
     driver.close()
 
 
-@pytest.mark.parametrize("patch", [dict(id="codex"), dict(confirm=False), dict(directory="/tmp"), dict(revision="stale")])
+@pytest.mark.parametrize(
+    "patch", [dict(id="codex"), dict(confirm=False), dict(directory="/tmp"), dict(revision="stale")]
+)
 def test_managed_swarm_rejects_invalid_request_before_setup(tmp_path, monkeypatch, patch):
     from corsi.lab import harnesses
 

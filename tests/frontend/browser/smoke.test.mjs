@@ -1372,7 +1372,7 @@ test("registered runs group by project and open a same-name archive under its ow
       "-c",
       [
         "from pathlib import Path",
-        "from tests.support.rsi_lab import RecordBuilder",
+        "from tests.support.record_builder import RecordBuilder",
         "import sys",
         "root = Path(sys.argv[1])",
         "for parent in (root / 'local_runs', root / '.corsi/runs'):",

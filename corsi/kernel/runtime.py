@@ -1792,22 +1792,31 @@ class Kernel:
 
     def _finish_selected(self, reason, versions, selected, **extra):
         self.coordinator.require_idle()
-        return self.journal.put(
-            "run:finished",
-            dict(
-                status="stopped",
-                run_id=self.archive.run_id,
-                reason=reason,
-                attempts=[
-                    dict(
-                        attempt_id=r["event"]["attempt_id"],
-                        terminal=self.archive.attempt(r["event"]["attempt_id"])["terminal"],
-                    )
-                    for r in self.archive.query(kind="attempt_started")
-                ],
-                versions=versions,
-                selected_version=selected,
-                usage=self.meter.summary() if self.meter else None,
-                **extra,
-            ),
+        payload = dict(
+            status="stopped",
+            run_id=self.archive.run_id,
+            reason=reason,
+            attempts=[
+                dict(
+                    attempt_id=r["event"]["attempt_id"],
+                    terminal=self.archive.attempt(r["event"]["attempt_id"])["terminal"],
+                )
+                for r in self.archive.query(kind="attempt_started")
+            ],
+            versions=versions,
+            selected_version=selected,
+            usage=self.meter.summary() if self.meter else None,
+            **extra,
         )
+        if reason == "cancelled":
+            # User cancellation is resumable: record a non-terminal event instead
+            # of sealing run:finished so subsequent `corsi run --resume` continues.
+            seq = len(self.archive.query(kind="run_cancelled")) + 1
+            self.journal.event(
+                f"run:cancelled:{seq}",
+                "run_cancelled",
+                reason="cancelled",
+                metadata={"selected_version": selected},
+            )
+            return payload
+        return self.journal.put("run:finished", payload)

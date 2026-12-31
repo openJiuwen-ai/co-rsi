@@ -1029,6 +1029,8 @@ def _verify_workspace_execution_and_lab(
     (lab_root / "local_runs").mkdir(parents=True, exist_ok=True)
     secret_env = dict(env)
     secret_env["CORSI_MODEL_API_KEY"] = SENTINEL_SECRET
+    secret_env["CORSI_MODEL_BASE_URL"] = "https://api.example.invalid/v1"
+    secret_env["CORSI_MODEL_NAME"] = "configured-model"
     secret_env["OPENAI_API_KEY"] = SENTINEL_SECRET
     recipe = workspace_dir / "recipe.yaml"
 

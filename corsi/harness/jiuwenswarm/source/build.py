@@ -94,9 +94,9 @@ def setup_environment(directory, *, source_cache=None, offline=False, cancelled=
         if (root / "environment.json").exists():
             return dict(load_environment(root), directory=str(root))
         if source_cache is not None and (Path(source_cache) / "backend.json").is_file():
-            metadata = fixed_environment.check_environment(source_cache, cancelled=cancelled)
+            metadata = fixed_environment.check_source_environment(source_cache, cancelled=cancelled)
         else:
-            metadata = fixed_environment.setup_environment(
+            metadata = fixed_environment.setup_source_environment(
                 root / "backend", source_cache=source_cache, offline=offline, cancelled=cancelled
             )
         source = Path(metadata["source_dir"])

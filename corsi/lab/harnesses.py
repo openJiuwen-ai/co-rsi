@@ -10,7 +10,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from corsi.application.assistant_store import config_directory, config_lock
-from corsi.harness.jiuwenswarm.environment import load_environment, setup_environment
+from corsi.harness.jiuwenswarm.environment import PYPI_SPEC, load_environment, setup_environment
 
 BUILTIN = "liteagent"
 ACP_COMMANDS = {
@@ -25,9 +25,10 @@ ACP_COMMANDS = {
 GUIDES = {
     "liteagent": "内置零镜像 ACP 适配器（corsi liteagent-acp，开箱即用，零 openjiuwen 依赖）。",
     "jiuwenswarm": (
-        "在 Lab 主机的仓库根目录运行（Linux x86_64，Python 3.12），然后选择受管目录并重检。\n"
-        'uv run --locked corsi agent setup --backend jiuwenswarm --directory "$HOME/.local/share/corsi/jiuwenswarm"\n'
-        'uv run --locked corsi agent check --backend jiuwenswarm --environment "$HOME/.local/share/corsi/jiuwenswarm"'
+        "支持 Linux / macOS（Python 3.11–3.13，需安装 uv），"
+        f"从 PyPI 安装正式版 {PYPI_SPEC} 到独立虚拟环境；也可点击「一键安装并接入」自动完成。\n"
+        'corsi agent setup --backend jiuwenswarm --directory "$HOME/.local/share/corsi/jiuwenswarm"\n'
+        'corsi agent check --backend jiuwenswarm --environment "$HOME/.local/share/corsi/jiuwenswarm"'
     ),
     "codex": "外部可选 ACP 适配器（codex-acp），默认零镜像 os_light 执行。",
     "claude": "外部可选 ACP 适配器（claude-agent-acp），默认零镜像 os_light 执行。",
@@ -65,6 +66,9 @@ def swarm_runtime(directory):
             try:
                 version = load_environment(root)["packages"]["workswarm"]
             except (OSError, ValueError) as exc:
+                prefix = "Managed backend executables are missing: "
+                if str(exc).startswith(prefix):
+                    raise ValueError("未检测到可执行命令 " + str(exc).removeprefix(prefix).replace(", ", "、")) from exc
                 raise ValueError("受管环境校验失败，请用 corsi agent check 核验目录。") from exc
             root = root / "venv"
         if not (root / "pyvenv.cfg").is_file() or not shutil.which(str(root / "bin/python")):

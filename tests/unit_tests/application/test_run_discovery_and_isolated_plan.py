@@ -740,3 +740,65 @@ def test_preview_plan_isolated_pythonpath_gating_and_redacted_stderr_tail(
     assert "[REDACTED]" in msg
     assert "TAIL_ROOT_CAUSE_MARKER" in msg
     assert "HEAD_PREFIX_" not in msg
+
+
+def test_discover_runs_reports_completed_for_finished_manual_evaluation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from corsi.application.run_discovery import discover_runs
+    from corsi.contracts.run_lease import RunOwnerLease
+    from corsi.kernel.state.run import FORMAT_FILE, OWNER_LEASE_FILE
+
+    home = tmp_path / "corsi-home"
+    monkeypatch.setenv("CORSI_HOME", str(home))
+    workspace = tmp_path / "ws"
+    run_dir = workspace / "local_runs" / "game-tank-baseline" / "run"
+    run_dir.mkdir(parents=True)
+    (run_dir / "run.lock").write_bytes(b"")
+    (run_dir / FORMAT_FILE).write_text(json.dumps({"schema_version": 1}), encoding="utf-8")
+    lease = RunOwnerLease(
+        pid=999995,
+        pgid=999995,
+        proc_start_token="test:dead-tank",
+        entry_source="cli",
+        execution_mode="os_light",
+        started_at="2026-12-30T00:00:00+00:00",
+        run_id="r-tank",
+        hostname="host-1",
+    )
+    (run_dir / OWNER_LEASE_FILE).write_text(json.dumps(lease.to_dict()), encoding="utf-8")
+    eval_id = "baseline-train"
+    eval_hash = hashlib.sha256(eval_id.encode()).hexdigest()
+    (run_dir / "archive.jsonl").write_text(
+        "\n".join(
+            [
+                json.dumps(
+                    {
+                        "event": {
+                            "run_id": "r-tank",
+                            "kind": "runtime_recorded",
+                            "metadata": {"key": f"manual-evaluation:{eval_hash}"},
+                        }
+                    }
+                ),
+                json.dumps(
+                    {
+                        "event": {
+                            "run_id": "r-tank",
+                            "kind": "evaluation_recorded",
+                            "evaluation_id": eval_id,
+                            "metadata": {"invocation": "manual", "complete": True},
+                        }
+                    }
+                ),
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    rows = discover_runs(workspaces_or_root=workspace, home=home, include_default_home=False)
+    matched = [row for row in rows if row["run_name"] == "game-tank-baseline"]
+    assert len(matched) == 1
+    assert matched[0]["status"] == "completed"
+    assert matched[0]["summary"]["archive_status"] == "completed"
