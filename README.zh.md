@@ -6,7 +6,7 @@
 [![Python](https://img.shields.io/badge/Python-3.11%E2%80%933.13-3776AB.svg)](pyproject.toml)
 [![openJiuwen](https://img.shields.io/badge/openJiuwen-JiuwenAgentOS-0F7B5C.svg)](https://www.openjiuwen.com/)
 
-**Co-RSI（Collaborative Recursive Self-Improvement）** 是 openJiuwen 开源、面向 Agent Harness、工程 Workspace 与模型的协同递归自演进引擎。在 `v0.1.0` 中，外部用户无需克隆框架源码或依赖私有镜像仓库，仅凭 `pip install corsi` + 模型服务即可通过零镜像统一 ACP 完成 Agent 与 Workspace 双主线自演进（仅在显式启用容器隔离时才需 Docker 与可选 `corsi-liteagent:latest` 镜像）。
+**Co-RSI（Collaborative Recursive Self-Improvement）** 是 openJiuwen 开源、面向 Agent Harness、工程 Workspace 与模型的协同递归自演进引擎。在 `v0.1.0` 中，外部用户无需克隆框架源码或依赖私有镜像仓库，仅凭 `pip install openjiuwen-corsi` + 模型服务即可通过零镜像统一 ACP 完成 Agent 与 Workspace 双主线自演进（仅在显式启用容器隔离时才需 Docker 与可选 `corsi-liteagent:latest` 镜像）。
 
 [引擎架构](#co-rsi-引擎架构) · [核心特性](#核心特性) · [安装](#安装) · [快速上手](#快速上手) · [完整文档](docs/README.zh.md) · [更新日志](CHANGELOG.md)
 
@@ -41,7 +41,7 @@ Co-RSI 采用 **`Application + Kernel + Substrate`** 12 目录单层 `corsi/` �
 
 ```sh
 # 方式一：标准用户安装（无需克隆仓库源码）
-pip install corsi
+pip install openjiuwen-corsi
 corsi doctor
 
 # 方式二：框架开发者源码安装

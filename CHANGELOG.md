@@ -11,7 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Dual Evolution Workflows**: Supports both AI Agent evolution and general local-code workspace evolution under unified evaluation contracts, scope enforcement, and cost tracking.
 - **Zero-Image Out-of-the-Box Runtime**: Installs as a single `corsi` Python package that runs in any empty directory over unified ACP with local OS sandboxing; an optional OCI image template is provided in the source distribution for container isolation.
 - **Minimal Configuration & Reproducible Runs**: Declarative `recipe.yaml` files with preset expansion, pre-run compatibility validation, and resumable checkpointed execution.
-- **Built-in Web Workbench**: Standalone `corsi-lab` lets users plan experiments, approve actions, and browse existing runs across registered projects. The package includes local templates for four games (install the optional `corsi[games]` extra or use host `node` for Node.js 24).
+- **Built-in Web Workbench**: Standalone `corsi-lab` lets users plan experiments, approve actions, and browse existing runs across registered projects. The package includes local templates for four games (install the optional `openjiuwen-corsi[games]` extra or use host `node` for Node.js 24).
 
 ### Added
 
@@ -20,7 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **GA Algorithm Presets**: `gepa`, `ace`, `ahe`, `opro`, `rrsi`, and `skillopt` configurable via `orchestrator.preset`.
 - **Built-in GA Benchmarks**: `hello_world`, `searchqa`, `aime`, `hotpotqa`, `nq`, `triviaqa`, `musique`, and `local_command`.
 - **GA Agent Harnesses**: Built-in `liteagent` (native on Linux `x86_64` and Apple Silicon) and `jiuwenswarm` (managed isolated venv via PyPI `workswarm` on Linux and macOS, Python 3.11–3.13).
-- **Optional Dependency Extras**: Installable on demand via `corsi[openjiuwen]`, `corsi[cannbench]`, `corsi[spreadsheetbench]`, `corsi[swebench]`, `corsi[workbuddy]`, and `corsi[games]`.
+- **Optional Dependency Extras**: Installable on demand via `openjiuwen-corsi[openjiuwen]`, `openjiuwen-corsi[cannbench]`, `openjiuwen-corsi[spreadsheetbench]`, `openjiuwen-corsi[swebench]`, `openjiuwen-corsi[workbuddy]`, and `openjiuwen-corsi[games]`.
 - **Bilingual Documentation**: English and Chinese guides and references (`docs/{en,zh}/`), including the [Support Matrix](docs/en/reference/support-matrix.md) and [中文支持矩阵](docs/zh/reference/support-matrix.md).
 
 ### Experimental & Known Limitations

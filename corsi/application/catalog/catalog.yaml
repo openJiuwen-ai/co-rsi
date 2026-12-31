@@ -316,7 +316,7 @@ examples:
       - kind: env
         var: OPENAI_API_KEY
         optional: true
-    setup_command: "uv pip install 'corsi[spreadsheetbench]' && docker pull python@sha256:d85015f061f0c189e6cc615135bf107d344b9eedcfaaf9d13c45aca0377c6a35  # arm64 (amd64: python@sha256:4a68d3169325c47e1bafbb86425220f03fbdff6f079a419e8d39407183288217)"
+    setup_command: "uv pip install 'openjiuwen-corsi[spreadsheetbench]' && docker pull python@sha256:d85015f061f0c189e6cc615135bf107d344b9eedcfaaf9d13c45aca0377c6a35  # arm64 (amd64: python@sha256:4a68d3169325c47e1bafbb86425220f03fbdff6f079a419e8d39407183288217)"
 
   tau_bench:
     name: tau_bench
@@ -381,7 +381,7 @@ examples:
         var: CANNBENCH_ROOT
         path_kind: dir
         optional: true
-    setup_command: "uv pip install 'corsi[cannbench]' && docker build -f examples/cannbench/docker/Dockerfile -t corsi-cannbench-runtime:local . # requires Ascend CANN NPU host; see examples/cannbench/README.md"
+    setup_command: "uv pip install 'openjiuwen-corsi[cannbench]' && docker build -f examples/cannbench/docker/Dockerfile -t corsi-cannbench-runtime:local . # requires Ascend CANN NPU host; see examples/cannbench/README.md"
 
   harbor:
     name: harbor
@@ -479,7 +479,7 @@ examples:
       - kind: env
         var: CORSI_MODEL_API_KEY
         optional: true
-    setup_command: "python -m pip install 'corsi[games]' # or install system Node.js >= 22.13 / set CORSI_NODE"
+    setup_command: "python -m pip install 'openjiuwen-corsi[games]' # or install system Node.js >= 22.13 / set CORSI_NODE"
     execution_modes:
       os_light:
         recipe: examples/kitchen_coop/recipe-local.yaml
@@ -494,7 +494,7 @@ examples:
           - kind: env
             var: CORSI_MODEL_API_KEY
             optional: true
-        setup_command: "python -m pip install 'corsi[games]' # or install system Node.js >= 22.13 / set CORSI_NODE"
+        setup_command: "python -m pip install 'openjiuwen-corsi[games]' # or install system Node.js >= 22.13 / set CORSI_NODE"
       container:
         recipe: examples/kitchen_coop/recipe-container.yaml
         dockerfile: examples/kitchen_coop/docker/Dockerfile
@@ -579,7 +579,7 @@ examples:
       - kind: env
         var: OPENAI_API_KEY
         optional: true
-    setup_command: "uv pip install 'corsi[swebench]' && docker info && corsi example fetch swebench # plus JiuwenSwarm runtime"
+    setup_command: "uv pip install 'openjiuwen-corsi[swebench]' && docker info && corsi example fetch swebench # plus JiuwenSwarm runtime"
 
   swarm_rsi:
     name: swarm_rsi
@@ -622,7 +622,7 @@ examples:
       - kind: env
         var: OPENAI_API_KEY
         optional: true
-    setup_command: "uv pip install 'corsi[swebench]' && docker info && corsi example fetch swarm_rsi # plus JiuwenSwarm runtime"
+    setup_command: "uv pip install 'openjiuwen-corsi[swebench]' && docker info && corsi example fetch swarm_rsi # plus JiuwenSwarm runtime"
 
   deep_agent_java_rsi:
     name: deep_agent_java_rsi
@@ -686,7 +686,7 @@ examples:
       - kind: env
         var: CORSI_MODEL_API_KEY
         optional: true
-    setup_command: "python -m pip install 'corsi[games]' # or install system Node.js >= 22.13 / set CORSI_NODE"
+    setup_command: "python -m pip install 'openjiuwen-corsi[games]' # or install system Node.js >= 22.13 / set CORSI_NODE"
     execution_modes:
       os_light:
         recipe: examples/tank_arena/recipe-local.yaml
@@ -701,7 +701,7 @@ examples:
           - kind: env
             var: CORSI_MODEL_API_KEY
             optional: true
-        setup_command: "python -m pip install 'corsi[games]' # or install system Node.js >= 22.13 / set CORSI_NODE"
+        setup_command: "python -m pip install 'openjiuwen-corsi[games]' # or install system Node.js >= 22.13 / set CORSI_NODE"
       container:
         recipe: examples/tank_arena/recipe-container.yaml
         dockerfile: examples/tank_arena/docker/Dockerfile
@@ -780,7 +780,7 @@ examples:
       - kind: env
         var: CORSI_MODEL_API_KEY
         optional: true
-    setup_command: "python -m pip install 'corsi[games]' # or install system Node.js >= 22.13 / set CORSI_NODE"
+    setup_command: "python -m pip install 'openjiuwen-corsi[games]' # or install system Node.js >= 22.13 / set CORSI_NODE"
     execution_modes:
       os_light:
         recipe: examples/tetris_group/recipe-local.yaml
@@ -795,7 +795,7 @@ examples:
           - kind: env
             var: CORSI_MODEL_API_KEY
             optional: true
-        setup_command: "python -m pip install 'corsi[games]' # or install system Node.js >= 22.13 / set CORSI_NODE"
+        setup_command: "python -m pip install 'openjiuwen-corsi[games]' # or install system Node.js >= 22.13 / set CORSI_NODE"
       container:
         recipe: examples/tetris_group/recipe-container.yaml
         dockerfile: examples/tetris_group/docker/Dockerfile
@@ -842,7 +842,7 @@ examples:
       - kind: env
         var: OPENAI_API_KEY
         optional: true
-    setup_command: "python -m pip install 'corsi[games]' # or install system Node.js >= 22.13 / set CORSI_NODE"
+    setup_command: "python -m pip install 'openjiuwen-corsi[games]' # or install system Node.js >= 22.13 / set CORSI_NODE"
     execution_modes:
       os_light:
         recipe: examples/werewolf_arena/recipe-local.yaml
@@ -857,7 +857,7 @@ examples:
           - kind: env
             var: OPENAI_API_KEY
             optional: true
-        setup_command: "python -m pip install 'corsi[games]' # or install system Node.js >= 22.13 / set CORSI_NODE"
+        setup_command: "python -m pip install 'openjiuwen-corsi[games]' # or install system Node.js >= 22.13 / set CORSI_NODE"
       container:
         recipe: examples/werewolf_arena/recipe-container.yaml
         dockerfile: examples/werewolf_arena/docker/Dockerfile

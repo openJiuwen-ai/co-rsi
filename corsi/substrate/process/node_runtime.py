@@ -87,7 +87,8 @@ def game_environment(env: dict[str, str]) -> dict[str, str]:
     executable = resolve_node_executable()
     if not executable:
         raise FileNotFoundError(
-            "Game runtime unavailable. Install Node.js (>=22.13), set CORSI_NODE, or run: pip install 'corsi[games]'."
+            "Game runtime unavailable. Install Node.js (>=22.13), set CORSI_NODE, "
+            "or run: pip install 'openjiuwen-corsi[games]'."
         )
     directory = str(Path(executable).absolute().parent)
     path = env.get("PATH")

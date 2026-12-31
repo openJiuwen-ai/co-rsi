@@ -35,9 +35,9 @@ uv run --no-sync python scripts/release_preflight.py \
 - **验证项**：
   - **多版本并行 `uv` 安装**：在仓库外新建临时目录，以 Python `3.11`、`3.12`、`3.13` 并行创建全新 venv，带 `--no-cache` 真实解析依赖安装 `dist/*.whl` 并执行 `uv pip check`。
   - **标准 `pip` 独立分轨**（`--online` 启用）：全新 `python -m venv` 内执行 `python -m pip install --no-cache-dir <wheel>` -> `python -m pip check` -> 仓外导入路径隔离检查与 `corsi --version`；离线模式不伪造通过，如实记为 `SKIPPED_OFFLINE`（`uv pip` 与 `--no-deps` 均不能代替标准 `pip` 验证）。
-  - **sdist 直装与生命周期**：独立 venv 直接安装 `dist/*.tar.gz` -> 验证 `corsi --version` -> `--reinstall` 安装 Wheel -> `uninstall corsi` 后确认 `corsi` 命令移除且 `import corsi` 失败。
+  - **sdist 直装与生命周期**：独立 venv 直接安装 `dist/*.tar.gz` -> 验证 `corsi --version` -> `--reinstall` 安装 Wheel -> `uninstall openjiuwen-corsi` 后确认 `corsi` 命令移除且 `import corsi` 失败。
   - **路径隔离与 GA 基准注册**：确认 12 个核心子包（含 `mcp`）全部解析自 venv 的 `site-packages`；确认 built-in GA 基准（`hello_world`、`searchqa`、`aime`、`hotpotqa`、`nq`、`triviaqa`、`musique`、`local_command`）全部已注册。
-  - **可选依赖抽样**：在对应支持平台抽检 `corsi[openjiuwen]`、`corsi[cannbench]`、`corsi[spreadsheetbench]` 至少完成依赖解析检查。
+  - **可选依赖抽样**：在对应支持平台抽检 `openjiuwen-corsi[openjiuwen]`、`openjiuwen-corsi[cannbench]`、`openjiuwen-corsi[spreadsheetbench]` 至少完成依赖解析检查。
 - **通过判据**：`uv` 与标准 `pip` 分轨均无缺失依赖或冲突（离线运行如实标注 `SKIPPED_OFFLINE`），12 个子包与 8 个基准全部可用，卸载无残留入口。
 
 ### L3：全部 CLI 入口、6 个 GA 算法预设与 RSI Lab（空态/非空态）
@@ -87,7 +87,7 @@ uv run --no-sync python scripts/release_preflight.py \
 
 由于上传的是同一份已通过 L1–L6 的产物，发后无需重复全量重跑，仅做在线链路确认：
 
-- **PyPI / TestPyPI 直装**：在临时空 venv 执行 `pip install --no-cache-dir corsi==<ver>`（RC 从 TestPyPI 安装），核对 `corsi --version` 与 `site-packages` 路径。
+- **PyPI / TestPyPI 直装**：在临时空 venv 执行 `pip install --no-cache-dir openjiuwen-corsi==<ver>`（RC 从 TestPyPI 安装），核对 `corsi --version` 与 `site-packages` 路径。
 - **默认远端 Tag 稀疏检出**：不设置 `CORSI_EXAMPLE_SOURCE` / `--source`，执行 `corsi example fetch hello_world --version <ver> --dest ./online-check` 与 `corsi plan --config ./online-check/recipe.yaml`（并可附加 `--source github` 复核 GitHub 镜像），确认检出成功且无 `.git` 残留。
 
 ## 验收回执记录模板

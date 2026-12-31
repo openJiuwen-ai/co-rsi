@@ -22,7 +22,7 @@ uv run corsi-lab
 
 独立版「官方案例」提供合作厨房、坦克竞技场、俄罗斯方块和狼人杀的本机模板。Node.js 24 随 CO-RSI 安装，配置模型后即可预检和生成方案。完整源码还提供可选的 Docker 模板。
 
-如果提示找不到 Node.js，请检查启动 Lab 的 Python 环境。源码用户执行 `uv sync --locked`，pip 用户执行 `python -m pip install --upgrade corsi`，然后回到卡片点击「重新检查」。如需指定已有运行时，可在启动前设置 `CORSI_NODE` 为名为 `node` 的可执行文件绝对路径。指定路径无效时预检会提示修正。未设置时优先使用随包安装的运行时，缺失时才查找系统 PATH。
+如果提示找不到 Node.js，请检查启动 Lab 的 Python 环境。源码用户执行 `uv sync --locked`，pip 用户执行 `python -m pip install --upgrade openjiuwen-corsi`，然后回到卡片点击「重新检查」。如需指定已有运行时，可在启动前设置 `CORSI_NODE` 为名为 `node` 的可执行文件绝对路径。指定路径无效时预检会提示修正。未设置时优先使用随包安装的运行时，缺失时才查找系统 PATH。
 
 网页实验统一归档到 `~/.corsi/runs/`。设置 `CORSI_HOME` 后使用该目录下的 `runs/`。显式指定 `--root` 和桌面连接的目录在 `runs/.hosts/` 下分别存储，避免同名实验互相覆盖。已有 `local_runs/` 记录可从原目录打开，无需搬迁。
 

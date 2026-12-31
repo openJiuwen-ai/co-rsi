@@ -234,7 +234,7 @@ def test_case_preflight_matches_path_prefix_and_propagates_setup_command(lab, mo
     row = dict(path="examples/swebench/jiuwenswarm-baseline-smoke.yaml", backend="jiuwenswarm", benchmark="swebench")
     check = core.case_preflight(root, [row], {})[0]["preflight"]
     assert check["setup_command"] == "docker info && corsi example fetch swebench"
-    assert any("pip install 'corsi[games]'" in issue and "CORSI_NODE" in issue for issue in check["issues"])
+    assert any("pip install 'openjiuwen-corsi[games]'" in issue and "CORSI_NODE" in issue for issue in check["issues"])
     assert "缺少必需命令：npu-smi" in check["issues"]
     assert any("missing_test_pkg_xyz" in issue for issue in check["issues"])
 

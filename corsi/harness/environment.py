@@ -29,7 +29,7 @@ def _load_project_metadata() -> dict:
     try:
         return tomllib.loads(asset("framework-project").read_text(encoding="utf-8"))["project"]
     except FileNotFoundError:
-        meta = importlib.metadata.metadata("corsi")
+        meta = importlib.metadata.metadata("openjiuwen-corsi")
         requires_python = meta.get("Requires-Python") or ">=3.11,<3.14"
         all_reqs = list(meta.get_all("Requires-Dist") or ())
         core_deps = [raw for raw in all_reqs if "; extra ==" not in raw]

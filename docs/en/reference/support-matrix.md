@@ -19,7 +19,7 @@ Co-RSI `v0.1.0` defines release commitments orthogonally across **Maturity (`GA`
 | **Experimental harnesses** (`codex`, `dsh`, `pi`, `claude`, `appworld`, `*-source`) | Experimental | Built-in + Host setup | Optional | Install extras on demand; `*-source` builds use host toolchains + `os_light` (`bwrap` / `sandbox-exec`) |
 | **Experimental commands & orchestrators** (`hotfix`, `meta-agent`, `artifact_group`, `tree_exploration`, `composite`) | Experimental | Built-in | Core | Marked `[Experimental]` in `--help` |
 | **Domain & judge benchmarks** (`configured`, `hybrid`, `humanevalplus`, `ppteval`, etc.) | Experimental | Built-in / Recipe | Core / Optional | Configurable item judges, hybrid checks, code execution, and PPT visual grading |
-| **Domain standalone examples** (`alfworld`, `appworld`, `cannbench`, `harbor`, `jev_model_rsi`, `paper_refinement`, `polyglot`, `spreadsheetbench`, `swebench`, `tau_bench`, `terminal_bench`, games) | Experimental | Fetch (Git) | Optional | The package includes four local game templates (optional `corsi[games]` extra or host `node` for Node.js 24). Official SWE-Bench grading requires Docker. |
+| **Domain standalone examples** (`alfworld`, `appworld`, `cannbench`, `harbor`, `jev_model_rsi`, `paper_refinement`, `polyglot`, `spreadsheetbench`, `swebench`, `tau_bench`, `terminal_bench`, games) | Experimental | Fetch (Git) | Optional | The package includes four local game templates (optional `openjiuwen-corsi[games]` extra or host `node` for Node.js 24). Official SWE-Bench grading requires Docker. |
 
 ## 2. OS, Architecture & Python Support
 

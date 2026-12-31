@@ -892,7 +892,7 @@ def _fallback_preflight_entry(example_id, entry, *, execution_mode=None, root=No
                 if not found_path:
                     status = missing_status
                     reason = (
-                        "未找到 Node.js。请安装 pip install 'corsi[games]'、系统 node (>=22.13)，或设置 CORSI_NODE。"
+                        "未找到 Node.js。请安装 pip install 'openjiuwen-corsi[games]'、系统 node (>=22.13)，或设置 CORSI_NODE。"
                     )
                 elif min_version:
                     cur_node = _fallback_read_node_version(found_path)
@@ -5061,10 +5061,10 @@ def _example_issues(result):
                     if current
                     else f"无法确认 Node.js 版本（需要 >= {min_version}）。"
                 )
-                issues.append(detail + "请安装 pip install 'corsi[games]'、升级系统 node，或设置 CORSI_NODE。")
+                issues.append(detail + "请安装 pip install 'openjiuwen-corsi[games]'、升级系统 node，或设置 CORSI_NODE。")
             else:
                 issues.append(
-                    f"未找到 Node.js。请安装 pip install 'corsi[games]'、"
+                    f"未找到 Node.js。请安装 pip install 'openjiuwen-corsi[games]'、"
                     f"系统 node (>={min_version})，或设置 CORSI_NODE。"
                 )
         elif item_id == "probe.binary.docker":

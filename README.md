@@ -6,7 +6,7 @@
 [![Python](https://img.shields.io/badge/Python-3.11%E2%80%933.13-3776AB.svg)](pyproject.toml)
 [![openJiuwen](https://img.shields.io/badge/openJiuwen-JiuwenAgentOS-0F7B5C.svg)](https://www.openjiuwen.com/)
 
-**Co-RSI (Collaborative Recursive Self-Improvement)** is an open-source openJiuwen self-evolution framework for AI Agents, engineering workspaces, and models. With `pip install corsi` and an OpenAI-compatible model endpoint, you can initialize, preview, evolve agents or workspaces over unified zero-image ACP, and inspect reproducible reports without cloning the repository (Docker with optional `corsi-liteagent:latest` is only needed when container isolation is enabled).
+**Co-RSI (Collaborative Recursive Self-Improvement)** is an open-source openJiuwen self-evolution framework for AI Agents, engineering workspaces, and models. With `pip install openjiuwen-corsi` and an OpenAI-compatible model endpoint, you can initialize, preview, evolve agents or workspaces over unified zero-image ACP, and inspect reproducible reports without cloning the repository (Docker with optional `corsi-liteagent:latest` is only needed when container isolation is enabled).
 
 [Architecture](#co-rsi-engine-architecture) · [Core features](#core-features) · [Installation](#installation) · [Quick start](#quick-start) · [Documentation](docs/README.md) · [Changelog](CHANGELOG.md)
 
@@ -41,7 +41,7 @@ Prepare Python `3.11–3.13` (Docker + Buildx is optional and only needed when r
 
 ```sh
 # Standard installation (no source checkout required)
-pip install corsi
+pip install openjiuwen-corsi
 corsi doctor
 
 # Contributor / source installation

@@ -757,7 +757,7 @@ def _ssh_binary(config, script, *, timeout, data=None):
     try:
         import paramiko
     except ImportError as exc:
-        raise AdapterError("Password SSH requires the corsi[cannbench] extra", fatal=True) from exc
+        raise AdapterError("Password SSH requires the openjiuwen-corsi[cannbench] extra", fatal=True) from exc
     password = os.environ.get(config["password_env"])
     if not password:
         raise AdapterError("SSH password environment variable is not set", fatal=True)

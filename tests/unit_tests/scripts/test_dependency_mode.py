@@ -51,6 +51,37 @@ def test_harness_environment_accepts_compatible_range_and_rejects_mismatch(monke
     assert "Framework openjiuwen differs from the project declaration" not in lite_result["issues"]
 
 
+def test_harness_environment_loads_installed_wheel_metadata_by_dist_name(monkeypatch, tmp_path):
+    missing_toml = tmp_path / "missing-pyproject.toml"
+    monkeypatch.setattr(environment, "asset", lambda name: missing_toml if name == "framework-project" else None)
+
+    class _FakeMeta:
+        def get(self, key):
+            return ">=3.11,<3.14" if key == "Requires-Python" else None
+
+        def get_all(self, key):
+            if key == "Requires-Dist":
+                return [
+                    "PyYAML>=6,<7",
+                    'openjiuwen>=0.1.20.post1,<0.2; extra == "openjiuwen"',
+                ]
+            return []
+
+    seen_names: list[str] = []
+
+    def _fake_metadata(name: str):
+        seen_names.append(name)
+        assert name == "openjiuwen-corsi"
+        return _FakeMeta()
+
+    monkeypatch.setattr(environment.importlib.metadata, "metadata", _fake_metadata)
+    loaded = environment._load_project_metadata()
+    assert seen_names == ["openjiuwen-corsi"]
+    assert loaded["requires-python"] == ">=3.11,<3.14"
+    assert loaded["dependencies"] == ["PyYAML>=6,<7"]
+    assert loaded["optional-dependencies"]["openjiuwen"] == ["openjiuwen>=0.1.20.post1,<0.2"]
+
+
 _REPO_ASSETS = ("pyproject.toml", "uv.lock", "README.md", "LICENSE", "Third_Party_Open_Source_Software_Notice.txt")
 
 

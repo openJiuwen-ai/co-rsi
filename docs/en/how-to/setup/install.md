@@ -13,7 +13,7 @@ After installation, you can run `corsi`, verify local LiteAgent resources, and e
 
 Linux, macOS, and Windows WSL2 (Ubuntu; pure native Windows is unsupported) require Python 3.11–3.13. On Windows, run all commands inside a WSL2 terminal and keep checkouts on the native WSL2 Linux filesystem (such as `~/`, avoiding `/mnt/<drive>`). The default SearchQA example runs locally with a model endpoint.
 
-To run the four local games without a system Node.js 24 installation, install the optional `corsi[games]` extra (`nodejs-wheel-binaries`, about 60 MB on Linux and macOS); it stays inside the Python environment and leaves the system PATH unchanged. To upgrade an existing installation, run `python -m pip install --upgrade corsi` in that environment or update your checkout and run `uv sync --locked`.
+To run the four local games without a system Node.js 24 installation, install the optional `openjiuwen-corsi[games]` extra (`nodejs-wheel-binaries`, about 60 MB on Linux and macOS); it stays inside the Python environment and leaves the system PATH unchanged. To upgrade an existing installation, run `python -m pip install --upgrade openjiuwen-corsi` in that environment or update your checkout and run `uv sync --locked`.
 
 For container mode on Windows, start Docker Desktop with the WSL2 backend enabled. Verify Linux container mode inside the WSL2 terminal:
 
@@ -38,12 +38,12 @@ Run subsequent source commands from the repository root. See the [supported comp
 
 ## Install with pip
 
-For external users who do not need the source tree, install directly into a dedicated Python environment via `pip install corsi`:
+For external users who do not need the source tree, install directly into a dedicated Python environment via `pip install openjiuwen-corsi`:
 
 ```sh
 python3.12 -m venv .venv
 . .venv/bin/activate
-python -m pip install corsi
+python -m pip install openjiuwen-corsi
 corsi --version
 corsi doctor
 ```
@@ -87,11 +87,11 @@ For cost estimation in reports, see the [model pricing specification](../../refe
 
 ## Install official Codex runtime
 
-Install the official Codex Python SDK and matching prebuilt runtime with `pip install "corsi[codex]"` or `uv sync --extra codex`. Verify with `corsi agent check --backend codex --format json`. No Rust toolchain is needed. See [Hello World runtime checks](../../../../examples/hello_world/README.md) for Broker, image, and model settings.
+Install the official Codex Python SDK and matching prebuilt runtime with `pip install "openjiuwen-corsi[codex]"` or `uv sync --extra codex`. Verify with `corsi agent check --backend codex --format json`. No Rust toolchain is needed. See [Hello World runtime checks](../../../../examples/hello_world/README.md) for Broker, image, and model settings.
 
 ## Install DeepSeek Harness RC
 
-Install the official PyPI `0.2.2rc2` SDK and prebuilt runtime with `pip install "corsi[dsh]"` or `uv sync --extra dsh`. Workers and fixed-kernel Targets share the Broker's DSH Task image. Source Target dependencies are only prepared explicitly; see [DSH kernel source experiments](#dsh-kernel-source-experiments).
+Install the official PyPI `0.2.2rc2` SDK and prebuilt runtime with `pip install "openjiuwen-corsi[dsh]"` or `uv sync --extra dsh`. Workers and fixed-kernel Targets share the Broker's DSH Task image. Source Target dependencies are only prepared explicitly; see [DSH kernel source experiments](#dsh-kernel-source-experiments).
 
 ## Install Pi Coding Agent
 
@@ -99,7 +99,7 @@ When running Pi examples from the host CLI, the runtime image fetches the pinned
 
 ## Install Claude Code
 
-The Claude Code Task image installs the official Agent SDK `0.2.189` and bundled CLI `2.1.332` via `corsi[claude]`. Verify inside the Task image with `corsi agent check --backend claude`. Workers and fixed-kernel Targets share that image. See [Hello World runtime checks](../../../../examples/hello_world/README.md).
+The Claude Code Task image installs the official Agent SDK `0.2.189` and bundled CLI `2.1.332` via `openjiuwen-corsi[claude]`. Verify inside the Task image with `corsi agent check --backend claude`. Workers and fixed-kernel Targets share that image. See [Hello World runtime checks](../../../../examples/hello_world/README.md).
 
 ## Kernel source experiments
 

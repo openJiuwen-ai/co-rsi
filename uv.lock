@@ -729,85 +729,6 @@ wheels = [
 ]
 
 [[package]]
-name = "corsi"
-source = { editable = "." }
-dependencies = [
-    { name = "filelock" },
-    { name = "mcp" },
-    { name = "openai" },
-    { name = "packaging" },
-    { name = "python-dotenv" },
-    { name = "pyyaml" },
-    { name = "socksio" },
-]
-
-[package.optional-dependencies]
-cannbench = [
-    { name = "paramiko" },
-]
-games = [
-    { name = "nodejs-wheel-binaries" },
-]
-openjiuwen = [
-    { name = "openjiuwen" },
-]
-spreadsheetbench = [
-    { name = "openpyxl" },
-]
-swebench = [
-    { name = "docker" },
-    { name = "pyarrow" },
-    { name = "swebench" },
-]
-workbuddy = [
-    { name = "httpx" },
-]
-
-[package.dev-dependencies]
-codecheck = [
-    { name = "pylint" },
-]
-dev = [
-    { name = "markdown-it-py" },
-    { name = "openpyxl" },
-    { name = "pytest" },
-    { name = "pytest-cov" },
-    { name = "pytest-xdist" },
-    { name = "ruff" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "docker", marker = "extra == 'swebench'", specifier = ">=7,<8" },
-    { name = "filelock", specifier = ">=3.30,<4" },
-    { name = "httpx", marker = "extra == 'workbuddy'", specifier = ">=0.27,<1" },
-    { name = "mcp", specifier = ">=1.28,<2" },
-    { name = "nodejs-wheel-binaries", marker = "extra == 'games'", specifier = ">=24.19.0,<25" },
-    { name = "openai", specifier = ">=3.45.0,<4" },
-    { name = "openjiuwen", marker = "extra == 'openjiuwen'", specifier = ">=0.1.20.post1,<0.2" },
-    { name = "openpyxl", marker = "extra == 'spreadsheetbench'", specifier = ">=3.1,<4" },
-    { name = "packaging", specifier = ">=24.2" },
-    { name = "paramiko", marker = "extra == 'cannbench'", specifier = ">=5.0.0,<6" },
-    { name = "pyarrow", marker = "extra == 'swebench'", specifier = ">=16" },
-    { name = "python-dotenv", specifier = ">=1,<2" },
-    { name = "pyyaml", specifier = ">=6,<7" },
-    { name = "socksio", specifier = ">=1,<2" },
-    { name = "swebench", marker = "extra == 'swebench'", specifier = "==4.1.0" },
-]
-provides-extras = ["cannbench", "games", "openjiuwen", "spreadsheetbench", "swebench", "workbuddy"]
-
-[package.metadata.requires-dev]
-codecheck = [{ name = "pylint", specifier = ">=3" }]
-dev = [
-    { name = "markdown-it-py", specifier = ">=3,<5" },
-    { name = "openpyxl", specifier = ">=3.1,<4" },
-    { name = "pytest", specifier = ">=8" },
-    { name = "pytest-cov", specifier = ">=5" },
-    { name = "pytest-xdist", specifier = ">=3.8,<4" },
-    { name = "ruff", specifier = ">=0.9" },
-]
-
-[[package]]
 name = "courlan"
 version = "1.4.0"
 source = { registry = "https://pypi.org/simple" }
@@ -2721,6 +2642,85 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/58/18/e193c33f27def8b42311cc0a0f2898823b5f6d8c27da50f49eff5bc60c8b/openjiuwen-0.1.20.post1.tar.gz", hash = "sha256:ba98af23a858fc3d17e27e4420f0e158e65a5eed121810d312739a608e957ad4", size = 6955921, upload-time = "2026-11-03T11:34:23.616Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/36/d7/edf2c5b63532cbab905e3d6d8e6e3a60fa92b058e3a94404a6d107665e84/openjiuwen-0.1.20.post1-py3-none-any.whl", hash = "sha256:d71eea5d27ba361923b67a1f36ed71c3963a00afeafd0425cd8463899b1339a7", size = 8645669, upload-time = "2026-11-03T11:34:19.05Z" },
+]
+
+[[package]]
+name = "openjiuwen-corsi"
+source = { editable = "." }
+dependencies = [
+    { name = "filelock" },
+    { name = "mcp" },
+    { name = "openai" },
+    { name = "packaging" },
+    { name = "python-dotenv" },
+    { name = "pyyaml" },
+    { name = "socksio" },
+]
+
+[package.optional-dependencies]
+cannbench = [
+    { name = "paramiko" },
+]
+games = [
+    { name = "nodejs-wheel-binaries" },
+]
+openjiuwen = [
+    { name = "openjiuwen" },
+]
+spreadsheetbench = [
+    { name = "openpyxl" },
+]
+swebench = [
+    { name = "docker" },
+    { name = "pyarrow" },
+    { name = "swebench" },
+]
+workbuddy = [
+    { name = "httpx" },
+]
+
+[package.dev-dependencies]
+codecheck = [
+    { name = "pylint" },
+]
+dev = [
+    { name = "markdown-it-py" },
+    { name = "openpyxl" },
+    { name = "pytest" },
+    { name = "pytest-cov" },
+    { name = "pytest-xdist" },
+    { name = "ruff" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "docker", marker = "extra == 'swebench'", specifier = ">=7,<8" },
+    { name = "filelock", specifier = ">=3.30,<4" },
+    { name = "httpx", marker = "extra == 'workbuddy'", specifier = ">=0.27,<1" },
+    { name = "mcp", specifier = ">=1.28,<2" },
+    { name = "nodejs-wheel-binaries", marker = "extra == 'games'", specifier = ">=24.19.0,<25" },
+    { name = "openai", specifier = ">=3.45.0,<4" },
+    { name = "openjiuwen", marker = "extra == 'openjiuwen'", specifier = ">=0.1.20.post1,<0.2" },
+    { name = "openpyxl", marker = "extra == 'spreadsheetbench'", specifier = ">=3.1,<4" },
+    { name = "packaging", specifier = ">=24.2" },
+    { name = "paramiko", marker = "extra == 'cannbench'", specifier = ">=5.0.0,<6" },
+    { name = "pyarrow", marker = "extra == 'swebench'", specifier = ">=16" },
+    { name = "python-dotenv", specifier = ">=1,<2" },
+    { name = "pyyaml", specifier = ">=6,<7" },
+    { name = "socksio", specifier = ">=1,<2" },
+    { name = "swebench", marker = "extra == 'swebench'", specifier = "==4.1.0" },
+]
+provides-extras = ["cannbench", "games", "openjiuwen", "spreadsheetbench", "swebench", "workbuddy"]
+
+[package.metadata.requires-dev]
+codecheck = [{ name = "pylint", specifier = ">=3" }]
+dev = [
+    { name = "markdown-it-py", specifier = ">=3,<5" },
+    { name = "openpyxl", specifier = ">=3.1,<4" },
+    { name = "pytest", specifier = ">=8" },
+    { name = "pytest-cov", specifier = ">=5" },
+    { name = "pytest-xdist", specifier = ">=3.8,<4" },
+    { name = "ruff", specifier = ">=0.9" },
 ]
 
 [[package]]

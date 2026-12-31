@@ -18,7 +18,7 @@ uv run corsi-lab
 
 ## CLI 操作与报告
 
-以下命令从源码目录运行（Windows 请在 WSL2 终端执行）；使用 `pip install corsi` 时将 `uv run corsi` 替换为 `corsi`。支持 `--format json` 的命令将 JSON 写至 `stdout`，诊断进度写至 `stderr`。
+以下命令从源码目录运行（Windows 请在 WSL2 终端执行）；使用 `pip install openjiuwen-corsi` 时将 `uv run corsi` 替换为 `corsi`。支持 `--format json` 的命令将 JSON 写至 `stdout`，诊断进度写至 `stderr`。
 
 ### 初始化脚手架并预览要执行的配置
 

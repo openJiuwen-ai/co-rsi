@@ -3,7 +3,7 @@ requires = ["hatchling", "packaging>=24.2"]
 build-backend = "hatchling.build"
 
 [project]
-name = "corsi"
+name = "openjiuwen-corsi"
 dynamic = ["version"]
 readme = "README.md"
 license = "Apache-2.0"

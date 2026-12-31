@@ -121,7 +121,7 @@ def test_game_probe_and_engine_share_node_without_mutating_host_path(monkeypatch
     missing_node = doctor.preflight_example("tank_arena", root=PROJECT)
     assert not missing_node["runnable"]
     node_check = next(c for c in missing_node["checks"] if c["id"] == "probe.binary.node")
-    assert "corsi[games]" in node_check["reason"]
+    assert "openjiuwen-corsi[games]" in node_check["reason"]
     assert "CORSI_NODE" in node_check["reason"]
     with pytest.raises(FileNotFoundError, match=r"corsi\[games\]"):
         node_runtime.game_environment(filtered)
@@ -985,7 +985,7 @@ def test_swebench_catalog_preflight_probes_python_modules_and_git(monkeypatch):
 
     res = doctor.preflight_example("swebench", root=PROJECT, env={})
     assert res["runnable"] is False
-    assert "corsi[swebench]" in res["missing_setup_hint"]
+    assert "openjiuwen-corsi[swebench]" in res["missing_setup_hint"]
     statuses = {c["id"]: c["status"] for c in res["checks"]}
     assert statuses["probe.binary.git"] == "fail"
     assert statuses["probe.python_module.swebench"] == "fail"
@@ -1005,8 +1005,8 @@ def test_node_extra_moved_and_game_recipes_cleaned_of_private_model():
     for game in ("kitchen_coop", "tank_arena", "tetris_group", "werewolf_arena"):  # test-lint: allow-loop
         assert not (PROJECT / "examples" / game / "recipe.yaml").exists(), game
         entry = get_example(game, root=PROJECT)
-        assert "corsi[games]" in entry["setup_command"]
-        assert "corsi[games]" in entry["execution_modes"]["os_light"]["setup_command"]
+        assert "openjiuwen-corsi[games]" in entry["setup_command"]
+        assert "openjiuwen-corsi[games]" in entry["execution_modes"]["os_light"]["setup_command"]
 
     expected_attempts = {"kitchen_coop": 3, "tank_arena": 3, "tetris_group": 1}
     for game, attempts in expected_attempts.items():

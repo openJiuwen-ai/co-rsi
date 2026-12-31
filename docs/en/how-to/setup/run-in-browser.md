@@ -28,7 +28,7 @@ Agent replies support Markdown tables. Scroll horizontally within a wide table t
 
 The built-in workspace includes local templates for Kitchen Coop, Tank Arena, Tetris and Werewolf. CO-RSI installs Node.js 24 with the Python package. Configure a model connection and check the game card. A full checkout also offers optional Docker templates.
 
-If the runtime is missing, run `uv sync --locked` in the checkout or `python -m pip install --upgrade corsi` in the Lab environment and recheck. To override the runtime, set `CORSI_NODE` to the absolute path of an executable named `node` before launching Lab. An invalid override fails preflight. Without an override, games use the installed runtime first and fall back to PATH.
+If the runtime is missing, run `uv sync --locked` in the checkout or `python -m pip install --upgrade openjiuwen-corsi` in the Lab environment and recheck. To override the runtime, set `CORSI_NODE` to the absolute path of an executable named `node` before launching Lab. An invalid override fails preflight. Without an override, games use the installed runtime first and fall back to PATH.
 
 SWE-Bench requires Docker for official grading even when the agent runs locally. A successful basic check does not guarantee cached images. The official grader downloads missing instance images on demand. Recipes specifying `local_images` require preinstalled images.
 

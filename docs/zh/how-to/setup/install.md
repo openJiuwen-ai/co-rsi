@@ -13,7 +13,7 @@
 
 Linux、macOS 和 Windows WSL2（Ubuntu，不支持纯原生 Windows）使用 Python 3.11–3.13。Windows 用户须在 WSL2 终端中执行下列命令，并将仓库放在 WSL2 原生 Linux 文件系统（如 `~/`，避免 `/mnt/<盘符>`）。默认 SearchQA 需要可用的模型服务，可在本机运行。
 
-若要在没有系统 Node.js 24 的环境中本机运行四款游戏，可按需安装可选依赖 `corsi[games]`（`nodejs-wheel-binaries`，Linux 和 macOS 约 60 MB），运行时位于 Python 环境中，不修改系统 PATH。更新已有安装时，请在原环境中执行 `python -m pip install --upgrade corsi` 或在更新源码后执行 `uv sync --locked`。
+若要在没有系统 Node.js 24 的环境中本机运行四款游戏，可按需安装可选依赖 `openjiuwen-corsi[games]`（`nodejs-wheel-binaries`，Linux 和 macOS 约 60 MB），运行时位于 Python 环境中，不修改系统 PATH。更新已有安装时，请在原环境中执行 `python -m pip install --upgrade openjiuwen-corsi` 或在更新源码后执行 `uv sync --locked`。
 
 如果要在 Windows 上使用容器模式，请启动启用了 WSL2 后端的 Docker Desktop。要确认 Docker 已就绪，在 WSL2 终端运行：
 
@@ -38,12 +38,12 @@ uv run corsi --help
 
 ## 使用 pip 安装
 
-外部用户无需克隆仓库源码，可直接在独立 Python 环境中通过 `pip install corsi` 安装：
+外部用户无需克隆仓库源码，可直接在独立 Python 环境中通过 `pip install openjiuwen-corsi` 安装：
 
 ```sh
 python3.12 -m venv .venv
 . .venv/bin/activate
-python -m pip install corsi
+python -m pip install openjiuwen-corsi
 corsi --version
 corsi doctor
 ```
@@ -87,11 +87,11 @@ pip 用户在已激活的环境执行下表的命令。源码用户把命令开�
 
 ## 安装官方 Codex 运行时
 
-使用 `pip install "corsi[codex]"` 安装官方 Codex Python SDK 及同版本的预编译运行时，或从源码执行 `uv sync --extra codex`。执行 `corsi agent check --backend codex --format json` 检查可选依赖。安装过程无需 Rust。Worker 和固定内核 Target 的 Broker、镜像及模型设置见 [Hello World 自检](../../../../examples/hello_world/README.md)。
+使用 `pip install "openjiuwen-corsi[codex]"` 安装官方 Codex Python SDK 及同版本的预编译运行时，或从源码执行 `uv sync --extra codex`。执行 `corsi agent check --backend codex --format json` 检查可选依赖。安装过程无需 Rust。Worker 和固定内核 Target 的 Broker、镜像及模型设置见 [Hello World 自检](../../../../examples/hello_world/README.md)。
 
 ## 安装 DeepSeek Harness RC
 
-使用 `pip install "corsi[dsh]"` 或 `uv sync --extra dsh` 安装 PyPI 官方 `0.2.2rc2` SDK 与同版预编译运行时。Worker 和固定内核 Target 使用 Broker 的 DSH Task 镜像。源码 Target 的依赖和构建只在显式准备时启用。[DSH 容器与源码入口](#dsh-内核源码实验)
+使用 `pip install "openjiuwen-corsi[dsh]"` 或 `uv sync --extra dsh` 安装 PyPI 官方 `0.2.2rc2` SDK 与同版预编译运行时。Worker 和固定内核 Target 使用 Broker 的 DSH Task 镜像。源码 Target 的依赖和构建只在显式准备时启用。[DSH 容器与源码入口](#dsh-内核源码实验)
 
 ## 安装 Pi Coding Agent
 
@@ -99,7 +99,7 @@ pip 用户在已激活的环境执行下表的命令。源码用户把命令开�
 
 ## 安装 Claude Code
 
-Claude Code Task 镜像通过 `corsi[claude]` 安装官方 Agent SDK `0.2.189` 及随 wheel 提供的 CLI `2.1.332`。可以在 Task 镜像中运行 `corsi agent check --backend claude` 核对安装。Worker 与固定内核 Target 共用该镜像。[Hello World 自检](../../../../examples/hello_world/README.md)
+Claude Code Task 镜像通过 `openjiuwen-corsi[claude]` 安装官方 Agent SDK `0.2.189` 及随 wheel 提供的 CLI `2.1.332`。可以在 Task 镜像中运行 `corsi agent check --backend claude` 核对安装。Worker 与固定内核 Target 共用该镜像。[Hello World 自检](../../../../examples/hello_world/README.md)
 
 ## 内核源码实验
 

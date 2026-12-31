@@ -492,7 +492,7 @@ def _evaluate_probe(
                 missing_status,
                 (
                     f"Node.js not found. Install system node (>={MIN_NODE_VERSION}), set CORSI_NODE, "
-                    "or run: pip install 'corsi[games]'."
+                    "or run: pip install 'openjiuwen-corsi[games]'."
                 )
                 if name == "node"
                 else f"Required binary not found on PATH: {name}",

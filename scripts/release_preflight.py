@@ -607,7 +607,7 @@ def smoke_test_sdist_install(
     )
     _run([str(venv_corsi), "--version"], cwd=run_cwd, env=env)
 
-    _run([uv_bin, "pip", "uninstall", "--python", str(venv_python), "corsi"], cwd=scratch_dir)
+    _run([uv_bin, "pip", "uninstall", "--python", str(venv_python), "openjiuwen-corsi"], cwd=scratch_dir)
     if venv_corsi.exists():
         raise RuntimeError(f"Expected corsi console script to be removed on uninstall: {venv_corsi}")
     probe = _run([str(venv_python), "-c", "import corsi"], cwd=run_cwd, env=env, check=False)

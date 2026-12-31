@@ -3257,13 +3257,13 @@ test("SWE-Bench dependency issues surface setupCommand without online install", 
   t.after(() => run("window.rsiAgent.leave()"));
   run(`const check = {grading_requires_docker:true,docker_required:true,docker:true,
       missing_images:[],missing_environment:[],python_issues:['pyarrow>=16（未安装）','swebench==4.1.0（当前 3.0）'],
-      setup_command:"pip install 'corsi[swebench]'"};
+      setup_command:"pip install 'openjiuwen-corsi[swebench]'"};
     state.catalog.experiments = [{path:'demo',backend:'jiuwenswarm',benchmark:'swebench',preflight:check}];
     act('case','demo')`);
   assert.equal(run("model.guide.label"), "Python 依赖未就绪");
   assert.match(run("model.guide.issues.join()"), /pyarrow.*swebench==4.1.0/);
   assert.equal(run("model.guide.installSwebench"), undefined);
-  assert.equal(run("model.guide.setupCommand"), "pip install 'corsi[swebench]'");
+  assert.equal(run("model.guide.setupCommand"), "pip install 'openjiuwen-corsi[swebench]'");
   await run("act('case-install')");
   assert.equal(run("requests.length"), 0);
 });

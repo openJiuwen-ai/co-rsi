@@ -26,7 +26,7 @@ def _write_wheel(
 ) -> Path:
     meta_lines = [
         "Metadata-Version: 2.3",
-        "Name: corsi",
+        "Name: openjiuwen-corsi",
         "Version: 0.1.0",
         "Description-Content-Type: text/markdown",
         "Project-URL: Homepage, https://openjiuwen.com",
@@ -39,10 +39,10 @@ def _write_wheel(
     with zipfile.ZipFile(path, "w") as archive:
         for entry in (*release_preflight.REQUIRED_WHEEL_ENTRIES, *extra_entries):
             archive.writestr(entry, "# stub\n")
-        archive.writestr("corsi-0.1.0.dist-info/METADATA", metadata)
+        archive.writestr("openjiuwen_corsi-0.1.0.dist-info/METADATA", metadata)
         if include_license:
             for suffix in release_preflight.REQUIRED_LICENSE_ENTRIES:
-                archive.writestr(f"corsi-0.1.0{suffix}", "license\n")
+                archive.writestr(f"openjiuwen_corsi-0.1.0{suffix}", "license\n")
     return path
 
 
@@ -89,8 +89,8 @@ def test_audit_wheel_checks_licenses_and_requires_python(tmp_path: Path) -> None
 
 def test_check_twine_behavior_when_missing(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setattr(release_preflight.shutil, "which", lambda name: None)
-    wheel = tmp_path / "corsi-0.1.0-py3-none-any.whl"
-    sdist = tmp_path / "corsi-0.1.0.tar.gz"
+    wheel = tmp_path / "openjiuwen_corsi-0.1.0-py3-none-any.whl"
+    sdist = tmp_path / "openjiuwen_corsi-0.1.0.tar.gz"
     wheel.write_bytes(b"w")
     sdist.write_bytes(b"s")
 
@@ -281,7 +281,7 @@ def test_smoke_test_pip_install_invokes_pip_install_and_pip_check(
         return None
 
     monkeypatch.setattr(release_preflight, "_run", _fake_run)
-    wheel = tmp_path / "corsi-0.1.0-py3-none-any.whl"
+    wheel = tmp_path / "openjiuwen_corsi-0.1.0-py3-none-any.whl"
     wheel.write_bytes(b"wheel")
 
     release_preflight.smoke_test_pip_install(wheel, tmp_path / "scratch")
@@ -296,8 +296,8 @@ def test_smoke_test_pip_install_invokes_pip_install_and_pip_check(
 
 
 def test_write_evidence_manifest_records_sizes_hashes_and_pip_status(tmp_path: Path) -> None:
-    wheel = tmp_path / "corsi-0.1.0-py3-none-any.whl"
-    sdist = tmp_path / "corsi-0.1.0.tar.gz"
+    wheel = tmp_path / "openjiuwen_corsi-0.1.0-py3-none-any.whl"
+    sdist = tmp_path / "openjiuwen_corsi-0.1.0.tar.gz"
     wheel.write_bytes(b"wheel-bytes")
     sdist.write_bytes(b"sdist-bytes-longer")
     snapshot = {
