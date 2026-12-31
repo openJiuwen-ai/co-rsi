@@ -25,7 +25,7 @@ from corsi.contracts.methods import (
     target_reference,
 )
 from corsi.harness.harness_options import normalize_native_target
-from corsi.harness.registry import harness, load_managed_environment
+from corsi.harness.registry import harness
 from corsi.substrate.configuration import _merge as _merge
 from corsi.substrate.configuration import integer, number
 
@@ -621,16 +621,21 @@ def _validate_config(value, path, sources, *, pythonpath_override=None):
         validate_experiment_instruction(resource_profile, prompt or "")
     if worker_options is not None:
         value["worker"] = worker_options
-    encoded = json.dumps(value, sort_keys=True, ensure_ascii=False, allow_nan=False).encode()
+
     return dict(
         config=value,
-        sha256=hashlib.sha256(encoded).hexdigest(),
+        sha256=_config_digest(value),
         sources=sources,
         roles=roles,
         warnings=dedupe_warnings(warnings_list),
         provenance=provenance,
         preset=preset_meta,
     )
+
+
+def _config_digest(value):
+    encoded = json.dumps(value, sort_keys=True, ensure_ascii=False, allow_nan=False).encode()
+    return hashlib.sha256(encoded).hexdigest()
 
 
 def plan_experiment(
@@ -646,7 +651,13 @@ def plan_experiment(
     from corsi.substrate.process.pythonpath import WorkspaceImportScope, effective_pythonpath_override
 
     effective_override = effective_pythonpath_override()
-    resolved = load_experiment(path, pythonpath_override=effective_override) if frozen is None else frozen
+    resolved = frozen
+    if resolved is None:
+        from corsi.application.harness import bind_host_environments
+
+        resolved = load_experiment(path, pythonpath_override=effective_override)
+        bind_host_environments(resolved["config"], operation=operation)
+        resolved["sha256"] = _config_digest(resolved["config"])
     path = _config_path(path)
     from corsi.application.recipe.composition import validate_action
 
@@ -684,6 +695,7 @@ def plan_experiment(
         _recipe,
         container_only_target,
         effective_resource_profile,
+        host_paths,
         resource_declaration,
         target_configuration,
         worker_selection,
@@ -698,14 +710,12 @@ def plan_experiment(
         and not container_only_target(config, worker_options, has_transfer=transfer is not None)
     ):
         try:
-            managed = load_managed_environment(target["backend"], target["environment"])
+            native = host_paths(target["backend"], target["environment"])
         except FileNotFoundError as exc:
             raise MissingManagedEnvironment(
                 f"Prepare the {target['backend']} environment at {target['environment']} "
                 f"with corsi agent setup --backend {target['backend']} --directory PATH"
             ) from exc
-        native = {key: managed[key] for key in ("source_dir", "python_executable")}
-        native["environment"] = target["environment"]
 
     transfer_meta = None
     resource_transfer = transfer is not None
